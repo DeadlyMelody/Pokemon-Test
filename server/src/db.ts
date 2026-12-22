@@ -7,7 +7,8 @@ import crypto from 'node:crypto';
 export const uid = () => crypto.randomUUID();
 export const now = () => Date.now();
 
-const DATABASE_URL = process.env.DATABASE_URL || '';
+// Strip channel_binding (Neon adds it; node-postgres does not support it).
+const DATABASE_URL = (process.env.DATABASE_URL || '').replace(/([?&])channel_binding=[^&]*&?/, '$1').replace(/[?&]$/, '');
 export const usingPostgres = !!DATABASE_URL;
 
 let pool: any = null;
