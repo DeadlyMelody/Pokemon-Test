@@ -15,9 +15,11 @@ import {
 import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, speciesInZone, speciesZones } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
+import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
+import { SPECIAL_FORMS } from './forms.js';
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2.5mb' })); // rich posts may carry one compressed image
 const SECRET = process.env.SESSION_SECRET || 'dev-secret-change-me';
 const PORT = Number(process.env.PORT || 3000);
 
@@ -187,15 +189,30 @@ app.post('/api/starter', auth, wrap(async (req: any, res: any) => {
 }));
 
 // ---------- species / pokedex ----------
+const formSprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+const formArtwork = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 app.get('/api/species', auth, wrap(async (req: any, res: any) => {
-  const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '' } = req.query;
+  const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '', rarity = '', form = '' } = req.query;
   const rows = await q('SELECT * FROM species_cache ORDER BY id');
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id])).map((r: any) => r.species_id));
-  let list = rows.map(serializeSpecies).map((s: any) => ({ ...s, caught: owned.has(s.id), zones: speciesZones(s), region: REGIONS[s.generation] || '' }));
-  if (search) list = list.filter((s: any) => s.name.includes(String(search).toLowerCase()) || s.hebrew.includes(search) || String(s.id) === search);
+  const baseList = rows.map(serializeSpecies).map((s: any) => ({ ...s, caught: owned.has(s.id), zones: speciesZones(s), region: REGIONS[s.generation] || '', rarity: rarityTier(s), form: '' }));
+  const byBase = new Map(baseList.map((s: any) => [s.id, s]));
+  // Mega / Primal forms ride on their base species (region, rarity, zones),
+  // with the form's own types/stats/sprites from PokeAPI.
+  const formList = SPECIAL_FORMS.filter(f => byBase.has(f.baseId)).map(f => {
+    const b = byBase.get(f.baseId);
+    return { ...b, id: f.formId, baseId: f.baseId, name: f.name, form: f.kind,
+      types: f.types, base: f.base, bst: Object.values(f.base).reduce((a: number, n: any) => a + n, 0),
+      sprite: formSprite(f.formId), spriteShiny: formSprite(f.formId), artwork: formArtwork(f.formId),
+      caught: owned.has(f.baseId), zones: [] as string[] };
+  });
+  let list = form === 'mega' || form === 'primal' ? formList.filter((s: any) => s.form === form)
+    : form === 'all' ? [...baseList, ...formList] : baseList;
+  if (search) list = list.filter((s: any) => s.name.includes(String(search).toLowerCase().replace(/\s+/g, '-')) || s.hebrew.includes(search) || String(s.id) === search || String(s.baseId || '') === search);
   if (type) list = list.filter((s: any) => s.types.includes(type));
   if (gen) list = list.filter((s: any) => s.generation === Number(gen));
   if (zone) list = list.filter((s: any) => s.zones.includes(String(zone)));
+  if (rarity) list = list.filter((s: any) => s.rarity === String(rarity));
   if (caught === 'yes') list = list.filter((s: any) => s.caught);
   if (caught === 'no') list = list.filter((s: any) => !s.caught);
   if (sort === 'bst') list.sort((a: any, b: any) => b.bst - a.bst);
@@ -215,19 +232,29 @@ app.get('/api/species', auth, wrap(async (req: any, res: any) => {
       typeCounts: all.reduce((acc: any, s: any) => { for (const t of s.types) acc[t] = (acc[t] || 0) + 1; return acc; }, {}),
       genCounts: all.reduce((acc: any, s: any) => { acc[s.generation] = (acc[s.generation] || 0) + 1; return acc; }, {}),
       caughtCount: owned.size,
+      megaCount: SPECIAL_FORMS.filter(f => f.kind === 'mega').length,
+      primalCount: SPECIAL_FORMS.filter(f => f.kind === 'primal').length,
     },
   });
 }));
 app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
-  const sp = /^\d+$/.test(req.params.id) ? await getSpecies(Number(req.params.id))
+  const formDef = /^\d+$/.test(req.params.id)
+    ? SPECIAL_FORMS.find(f => f.formId === Number(req.params.id)) : undefined;
+  const baseSp = formDef ? await getSpecies(formDef.baseId)
+    : /^\d+$/.test(req.params.id) ? await getSpecies(Number(req.params.id))
     : await (async () => { const r = await one('SELECT id FROM species_cache WHERE lower(name)=lower(?)', [req.params.id.replace(/\s+/g,'-')]); return r ? getSpecies(r.id) : null; })();
-  if (!sp) return res.status(404).json({ error: 'לא נמצא' });
+  if (!baseSp) return res.status(404).json({ error: 'לא נמצא' });
+  const sp: any = formDef ? { ...baseSp, id: formDef.formId, baseId: formDef.baseId, name: formDef.name,
+    form: formDef.kind, types: formDef.types, base: formDef.base,
+    bst: Object.values(formDef.base).reduce((a: number, n: any) => a + n, 0),
+    sprite: formSprite(formDef.formId), spriteShiny: formSprite(formDef.formId),
+    artwork: formArtwork(formDef.formId) } : { ...baseSp, form: '' };
   const all = (await q('SELECT * FROM species_cache')).map(serializeSpecies);
-  const rank = [...all].sort((a: any, b: any) => b.bst - a.bst).findIndex((s: any) => s.id === sp.id) + 1;
+  const rank = [...all].sort((a: any, b: any) => b.bst - a.bst).findIndex((s: any) => s.id === (sp.baseId || sp.id)) + 1;
   const byId = new Map(all.map((s: any) => [s.id, s]));
-  const chainIds = new Set<number>([sp.id]);
+  const chainIds = new Set<number>([sp.baseId || sp.id]);
   // ancestors
-  let frontier = [sp.id];
+  let frontier = [sp.baseId || sp.id];
   while (frontier.length) {
     const next: number[] = [];
     for (const s of all) for (const e of (s.evolutions || []))
@@ -245,7 +272,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
   const moves = [];
   for (const l of sp.learnset.slice(0, 30)) moves.push({ ...l, ...(await getMove(l.move)) });
-  res.json({ species: { ...sp, zones: speciesZones(sp), region: REGIONS[sp.generation] || '' }, rank, total: all.length, chain, moves });
+  res.json({ species: { ...sp, zones: formDef ? [] : speciesZones(sp), region: REGIONS[sp.generation] || '', rarity: rarityTier(sp) }, rank, total: all.length, chain, moves });
 }));
 
 // ---------- team / pc / care ----------
@@ -824,6 +851,30 @@ async function moderate(user: any, source: string, raw: string) {
   await notify(user.id, '⚠️ ההודעה שלך צונזרה בגלל שפה לא נאותה. הפרות חוזרות יובילו להשתקה.');
   return { body, flagged: true, eventId };
 }
+// Rich posts (forum/news): sanitize HTML, censor banned words in text
+// nodes only (links/images are a feature here, not spam), log strikes.
+const RICH_MAX = 900_000;
+async function moderateRich(user: any, source: string, rawHtml: string) {
+  const clean = sanitizeRich(String(rawHtml || '').slice(0, RICH_MAX));
+  if (Number(user.is_admin) === 1) return { body: clean, flagged: false };
+  const { html, matched } = censorRichText(clean, await bannedWords());
+  if (!matched.length) return { body: html, flagged: false };
+  const eventId = uid();
+  await run(`INSERT INTO moderation_events (id,user_id,username,source,body,matched,action,status,created_at)
+    VALUES (?,?,?,?,?,?, 'censored','pending',?)`,
+    [eventId, user.id, user.trainer_name, source, richPlainText(clean).slice(0, 1000), matched.join(', '), now()]);
+  const strikes = await one(`SELECT COUNT(*) AS c FROM moderation_events
+    WHERE user_id=? AND created_at > ?`, [user.id, now() - 24 * 3600 * 1000]);
+  const n = Number(strikes.c);
+  if (n >= 3) {
+    const muteMs = n >= 5 ? 24 * 3600 * 1000 : 3600 * 1000;
+    await run('UPDATE users SET muted_until=? WHERE id=?', [now() + muteMs, user.id]);
+    await run("UPDATE moderation_events SET action=? WHERE id=?",
+      [n >= 5 ? 'auto-mute-24h' : 'auto-mute-1h', eventId]);
+  }
+  await notify(user.id, '⚠️ הפוסט שלך צונזר בגלל שפה לא נאותה. הפרות חוזרות יובילו להשתקה.');
+  return { body: html, flagged: true };
+}
 app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
     return res.status(403).json({ error: `הושתקת מהצ׳אט עד ${new Date(Number(req.user.muted_until)).toLocaleString('he-IL')}` });
@@ -836,17 +887,19 @@ app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (mod.eventId) await run('UPDATE moderation_events SET message_id=? WHERE id=?', [mid, mod.eventId]);
   res.json({ ok: true, moderated: mod.flagged });
 }));
+const threadPub = (t: any) => ({ ...t, body: sanitizeRich(t.body), locked: !!Number(t.locked), pinned: !!Number(t.pinned),
+  preview: richPlainText(t.body).slice(0, 220) });
 app.get('/api/forum', auth, wrap(async (_req: any, res: any) => {
   const threads = await q(`SELECT t.*, (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies
-    FROM forum_threads t ORDER BY t.created_at DESC LIMIT 50`);
-  res.json({ threads });
+    FROM forum_threads t ORDER BY t.pinned DESC, t.created_at DESC LIMIT 50`);
+  res.json({ threads: threads.map(threadPub) });
 }));
 app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
   const titleRaw = String(req.body.title || '').normalize('NFC').slice(0, 120).trim();
-  const bodyRaw = String(req.body.body || '').normalize('NFC').slice(0, 2000).trim();
-  if (!titleRaw || !bodyRaw) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  if (!titleRaw || !richPlainText(String(req.body.body || '')).trim() && !/<img/i.test(String(req.body.body || '')))
+    return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
   const title = (await moderate(req.user, 'forum', titleRaw)).body;
-  const body = (await moderate(req.user, 'forum', bodyRaw)).body;
+  const body = (await moderateRich(req.user, 'forum', String(req.body.body || ''))).body;
   const id = uid();
   await run('INSERT INTO forum_threads (id,user_id,username,title,body,created_at) VALUES (?,?,?,?,?,?)',
     [id, req.user.id, req.user.trainer_name, title, body, now()]);
@@ -856,12 +909,17 @@ app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'לא נמצא' });
   const posts = await q('SELECT * FROM forum_posts WHERE thread_id=? ORDER BY created_at', [req.params.id]);
-  res.json({ thread, posts });
+  res.json({ thread: threadPub(thread), posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body) })) });
 }));
 app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
-  const body = (await moderate(req.user, 'forum',
-    String(req.body.body || '').normalize('NFC').slice(0, 1000).trim())).body;
-  if (!body) return res.status(400).json({ error: 'הודעה ריקה' });
+  const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
+  if (!thread) return res.status(404).json({ error: 'האשכול לא נמצא' });
+  if (Number(thread.locked) && !Number(req.user.is_admin))
+    return res.status(403).json({ error: '🔒 האשכול נעול לתגובות על ידי המנהל' });
+  const raw = String(req.body.body || '');
+  if (!richPlainText(raw).trim() && !/<img/i.test(raw))
+    return res.status(400).json({ error: 'הודעה ריקה' });
+  const body = (await moderateRich(req.user, 'forum', raw)).body;
   await run('INSERT INTO forum_posts (id,thread_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
     [uid(), req.params.id, req.user.id, req.user.trainer_name, body, now()]);
   res.json({ ok: true });
@@ -1053,7 +1111,7 @@ app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   res.json({ ok: true, moves });
 }));
 app.get('/api/news', auth, wrap(async (_req: any, res: any) => {
-  res.json({ news: await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 20') });
+  res.json({ news: (await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 20')).map((n: any) => ({ ...n, body: sanitizeRich(n.body) })) });
 }));
 app.post('/api/notifications/read', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE notifications SET read=1 WHERE user_id=?', [req.user.id]);
@@ -1520,11 +1578,48 @@ app.delete('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: 
   await adminLog(req, 'forum.thread.delete', thread.username, thread.title);
   res.json({ ok: true });
 }));
+app.post('/api/admin/forum/threads/:id/lock', ...admin, wrap(async (req: any, res: any) => {
+  const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
+  if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
+  const locked = req.body?.locked === undefined ? !Number(thread.locked) : !!req.body.locked;
+  await run('UPDATE forum_threads SET locked=? WHERE id=?', [locked ? 1 : 0, req.params.id]);
+  await adminLog(req, locked ? 'forum.thread.lock' : 'forum.thread.unlock', thread.username, thread.title);
+  res.json({ ok: true, locked });
+}));
+app.post('/api/admin/forum/threads/:id/pin', ...admin, wrap(async (req: any, res: any) => {
+  const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
+  if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
+  const pinned = req.body?.pinned === undefined ? !Number(thread.pinned) : !!req.body.pinned;
+  await run('UPDATE forum_threads SET pinned=? WHERE id=?', [pinned ? 1 : 0, req.params.id]);
+  await adminLog(req, pinned ? 'forum.thread.pin' : 'forum.thread.unpin', thread.username, thread.title);
+  res.json({ ok: true, pinned });
+}));
+app.put('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any) => {
+  const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
+  if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
+  const title = String(req.body.title ?? thread.title).normalize('NFC').slice(0, 120).trim();
+  const body = sanitizeRich(String(req.body.body ?? thread.body).slice(0, RICH_MAX));
+  if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
+    return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  await run('UPDATE forum_threads SET title=?, body=?, edited_at=? WHERE id=?', [title, body, now(), req.params.id]);
+  await adminLog(req, 'forum.thread.edit', thread.username, title);
+  res.json({ ok: true });
+}));
+app.put('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: any) => {
+  const post = await one('SELECT * FROM forum_posts WHERE id=?', [req.params.id]);
+  if (!post) return res.status(404).json({ error: 'תגובה לא נמצאה' });
+  const body = sanitizeRich(String(req.body.body ?? post.body).slice(0, RICH_MAX));
+  if (!richPlainText(body).trim() && !/<img/i.test(body))
+    return res.status(400).json({ error: 'הודעה ריקה' });
+  await run('UPDATE forum_posts SET body=?, edited_at=? WHERE id=?', [body, now(), req.params.id]);
+  await adminLog(req, 'forum.post.edit', post.username, richPlainText(body).slice(0, 120));
+  res.json({ ok: true });
+}));
 app.delete('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: any) => {
   const post = await one('SELECT * FROM forum_posts WHERE id=?', [req.params.id]);
   if (!post) return res.status(404).json({ error: 'תגובה לא נמצאה' });
   await run('DELETE FROM forum_posts WHERE id=?', [req.params.id]);
-  await adminLog(req, 'forum.post.delete', post.username, String(post.body).slice(0, 120));
+  await adminLog(req, 'forum.post.delete', post.username, richPlainText(post.body).slice(0, 120));
   res.json({ ok: true });
 }));
 
@@ -1591,12 +1686,13 @@ app.post('/api/admin/moderation/:id/action', auth, adminOnly, wrap(async (req: a
 }));
 
 app.get('/api/admin/news', auth, adminOnly, wrap(async (_req: any, res: any) => {
-  res.json({ news: await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 50') });
+  res.json({ news: (await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 50')).map((n: any) => ({ ...n, body: sanitizeRich(n.body) })) });
 }));
 app.post('/api/admin/news', auth, adminOnly, wrap(async (req: any, res: any) => {
   const title = String(req.body.title || '').normalize('NFC').slice(0, 160).trim();
-  const body = String(req.body.body || '').normalize('NFC').slice(0, 4000).trim();
-  if (!title || !body) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  const body = sanitizeRich(String(req.body.body || '').slice(0, RICH_MAX));
+  if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
+    return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
   const id = uid();
   await run('INSERT INTO news (id,title,body,created_at) VALUES (?,?,?,?)', [id, title, body, now()]);
   await adminLog(req, 'news.create', title, '');
@@ -1604,8 +1700,9 @@ app.post('/api/admin/news', auth, adminOnly, wrap(async (req: any, res: any) => 
 }));
 app.put('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
   const title = String(req.body.title || '').normalize('NFC').slice(0, 160).trim();
-  const body = String(req.body.body || '').normalize('NFC').slice(0, 4000).trim();
-  if (!title || !body) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  const body = sanitizeRich(String(req.body.body || '').slice(0, RICH_MAX));
+  if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
+    return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
   await run('UPDATE news SET title=?, body=? WHERE id=?', [title, body, req.params.id]);
   await adminLog(req, 'news.update', title, '');
   res.json({ ok: true });

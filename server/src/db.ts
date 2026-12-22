@@ -133,11 +133,12 @@ CREATE TABLE IF NOT EXISTS moderation_events (
 );
 CREATE TABLE IF NOT EXISTS forum_threads (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL,
-  title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+  title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL,
+  locked INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, edited_at BIGINT DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS forum_posts (
   id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, user_id TEXT NOT NULL,
-  username TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+  username TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL, edited_at BIGINT DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL,
@@ -156,7 +157,8 @@ CREATE TABLE IF NOT EXISTS battle_history (
   result TEXT NOT NULL, created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS news (
-  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL,
+  locked INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, edited_at BIGINT DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, body TEXT NOT NULL,
@@ -197,9 +199,24 @@ export async function migrate() {
   }
   // Additive column migration, safe on both PostgreSQL and SQLite and on
   // databases created before the admin system existed.
-  for (const [col, def] of [...USER_COLUMNS, ['en', "TEXT DEFAULT ''"], ['sprite', "TEXT DEFAULT ''"],
-    ['move', "TEXT DEFAULT ''"], ['reusable', 'INTEGER DEFAULT 0']] as [string,string][]) {
-    const table = ['en','sprite','move','reusable'].includes(col) ? 'shop_items' : 'users';
+  const EXTRA_COLUMNS: [string, string, string][] = [
+    // [table, column, definition]
+    ['shop_items', 'en', "TEXT DEFAULT ''"],
+    ['shop_items', 'sprite', "TEXT DEFAULT ''"],
+    ['shop_items', 'move', "TEXT DEFAULT ''"],
+    ['shop_items', 'reusable', 'INTEGER DEFAULT 0'],
+    ['forum_threads', 'locked', 'INTEGER DEFAULT 0'],
+    ['forum_threads', 'pinned', 'INTEGER DEFAULT 0'],
+    ['forum_threads', 'edited_at', 'BIGINT DEFAULT 0'],
+    ['forum_posts', 'edited_at', 'BIGINT DEFAULT 0'],
+  ];
+  for (const [col, def] of USER_COLUMNS) {
+    try { await q(`ALTER TABLE users ADD COLUMN ${col} ${def}`); }
+    catch (e: any) {
+      if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
+    }
+  }
+  for (const [table, col, def] of EXTRA_COLUMNS) {
     try { await q(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); }
     catch (e: any) {
       if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;

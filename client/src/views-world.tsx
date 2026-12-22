@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -308,32 +308,134 @@ export function TrainersView({ ctx }: any) {
 }
 
 // ---------------- Pokedex / Wiki ----------------
+const RARITY_HE: any = {
+  common: '🟢 נפוץ', uncommon: '🔵 לא נפוץ', rare: '🟣 נדיר',
+  veryRare: '🟠 נדיר מאוד', legendary: '👑 אגדי',
+};
+const REGIONS_LIST: any[] = [[1,'Kanto'],[2,'Johto'],[3,'Hoenn'],[4,'Sinnoh'],[5,'Unova'],[6,'Kalos'],[7,'Alola'],[8,'Galar'],[9,'Paldea']];
+const formName = (s: any) => {
+  if (!s.form) return speciesName(s);
+  const parts = s.name.split('-');
+  const kind = s.form === 'primal' ? 'Primal' : 'Mega';
+  const base = speciesName({ hebrew: s.hebrew, name: parts[0] });
+  const suffix = parts.slice(2).map((w: string) => w.toUpperCase()).join(' ');
+  // meowstic-male-mega / tatsugiri-curly-mega keep their middle word
+  const mid = parts[1] !== s.form ? ' ' + parts[1][0].toUpperCase() + parts[1].slice(1) : '';
+  return `${kind} ${base}${mid}${suffix ? ' ' + suffix : ''}`;
+};
 export function PokedexView({ ctx, wiki }: any) {
   const { say, boot } = ctx;
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState(''); const [type, setType] = useState(''); const [gen, setGen] = useState('');
   const [caught, setCaught] = useState(''); const [sort, setSort] = useState('id'); const [page, setPage] = useState(1);
-  const [zone, setZone] = useState('');
+  const [zone, setZone] = useState(''); const [rarity, setRarity] = useState(''); const [form, setForm] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [detail, setDetail] = useState<any>(null);
-  const [showGlobal, setShowGlobal] = useState(true);
+  const [showGlobal, setShowGlobal] = useState(false);
   const load = () => {
-    const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, page: String(page) });
+    const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, rarity, form, page: String(page) });
     api('/api/species?' + params).then(setData).catch((e: any) => say(e.message));
   };
-  useEffect(load, [q, type, gen, caught, sort, zone, page]);
+  useEffect(load, [q, type, gen, caught, sort, zone, rarity, form, page]);
   const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message); } };
+  const activeFilters = [q, type, gen, zone, rarity, form, caught].filter(Boolean).length;
+  const clearFilters = () => {
+    setQ(''); setType(''); setGen(''); setZone(''); setRarity(''); setForm(''); setCaught(''); setPage(1);
+  };
+  const chip = (active: boolean, label: any, fn: () => void, style?: any) => (
+    <button key={String(label)} className={`filter-chip ${active ? 'active' : ''}`} style={style}
+      onClick={() => { fn(); setPage(1); }}>{label}</button>
+  );
   if (!data) return <p className="muted">טוען פוקידקס…</p>;
   const g = data.global;
   const maxType = Math.max(1, ...Object.values(g.typeCounts) as number[]);
   return (
-    <div>
-      <h2>{wiki ? '📖 פוקיפדיה' : '📕 פוקידקס'} — נתפסו {g.caughtCount}/{g.count}</h2>
+    <div className="dex-page">
+      <div className="dex-head">
+        <button className={`dex-filter-btn ${filtersOpen ? 'open' : ''}`}
+          onClick={() => setFiltersOpen(!filtersOpen)} title="סינון">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 5h18l-7 8v5l-4 2v-7L3 5z" />
+          </svg>
+          מסנן
+          {activeFilters > 0 && <span className="count-tag">{activeFilters}</span>}
+        </button>
+        <div className="dex-head-title">
+          <h2>{wiki ? '📖 פוקיפדיה' : '📕 פוקידקס'}</h2>
+          <small>נתפסו {g.caughtCount}/{g.count} · {g.megaCount || 0} מגות · {g.primalCount || 0} פרימלים</small>
+        </div>
+        <span className="spacer" />
+        <button className="btn small ghost" onClick={() => setShowGlobal(!showGlobal)}>
+          🌍 גלובל סטטס {showGlobal ? '▲' : '▼'}</button>
+      </div>
       <div className="progress dex-progress"><i style={{ width: (g.caughtCount / Math.max(1, g.count) * 100) + '%' }} /></div>
-      <section className="card">
-        <SectionTitle icon="🌍" action={<button className="link-btn" onClick={() => setShowGlobal(!showGlobal)}>{showGlobal ? 'הסתר' : 'הצג'}</button>}>
-          גלובל סטטס — {g.count} מינים במאגר
-        </SectionTitle>
-        {showGlobal && <>
+
+      {filtersOpen && (
+        <section className="card dex-filters">
+          <div className="dex-filter-search">
+            <input dir="auto" lang="he" placeholder="🔍 חיפוש פוקימון בכתב — שם או מספר…"
+              value={q} onChange={e => { setQ(e.target.value); setPage(1); }} />
+            {activeFilters > 0 &&
+              <button className="btn small ghost" onClick={clearFilters}>🧹 נקה הכול ({activeFilters})</button>}
+          </div>
+          <div className="dex-filter-group">
+            <b>צורות</b>
+            <div className="filter-chips">
+              {chip(form === '', 'הכול (רגילים)', () => setForm(''))}
+              {chip(form === 'mega', `✨ מגות (${g.megaCount || 0})`, () => setForm('mega'))}
+              {chip(form === 'primal', `🌋 פרימלים (${g.primalCount || 0})`, () => setForm('primal'))}
+              {chip(form === 'all', 'רגילים + צורות מיוחדות', () => setForm('all'))}
+            </div>
+          </div>
+          <div className="dex-filter-group">
+            <b>טיפוס</b>
+            <div className="filter-chips">
+              {chip(type === '', 'כל הטיפוסים', () => setType(''))}
+              {Object.keys(TYPE_HE).map(t => chip(type === t, TYPE_HE[t], () => setType(type === t ? '' : t),
+                type === t ? { background: TYPE_COLOR[t], borderColor: TYPE_COLOR[t], color: '#fff' }
+                  : { borderColor: TYPE_COLOR[t], color: TYPE_COLOR[t] }))}
+            </div>
+          </div>
+          <div className="dex-filter-group">
+            <b>מחוז / דור</b>
+            <div className="filter-chips">
+              {chip(gen === '', 'כל המחוזות', () => setGen(''))}
+              {REGIONS_LIST.map(([n, r]: any) =>
+                chip(gen === String(n), `${r} · ${n}`, () => setGen(gen === String(n) ? '' : String(n))))}
+            </div>
+          </div>
+          <div className="dex-filter-group">
+            <b>נדירות</b>
+            <div className="filter-chips">
+              {chip(rarity === '', 'כל הנדירויות', () => setRarity(''))}
+              {Object.keys(RARITY_HE).map(r =>
+                chip(rarity === r, RARITY_HE[r], () => setRarity(rarity === r ? '' : r)))}
+            </div>
+          </div>
+          <div className="dex-filter-row">
+            <label>אזור הימצאות
+              <select value={zone} onChange={e => { setZone(e.target.value); setPage(1); }}>
+                <option value="">כל האזורים</option>
+                {(boot.zones || []).map((z: any) => <option key={z.id} value={z.id}>📍 {z.he}</option>)}
+              </select></label>
+            <label>מצב תפיסה
+              <select value={caught} onChange={e => { setCaught(e.target.value); setPage(1); }}>
+                <option value="">הכול</option><option value="yes">✓ נתפסו</option>
+                <option value="no">צלליות / חסרים</option>
+              </select></label>
+            <label>מיון
+              <select value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}>
+                <option value="id">לפי מספר</option><option value="bst">לפי עוצמה</option>
+                <option value="speed">לפי מהירות</option>
+              </select></label>
+          </div>
+        </section>
+      )}
+
+      {showGlobal && (
+        <section className="card">
+          <SectionTitle icon="🌍">גלובל סטטס — {g.count} מינים במאגר</SectionTitle>
           <div className="global-grid">
             <div className="global-stat"><span>📊</span><b>{g.avgBst}</b><small>עוצמה ממוצעת (BST)</small></div>
             <button className="global-stat clickable" onClick={() => g.strongest && open(g.strongest.id)}>
@@ -361,54 +463,59 @@ export function PokedexView({ ctx, wiki }: any) {
             ))}
           </div>
           <p className="muted">דורות: {Object.entries(g.genCounts).sort().map(([gen2, c]: any) => `דור ${gen2}: ${c}`).join(' · ')}</p>
-        </>}
-      </section>
-      <div className="row wrap toolbar">
-        <input placeholder="🔍 חיפוש שם / מספר…" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} />
-        <select value={type} onChange={e => { setType(e.target.value); setPage(1); }}><option value="">כל הטיפוסים</option>
-          {Object.keys(TYPE_HE).map(t => <option key={t} value={t}>{TYPE_HE[t]}</option>)}</select>
-        <select value={gen} onChange={e => { setGen(e.target.value); setPage(1); }}><option value="">כל המחוזות</option>
-          {[[1,'Kanto'],[2,'Johto'],[3,'Hoenn'],[4,'Sinnoh'],[5,'Unova'],[6,'Kalos'],[7,'Alola'],[8,'Galar'],[9,'Paldea']]
-            .map(([n, r]: any) => <option key={n} value={n}>{r} · דור {n}</option>)}</select>
-        <select value={zone} onChange={e => { setZone(e.target.value); setPage(1); }}><option value="">כל אזורי ההימצאות</option>
-          {(boot.zones || []).map((z: any) => <option key={z.id} value={z.id}>📍 {z.he}</option>)}</select>
-        <select value={caught} onChange={e => { setCaught(e.target.value); setPage(1); }}>
-          <option value="">הכול</option><option value="yes">✓ נתפסו</option><option value="no">צלליות / חסרים</option></select>
-        <select value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}>
-          <option value="id">לפי מספר</option><option value="bst">לפי עוצמה</option><option value="speed">לפי מהירות</option></select>
+        </section>
+      )}
+
+      <p className="muted dex-count">{data.total} תוצאות{activeFilters ? ` · ${activeFilters} מסננים פעילים` : ''}</p>
+      <div className="dex-grid2">
+        {data.items.map((s: any) => {
+          const c = TYPE_COLOR[(s.types || [])[0]] || '#4da3ff';
+          const hidden = !s.caught && !s.form;
+          return (
+            <button key={s.id} className={`dex-card2 ${hidden ? 'silhouette' : ''} ${s.form ? 'is-form' : ''}`}
+              onClick={() => open(s.id)}>
+              <span className="dex-card2-art" style={{ background:
+                `radial-gradient(90% 90% at 50% 15%, #ffffffd9, transparent 62%), linear-gradient(160deg, ${c}, ${c}99 58%, #10204a)` }}>
+                <span className="dex-num2" dir="ltr">#{String(s.baseId || s.id).padStart(4, '0')}</span>
+                {s.form && <span className="dex-form-tag">{s.form === 'primal' ? '🌋 Primal' : '✨ Mega'}</span>}
+                {!s.form && s.legendary && <span className="dex-form-tag">👑</span>}
+                {s.caught && <span className="dex-caught-tag" title="נתפס">✓</span>}
+                <img src={s.artwork || s.sprite} alt={formName(s)} loading="lazy"
+                  onError={(e: any) => { e.currentTarget.src = s.sprite; }} />
+              </span>
+              <span className="dex-card2-body">
+                <b className="dex-name2">{hidden ? '???' : formName(s)}</b>
+                <TypeBadges types={s.types} />
+                <small className="dex-meta2">
+                  {RARITY_HE[s.rarity] || ''} · {s.region} · BST {s.bst}
+                </small>
+                <small className="dex-meta2">
+                  {(s.zones || []).length
+                    ? '📍 ' + s.zones.map((zid: string) => boot.zones.find((z: any) => z.id === zid)?.he).filter(Boolean).join(' · ')
+                    : s.form ? 'צורה מיוחדת — לא מופיעה בפרא' : '📍 לא מופיע בפרא'}
+                </small>
+              </span>
+            </button>
+          );
+        })}
       </div>
-      <div className="poke-grid dex-grid">
-        {data.items.map((s: any) => (
-          <div key={s.id} className={`poke-card dex-card ${s.caught ? '' : 'silhouette'}`} onClick={() => open(s.id)}>
-            <span className="dex-num">#{String(s.id).padStart(4, '0')}</span>
-            {s.legendary && <span className="legend-tag">👑</span>}
-            <img src={s.sprite} alt={s.name} loading="lazy" />
-            <div className="poke-name">{s.caught ? speciesName(s) : '???'}</div>
-            <TypeBadges types={s.types} />
-            <div className="muted">BST {s.bst}{s.caught ? ' · ✓ נתפס' : ''}</div>
-            <div className="dex-where">
-              <span>🗺️ {s.region} · דור {s.generation}</span>
-              {(s.zones || []).length
-                ? <span>📍 {(s.zones || []).map((zid: string) => boot.zones.find((z: any) => z.id === zid)?.he).filter(Boolean).join(' · ')}</span>
-                : <span>📍 לא מופיע בפרא</span>}
-            </div>
-          </div>
-        ))}
-      </div>
-      {data.items.length === 0 && <Empty icon="🔍" text="אין תוצאות לסינון הזה" />}
+      {data.items.length === 0 && <Empty icon="🔍" text="אין תוצאות לסינון הזה — נסה לנקות מסננים" />}
       <div className="row center pager">
         <button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>← הקודם</button>
         <span>עמוד {data.page}/{Math.max(1, data.pages)} · {data.total} מינים</span>
         <button className="btn" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>הבא →</button>
       </div>
       {detail && (
-        <Modal title={`#${detail.species.id} ${speciesName(detail.species)}`} onClose={() => setDetail(null)} wide>
+        <Modal title={`#${detail.species.baseId || detail.species.id} ${formName(detail.species)}`} onClose={() => setDetail(null)} wide>
           <div className="detail-grid">
             <div className="detail-side">
-              <img className="detail-img" src={detail.species.artwork || detail.species.sprite} alt="" />
+              <img className="detail-img" src={detail.species.artwork || detail.species.sprite} alt=""
+                onError={(e: any) => { e.currentTarget.src = detail.species.sprite; }} />
               <TypeBadges types={detail.species.types} />
               <div className="detail-facts">
                 <span>{detail.species.genus || '—'}</span>
+                {detail.species.form && <span>{detail.species.form === 'primal' ? '🌋 צורת Primal' : '✨ צורת Mega'} של #{detail.species.baseId}</span>}
+                <span>{RARITY_HE[detail.species.rarity] || ''}</span>
                 <span>🗺️ מחוז {detail.species.region} · דור {detail.species.generation}</span>
                 <span>📍 {(detail.species.zones || []).length
                   ? 'נמצא ב: ' + detail.species.zones.map((zid: string) => boot.zones.find((z: any) => z.id === zid)?.he).filter(Boolean).join(' · ')
@@ -436,7 +543,7 @@ export function PokedexView({ ctx, wiki }: any) {
               <h4>🔗 שרשרת התפתחות ודרישות</h4>
               <div className="chain-row">
                 {detail.chain.map((s: any) => (
-                  <button key={s.id} className={`chain-item ${s.id === detail.species.id ? 'current' : ''}`} onClick={() => open(s.id)}>
+                  <button key={s.id} className={`chain-item ${s.id === (detail.species.baseId || detail.species.id) ? 'current' : ''}`} onClick={() => open(s.id)}>
                     <img src={s.sprite} alt="" />{speciesName(s)}
                     {(s.evolutions || []).map((e: any, i: number) => <small key={i}>→ {evoText(e, boot.items)}</small>)}
                   </button>
@@ -706,7 +813,7 @@ export function NewsView({ ctx }: any) {
               <time>{fmtDate(n.created_at)}</time>
             </div>
             <h3>{n.title}</h3>
-            <p>{n.body}</p>
+            <RichBody html={n.body} />
           </article>
         ))}
       </div>

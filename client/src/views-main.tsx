@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf } from './lib';
 import { ASSETS } from './assets';
 
 export function Home({ ctx }: any) {
@@ -132,7 +132,7 @@ export function Home({ ctx }: any) {
               <button key={n.id} className="home-news-item" onClick={() => go('news')}>
                 <span className="home-news-date">{i === 0 ? '🆕' : '📰'} {fmtDate(n.created_at)}</span>
                 <b>{n.title}</b>
-                <small>{n.body}</small>
+                <small>{richTextOf(n.body).slice(0, 140)}</small>
               </button>
             ))}
           </section>

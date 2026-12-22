@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime } from './lib';
+import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf } from './lib';
 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
@@ -848,10 +848,10 @@ function NewsAdmin({ ctx }: any) {
         <div className="grid" style={{ gap: 10 }}>
           <input dir="auto" lang="he" placeholder="כותרת…" value={title} maxLength={160}
             onChange={e => setTitle(e.target.value)} />
-          <textarea dir="auto" lang="he" placeholder="תוכן הפוסט…" rows={5} value={body}
-            onChange={e => setBody(e.target.value)} />
+          <RichEditor value={body} placeholder="תוכן הפוסט — עיצוב, צבעים, תמונות וקישורים…"
+            minHeight={170} onChange={setBody} />
           <div className="row wrap">
-            <button className="btn primary" disabled={!title.trim() || !body.trim()} onClick={submit}>
+            <button className="btn primary" disabled={!title.trim() || (!richTextOf(body) && !/<img/i.test(body))} onClick={submit}>
               {editId ? '💾 שמור שינויים' : '📰 פרסם'}</button>
             {editId && <button className="btn ghost" onClick={() => { setEditId(null); setTitle(''); setBody(''); }}>ביטול</button>}
           </div>
@@ -863,7 +863,7 @@ function NewsAdmin({ ctx }: any) {
           <div key={n.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }}>
               <b>{n.title}</b> <small className="muted">{dt(n.created_at)}</small>
-              <div className="muted" style={{ marginTop: 4 }}>{n.body}</div>
+              <RichBody html={n.body} className="news-admin-body" />
             </div>
             <div className="row wrap">
               <button className="btn small" onClick={() => { setEditId(n.id); setTitle(n.title); setBody(n.body); window.scrollTo(0, 0); }}>✏️ ערוך</button>

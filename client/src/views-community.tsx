@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon } from './lib';
+  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -329,65 +329,146 @@ export function LeaderboardView({ ctx }: any) {
 
 // ---------------- Forum ----------------
 export function ForumView({ ctx }: any) {
-  const { say } = ctx;
+  const { say, boot } = ctx;
+  const isAdmin = !!boot?.user?.isAdmin;
   const [threads, setThreads] = useState<any[]>([]);
   const [openThread, setOpenThread] = useState<any>(null);
   const [form, setForm] = useState({ title: '', body: '' });
   const [reply, setReply] = useState('');
   const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<any>(null); // {kind:'thread'|'post', id, title?, body}
   const load = () => api('/api/forum').then(r => setThreads(r.threads)).catch(() => {});
   useEffect(() => { load(); }, []);
   const open = async (id: string) => { try { setOpenThread(await api('/api/forum/' + id)); } catch (e: any) { say(e.message); } };
-  const visible = threads.filter(t => !search || t.title.includes(search) || t.body.includes(search));
+  const refreshThread = () => openThread && open(openThread.thread.id);
+  const visible = threads.filter(t => !search || t.title.includes(search) || (t.preview || '').includes(search));
+  const adminAct = async (fn: () => Promise<any>, msg: string) => {
+    try { await fn(); say(msg); refreshThread(); load(); } catch (e: any) { say(e.message); }
+  };
+  const threadAdminBar = (t: any, inList = false) => isAdmin && (
+    <div className="row wrap forum-admin-bar" onClick={e => e.stopPropagation()}>
+      <span className="chip admin-chip">🛡️ אדמין</span>
+      <button className="btn small" onClick={() => adminAct(
+        () => api(`/api/admin/forum/threads/${t.id}/pin`, { body: {} }),
+        t.pinned ? 'ההצמדה הוסרה' : '📌 האשכול הוצמד לראש הרשימה')}>
+        {t.pinned ? '📌 בטל הצמדה' : '📌 הצמד'}</button>
+      <button className="btn small" onClick={() => adminAct(
+        () => api(`/api/admin/forum/threads/${t.id}/lock`, { body: {} }),
+        t.locked ? '🔓 האשכול נפתח לתגובות' : '🔒 האשכול ננעל')}>
+        {t.locked ? '🔓 פתח' : '🔒 נעל'}</button>
+      {!inList && <button className="btn small" onClick={() =>
+        setEditing({ kind: 'thread', id: t.id, title: t.title, body: t.body })}>✏️ ערוך</button>}
+      <button className="btn small danger" onClick={() => {
+        if (!confirm(`למחוק את האשכול "${t.title}" וכל תגובותיו?`)) return;
+        adminAct(async () => {
+          await api(`/api/admin/forum/threads/${t.id}`, { method: 'DELETE' });
+          setOpenThread(null);
+        }, 'האשכול נמחק');
+      }}>🗑️ מחק</button>
+    </div>
+  );
+  const saveEdit = async () => {
+    try {
+      if (editing.kind === 'thread')
+        await api(`/api/admin/forum/threads/${editing.id}`, { method: 'PUT', body: { title: editing.title, body: editing.body } });
+      else
+        await api(`/api/admin/forum/posts/${editing.id}`, { method: 'PUT', body: { body: editing.body } });
+      say('✏️ נשמר'); setEditing(null); refreshThread(); load();
+    } catch (e: any) { say(e.message); }
+  };
+  const sendReply = async () => {
+    try {
+      await api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } });
+      setReply(''); refreshThread();
+    } catch (e: any) { say(e.message); }
+  };
   return (
     <div><h2>💬 פורום המאמנים</h2>
+      {editing && (
+        <Modal title={editing.kind === 'thread' ? '✏️ עריכת אשכול (אדמין)' : '✏️ עריכת תגובה (אדמין)'}
+          onClose={() => setEditing(null)} wide>
+          {editing.kind === 'thread' && (
+            <input dir="auto" lang="he" value={editing.title} style={{ width: '100%', marginBottom: 8 }}
+              onChange={e => setEditing({ ...editing, title: e.target.value })} />)}
+          <RichEditor value={editing.body} minHeight={160}
+            onChange={(body: string) => setEditing({ ...editing, body })} />
+          <div className="row wrap">
+            <button className="btn primary" onClick={saveEdit}>💾 שמור</button>
+            <button className="btn ghost" onClick={() => setEditing(null)}>ביטול</button>
+          </div>
+        </Modal>
+      )}
       {openThread ? (
         <section className="card">
           <button className="link-btn" onClick={() => { setOpenThread(null); load(); }}>← חזרה לאשכולות</button>
-          <h3>{openThread.thread.title}</h3>
+          <h3>{openThread.thread.pinned && '📌 '}{openThread.thread.title}
+            {openThread.thread.locked && <span className="chip locked-chip">🔒 נעול</span>}</h3>
+          {threadAdminBar(openThread.thread)}
           <div className="post main-post">
             <span className="avatar mini">{openThread.thread.username.slice(0, 1)}</span>
-            <div><b>{openThread.thread.username}</b> <small className="muted">{timeAgo(openThread.thread.created_at)}</small>
-              <p>{openThread.thread.body}</p></div>
+            <div style={{ flex: 1 }}><b>{openThread.thread.username}</b> <small className="muted">{timeAgo(openThread.thread.created_at)}
+              {Number(openThread.thread.edited_at) > 0 && ' · נערך'}</small>
+              <RichBody html={openThread.thread.body} /></div>
           </div>
           {openThread.posts.map((p: any) => (
             <div key={p.id} className="post">
               <span className="avatar mini">{p.username.slice(0, 1)}</span>
-              <div><b>{p.username}</b> <small className="muted">{timeAgo(p.created_at)}</small><p>{p.body}</p></div>
+              <div style={{ flex: 1 }}><b>{p.username}</b> <small className="muted">{timeAgo(p.created_at)}
+                {Number(p.edited_at) > 0 && ' · נערך'}</small>
+                <RichBody html={p.body} />
+                {isAdmin && (
+                  <div className="row wrap forum-admin-bar">
+                    <button className="btn small" onClick={() =>
+                      setEditing({ kind: 'post', id: p.id, body: p.body })}>✏️ ערוך</button>
+                    <button className="btn small danger" onClick={() => {
+                      if (!confirm('למחוק את התגובה?')) return;
+                      adminAct(() => api(`/api/admin/forum/posts/${p.id}`, { method: 'DELETE' }), 'התגובה נמחקה');
+                    }}>🗑️ מחק</button>
+                  </div>)}
+              </div>
             </div>
           ))}
-          <div className="row">
-            <input placeholder="כתוב תגובה…" value={reply} style={{ flex: 1 }} onChange={e => setReply(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && reply && api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } }).then(() => { setReply(''); open(openThread.thread.id); })} />
-            <button className="btn primary" disabled={!reply} onClick={async () => {
-              try { await api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } }); setReply(''); open(openThread.thread.id); }
-              catch (e: any) { say(e.message); }
-            }}>שלח</button>
-          </div>
+          {openThread.thread.locked && !isAdmin
+            ? <div className="locked-note">🔒 האשכול נעול לתגובות על ידי המנהל.</div>
+            : <>
+              {openThread.thread.locked && <div className="locked-note">🔒 האשכול נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+              <RichEditor value={reply} placeholder="כתוב תגובה מעוצבת…"
+                minHeight={90} onChange={setReply} />
+              <button className="btn primary" style={{ marginTop: 8 }}
+                disabled={!richTextOf(reply) && !/<img/i.test(reply)} onClick={sendReply}>שלח תגובה</button>
+            </>}
         </section>
       ) : <>
         <section className="card">
           <SectionTitle icon="✍️">אשכול חדש</SectionTitle>
-          <input placeholder="כותרת האשכול" value={form.title} style={{ width: '100%', marginBottom: 8 }}
+          <input dir="auto" lang="he" placeholder="כותרת האשכול" value={form.title}
+            style={{ width: '100%', marginBottom: 8 }}
             onChange={e => setForm({ ...form, title: e.target.value })} />
-          <textarea placeholder="מה בא לך לשתף עם הקהילה?" value={form.body}
-            onChange={e => setForm({ ...form, body: e.target.value })} />
-          <button className="btn primary" disabled={!form.title || !form.body} onClick={async () => {
-            try { await api('/api/forum', { body: form }); setForm({ title: '', body: '' }); load(); say('📣 האשכול פורסם!'); }
-            catch (e: any) { say(e.message); }
-          }}>פרסם אשכול</button>
+          <RichEditor value={form.body} placeholder="מה בא לך לשתף עם הקהילה? אפשר לעצב, לצבוע, להוסיף תמונות וקישורים…"
+            minHeight={150} onChange={(body: string) => setForm({ ...form, body })} />
+          <button className="btn primary" style={{ marginTop: 8 }}
+            disabled={!form.title.trim() || (!richTextOf(form.body) && !/<img/i.test(form.body))}
+            onClick={async () => {
+              try {
+                const r = await api('/api/forum', { body: form });
+                setForm({ title: '', body: '' }); say('📣 האשכול פורסם!'); open(r.id);
+              } catch (e: any) { say(e.message); }
+            }}>פרסם אשכול</button>
         </section>
         <div className="row toolbar">
-          <input placeholder="🔍 חיפוש בפורום…" value={search} onChange={e => setSearch(e.target.value)} />
+          <input dir="auto" lang="he" placeholder="🔍 חיפוש בפורום…" value={search}
+            onChange={e => setSearch(e.target.value)} />
           <span className="muted">{visible.length} אשכולות</span>
         </div>
         {visible.map(t => (
-          <section key={t.id} className="card thread-row" onClick={() => open(t.id)}>
+          <section key={t.id} className={`card thread-row ${t.pinned ? 'pinned' : ''}`} onClick={() => open(t.id)}>
             <span className="avatar mini">{t.username.slice(0, 1)}</span>
             <div style={{ flex: 1 }}>
-              <b>{t.title}</b>
-              <small className="muted">מאת {t.username} · {timeAgo(t.created_at)}</small>
-              <p className="thread-preview">{t.body}</p>
+              <b>{t.pinned && '📌 '}{t.title}</b>
+              {t.locked && <span className="chip locked-chip">🔒 נעול</span>}
+              <small className="muted" style={{ display: 'block' }}>מאת {t.username} · {timeAgo(t.created_at)}</small>
+              <p className="thread-preview">{t.preview}</p>
+              {threadAdminBar(t, true)}
             </div>
             <span className="chip">💬 {t.replies}</span>
           </section>
