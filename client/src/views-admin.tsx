@@ -754,6 +754,29 @@ function GameSettings({ ctx }: any) {
         </div>
       </section>
       <section className="card">
+        <SectionTitle icon="🌿">רמות בקרבות שדה</SectionTitle>
+        <p className="muted">השחקן בוחר טווח רמות בכל האזורים. הרמה המקסימלית הפתוחה = רמת מאמן × מכפיל
+          (למשל מאמן רמה 5 עם מכפיל 2 פותח עד רמה 10, מאמן רמה 10 עד 20).</p>
+        <div className="row wrap" style={{ gap: 18 }}>
+          <label>מכפיל רמת מאמן{' '}
+            <input type="number" min={0.5} max={10} step={0.5} style={{ width: 100 }}
+              value={cfg.fieldLevels?.multiplier ?? 2}
+              onChange={e => setCfg({ ...cfg, fieldLevels: { ...cfg.fieldLevels, multiplier: Number(e.target.value) } })} /></label>
+          <label>רוחב טווח{' '}
+            <input type="number" min={1} max={20} style={{ width: 100 }}
+              value={cfg.fieldLevels?.rangeWidth ?? 5}
+              onChange={e => setCfg({ ...cfg, fieldLevels: { ...cfg.fieldLevels, rangeWidth: Number(e.target.value) } })} /></label>
+          <label>רמה מקסימלית{' '}
+            <input type="number" min={10} max={100} style={{ width: 100 }}
+              value={cfg.fieldLevels?.maxLevel ?? 100}
+              onChange={e => setCfg({ ...cfg, fieldLevels: { ...cfg.fieldLevels, maxLevel: Number(e.target.value) } })} /></label>
+          <label>רמת התחלה{' '}
+            <input type="number" min={1} max={50} style={{ width: 100 }}
+              value={cfg.fieldLevels?.startLevel ?? 2}
+              onChange={e => setCfg({ ...cfg, fieldLevels: { ...cfg.fieldLevels, startLevel: Number(e.target.value) } })} /></label>
+        </div>
+      </section>
+      <section className="card">
         <SectionTitle icon="⚔️">תגמולי קרבות</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>
           <label>ניצחון במכון 🪙 {num('gymReward')}</label>

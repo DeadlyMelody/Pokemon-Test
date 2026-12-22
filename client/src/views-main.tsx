@@ -239,6 +239,24 @@ const zoneBgStyle = (id: string) => {
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
+  const fl = boot.fieldLevels || { multiplier: 2, rangeWidth: 5, maxLevel: 100, startLevel: 2,
+    trainerLevel: boot.user.level, unlockedMax: Math.max(6, boot.user.level * 2), maxLow: Math.max(2, boot.user.level * 2 - 4),
+    nextTrainerLevel: null, nextUnlockedMax: null };
+  const clampLow = (v: number) => Math.max(fl.startLevel, Math.min(fl.maxLow, Math.round(v) || fl.startLevel));
+  const [levelLow, setLevelLow] = useState(() => {
+    const saved = Number(localStorage.getItem(`fieldLevelLow:${boot.user.username}`));
+    return clampLow(Number.isFinite(saved) && saved > 0 ? saved : boot.user.level);
+  });
+  useEffect(() => { setLevelLow(v => clampLow(v)); }, [fl.maxLow, fl.startLevel]);
+  useEffect(() => { localStorage.setItem(`fieldLevelLow:${boot.user.username}`, String(levelLow)); }, [levelLow]);
+  const levelHigh = levelLow + fl.rangeWidth - 1;
+  const [zoneSpecies, setZoneSpecies] = useState<any>(null);
+  const [showAllSpecies, setShowAllSpecies] = useState(false);
+  useEffect(() => {
+    let live = true; setZoneSpecies(null); setShowAllSpecies(false);
+    api(`/api/zones/${zone}/species`).then(r => { if (live) setZoneSpecies(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [zone]);
   const [busy, setBusy] = useState(false);
   const [anim, setAnim] = useState('');
   const [result, setResult] = useState<any>(null);
@@ -285,7 +303,7 @@ export function BattleView({ ctx }: any) {
     const selLocked = badges < Math.max(0, selIdx - 2);
     const healthy = boot.team.filter((p: any) => p.hp > 0).length;
     const ballsQty = boot.inventory.filter((i: any) => i.kind === 'ball').reduce((s: number, i: any) => s + i.qty, 0);
-    const difficulty = (z: any) => Math.max(1, Math.min(5, Math.round(z.max / 8)));
+    const difficulty = (_z: any, i = 0) => Math.max(1, Math.min(5, 1 + Math.floor(i / 2)));
     return (
       <div className="field-wrap">
         <section className="field-hero" style={{ backgroundImage: `linear-gradient(100deg, rgba(10,22,64,.82) 20%, rgba(10,22,64,.35) 60%, rgba(10,22,64,.08)), url("${ZONE_ART[sel.id]?.[1] || ASSETS.bgField}")` }}>
@@ -304,9 +322,27 @@ export function BattleView({ ctx }: any) {
           <div className="field-hero-cta">
             <small>האזור הנבחר</small>
             <b>{sel.he}</b>
-            <span>רמות <bdi dir="ltr">{sel.min}–{sel.max}</bdi></span>
+            <div className="field-level-picker">
+              <small>רמת הפוקימונים בשדה</small>
+              <div className="field-level-row" dir="ltr">
+                <button type="button" aria-label="הורד טווח רמות" disabled={levelLow <= fl.startLevel}
+                  onClick={() => setLevelLow(v => clampLow(v - 1))}>−</button>
+                <b>{levelLow}–{levelHigh}</b>
+                <button type="button" aria-label="העלה טווח רמות" disabled={levelLow >= fl.maxLow}
+                  onClick={() => setLevelLow(v => clampLow(v + 1))}>+</button>
+              </div>
+              <small className="field-level-hint">
+                מאמן רמה {fl.trainerLevel} · פתוח עד רמה {fl.unlockedMax}
+                {fl.nextTrainerLevel
+                  ? <> · ברמת מאמן {fl.nextTrainerLevel} ייפתח עד {fl.nextUnlockedMax}</>
+                  : <> · הגעת למקסימום</>}
+              </small>
+              <div className="field-level-bar" aria-hidden>
+                <i style={{ width: `${Math.min(100, (fl.unlockedMax / fl.maxLevel) * 100)}%` }} />
+              </div>
+            </div>
             <button className="btn field-enter" disabled={busy || selLocked || healthy === 0}
-              onClick={() => start('/api/battle/wild', { zone })}>
+              onClick={() => start('/api/battle/wild', { zone, levelLow })}>
               {busy ? 'מחפש מפגש…' : selLocked ? 'האזור נעול' : healthy === 0 ? 'הצוות מעולף' : <>היכנס לשדה <Icon name="grass" size={18} /></>}
             </button>
           </div>
@@ -326,7 +362,7 @@ export function BattleView({ ctx }: any) {
             {result.result === 'fled' && <><div className="result-icon"><Icon name="compass" size={40} /></div><h3>ברחת בשלום</h3></>}
             {(result.log || []).length > 0 && <div className="battle-log mini">{result.log.slice(-4).map((l: string, i: number) => <div key={i}>{l}</div>)}</div>}
             <div className="row wrap center">
-              <button className="btn primary" disabled={busy} onClick={() => start('/api/battle/wild', { zone: result.zone || zone })}>קרב שדה נוסף באזור</button>
+              <button className="btn primary" disabled={busy} onClick={() => start('/api/battle/wild', { zone: result.zone || zone, levelLow })}>קרב שדה נוסף באזור</button>
               {result.result === 'lost' && <button className="btn" onClick={() => go('center')}>לפוקי־סנטר</button>}
               <button className="btn ghost" onClick={() => { setResult(null); go('home'); }}>הביתה</button>
             </div>
@@ -338,7 +374,7 @@ export function BattleView({ ctx }: any) {
             const needBadges = Math.max(0, i - 2);
             const locked = badges < needBadges;
             const [icon, , accent, tagline] = ZONE_ART[z.id] || ['grass', '', '#3ddc84', ''];
-            const diff = difficulty(z);
+            const diff = difficulty(z, i);
             return (
               <button key={z.id} className={`zone-card field-card ${zone === z.id ? 'selected' : ''} ${locked ? 'locked' : ''}`}
                 style={{ ...zoneBgStyle(z.id), ['--zone' as any]: accent }}
@@ -359,7 +395,7 @@ export function BattleView({ ctx }: any) {
                   <b>{z.he}</b>
                   <small className="field-tagline">{tagline}</small>
                   <span className="field-meta">
-                    <span>רמות <bdi dir="ltr">{z.min}–{z.max}</bdi></span>
+                    <span>{locked ? `נפתח עם ${needBadges} תגים` : 'פתוח לקרב'}</span>
                     <span>{locked ? `נפתח עם ${needBadges} תגים` : `${TYPE_HE[z.weather]} +20%`}</span>
                   </span>
                   <TypeBadges types={z.types} />
@@ -380,15 +416,39 @@ export function BattleView({ ctx }: any) {
             <h3><span className="zone-icon big"><Icon name={ZONE_ART[sel.id]?.[0] || 'grass'} size={22} /></span> {sel.he}</h3>
             <p className="muted">{ZONE_ART[sel.id]?.[3]}. הורד HP וגרום לסטטוס כדי לתפוס בקלות, ושמור כדורים לרגע הנכון.</p>
             <div className="field-brief-stats">
-              <span><small>רמות</small><b><bdi dir="ltr">{sel.min}–{sel.max}</bdi></b></span>
-              <span><small>קושי</small><b>{difficulty(sel)}/5</b></span>
+              <span><small>טווח רמות נבחר</small><b><bdi dir="ltr">{levelLow}–{levelHigh}</bdi></b></span>
+              <span><small>קושי</small><b>{difficulty(sel, selIdx)}/5</b></span>
               <span><small>בונוס מזג אוויר</small><b>{TYPE_HE[sel.weather]} +20%</b></span>
               <span><small>שייני</small><b>1/256</b></span>
               <span><small>אגדי</small><b>סיכוי קטן</b></span>
             </div>
           </div>
+          <div className="zone-species">
+            <div className="zone-species-head">
+              <b>מי אפשר לפגוש ב{sel.he}?</b>
+              {zoneSpecies
+                ? <span>{zoneSpecies.caughtCount}/{zoneSpecies.species.length} נתפסו</span>
+                : <span>טוען רשימה…</span>}
+              {zoneSpecies && zoneSpecies.species.length > 24 && (
+                <button type="button" className="btn small ghost" onClick={() => setShowAllSpecies(v => !v)}>
+                  {showAllSpecies ? 'הצג פחות' : `הצג את כל ${zoneSpecies.species.length}`}
+                </button>)}
+            </div>
+            {zoneSpecies && (
+              <div className={`zone-species-grid ${showAllSpecies ? 'all' : ''}`}>
+                {(showAllSpecies ? zoneSpecies.species : zoneSpecies.species.slice(0, 24)).map((sp: any) => (
+                  <span key={sp.id} className={`zone-species-chip ${sp.caught ? 'caught' : ''} rarity-${sp.rarity}`}
+                    title={`${capName(sp.name)} · ${sp.rarityHe}${sp.caught ? ' · נתפס' : ' · טרם נתפס'}`}>
+                    <img src={sp.sprite} alt="" loading="lazy" />
+                    <span className="zs-name">{capName(sp.name)}</span>
+                    <small>{sp.rarityHe}</small>
+                    <i>{sp.caught ? '✓' : '·'}</i>
+                  </span>
+                ))}
+              </div>)}
+          </div>
           <button className="btn primary big-btn field-enter-2" disabled={busy || selLocked || healthy === 0}
-            onClick={() => start('/api/battle/wild', { zone })}>
+            onClick={() => start('/api/battle/wild', { zone, levelLow })}>
             {busy ? 'מחפש מפגש…' : <>צא לקרב שדה ב{sel.he}</>}
           </button>
         </section>

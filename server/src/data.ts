@@ -220,9 +220,12 @@ export const REGIONS: Record<number, string> = {
 // Single source of truth for species -> zone mapping; the wild encounter
 // engine and the Pokedex display both use this exact rule.
 export function speciesInZone(sp: any, zone: any): boolean {
+  // Zones differ by types/badges, not by level (the player picks the level
+  // range). The BST cap only keeps the strongest evolutions in later zones.
+  const idx = Math.max(0, ZONES.findIndex(z => z.id === zone.id));
   return !sp.legendary && !sp.mythical
     && sp.types.some((t: string) => zone.types.includes(t))
-    && sp.bst <= 320 + zone.max * 9;
+    && sp.bst <= 430 + idx * 45;
 }
 export function speciesZones(sp: any): string[] {
   return ZONES.filter(z => speciesInZone(sp, z)).map(z => z.id);

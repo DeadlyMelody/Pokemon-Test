@@ -172,6 +172,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
       return ZONES.map(z => ({ ...z, examples: allSp.filter((sp: any) => speciesInZone(sp, z))
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) }));
     })(), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
+    fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
     weather: dailyWeather(), serverTime: now(),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
@@ -451,22 +452,50 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
 }
+const RARITY_HE: any = { common: 'נפוץ', uncommon: 'לא נפוץ', rare: 'נדיר', veryRare: 'נדיר מאוד', legendary: 'אגדי' };
+// Full species list for a zone — exactly the encounter pool: regular species
+// by the zone rule + legendary/mythical whose types fit the zone.
+app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
+  const zone = ZONES.find(z => z.id === req.params.id);
+  if (!zone) return res.status(404).json({ error: 'אזור לא מוכר' });
+  const all = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
+  const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id]))
+    .map((r: any) => r.species_id));
+  const pool = all.filter((sp: any) => speciesInZone(sp, zone)
+    || ((sp.legendary || sp.mythical) && sp.types.some((t: string) => zone.types.includes(t))));
+  const species = pool.map((sp: any) => ({ id: sp.id, name: sp.name, sprite: sp.sprite, types: sp.types,
+    rarity: rarityTier(sp), rarityHe: RARITY_HE[rarityTier(sp)], caught: owned.has(sp.id) }));
+  res.json({ zone: { id: zone.id, he: zone.he }, species,
+    caughtCount: species.filter((x: any) => x.caught).length });
+}));
 app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const zone = ZONES.find(z => z.id === req.body.zone) || ZONES[0];
+  const zoneIdx = ZONES.findIndex(z => z.id === zone.id);
+  const needBadges = Math.max(0, zoneIdx - 2);
+  if (parse(req.user.badges, []).length < needBadges)
+    return res.status(403).json({ error: `האזור נעול — צריך ${needBadges} תגי מכון` });
+  // Wild level comes from the player's chosen range, unlocked by trainer
+  // level (admin-tunable) — never from the zone. Out-of-range requests are
+  // clamped to what the trainer has unlocked.
+  const fl = fieldLevelInfo(await gameConfig(), req.user.level);
+  const reqLow = Number(req.body.levelLow ?? req.body.levelMin);
+  const levelLow = Math.max(fl.startLevel, Math.min(fl.maxLow,
+    Number.isFinite(reqLow) ? Math.round(reqLow) : Math.min(fl.maxLow, Math.max(fl.startLevel, req.user.level))));
+  const levelHigh = levelLow + fl.rangeWidth - 1;
   const rows = await q('SELECT * FROM species_cache');
   const all = rows.map(serializeSpecies);
   const pool = all.filter((s: any) => speciesInZone(s, zone));
-  const legendaryPool = all.filter((s: any) => s.legendary || s.mythical);
+  const legendaryPool = all.filter((s: any) => (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)));
   const rates = await getRates();
   const byTier: Record<string, any[]> = {};
   for (const sp of (pool.length ? pool : all.filter((s: any) => !s.legendary))) (byTier[rarityTier(sp)] ||= []).push(sp);
   if (legendaryPool.length) byTier.legendary = legendaryPool;
   const tier = rollTier(rates, new Set(Object.keys(byTier).filter(t => byTier[t].length)));
   const sp = pick(byTier[tier]);
-  const level = rand(zone.min, zone.max);
+  const level = rand(levelLow, levelHigh);
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
-  await startBattle(req, res, 'wild', `${zone.he} — ${sp.name}`, [fighter], level * 8, { zone: zone.id });
+  await startBattle(req, res, 'wild', `${zone.he} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh });
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   const gym = GYMS.find(g => g.id === req.body.gymId);
@@ -859,13 +888,42 @@ const DEFAULT_CONFIG: any = {
     { label: 'כדור מעולה', kind: 'item', amount: 1, itemId: 'great-ball' },
   ],
   questRewards: {},
+  // Field-battle level range: unlocked max = trainer level x multiplier.
+  fieldLevels: { multiplier: 2, rangeWidth: 5, maxLevel: 100, startLevel: 2 },
 };
+function sanitizeFieldLevels(v: any) {
+  const d = DEFAULT_CONFIG.fieldLevels;
+  const num = (x: any, lo: number, hi: number, fb: number) => {
+    const n = Number(x); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+  };
+  const maxLevel = Math.round(num(v?.maxLevel, 10, 100, d.maxLevel));
+  const startLevel = Math.min(maxLevel, Math.round(num(v?.startLevel, 1, 50, d.startLevel)));
+  return {
+    multiplier: Math.round(num(v?.multiplier, 0.5, 10, d.multiplier) * 10) / 10,
+    rangeWidth: Math.round(num(v?.rangeWidth, 1, 20, d.rangeWidth)),
+    maxLevel, startLevel,
+  };
+}
+function fieldLevelInfo(cfg: any, trainerLevel: number) {
+  const fl = sanitizeFieldLevels(cfg?.fieldLevels);
+  const lvl = Math.max(1, Math.round(Number(trainerLevel) || 1));
+  const unlockedMax = Math.min(fl.maxLevel,
+    Math.max(fl.startLevel + fl.rangeWidth - 1, Math.floor(lvl * fl.multiplier)));
+  const maxLow = Math.max(fl.startLevel, unlockedMax - fl.rangeWidth + 1);
+  let nextTrainerLevel: number | null = null, nextUnlockedMax: number | null = null;
+  if (unlockedMax < fl.maxLevel) {
+    nextTrainerLevel = lvl + 1;
+    while (Math.floor(nextTrainerLevel * fl.multiplier) <= unlockedMax) nextTrainerLevel++;
+    nextUnlockedMax = Math.min(fl.maxLevel, Math.floor(nextTrainerLevel * fl.multiplier));
+  }
+  return { ...fl, trainerLevel: lvl, unlockedMax, maxLow, nextTrainerLevel, nextUnlockedMax };
+}
 async function gameConfig() {
   const row = await one("SELECT value FROM game_settings WHERE key='config'");
   const saved = parse(row?.value, {});
   return { ...DEFAULT_CONFIG, ...saved,
     wheel: Array.isArray(saved.wheel) && saved.wheel.length >= 2 ? saved.wheel : DEFAULT_CONFIG.wheel,
-    questRewards: saved.questRewards || {} };
+    questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels) };
 }
 const DEFAULT_BANNED = ['זונה','בן זונה','כוס','זין','חרא','מניאק','מפגר','דפוק','תמות','אני אהרוג',
   'fuck','shit','bitch','asshole','nigger','faggot','kill yourself','kys','free robux','bitcoin giveaway'];
@@ -1747,6 +1805,8 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
       amount: Math.max(0, Math.min(100000, Number(p.amount) || 0)),
       itemId: String(p.itemId || '').slice(0, 60),
     }));
+  if (req.body.fieldLevels && typeof req.body.fieldLevels === 'object')
+    next.fieldLevels = sanitizeFieldLevels(req.body.fieldLevels);
   if (req.body.questRewards && typeof req.body.questRewards === 'object') {
     next.questRewards = {};
     for (const qst of QUESTS)
