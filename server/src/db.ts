@@ -37,6 +37,10 @@ export async function q(sql: string, params: any[] = []): Promise<any[]> {
   await init();
   if (pool) {
     const r = await pool.query(toPg(sql), params);
+    // PostgreSQL returns BIGINT as string; normalize epoch-ms columns so
+    // clients never see "Invalid Date" from new Date("1766...").
+    for (const row of r.rows) for (const k of Object.keys(row))
+      if (/(^|_)(at|seen|until)$/.test(k) && typeof row[k] === 'string' && /^\d+$/.test(row[k])) row[k] = Number(row[k]);
     return r.rows;
   }
   const stmt = sqlite.prepare(sql);
@@ -149,11 +153,43 @@ CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, body TEXT NOT NULL,
   read INTEGER DEFAULT 0, created_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shop_items (
+  id TEXT PRIMARY KEY, he TEXT NOT NULL, price INTEGER DEFAULT 0, gold INTEGER DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'food', power REAL DEFAULT 0, description TEXT DEFAULT '',
+  icon TEXT DEFAULT '', category TEXT DEFAULT '', active INTEGER DEFAULT 1, en TEXT DEFAULT '', sprite TEXT DEFAULT '',
+  sort INTEGER DEFAULT 0, created_at BIGINT DEFAULT 0, updated_at BIGINT DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS trainer_characters (
+  id TEXT PRIMARY KEY, label TEXT NOT NULL, image_url TEXT DEFAULT '',
+  active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, created_at BIGINT DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS admin_log (
+  id TEXT PRIMARY KEY, admin_id TEXT, admin_name TEXT DEFAULT '', action TEXT NOT NULL,
+  target TEXT DEFAULT '', details TEXT DEFAULT '', created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
 `;
+
+const USER_COLUMNS: [string, string][] = [
+  ['is_admin', 'INTEGER DEFAULT 0'],
+  ['banned', 'INTEGER DEFAULT 0'],
+  ['muted_until', 'BIGINT DEFAULT 0'],
+  ['trainer_avatar', "TEXT DEFAULT ''"],
+  ['token_version', 'INTEGER DEFAULT 0'],
+];
 
 export async function migrate() {
   await init();
   for (const stmt of SCHEMA.split(';').map(s => s.trim()).filter(Boolean)) {
     await q(stmt);
+  }
+  // Additive column migration, safe on both PostgreSQL and SQLite and on
+  // databases created before the admin system existed.
+  for (const [col, def] of [...USER_COLUMNS, ['en', "TEXT DEFAULT ''"], ['sprite', "TEXT DEFAULT ''"]] as [string,string][]) {
+    const table = col === 'en' || col === 'sprite' ? 'shop_items' : 'users';
+    try { await q(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); }
+    catch (e: any) {
+      if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
+    }
   }
 }

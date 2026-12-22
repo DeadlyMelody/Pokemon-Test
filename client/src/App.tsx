@@ -9,6 +9,7 @@ import {
 import {
   MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, ChatPanel,
 } from './views-community';
+import { AdminView } from './views-admin';
 
 const NAV: any[] = [
   { group: '', items: [['home','🏠','ראשי'],['news','📰','חדשות'],['wiki','📖','פוקיפדיה'],['town','🏛️','עירייה']] },
@@ -100,7 +101,7 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
-        <span className="pill money hide-mobile" title="Silver">🪙 {fmt(u.silver)}</span>
+        <span className="pill money hide-mobile" title="כסף">🪙 {fmt(u.silver)}</span>
         <span className="pill money gold hide-mobile" title="זהב">⭐ {u.gold}</span>
         <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
           ✉️{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
@@ -119,7 +120,7 @@ export default function App() {
       {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
       <aside className={`drawer ${sidebarOpen ? 'open' : ''}`} aria-hidden={!sidebarOpen}>
         <div className="drawer-head">
-          <img className="drawer-trainer" src={trainerSrc()} alt="" />
+          <img className="drawer-trainer" src={trainerSrc(boot)} alt="" />
           <div>
             <b>{u.trainerName}</b>
             <small>דרגה {u.level} · {u.region} · 🏅 {u.badges.length}/8</small>
@@ -127,7 +128,7 @@ export default function App() {
           </div>
           <button className="icon-btn" onClick={() => setSidebarOpen(false)} aria-label="סגור תפריט">✕</button>
         </div>
-        {NAV.map(g => (
+        {(u.isAdmin ? [...NAV, { group: 'ניהול', items: [['admin','🛡️','אדמין']] }] : NAV).map(g => (
           <div key={g.group || 'top'} className="nav-group">
             {g.group && <div className="nav-group-title"><i />{g.group}</div>}
             <div className="drawer-grid">
@@ -190,6 +191,7 @@ function Views({ view, ctx }: any) {
     case 'messages': return <MessagesView ctx={ctx} />;
     case 'profile': return <ProfileView ctx={ctx} />;
     case 'credits': return <CreditsView />;
+    case 'admin': return ctx.boot.user.isAdmin ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;
     default: return <Home ctx={ctx} />;
   }
 }

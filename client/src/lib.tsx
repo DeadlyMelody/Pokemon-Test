@@ -19,19 +19,32 @@ export const TYPE_COLOR: any = { normal:'#a8a77a',fire:'#ee8130',water:'#6390f0'
 export const STAT_HE: any = { hp:'HP', atk:'התקפה', def:'הגנה', spa:'התקפה מיוחדת', spd:'הגנה מיוחדת', spe:'מהירות' };
 export const STAT_SHORT: any = { hp:'HP', atk:'ATK', def:'DEF', spa:'SP.ATK', spd:'SP.DEF', spe:'SPD' };
 export const STATUS_HE: any = { poison:'מורעל', burn:'נשרף', paralysis:'משותק', sleep:'ישן', freeze:'קפוא' };
-export const ITEM_ICON: any = { 'poke-ball':'🔴','great-ball':'🔵','ultra-ball':'🟡','master-ball':'🟣',potion:'🧪','super-potion':'🧪','hyper-potion':'💊',revive:'💎',antidote:'🌿','rare-candy':'🍬','fire-stone':'🔥','water-stone':'💧','thunder-stone':'⚡','leaf-stone':'🍃','moon-stone':'🌙','berry-seed':'🌱',berry:'🍓',juice:'🧃',egg:'🥚','winter-cookie':'🍪' };
-export const itemIcon = (id: string) => ITEM_ICON[id] || '🎒';
+export const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
+export const ITEM_SPRITE: any = Object.fromEntries(
+  ['poke-ball','great-ball','ultra-ball','master-ball','potion','super-potion','hyper-potion','max-potion','revive','max-revive',
+   'antidote','awakening','burn-heal','ice-heal','paralyze-heal','full-heal','rare-candy','fire-stone','water-stone','thunder-stone',
+   'leaf-stone','moon-stone','sun-stone','shiny-stone','dusk-stone','dawn-stone','ice-stone','oran-berry','sitrus-berry','pecha-berry',
+   'cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry','fresh-water','lemonade','moomoo-milk','honey','miracle-seed']
+  .map(s => [s, itemSprite(s)]).concat([['berry', itemSprite('oran-berry')], ['berry-seed', itemSprite('oran-berry')],
+   ['juice', itemSprite('lemonade')], ['egg', itemSprite('lucky-egg')], ['winter-cookie', itemSprite('casteliacone')]]));
+export const itemIcon = (id: string) => ITEM_SPRITE[id] || '🎒';
+export const capName = (s: string) => (s || '').split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
+export const parseTs = (ts: any) => { const n = Number(ts); return Number.isFinite(n) && n > 0 ? n : 0; };
+export const fmtDate = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleDateString('he-IL') : '—'; };
+export const fmtTime = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''; };
+export const fmtDateTime = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleString('he-IL') : '—'; };
 
-export const pname = (p: any) => p?.nickname || p?.hebrew || p?.hebrew_name || p?.name || '';
-export const speciesName = (s: any) => s?.hebrew || s?.hebrew_name || s?.name || '';
+export const pname = (p: any) => p?.nickname || p?.hebrew || p?.hebrew_name || capName(p?.name || '');
+export const speciesName = (s: any) => s?.hebrew || s?.hebrew_name || capName(s?.name || '');
 export const sprite = (id: number, shiny = false) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 export const artwork = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
-export const moveHe = (m: string) => (m || '').replace(/-/g, ' ');
+export const moveHe = (m: string) => capName(m || '');
 export const fmt = (n: number) => (n ?? 0).toLocaleString('he-IL');
 export const timeAgo = (ts: number) => {
-  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  const n = parseTs(ts); if (!n) return '';
+  const s = Math.max(0, Math.floor((Date.now() - n) / 1000));
   if (s < 60) return 'עכשיו';
   if (s < 3600) return `לפני ${Math.floor(s / 60)} דק׳`;
   if (s < 86400) return `לפני ${Math.floor(s / 3600)} שע׳`;
@@ -119,10 +132,38 @@ export const TRAINERS = [
   { id: 3, label: 'מאמנת 2', src: ASSETS.trainer3 },
   { id: 4, label: 'מאמן 2', src: ASSETS.trainer4 },
 ];
-export const trainerSrc = () => {
-  const n = Number(localStorage.getItem('trainerIdx') || 1);
-  return (TRAINERS.find(t => t.id === n) || TRAINERS[0]).src;
+export const characterSrc = (c: any) => {
+  if (!c) return TRAINERS[0].src;
+  const url = c.imageUrl || c.src || '';
+  if (url.startsWith('builtin:')) {
+    const n = Number(url.split(':')[1] || 1);
+    return (TRAINERS.find(t => t.id === n) || TRAINERS[0]).src;
+  }
+  return url || TRAINERS[0].src;
 };
+export const bootCharacters = (boot: any) =>
+  (boot?.characters?.length ? boot.characters : TRAINERS.map(t => ({ id: `trainer-${t.id}`, label: t.label, imageUrl: `builtin:${t.id}` })));
+export const trainerSrc = (boot?: any) => {
+  const chars = bootCharacters(boot);
+  const chosen = chars.find((c: any) => c.id === boot?.user?.avatar)
+    || chars.find((c: any) => c.id === `trainer-${localStorage.getItem('trainerIdx') || 1}`);
+  return characterSrc(chosen || chars[0]);
+};
+export function ItemIcon({ item, id, size }: any) {
+  const itemId = id || item?.id || item?.itemId || '';
+  const src = item?.sprite || (/^(https?:|data:)/.test(item?.icon || '') ? item.icon : ITEM_SPRITE[itemId]);
+  if (src) return <img className="item-sprite" src={src} alt={item?.en || itemId} loading="lazy"
+    style={size ? { width: size, height: size } : undefined}
+    onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />;
+  return <>{item?.icon || '🎒'}</>;
+}
+export const trainerSprite = (slug: string) => `https://play.pokemonshowdown.com/sprites/trainers/${slug}.png`;
+export function BadgeIcon({ slug, owned, size = 40 }: any) {
+  const colors: any = { 'boulder-badge':'#b08968','cascade-badge':'#4da3ff','thunder-badge':'#f7d02c','rainbow-badge':'#7ac74c',
+    'soul-badge':'#a33ea1','marsh-badge':'#f95587','volcano-badge':'#ee8130','earth-badge':'#a8a77a' };
+  return <span className={`css-badge ${owned ? 'owned' : ''}`} title={slug}
+    style={{ width: size, height: size, background: owned ? `radial-gradient(circle at 35% 30%, #fff8, transparent 45%), ${colors[slug] || '#888'}` : '#cbd5e1' }} />;
+}
 export function SectionTitle({ icon, children, action }: any) {
   return <div className="section-title"><h3>{icon} {children}</h3>{action}</div>;
 }

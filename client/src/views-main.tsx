@@ -3,16 +3,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc,
-} from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite } from './lib';
 import { ASSETS } from './assets';
 
 export function Home({ ctx }: any) {
-  const { boot, go } = ctx;
+  const { boot, go, refresh, say } = ctx;
   const u = boot.user;
   const ace = [...boot.team].sort((a: any, b: any) => b.level - a.level || b.ivPercent - a.ivPercent)[0];
   const [rarity, setRarity] = useState('all');
-  const [trainer, setTrainer] = useState(trainerSrc());
+  const [trainer, setTrainer] = useState(trainerSrc(boot));
   const [quests, setQuests] = useState<any[]>([]);
   const [news, setNews] = useState<any[]>([]);
   useEffect(() => {
@@ -73,10 +72,15 @@ export function Home({ ctx }: any) {
             <HpBar hp={ace.hp} max={ace.maxHp} />
           </div>}
           <div className="trainer-picker" title="בחר דמות מאמן">
-            {TRAINERS.map(t => (
-              <button key={t.id} className={trainer === t.src ? 'active' : ''} aria-label={t.label}
-                onClick={() => { localStorage.setItem('trainerIdx', String(t.id)); setTrainer(t.src); }}>
-                <img src={t.src} alt={t.label} loading="lazy" onError={(e: any) => { e.currentTarget.parentElement.style.display = 'none'; }} />
+            {bootCharacters(boot).map((t: any) => (
+              <button key={t.id} className={trainer === characterSrc(t) ? 'active' : ''} aria-label={t.label} title={t.label}
+                onClick={async () => {
+                  setTrainer(characterSrc(t));
+                  const m = /^trainer-(\d)$/.exec(t.id); if (m) localStorage.setItem('trainerIdx', m[1]);
+                  try { await api('/api/profile/avatar', { body: { characterId: t.id } }); refresh(); }
+                  catch (e: any) { say(e.message); }
+                }}>
+                <img src={characterSrc(t)} alt={t.label} loading="lazy" onError={(e: any) => { e.currentTarget.parentElement.style.display = 'none'; }} />
               </button>
             ))}
           </div>
@@ -156,7 +160,7 @@ export function Home({ ctx }: any) {
               <div key={q.id} className="quest-row">
                 <span>{q.claimed ? '✅' : q.progress >= q.goal ? '🎁' : '○'} {q.he}</span>
                 <div className="progress"><i style={{ width: (q.progress / q.goal * 100) + '%' }} /></div>
-                <span className="muted">{q.progress}/{q.goal} · +{q.reward}🥈</span>
+                <span className="muted">{q.progress}/{q.goal} · +{q.reward}🪙</span>
               </div>
             ))}
           </section>
@@ -255,7 +259,7 @@ export function BattleView({ ctx }: any) {
         setAnim('');
         setBattle(null);
         setResult({ ...r, zone });
-        refresh();
+        refresh(); window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (e: any) { say(e.message); setAnim(''); }
     setTimeout(() => setAnim(''), 650);
@@ -270,13 +274,13 @@ export function BattleView({ ctx }: any) {
         {result && (
           <section className={`card result-card ${result.result}`}>
             {result.result === 'won' && <><div className="result-icon">🏆</div><h3>ניצחת!</h3>
-              <p>+{fmt(result.rewardSilver || 0)} Silver{result.badge ? ` · קיבלת ${result.badge} 🏅` : ''}</p></>}
+              <p>+{fmt(result.rewardSilver || 0)} כסף{result.badge ? ` · קיבלת ${result.badge} 🏅` : ''}</p></>}
             {result.result === 'caught' && result.caught && <><div className="result-icon">🎉</div><h3>תפסת את {pname(result.caught)}!</h3>
               <img className="result-sprite" src={result.caught.sprite} alt="" />
               <p>רמה {result.caught.level} · IV {result.caught.ivPercent}% (דרגה {result.caught.ivGrade}){result.caught.shiny ? ' · ✨ שייני!' : ''} · נשלח ל{result.caught.location === 'team' ? 'צוות' : 'PC'}</p></>}
             {result.result === 'lost' && <><div className="result-icon">😵</div><h3>הצוות התעלף…</h3><p>רוץ לפוקי־סנטר לריפוי חינם.</p></>}
             {result.result === 'fled' && <><div className="result-icon">🏃</div><h3>ברחת בשלום</h3></>}
-            <div className="battle-log mini">{(result.log || []).slice(-4).map((l: string, i: number) => <div key={i}>{l}</div>)}</div>
+            {(result.log || []).length > 0 && <div className="battle-log mini">{result.log.slice(-4).map((l: string, i: number) => <div key={i}>{l}</div>)}</div>}
             <div className="row wrap center">
               <button className="btn primary" disabled={busy} onClick={() => start('/api/battle/wild', { zone: result.zone || zone })}>🌿 קרב נוסף באזור</button>
               {result.result === 'lost' && <button className="btn" onClick={() => go('center')}>🏥 לפוקי־סנטר</button>}
@@ -333,7 +337,7 @@ export function BattleView({ ctx }: any) {
         <div className="chips">
           {battle.opponentsTotal > 1 && <span className="chip">יריבים שנותרו: {battle.opponentsLeft}/{battle.opponentsTotal}</span>}
           {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he}</span>}
-          {battle.rewardSilver > 0 && <span className="chip">🏆 פרס: {fmt(battle.rewardSilver)}🥈</span>}
+          {battle.rewardSilver > 0 && <span className="chip">🏆 פרס: {fmt(battle.rewardSilver)}🪙</span>}
         </div>
       </div>
       {battle.opponentsPreview?.length > 1 && (
@@ -413,7 +417,7 @@ export function BattleView({ ctx }: any) {
           <div className="row wrap">
             {balls.map((b: any) => (
               <button key={b.itemId} className="btn ball-btn" disabled={busy} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
-                {itemIcon(b.itemId)} {b.he} ×{b.qty}<small>כוח ×{b.power}</small>
+                <ItemIcon item={b} size={40} /> {b.he} <span dir="ltr">×{b.qty}</span><small>{b.en} · כוח ×{b.power}</small>
               </button>
             ))}
             {balls.length === 0 && <Empty icon="🎒" text="אין כדורים בתיק — קנה בפוקי־מארט" />}
@@ -423,7 +427,7 @@ export function BattleView({ ctx }: any) {
           <div className="row wrap">
             {items.map((b: any) => (
               <button key={b.itemId} className="btn ball-btn" disabled={busy || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
-                {itemIcon(b.itemId)} {b.he} ×{b.qty}<small>{b.desc}</small>
+                <ItemIcon item={b} size={40} /> {b.he} <span dir="ltr">×{b.qty}</span><small>{b.en} · {b.desc}</small>
               </button>
             ))}
             {items.length === 0 && <Empty icon="🧪" text="אין פריטי ריפוי בתיק" />}
@@ -565,7 +569,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
             <span>#{p.speciesId} {p.name}</span>
             <span>טבע: {p.natureHe}</span>
             <span>{mood.icon} {mood.label}</span>
-            <span>נתפס: {p.caughtAt ? new Date(p.caughtAt).toLocaleDateString('he-IL') : '—'}</span>
+            <span>נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
           </div>
           <HpBar hp={p.hp} max={p.maxHp} big />
           <ExpBar p={p} />
@@ -672,14 +676,14 @@ export function CenterView({ ctx }: any) {
       <section className="card center-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,255,255,.9)), url("${ASSETS.bgCenter}")` }} onError={undefined}>
         <div className="center-roof">🏥 POKÉMON CENTER</div>
         <div className="nurse-row">
-          <span className="nurse">👩‍⚕️</span>
+          <img className="nurse-sprite" src={trainerSprite('nurse')} alt="אחות ג׳וי" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
           <div className="speech">
             {healing ? 'רגע אחד… מרפאים את הצוות שלך ✨'
               : healed ? 'הצוות שלך בריא ומלא אנרגיה! בהצלחה בחוץ 💚'
               : needHeal ? 'ברוכים הבאים! הפוקימונים שלך נראים עייפים מהקרבות. לרפא אותם?'
               : 'ברוכים הבאים לפוקי־סנטר! הצוות שלך נראה מצוין היום.'}
           </div>
-          <span className="chansey">🥚</span>
+          <img className="chansey-sprite" src={artwork(113)} alt="Chansey" />
         </div>
         <div className="heal-machine">
           {boot.team.map((p: any) => (

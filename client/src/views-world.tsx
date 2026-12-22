@@ -3,8 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal,
-} from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite } from './lib';
 import { ASSETS } from './assets';
 
 // ---------------- Shop / Bag / Premium ----------------
@@ -14,63 +13,93 @@ export function ShopView({ ctx, tab }: any) {
   const [cat, setCat] = useState('all');
   const [qty, setQty] = useState<any>({});
   const [useItem, setUseItem] = useState<any>(null);
-  useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); }, [tab]);
-  const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v }));
-  const cats: any = { all: 'הכול', ball: '🔴 כדורים', heal: '🧪 ריפוי', stone: '💎 אבנים', food: '🍓 מזון', seed: '🌱 חווה', candy: '🍬 מיוחד' };
-  const catOf = (i: any) => i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind;
-  let visible = tab === 'premium' ? items.filter(i => i.gold) : items.filter(i => !i.gold || i.price > 0);
+  useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); }, [tab]);
+  const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false);
+  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
+  const catOf = (i: any) => i.category || (i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind);
+  const premium = tab === 'premium';
+  let visible = premium ? items.filter(i => i.gold > 0) : items.filter(i => !(i.gold > 0 && !(i.price > 0)));
   if (cat !== 'all') visible = visible.filter(i => catOf(i) === cat);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
+  const sellable = boot.inventory.filter((i: any) => (cat === 'all' || catOf(i) === cat));
   const doBuy = async (id: string) => {
     try { await api('/api/shop/buy', { body: { itemId: id, qty: qty[id] || 1 } }); say('נקנה! 🎒'); refresh(); }
     catch (e: any) { say(e.message); }
   };
   const doSell = async (id: string) => {
-    try { await api('/api/shop/sell', { body: { itemId: id, qty: qty[id] || 1 } }); say('נמכר! 🥈'); refresh(); }
+    try { await api('/api/shop/sell', { body: { itemId: id, qty: qty[id] || 1 } }); say('נמכר! 🪙'); refresh(); }
     catch (e: any) { say(e.message); }
   };
   const applyItem = async (pokemonId: string) => {
     try {
       await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId } });
-      say(`${itemIcon(useItem.itemId)} השתמשת ב${useItem.he}!`);
+      say(`השתמשת ב${useItem.he}!`);
       setUseItem(null); refresh();
     } catch (e: any) { say(e.message); }
   };
-  const usable = (i: any) => ['heal', 'revive', 'candy', 'food'].includes(i.kind);
+  const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure'].includes(i.kind);
+  const totalQty = boot.inventory.reduce((s: number, i: any) => s + i.qty, 0);
+  const card = (i: any, sell = false) => {
+    const price = i.gold > 0 && premium ? i.gold : i.price;
+    const sellPrice = Math.max(1, Math.floor((i.price || 100) / 2));
+    const afford = premium ? boot.user.gold >= price * (qty[i.id] || 1) : boot.user.silver >= price * (qty[i.id] || 1);
+    return (
+      <div key={i.id} className={`item-card ${premium ? 'premium' : ''}`}>
+        <span className="item-icon big-sprite"><ItemIcon item={i} size={56} /></span>
+        <b>{i.he}</b>
+        {i.en && <small className="item-en" dir="ltr">{i.en}</small>}
+        {owned(i.id) > 0 && <span className="qty-tag">בתיק <span dir="ltr">×{owned(i.id)}</span></span>}
+        <small>{i.desc}</small>
+        <span className="price">{sell ? `🪙 ${sellPrice} כסף ליחידה` : premium ? `⭐ ${i.gold} זהב` : `🪙 ${fmt(i.price)} כסף`}</span>
+        <div className="qty-row">
+          <button className="qty-btn" aria-label="פחות" onClick={() => setQty({ ...qty, [i.id]: Math.max(1, (qty[i.id] || 1) - 1) })}>−</button>
+          <span dir="ltr">{qty[i.id] || 1}</span>
+          <button className="qty-btn" aria-label="עוד" onClick={() => setQty({ ...qty, [i.id]: Math.min(99, (qty[i.id] || 1) + 1) })}>+</button>
+          <button className="btn small primary" disabled={!sell && !afford}
+            onClick={() => sell ? doSell(i.id) : doBuy(i.id)}>
+            {sell ? 'מכור' : afford ? 'קנה' : 'אין מספיק'}
+          </button>
+        </div>
+      </div>
+    );
+  };
   return (
     <div>
-      <h2>{tab === 'premium' ? '⭐ חנות הפרמיום' : tab === 'bag' ? '🎒 התיק שלי' : '🛒 פוקי־מארט'}</h2>
+      <h2>{premium ? '⭐ חנות הפרמיום' : tab === 'bag' ? '🎒 התיק שלי' : '🛒 פוקי־מארט'}</h2>
       <div className="wallet-row">
-        <span className="pill money">🥈 {fmt(boot.user.silver)} Silver</span>
-        <span className="pill money gold">🥇 {boot.user.gold} זהב</span>
+        <span className="pill money">🪙 {fmt(boot.user.silver)} כסף</span>
+        <span className="pill money gold">⭐ {boot.user.gold} זהב</span>
         <span className="pill money candy">🍬 {boot.user.candies} ממתקי אירוע</span>
       </div>
-      <div className="tabs">
+      {!premium && <div className="tabs">
         {[['buy','🛒 קנייה'],['sell','💰 מכירה'],['bag','🎒 תיק']].map(([id, label]: any) => (
           <button key={id} className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>
         ))}
-      </div>
+      </div>}
       {mode !== 'bag' && (
         <div className="chips">
-          {Object.entries(cats).map(([id, label]: any) => (
+          {Object.entries(cats).filter(([id]) => id === 'all' || items.some(i => catOf(i) === id && (premium ? i.gold > 0 : true)))
+            .map(([id, label]: any) => (
             <button key={id} className={`chip btn-chip ${cat === id ? 'active' : ''}`} onClick={() => setCat(id)}>{label}</button>
           ))}
         </div>
       )}
-      {mode === 'bag' ? (
+      {mode === 'bag' && !premium ? (
         <section className="card">
-          <SectionTitle icon="🎒">מה יש בתיק ({boot.inventory.reduce((s: number, i: any) => s + i.qty, 0)} פריטים)</SectionTitle>
+          <SectionTitle icon="🎒">מה יש בתיק ({boot.inventory.length} סוגים · {totalQty} פריטים)</SectionTitle>
           <div className="item-grid">
             {boot.inventory.map((i: any) => (
               <div key={i.itemId} className="item-card">
-                <span className="item-icon">{itemIcon(i.itemId)}</span>
-                <b>{i.he}</b><span className="qty-tag">×{i.qty}</span>
+                <span className="item-icon big-sprite"><ItemIcon item={i} size={56} /></span>
+                <b>{i.he}</b>
+                {i.en && <small className="item-en" dir="ltr">{i.en}</small>}
+                <span className="qty-tag" dir="ltr">×{i.qty}</span>
                 <small>{i.desc}</small>
                 {usable(i)
                   ? <button className="btn small primary" onClick={() => setUseItem(i)}>השתמש</button>
                   : i.kind === 'ball' ? <button className="btn small" onClick={() => go('battle')}>לקרב תפיסה</button>
                   : i.kind === 'stone' ? <button className="btn small" onClick={() => go('team')}>לצוות</button>
-                  : i.kind === 'seed' || i.kind === 'egg' ? <button className="btn small" onClick={() => go('farm')}>לחווה</button>
+                  : i.kind === 'seed' || i.kind === 'egg' || i.itemId?.endsWith('-berry') ? <button className="btn small" onClick={() => go('farm')}>לחווה</button>
                   : null}
               </div>
             ))}
@@ -80,37 +109,16 @@ export function ShopView({ ctx, tab }: any) {
       ) : (
         <section className="card">
           <div className="item-grid">
-            {(mode === 'sell'
-              ? boot.inventory.filter((i: any) => cat === 'all' || catOf(i) === cat).map((i: any) => ({ id: i.itemId, ...i }))
-              : visible).map((i: any) => {
-              const price = i.gold ? i.gold : i.price;
-              const sellPrice = Math.floor((i.price || 100) / 2);
-              const afford = i.gold ? boot.user.gold >= price * (qty[i.id] || 1) : boot.user.silver >= price * (qty[i.id] || 1);
-              return (
-                <div key={i.id} className={`item-card ${tab === 'premium' ? 'premium' : ''}`}>
-                  <span className="item-icon">{itemIcon(i.id)}</span>
-                  <b>{i.he}</b>
-                  {owned(i.id) > 0 && <span className="qty-tag">בתיק ×{owned(i.id)}</span>}
-                  <small>{i.desc}</small>
-                  <span className="price">{mode === 'sell' ? `🥈 ${sellPrice} ליחידה` : i.gold ? `🥇 ${i.gold}` : `🥈 ${fmt(i.price)}`}</span>
-                  <div className="qty-row">
-                    <button className="qty-btn" onClick={() => setQty({ ...qty, [i.id]: Math.max(1, (qty[i.id] || 1) - 1) })}>−</button>
-                    <span>{qty[i.id] || 1}</span>
-                    <button className="qty-btn" onClick={() => setQty({ ...qty, [i.id]: Math.min(99, (qty[i.id] || 1) + 1) })}>+</button>
-                    <button className="btn small primary" disabled={mode === 'buy' && !afford}
-                      onClick={() => mode === 'sell' ? doSell(i.id) : doBuy(i.id)}>
-                      {mode === 'sell' ? 'מכור' : afford ? 'קנה' : 'אין מספיק'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {mode === 'sell' && !premium
+              ? sellable.map((i: any) => card({ id: i.itemId, ...i }, true))
+              : visible.map((i: any) => card(i))}
           </div>
-          {mode === 'sell' && boot.inventory.length === 0 && <Empty icon="💰" text="אין מה למכור." />}
+          {mode === 'sell' && sellable.length === 0 && <Empty icon="💰" text="אין פריטים למכירה בקטגוריה הזו." />}
+          {mode !== 'sell' && visible.length === 0 && <Empty icon="🛒" text="אין פריטים בקטגוריה הזו." />}
         </section>
       )}
       {useItem && (
-        <Modal title={`${itemIcon(useItem.itemId)} ${useItem.he} — על מי להשתמש?`} onClose={() => setUseItem(null)}>
+        <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => setUseItem(null)}>
           <div className="poke-grid small-grid">
             {boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => applyItem(p.id)} />)}
           </div>
@@ -145,7 +153,8 @@ export function GymsView({ ctx }: any) {
         <div className="badge-row">
           {boot.gyms.map((g: any) => (
             <span key={g.id} className={`badge-slot ${badges.includes(g.id) ? 'owned' : ''}`} title={g.badge}>
-              {badges.includes(g.id) ? '🏅' : '⚪'}<small>{g.badge.replace('תג ', '')}</small>
+              <BadgeIcon slug={g.badgeSlug} owned={badges.includes(g.id)} size={42} />
+              <small>{g.badge.replace('תג ', '')}</small>
             </span>
           ))}
         </div>
@@ -157,10 +166,13 @@ export function GymsView({ ctx }: any) {
           return (
             <section key={g.id} className={`card gym-card ${owned ? 'owned' : ''} ${locked ? 'locked' : ''}`}
               style={{ borderTopColor: TYPE_COLOR[g.type] }}>
-              <div className="row-between"><span className="tile-icon">{owned ? '🏅' : locked ? '🔒' : '⚔️'}</span>
+              <div className="row-between">
+                <img className="leader-portrait" src={trainerSprite(g.leader)} alt={g.he} loading="lazy"
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                <BadgeIcon slug={g.badgeSlug} owned={owned} size={36} />
                 <TypeBadges types={[g.type]} /></div>
-              <b>מכון {g.he}</b>
-              <small className="muted">{g.badge} · פרס 1,500🥈</small>
+              <b>מכון {g.he}{locked ? ' 🔒' : ''}</b>
+              <small className="muted">{g.badge} · פרס 1,500🪙</small>
               <FighterPreview team={g.team} />
               <button className="btn primary" disabled={locked} onClick={() => start('/api/battle/gym', { gymId: g.id })}>
                 {locked ? `נצח קודם את ${boot.gyms[i - 1].he}` : owned ? 'קרב חוזר' : 'הילחם על התג'}</button>
@@ -169,15 +181,19 @@ export function GymsView({ ctx }: any) {
         })}
       </div>
       <h3>👑 ליגת הפוקימון — Elite Four והאלוף</h3>
-      {badges.length < 8 && <p className="muted">מומלץ לאסוף את כל 8 התגים לפני הליגה (יש לך {badges.length}), אבל אפשר לנסות בכל זאת.</p>}
+      {badges.length < 8 && <p className="muted">🔒 הליגה נעולה עד לאיסוף כל 8 התגים (יש לך {badges.length}/8).</p>}
       <div className="tiles gym-tiles">
         {boot.league.map((l: any) => (
-          <section key={l.id} className="card gym-card league" style={{ borderTopColor: TYPE_COLOR[l.type] }}>
-            <div className="row-between"><span className="tile-icon">👑</span><TypeBadges types={[l.type]} /></div>
+          <section key={l.id} className={`card gym-card league ${badges.length < 8 ? 'locked' : ''}`} style={{ borderTopColor: TYPE_COLOR[l.type] }}>
+            <div className="row-between">
+              <img className="leader-portrait" src={trainerSprite({lorelei:'lorelei-gen1',bruno:'bruno',agatha:'agatha-gen1',lance:'lance',champion:'red'}[l.id] || 'red')} alt={l.he} loading="lazy"
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+              <TypeBadges types={[l.type]} /></div>
             <b>{l.he}</b>
-            <small className="muted">פרס 4,000🥈</small>
+            <small className="muted">פרס 4,000🪙</small>
             <FighterPreview team={l.team} />
-            <button className="btn gold-btn" onClick={() => start('/api/battle/league', { memberId: l.id })}>הילחם</button>
+            <button className="btn gold-btn" disabled={badges.length < 8} onClick={() => start('/api/battle/league', { memberId: l.id })}>
+              {badges.length < 8 ? `🔒 צריך 8 תגים (${badges.length}/8)` : 'הילחם'}</button>
           </section>
         ))}
       </div>
@@ -199,15 +215,16 @@ export function TrainersView({ ctx }: any) {
         <SectionTitle icon="🧭">מאמן נודד — מתחלף בעוד {minsLeft} דקות</SectionTitle>
         <div className="row-between wrap">
           <div><b className="big-name">{wandering.he}</b>
-            <p className="muted">פרס ניצחון 800🥈 · צוות:</p>
+            <p className="muted">פרס ניצחון 800🪙 · צוות:</p>
             <FighterPreview team={wandering.team} /></div>
           <button className="btn primary big-btn" onClick={() => start(wandering.id)}>⚔️ הילחם</button>
         </div>
       </section>
       <div className="tiles gym-tiles">{boot.trainers.map((t: any) => (
         <section key={t.id} className="card gym-card">
-          <span className="tile-icon">🥋</span><b>{t.he}</b>
-          <small className="muted">פרס 800🥈</small>
+          <img className="leader-portrait" src={trainerSprite({wandering:'acetrainer',youngster:'youngster',lass:'lass',hiker:'hiker',ace:'acetrainer'}[t.id] || 'youngster')} alt={t.he} loading="lazy"
+            onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /><b>{t.he}</b>
+          <small className="muted">פרס 800🪙</small>
           <FighterPreview team={t.team} />
           <button className="btn" onClick={() => start(t.id)}>הילחם</button>
         </section>))}
@@ -359,9 +376,11 @@ export function PokedexView({ ctx, wiki }: any) {
 }
 
 // ---------------- Farm ----------------
+const BERRY_IDS = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];
 export function FarmView({ ctx }: any) {
   const { say, refresh, boot } = ctx;
   const [data, setData] = useState<any>(null);
+  const [selected, setSelected] = useState('oran-berry');
   const [, setTick] = useState(0);
   const load = () => api('/api/farm').then(setData).catch((e: any) => say(e.message));
   useEffect(() => {
@@ -374,49 +393,82 @@ export function FarmView({ ctx }: any) {
   const act = async (path: string, body: any, msg: string) => {
     try {
       const r = await api(path, { body });
-      say(r.hatched ? `🐣 בקע ${pname(r.hatched)} רמה ${r.hatched.level}!` : msg);
+      say(r.hatched ? `🐣 בקע ${pname(r.hatched)} רמה ${r.hatched.level}!`
+        : r.itemId ? `קצרת ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId}!` : msg);
       load(); refresh();
     } catch (e: any) { say(e.message); }
   };
-  const seeds = boot.inventory.find((i: any) => i.itemId === 'berry-seed')?.qty || 0;
-  const eggs = boot.inventory.find((i: any) => i.itemId === 'egg')?.qty || 0;
-  const berries = boot.inventory.find((i: any) => i.itemId === 'berry')?.qty || 0;
+  const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
+  const eggs = owned('egg');
+  const oran = owned('oran-berry') + owned('berry');
+  const inc = data.incubator;
+  const incReady = inc?.crop && Number(inc.ready_at) <= Date.now();
+  const incRemain = inc?.crop ? Math.max(0, Number(inc.ready_at) - Date.now()) : 0;
   return (
-    <div><h2>🌾 החווה</h2>
-      <div className="wallet-row">
-        <span className="pill">🌱 זרעים ×{seeds}</span><span className="pill">🥚 ביצים ×{eggs}</span><span className="pill">🍓 פירות ×{berries}</span>
-      </div>
-      <section className="farm-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.25), rgba(255,255,255,.55)), url("${ASSETS.bgFarm}")` }} onError={undefined}>
+    <div><h2>🌾 חוות פירות היער</h2>
+      <section className="card farm-picker">
+        <SectionTitle icon="🫐">בחר פרי לשתילה</SectionTitle>
+        <div className="berry-row">
+          {BERRY_IDS.map(id => {
+            const item = boot.items[id];
+            return (
+              <button key={id} className={`berry-choice ${selected === id ? 'selected' : ''}`} onClick={() => setSelected(id)}>
+                <ItemIcon item={item} id={id} size={44} />
+                <b>{item?.he || id}</b>
+                <small dir="ltr">{item?.en || ''}</small>
+                <span className="qty-tag">בתיק <span dir="ltr">×{owned(id)}</span></span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="muted">שותלים פרי אחד, קוצרים שלושה. השקיה מקצרת את זמן הגדילה ב־30%.</p>
+      </section>
+      <section className="farm-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.45)), url("${ASSETS.bgFarm}")` }}>
         <div className="farm-grid">
           {data.plots.map((p: any) => {
-            const ready = p.crop && p.ready_at <= Date.now();
-            const total = p.crop === 'egg' ? 600000 : 180000;
-            const remain = p.crop ? Math.max(0, p.ready_at - Date.now()) : 0;
+            const cropItem = p.crop ? boot.items[p.crop] : null;
+            const ready = p.crop && Number(p.ready_at) <= Date.now();
+            const total = Math.max(1, Number(p.ready_at) - Number(p.planted_at));
+            const remain = p.crop ? Math.max(0, Number(p.ready_at) - Date.now()) : 0;
             const pct = p.crop ? Math.min(100, (1 - remain / total) * 100) : 0;
             const mm = Math.floor(remain / 60000), ss = Math.floor(remain / 1000) % 60;
-            const stage = !p.crop ? '🟫' : ready ? (p.crop === 'egg' ? '🐣' : '🍓')
-              : pct < 35 ? (p.crop === 'egg' ? '🥚' : '🌱') : pct < 75 ? (p.crop === 'egg' ? '🥚' : '🌿') : (p.crop === 'egg' ? '🐣' : '🫐');
+            const stage = !p.crop ? 0 : ready ? 3 : pct < 35 ? 1 : pct < 75 ? 2 : 3;
             return (
-              <div key={p.plot} className={`plot ${ready ? 'ready' : ''}`}>
-                <span className={`plot-icon ${ready ? 'bounce' : ''}`}>{stage}</span>
-                <small>{!p.crop ? 'חלקה ריקה' : ready ? '✨ מוכן לקציר!' : `${p.crop === 'egg' ? 'ביצה מתחממת' : 'גדל'}… ${mm}:${String(ss).padStart(2, '0')}`}</small>
+              <div key={p.plot} className={`plot soil ${ready ? 'ready' : ''}`}>
+                <div className="soil-rows" aria-hidden><i /><i /><i /></div>
+                {stage === 0 && <span className="plot-empty">ערוגה ריקה</span>}
+                {stage === 1 && <span className="sprout" aria-label="נבט">🌱</span>}
+                {stage === 2 && <span className="sprout big" aria-label="צמח">🌿</span>}
+                {stage === 3 && cropItem && <span className={`crop-fruit ${ready ? 'bounce' : ''}`}><ItemIcon item={cropItem} id={p.crop} size={54} /></span>}
+                <small>{!p.crop ? `מוכנה ל${boot.items[selected]?.he || ''}`
+                  : ready ? `✨ ${cropItem?.he} מוכן לקציר!`
+                  : `${cropItem?.he} גדל… עוד ${mm}:${String(ss).padStart(2, '0')}`}</small>
                 {p.crop && !ready && <div className="progress"><i style={{ width: pct + '%' }} /></div>}
-                {!p.crop && <>
-                  <button className="btn small" disabled={!seeds} onClick={() => act('/api/farm/plant', { plot: p.plot, crop: 'berry' }, '🌱 נשתל! מוכן בעוד 3 דקות')}>
-                    🌱 שתול זרע{seeds ? '' : ' (אין)'}</button>
-                  <button className="btn small ghost" disabled={!eggs} onClick={() => act('/api/farm/plant', { plot: p.plot, crop: 'egg' }, '🥚 הביצה בחממה, בקיעה בעוד 10 דקות')}>
-                    🥚 הנח ביצה{eggs ? '' : ' (אין)'}</button>
-                </>}
-                {ready && <button className="btn small primary" onClick={() => act('/api/farm/harvest', { plot: p.plot }, '🍓 קצרת 3 פירות!')}>
-                  {p.crop === 'egg' ? '🐣 בקע!' : '🍓 קצור'}</button>}
+                {!p.crop && <button className="btn small primary" disabled={!owned(selected) && !(selected === 'oran-berry' && (owned('berry-seed') || owned('berry')))}
+                  onClick={() => act('/api/farm/plant', { plot: p.plot, crop: selected }, `נשתל ${boot.items[selected]?.he}!`)}>
+                  שתול {boot.items[selected]?.he}</button>}
+                {p.crop && !ready && <button className="btn small" onClick={() => act('/api/farm/water', { plot: p.plot }, '💧 הושקה! הגדילה התקצרה')}>
+                  💧 השקה</button>}
+                {ready && <button className="btn small primary" onClick={() => act('/api/farm/harvest', { plot: p.plot }, 'נקצר!')}>קצור</button>}
               </div>
             );
           })}
         </div>
+        <div className="incubator">
+          <span className="item-icon big-sprite"><ItemIcon item={boot.items.egg} id="egg" size={52} /></span>
+          <div>
+            <b>מדגרת ביצים</b>
+            <small className="muted block">{!inc?.crop ? `ביצים בתיק: ${eggs} · בקיעה אחרי 10 דקות`
+              : incReady ? '✨ הביצה מוכנה לבקיעה!'
+              : `מתחממת… עוד ${Math.floor(incRemain / 60000)}:${String(Math.floor(incRemain / 1000) % 60).padStart(2, '0')}`}</small>
+          </div>
+          {!inc?.crop && <button className="btn small" disabled={!eggs} onClick={() => act('/api/farm/plant', { crop: 'egg' }, 'הביצה במדגרה!')}>הנח ביצה</button>}
+          {incReady && <button className="btn small primary" onClick={() => act('/api/farm/harvest', { crop: 'egg' }, 'בקע!')}>🐣 בקע</button>}
+        </div>
         <div className="row wrap">
-          <button className="btn" disabled={berries < 3} onClick={() => act('/api/farm/juice', {}, '🧃 מיץ מוכן! +40 אושר למי שישתה')}>
-            🧃 מכבש מיץ (3 פירות → מיץ) {berries < 3 ? `· יש ${berries}` : ''}</button>
-          <span className="muted">פירות מאכילים את הצוות ומעלים אושר · ביצים בוקעות לפוקימון אקראי</span>
+          <button className="btn" disabled={oran < 3} onClick={() => act('/api/farm/juice', {}, 'לימונדה מוכנה!')}>
+            <ItemIcon item={boot.items.lemonade} id="lemonade" size={26} /> מכבש לימונדה (3 פירות אורן) {oran < 3 ? `· יש ${oran}` : ''}</button>
+          <span className="muted">פירות מרפאים ומעלים אושר, וגם נשתלים מחדש</span>
         </div>
       </section>
     </div>
@@ -424,7 +476,7 @@ export function FarmView({ ctx }: any) {
 }
 
 // ---------------- Town ----------------
-const WHEEL_PRIZES = ['200 Silver', '5 פוקדורים', '1000 Silver', 'שיקוי־על', '5 זהב', 'כדור מעולה'];
+const WHEEL_PRIZES = ['200 כסף', '5 פוקדורים', '1,000 כסף', 'שיקוי־על', '5 זהב', 'כדור מעולה'];
 export function TownView({ ctx }: any) {
   const { boot, say, refresh } = ctx;
   const [quests, setQuests] = useState<any[]>([]);
@@ -456,13 +508,13 @@ export function TownView({ ctx }: any) {
           <div className="streak-row">
             {[1,2,3,4,5,6,7].map(d => (
               <span key={d} className={`streak-day ${streak >= d ? 'on' : ''} ${boot.dailyAvailable && streak + 1 === d ? 'next' : ''}`}>
-                {streak >= d ? '✓' : d}<small>{500 + d * 100}🥈</small>
+                {streak >= d ? '✓' : d}<small dir="ltr">🪙 {500 + d * 100}</small>
               </span>
             ))}
           </div>
           <small className="muted">רצף נוכחי: {streak} ימים · הפרס גדל עם הרצף</small>
           <button className="btn primary big-btn" disabled={!boot.dailyAvailable}
-            onClick={() => act('/api/town/daily', r => `🎁 +${fmt(r.reward)} Silver! רצף ${r.streak} ימים`)}>
+            onClick={() => act('/api/town/daily', r => `🎁 +${fmt(r.reward)} כסף! רצף ${r.streak} ימים`)}>
             {boot.dailyAvailable ? 'אסוף פרס' : '✓ נאסף היום'}</button>
         </section>
         <section className="card town-card">
@@ -487,9 +539,9 @@ export function TownView({ ctx }: any) {
           <div key={q.id} className={`quest-row ${q.claimed ? 'claimed' : ''}`}>
             <span>{q.claimed ? '✅' : q.progress >= q.goal ? '🎁' : '○'} {q.he}</span>
             <div className="progress"><i style={{ width: (q.progress / q.goal * 100) + '%' }} /></div>
-            <span className="muted">{q.progress}/{q.goal} · +{q.reward}🥈</span>
+            <span className="muted">{q.progress}/{q.goal} · +{q.reward}🪙</span>
             <button className="btn small primary" disabled={q.claimed || q.progress < q.goal}
-              onClick={() => act(`/api/town/quests/${q.id}/claim`, r => `🎁 +${r.reward} Silver!`)}>
+              onClick={() => act(`/api/town/quests/${q.id}/claim`, r => `🎁 +${r.reward} כסף!`)}>
               {q.claimed ? 'נאסף' : q.progress >= q.goal ? 'אסוף!' : 'בתהליך'}</button>
           </div>
         ))}
@@ -509,7 +561,7 @@ export function NewsView({ ctx }: any) {
         <section key={n.id} className={`card news-card ${i === 0 ? 'latest' : ''}`}>
           {i === 0 && <span className="new-tag">חדש</span>}
           <h3>{n.title}</h3><p>{n.body}</p>
-          <small className="muted">{new Date(n.created_at).toLocaleDateString('he-IL')}</small>
+          <small className="muted">{fmtDate(n.created_at)}</small>
         </section>
       ))}
       {news.length === 0 && <Empty icon="📰" text="אין חדשות עדיין" />}
@@ -519,17 +571,17 @@ export function NewsView({ ctx }: any) {
 export function WinterView({ ctx }: any) {
   const { boot, say, refresh, go } = ctx;
   const stalls = [
-    ['🎄','העץ של השרת','כל תפיסה מקשטת את העץ עוד קצת'],
-    ['🧦','הגרב הסודי','מתנת השלג היומית מחכה בגרב'],
-    ['🍪','עוגיות ג׳ינג׳ר','+30 אושר לצוות מהתיק'],
-    ['😴','הדוכן של סנורלקס','האכילו אותו בפירות מהחווה'],
-    ['🎁','קופסת Delibird','ממתקי אירוע נאספים כל יום'],
-    ['⛄','איש השלג','צלמו איתו תמונה למזכרת'],
+    { sprite: artwork(225), label: 'קופסת Delibird', sub: 'דליברד מחלק ממתקי אירוע כל יום', view: 'winter' },
+    { sprite: artwork(143), label: 'הדוכן של סנורלקס', sub: 'האכילו אותו בפירות יער מהחווה', view: 'farm' },
+    { sprite: artwork(471), label: 'גלייסיאון על הקרח', sub: 'קרבות קרח בפסגה המושלגת', view: 'battle' },
+    { sprite: artwork(361), label: 'סנורנט ואיש השלג', sub: 'תפיסות חורף נדירות באזורים', view: 'battle' },
+    { item: 'winter-cookie', label: 'עוגיות חורף', sub: 'מעדן שמעלה אושר +30 מהתיק', view: 'bag' },
+    { item: 'lum-berry', label: 'פרי לאם חורפי', sub: 'גדל לאט בחווה, מרפא כל סטטוס', view: 'farm' },
   ];
   return (
     <div><h2>❄️ אירוע חורף 2026</h2>
       <section className="card winter-banner">
-        <div className="winter-tree">🎄</div>
+        <img className="winter-hero-sprite" src={artwork(225)} alt="Delibird" />
         <div>
           <h3>השלג יורד על העולם!</h3>
           <p>אספו מתנת שלג יומית, צברו ממתקי אירוע 🍬 (יש לך {boot.user.candies}) ופנקו את הצוות בעוגיות חורף.</p>
@@ -540,11 +592,14 @@ export function WinterView({ ctx }: any) {
         </div>
       </section>
       <div className="tiles gym-tiles">
-        {stalls.map(([icon, label, sub]: any) => (
-          <section key={label} className="card gym-card winter-stall">
-            <span className="tile-icon">{icon}</span><b>{label}</b>
-            <small className="muted">{sub}</small>
-            <button className="btn" onClick={() => go('town')}>למשימות היום</button>
+        {stalls.map((s: any) => (
+          <section key={s.label} className="card gym-card winter-stall">
+            {s.sprite
+              ? <img className="winter-stall-sprite" src={s.sprite} alt={s.label} loading="lazy" />
+              : <span className="item-icon big-sprite"><ItemIcon item={boot.items[s.item]} id={s.item} size={56} /></span>}
+            <b>{s.label}</b>
+            <small className="muted">{s.sub}</small>
+            <button className="btn" onClick={() => go(s.view)}>לשם ←</button>
           </section>
         ))}
       </div>
@@ -560,7 +615,7 @@ export function MoveMasterView({ ctx }: any) {
   return (
     <div><h2>🎓 מאסטר המהלכים</h2>
       <section className="card">
-        <p className="muted">לימוד מהלך מה־learnset האמיתי עולה 1,000🥈 (יש לך {fmt(boot.user.silver)}). המהלך החדש מחליף את הישן ביותר אם כבר יש 4.</p>
+        <p className="muted">לימוד מהלך מה־learnset האמיתי עולה 1,000🪙 (יש לך {fmt(boot.user.silver)}). המהלך החדש מחליף את הישן ביותר אם כבר יש 4.</p>
         <div className="poke-grid small-grid">
           {boot.team.map((p: any) => (
             <PokeCard key={p.id} p={p} selected={selected?.id === p.id} onClick={() => setPokemonId(p.id)} />
@@ -580,7 +635,7 @@ export function MoveMasterView({ ctx }: any) {
                   onClick={async () => {
                     try { await api('/api/move-master/teach', { body: { pokemonId: selected.id, move: m.move } }); say(`🎓 ${pname(selected)} למד ${moveHe(m.move)}!`); refresh(); }
                     catch (e: any) { say(e.message); }
-                  }}>{known ? '✓ ידוע' : 'למד · 1,000🥈'}</button>
+                  }}>{known ? '✓ ידוע' : 'למד · 1,000🪙'}</button>
               </div>
             );
           })}
@@ -591,14 +646,16 @@ export function MoveMasterView({ ctx }: any) {
   );
 }
 export function PowerCalcView({ ctx }: any) {
-  const [id, setId] = useState(25);
+  const [id, setId] = useState<any>(25);
+  const [query, setQuery] = useState('');
   const [level, setLevel] = useState(50);
   const [iv, setIv] = useState(31);
   const [detail, setDetail] = useState<any>(null);
   useEffect(() => {
-    const t = setTimeout(() => api('/api/species/' + Math.max(1, Math.min(1025, id || 1))).then(setDetail).catch(() => setDetail(null)), 250);
+    const key = query.trim() ? query.trim().toLowerCase().replace(/\s+/g, '-') : Math.max(1, Math.min(1025, Number(id) || 1));
+    const t = setTimeout(() => api('/api/species/' + key).then(setDetail).catch(() => setDetail(null)), 300);
     return () => clearTimeout(t);
-  }, [id]);
+  }, [id, query]);
   const sp = detail?.species;
   const calc = (k: string, ivv: number) => {
     if (!sp) return 0;
@@ -609,8 +666,10 @@ export function PowerCalcView({ ctx }: any) {
     <div><h2>🧮 מחשבון עוצמה</h2>
       <section className="card">
         <div className="calc-controls">
-          <label>מספר מין (1–1025)
-            <input type="number" min={1} max={1025} value={id} onChange={e => setId(Number(e.target.value))} /></label>
+          <label>חיפוש מין (שם באנגלית, למשל Pikachu)
+            <input placeholder="Pikachu / Charizard / Eevee…" value={query} onChange={e => setQuery(e.target.value)} /></label>
+          <label>או מספר מין (1–1025)
+            <input type="number" min={1} max={1025} value={id} onChange={e => { setId(Number(e.target.value)); setQuery(''); }} /></label>
           <label>רמה: {level}
             <input type="range" min={1} max={100} value={level} onChange={e => setLevel(Number(e.target.value))} /></label>
           <label>IV: {iv}
@@ -646,27 +705,27 @@ export function WorkshopView({ ctx }: any) {
   const recipes = [
     { id: 'great-ball', cost: { 'poke-ball': 3 }, silver: 200 },
     { id: 'super-potion', cost: { potion: 3 }, silver: 150 },
-    { id: 'juice', cost: { berry: 3 }, silver: 0 },
+    { id: 'lemonade', cost: { 'oran-berry': 3 }, silver: 0 },
   ];
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
   return (
     <div><h2>🔨 הסדנה</h2>
-      <p className="muted">הפוך פריטים בסיסיים לחזקים יותר. יש לך {fmt(boot.user.silver)}🥈.</p>
+      <p className="muted">הפוך פריטים בסיסיים לחזקים יותר. יש לך {fmt(boot.user.silver)}🪙.</p>
       <div className="tiles gym-tiles">
         {recipes.map(r => {
           const item = boot.items[r.id];
           const can = boot.user.silver >= r.silver && Object.entries(r.cost).every(([id, q]: any) => owned(id) >= q);
           return (
             <section key={r.id} className="card gym-card">
-              <span className="item-icon">{itemIcon(r.id)}</span>
-              <b>{item?.he}</b>
+              <span className="item-icon big-sprite"><ItemIcon item={item} id={r.id} size={52} /></span>
+              <b>{item?.he}</b>{item?.en && <small className="item-en" dir="ltr">{item.en}</small>}
               <small className="muted">{item?.desc}</small>
               <div className="recipe-cost">
                 {Object.entries(r.cost).map(([id, q]: any) => (
                   <span key={id} className={owned(id) >= q ? 'ok' : 'missing'}>
-                    {itemIcon(id)} {boot.items[id]?.he} ×{q} (יש {owned(id)})</span>
+                    <ItemIcon item={boot.items[id]} id={id} size={24} /> {boot.items[id]?.he} <span dir="ltr">×{q}</span> (יש {owned(id)})</span>
                 ))}
-                {r.silver > 0 && <span className={boot.user.silver >= r.silver ? 'ok' : 'missing'}>🥈 {r.silver}</span>}
+                {r.silver > 0 && <span className={boot.user.silver >= r.silver ? 'ok' : 'missing'}>🪙 {r.silver}</span>}
               </div>
               <button className="btn primary" disabled={!can} onClick={async () => {
                 try { await api('/api/workshop/craft', { body: { itemId: r.id } }); say(`🔨 ייצרת ${item?.he}!`); refresh(); }

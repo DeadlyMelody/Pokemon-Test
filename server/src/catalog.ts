@@ -1,0 +1,90 @@
+// DB-backed catalogs: shop items + trainer characters, editable from admin.
+// Seeded once from the static data; afterwards the DB is the source of truth.
+import { q, one, run, now } from './db.js';
+import { ITEMS } from './data.js';
+
+export interface ShopItem {
+  id: string; he: string; price: number; gold: number; kind: string;
+  power: number; desc: string; icon: string; category: string; en: string; sprite: string; cure?: string;
+  active: boolean; sort: number;
+}
+export interface TrainerCharacter {
+  id: string; label: string; imageUrl: string; active: boolean; sort: number;
+}
+
+export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg'];
+const KIND_ICON: Record<string, string> = {
+  ball: '🔴', heal: '🧪', revive: '💎', cure: '🌿', candy: '🍬',
+  stone: '💎', seed: '🌱', food: '🍓', egg: '🥚',
+};
+
+export const categoryOf = (kind: string) =>
+  kind === 'revive' || kind === 'cure' ? 'heal' : kind === 'egg' ? 'seed' : kind;
+
+const serializeItem = (r: any): ShopItem => ({
+  id: r.id, he: r.he, price: Number(r.price || 0), gold: Number(r.gold || 0),
+  kind: r.kind, power: Number(r.power || 0), desc: r.description || '',
+  icon: r.sprite || r.icon || KIND_ICON[r.kind] || '🎒', category: r.category || categoryOf(r.kind),
+  en: r.en || ITEMS[r.id]?.en || '', sprite: r.sprite || ITEMS[r.id]?.sprite || '',
+  cure: ITEMS[r.id]?.cure,
+  active: Number(r.active) !== 0, sort: Number(r.sort || 0),
+});
+const serializeCharacter = (r: any): TrainerCharacter => ({
+  id: r.id, label: r.label, imageUrl: r.image_url || '',
+  active: Number(r.active) !== 0, sort: Number(r.sort || 0),
+});
+
+let itemsCache: Record<string, ShopItem> | null = null;
+let charactersCache: TrainerCharacter[] | null = null;
+export const invalidateCatalog = () => { itemsCache = null; charactersCache = null; };
+
+export async function seedCatalog() {
+  // Insert missing canonical items and refresh sprite/en on existing rows
+  // (live DB migration). Canonical text/values refresh only while the row
+  // still carries a legacy emoji icon, so admin edits are preserved after.
+  let sort = 0;
+  for (const [id, v] of Object.entries(ITEMS)) {
+    const row = await one('SELECT * FROM shop_items WHERE id=?', [id]);
+    if (!row) {
+      await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite)
+        VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)`,
+        [id, v.he, v.price || 0, v.gold || 0, v.kind, v.power || 0, v.desc,
+         v.sprite, categoryOf(v.kind), sort, now(), now(), v.en, v.sprite]);
+    } else if (!/^https?:/.test(row.icon || '') || !row.sprite) {
+      await run(`UPDATE shop_items SET he=?, price=?, gold=?, kind=?, power=?, description=?, icon=?, category=?, en=?, sprite=?, updated_at=? WHERE id=?`,
+        [v.he, v.price || 0, v.gold || 0, v.kind, v.power || 0, v.desc, v.sprite, categoryOf(v.kind), v.en, v.sprite, now(), id]);
+    } else if (!row.en) {
+      await run('UPDATE shop_items SET en=? WHERE id=?', [v.en, id]);
+    }
+    sort++;
+  }
+  const charCount = await one('SELECT COUNT(*) AS c FROM trainer_characters');
+  if (Number(charCount?.c || 0) === 0) {
+    const seed = [
+      ['trainer-1', 'מאמן 1', 'builtin:1'], ['trainer-2', 'מאמנת 1', 'builtin:2'],
+      ['trainer-3', 'מאמנת 2', 'builtin:3'], ['trainer-4', 'מאמן 2', 'builtin:4'],
+    ];
+    for (let i = 0; i < seed.length; i++)
+      await run('INSERT INTO trainer_characters (id,label,image_url,active,sort,created_at) VALUES (?,?,?,1,?,?)',
+        [seed[i][0], seed[i][1], seed[i][2], i, now()]);
+  }
+  invalidateCatalog();
+}
+
+export async function getItems(): Promise<Record<string, ShopItem>> {
+  if (!itemsCache) {
+    const rows = await q('SELECT * FROM shop_items ORDER BY sort, id');
+    itemsCache = Object.fromEntries(rows.map(r => [r.id, serializeItem(r)]));
+  }
+  return itemsCache;
+}
+export async function getItem(id: string): Promise<ShopItem | null> {
+  return (await getItems())[id] || null;
+}
+export async function getCharacters(): Promise<TrainerCharacter[]> {
+  if (!charactersCache) {
+    const rows = await q('SELECT * FROM trainer_characters ORDER BY sort, id');
+    charactersCache = rows.map(serializeCharacter);
+  }
+  return charactersCache;
+}

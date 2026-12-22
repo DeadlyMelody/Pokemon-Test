@@ -3,8 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc,
-} from './lib';
+  trainerSrc, fmtDate, fmtTime, ItemIcon } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -48,9 +47,9 @@ export function MarketView({ ctx }: any) {
           </select>
           <select value={sellItem} onChange={e => { setSellItem(e.target.value); setSellId(''); }}>
             <option value="">או פריט מהתיק…</option>
-            {boot.inventory.map((i: any) => <option key={i.itemId} value={i.itemId}>{itemIcon(i.itemId)} {i.he} ×{i.qty}</option>)}
+            {boot.inventory.map((i: any) => <option key={i.itemId} value={i.itemId}>{i.he} ({i.en}) ×{i.qty}</option>)}
           </select>
-          <label>מחיר 🥈 <input type="number" value={price} min={1} onChange={e => setPrice(Number(e.target.value))} style={{ width: 110 }} /></label>
+          <label>מחיר 🪙 <input type="number" value={price} min={1} onChange={e => setPrice(Number(e.target.value))} style={{ width: 110 }} /></label>
           <button className="btn primary" disabled={!sellId && !sellItem}
             onClick={() => act('/api/market/list', sellId ? { pokemonId: sellId, price } : { itemId: sellItem, price }, '📣 המודעה פורסמה בבסטה!')}>
             פרסם מודעה</button>
@@ -60,7 +59,7 @@ export function MarketView({ ctx }: any) {
           <div className="sales-row">
             <b>💰 מכירות אחרונות שלי:</b>
             {data.sales.slice(0, 6).map((s: any) => (
-              <span key={s.id} className="chip">+{fmt(s.price)}🥈{s.buyer ? ` מ־${s.buyer}` : ''} · {timeAgo(s.sold_at)}</span>
+              <span key={s.id} className="chip">+{fmt(s.price)}🪙{s.buyer ? ` מ־${s.buyer}` : ''} · {timeAgo(s.sold_at)}</span>
             ))}
           </div>
         )}
@@ -72,7 +71,7 @@ export function MarketView({ ctx }: any) {
           <option value="iv">IV גבוה</option><option value="level">רמה גבוהה</option>
         </select>
         <label className="check-label"><input type="checkbox" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} /> רק המודעות שלי</label>
-        <span className="muted">{listings.length} מודעות · היתרה שלך {fmt(boot.user.silver)}🥈</span>
+        <span className="muted">{listings.length} מודעות · היתרה שלך {fmt(boot.user.silver)}🪙</span>
       </div>
       <div className="poke-grid">
         {listings.map((l: any) => (
@@ -86,17 +85,17 @@ export function MarketView({ ctx }: any) {
               <TypeBadges types={l.pokemon.types} />
               <HpBar hp={l.pokemon.hp} max={l.pokemon.maxHp} />
             </> : <>
-              <span className="item-icon huge">{itemIcon(l.itemId)}</span>
+              <span className="item-icon huge"><ItemIcon item={l.item || boot.items[l.itemId]} id={l.itemId} size={64} /></span>
               <div className="poke-name">{l.item?.he}</div>
               <small className="muted">{l.item?.desc}</small>
             </>}
-            <div className="price big-price">🥈 {fmt(l.price)}</div>
+            <div className="price big-price">🪙 {fmt(l.price)}</div>
             <small className="muted">מוכר: {l.seller} · {timeAgo(l.createdAt)}</small>
             {l.mine
               ? <button className="btn small ghost" onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה, הפוקימון חזר ל-PC')}>בטל מודעה</button>
               : <button className="btn small primary" disabled={boot.user.silver < l.price}
                   onClick={() => act('/api/market/buy', { listingId: l.id }, '🎉 נקנה! נשלח ל-PC שלך')}>
-                  {boot.user.silver < l.price ? 'אין מספיק Silver' : 'קנה עכשיו'}</button>}
+                  {boot.user.silver < l.price ? 'אין מספיק כסף' : 'קנה עכשיו'}</button>}
           </div>
         ))}
       </div>
@@ -114,8 +113,8 @@ export function TradeView({ ctx }: any) {
   const [toUser, setToUser] = useState('');
   const [offerId, setOfferId] = useState('');
   const [requestId, setRequestId] = useState('');
-  const [silver, setSilver] = useState(0);
-  const [requestSilver, setRequestSilver] = useState(0);
+  const [silver, setכסף] = useState(0);
+  const [requestכסף, setRequestכסף] = useState(0);
   const load = () => {
     api('/api/trades').then(setData).catch((e: any) => say(e.message));
     api('/api/players').then(r => setPlayers(r.players)).catch(() => {});
@@ -139,7 +138,7 @@ export function TradeView({ ctx }: any) {
         <small className="muted">רמה {p.level} · IV {p.ivPercent}%</small>
         <TypeBadges types={p.types} />
       </> : <span className="muted">בלי פוקימון</span>}
-      {silverAmt > 0 && <span className="price">+ 🥈 {fmt(silverAmt)}</span>}
+      {silverAmt > 0 && <span className="price">+ 🪙 {fmt(silverAmt)}</span>}
     </div>
   );
   return (
@@ -162,7 +161,7 @@ export function TradeView({ ctx }: any) {
                   <option value="">בלי פוקימון</option>
                   {myPokemon.map((p: any) => <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}%</option>)}
                 </select>
-                <label>Silver <input type="number" min={0} value={silver} onChange={e => setSilver(Number(e.target.value))} /></label>
+                <label>כסף <input type="number" min={0} value={silver} onChange={e => setכסף(Number(e.target.value))} /></label>
               </div>
               <div className="trade-arrow">⇄</div>
               <div>
@@ -171,20 +170,20 @@ export function TradeView({ ctx }: any) {
                   <option value="">בלי פוקימון</option>
                   {(partner?.pokemon || []).map((p: any) => <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}%</option>)}
                 </select>
-                <label>Silver <input type="number" min={0} value={requestSilver} onChange={e => setRequestSilver(Number(e.target.value))} /></label>
+                <label>כסף <input type="number" min={0} value={requestכסף} onChange={e => setRequestכסף(Number(e.target.value))} /></label>
               </div>
             </div>
-            {(offer || request || silver > 0 || requestSilver > 0) && (
+            {(offer || request || silver > 0 || requestכסף > 0) && (
               <div className="trade-preview">
                 {sideCard('אני נותן', offer, silver)}
                 <span className="trade-arrow">⇄</span>
-                {sideCard('אני מקבל', request, requestSilver)}
+                {sideCard('אני מקבל', request, requestכסף)}
               </div>
             )}
             <button className="btn primary big-btn" disabled={!toUser}
               onClick={() => act('/api/trades', {
-                toUser, offerPokemon: offerId || null, offerSilver: silver,
-                requestPokemon: requestId || null, requestSilver,
+                toUser, offerPokemon: offerId || null, offerכסף: silver,
+                requestPokemon: requestId || null, requestכסף,
               }, '📨 ההצעה נשלחה!')}>
               שלח הצעת מסחר</button>
             <p className="muted">טיפ: פוקימוני החלפה כמו Kadabra ו־Haunter מתפתחים במסחר!</p>
@@ -233,7 +232,7 @@ export function PvpView({ ctx }: any) {
   const pvpHistory = history.filter(h => h.kind === 'pvp');
   const wins = boot.user.stats.pvpWins || 0;
   const rating = 1000 + wins * 25 - pvpHistory.filter(h => h.result === 'lost').length * 15;
-  const rank = rating >= 1400 ? '💎 יהלום' : rating >= 1250 ? '🥇 זהב' : rating >= 1100 ? '🥈 כסף' : '🥉 ארד';
+  const rank = rating >= 1400 ? '💎 יהלום' : rating >= 1250 ? '⭐ זהב' : rating >= 1100 ? '🪙 כסף' : '🥉 ארד';
   return (
     <div><h2>🆚 PvP — קרב שחקנים</h2>
       <section className="card pvp-hero">
@@ -243,7 +242,7 @@ export function PvpView({ ctx }: any) {
           <div><b>{wins}</b><small>ניצחונות PvP</small></div>
           <div><b>{pvpHistory.length}</b><small>קרבות PvP</small></div>
         </div>
-        <p className="muted">קרב אסינכרוני מול הצוות השמור האמיתי של שחקן אחר — בכל שעה, גם כשהוא לא מחובר. פרס ניצחון: 1,000🥈.</p>
+        <p className="muted">קרב אסינכרוני מול הצוות השמור האמיתי של שחקן אחר — בכל שעה, גם כשהוא לא מחובר. פרס ניצחון: 1,000🪙.</p>
         <button className="btn primary big-btn" onClick={() => start()}>🎲 מצא יריב אקראי</button>
       </section>
       <SectionTitle icon="⚔️">אתגר שחקן ספציפי</SectionTitle>
@@ -490,14 +489,14 @@ export function ProfileView({ ctx }: any) {
   return (
     <div><h2>👤 הפרופיל שלי</h2>
       <section className="card profile-hero">
-        <img className="profile-trainer" src={trainerSrc()} alt="דמות המאמן" />
+        <img className="profile-trainer" src={trainerSrc(boot)} alt="דמות המאמן" />
         <div style={{ flex: 1 }}>
           <h3>{u.trainerName} <small className="muted">@{u.username}</small></h3>
-          <p className="muted">דרגה {u.level} · {u.region} · מאמן מאז {new Date(u.createdAt).toLocaleDateString('he-IL')}</p>
+          <p className="muted">דרגה {u.level} · {u.region} · מאמן מאז {fmtDate(u.createdAt)}</p>
           <div className="xp-line"><span>XP {fmt(u.xp)}/{fmt(u.xpNext)}</span>
             <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div></div>
           <div className="stat-pills">
-            <span>🥈 {fmt(u.silver)}</span><span>🥇 {u.gold}</span><span>🍬 {u.candies}</span>
+            <span>🪙 {fmt(u.silver)}</span><span>⭐ {u.gold}</span><span>🍬 {u.candies}</span>
             <span>🏅 תגים {u.badges.length}/8</span><span>🏆 ניצחונות {u.stats.wins || 0}</span>
             <span>🎯 תפיסות {u.stats.catches || 0}</span><span>🆚 PvP {u.stats.pvpWins || 0}</span>
             <span>📕 פוקידקס {boot.caughtCount ?? '—'}/1025</span><span>👥 פוקימונים {boot.totalPokemon ?? boot.team.length}</span>
@@ -576,7 +575,7 @@ export function ChatPanel({ ctx, close }: any) {
           : (
             <div key={m.id} className={`chat-msg ${m.username === boot.user.trainerName ? 'mine' : ''}`}>
               <b style={{ color: nameColor(m.username) }}>{m.username}</b>
-              <span className="chat-time">{new Date(m.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="chat-time">{fmtTime(m.created_at)}</span>
               <div>{m.body}</div>
             </div>
           ))}
