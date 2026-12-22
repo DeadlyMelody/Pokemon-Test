@@ -203,7 +203,7 @@ Object.assign(ITEMS, TM_ITEMS);
 export const BERRIES = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];
 
 export const ZONES = [
-  { id: 'meadow', he: 'דשא', types: ['grass','normal','bug'], min: 2, max: 8, weather: 'grass' },
+  { id: 'meadow', he: 'דשא', types: ['grass','normal','bug','electric','fairy'], min: 2, max: 8, weather: 'grass' },
   { id: 'lake', he: 'מים', types: ['water'], min: 5, max: 14, weather: 'water' },
   { id: 'beach', he: 'חוף ים', types: ['water','flying'], min: 8, max: 18, weather: 'water' },
   { id: 'cave', he: 'מערה', types: ['rock','ground','poison'], min: 10, max: 22, weather: 'rock' },
@@ -220,12 +220,11 @@ export const REGIONS: Record<number, string> = {
 // Single source of truth for species -> zone mapping; the wild encounter
 // engine and the Pokedex display both use this exact rule.
 export function speciesInZone(sp: any, zone: any): boolean {
-  // Zones differ by types/badges, not by level (the player picks the level
-  // range). The BST cap only keeps the strongest evolutions in later zones.
-  const idx = Math.max(0, ZONES.findIndex(z => z.id === zone.id));
+  // Guide alignment: location is by type/habitat (Pikachu lives in the
+  // grass, Venusaur too) — scarcity comes from the rarity weights, zone
+  // access from badges, and level from the player's chosen range.
   return !sp.legendary && !sp.mythical
-    && sp.types.some((t: string) => zone.types.includes(t))
-    && sp.bst <= 430 + idx * 45;
+    && sp.types.some((t: string) => zone.types.includes(t));
 }
 export function speciesZones(sp: any): string[] {
   return ZONES.filter(z => speciesInZone(sp, z)).map(z => z.id);

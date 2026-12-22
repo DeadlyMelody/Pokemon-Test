@@ -18,6 +18,9 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
+import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
+  buildObtain, obtainMethods, evYield, recommendedNature, typeMatchups, catchTable,
+  perfectStats } from './guide.js';
 
 const app = express();
 app.use(express.json({ limit: '2.5mb' })); // rich posts may carry one compressed image
@@ -254,10 +257,11 @@ app.post('/api/starter', auth, wrap(async (req: any, res: any) => {
 const formSprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
 const formArtwork = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 app.get('/api/species', auth, wrap(async (req: any, res: any) => {
-  const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '', rarity = '', form = '' } = req.query;
+  const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '', rarity = '', form = '', obtain = '' } = req.query;
   const rows = await q('SELECT * FROM species_cache ORDER BY id');
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id])).map((r: any) => r.species_id));
-  const baseList = rows.map(serializeSpecies).map((s: any) => ({ ...s, caught: owned.has(s.id), zones: speciesZones(s), region: REGIONS[s.generation] || '', rarity: rarityTier(s), form: '' }));
+  const allSpecies = rows.map(serializeSpecies);
+  const baseList = allSpecies.map((s: any) => ({ ...s, caught: owned.has(s.id), zones: speciesZones(s), region: REGIONS[s.generation] || '', rarity: rarityKey(s), rarityHe: rarityLabel(s), obtain: obtainMethods(s, allSpecies), form: '' }));
   const byBase = new Map(baseList.map((s: any) => [s.id, s]));
   // Mega / Primal forms ride on their base species (region, rarity, zones),
   // with the form's own types/stats/sprites from PokeAPI.
@@ -266,7 +270,7 @@ app.get('/api/species', auth, wrap(async (req: any, res: any) => {
     return { ...b, id: f.formId, baseId: f.baseId, name: f.name, form: f.kind,
       types: f.types, base: f.base, bst: Object.values(f.base).reduce((a: number, n: any) => a + n, 0),
       sprite: formSprite(f.formId), spriteShiny: formSprite(f.formId), artwork: formArtwork(f.formId),
-      caught: owned.has(f.baseId), zones: [] as string[] };
+      caught: owned.has(f.baseId), zones: [] as string[], obtain: ['nowild'] };
   });
   let list = form === 'mega' || form === 'primal' ? formList.filter((s: any) => s.form === form)
     : form === 'all' ? [...baseList, ...formList] : baseList;
@@ -275,6 +279,7 @@ app.get('/api/species', auth, wrap(async (req: any, res: any) => {
   if (gen) list = list.filter((s: any) => s.generation === Number(gen));
   if (zone) list = list.filter((s: any) => s.zones.includes(String(zone)));
   if (rarity) list = list.filter((s: any) => s.rarity === String(rarity));
+  if (obtain) list = list.filter((s: any) => (s.obtain || []).includes(String(obtain)));
   if (caught === 'yes') list = list.filter((s: any) => s.caught);
   if (caught === 'no') list = list.filter((s: any) => !s.caught);
   if (sort === 'bst') list.sort((a: any, b: any) => b.bst - a.bst);
@@ -333,8 +338,57 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   }
   const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
   const moves = [];
-  for (const l of sp.learnset.slice(0, 30)) moves.push({ ...l, ...(await getMove(l.move)) });
-  res.json({ species: { ...sp, zones: formDef ? [] : speciesZones(sp), region: REGIONS[sp.generation] || '', rarity: rarityTier(sp) }, rank, total: all.length, chain, moves });
+  for (const l of sp.learnset.slice(0, 40)) moves.push({ ...l, ...(await getMove(l.move)) });
+  // ---- guide page data, computed from the real mechanics ----
+  const baseId = sp.baseId || sp.id;
+  const rates = await getRates();
+  const fl = fieldLevelInfo(await gameConfig(), req.user.level);
+  const badges = parse(req.user.badges, []).length;
+  const obtain = buildObtain(sp, all, rates,
+    { region: req.user.region || 'Kanto', level: req.user.level, badges }, fl, sp.form || '');
+  const items = await getItems();
+  const balls = Object.values(items).filter((i: any) => i.kind === 'ball' && i.active !== false)
+    .sort((a: any, b: any) => (a.power || 1) - (b.power || 1));
+  const tmMoves = [];
+  for (const item of Object.values(items).filter((i: any) => i.kind === 'tm' && i.active !== false && i.move)) {
+    const moveDef = await getMove(item.move);
+    const compatible = sp.learnset.some((l: any) => l.move === item.move)
+      || sp.types.includes(moveDef.type) || moveDef.type === 'normal';
+    if (compatible) tmMoves.push({ itemId: item.id, he: item.he, en: item.en, sprite: item.sprite,
+      price: item.price, gold: item.gold || 0, reusable: !!item.reusable, move: item.move,
+      type: moveDef.type, power: moveDef.power, accuracy: moveDef.accuracy, pp: moveDef.pp, cls: moveDef.cls });
+  }
+  tmMoves.sort((a: any, b: any) => (b.power || 0) - (a.power || 0));
+  const mine = await one(`SELECT COUNT(*) AS c, MAX(level) AS best, SUM(shiny) AS shinies
+    FROM pokemon_instances WHERE user_id=? AND species_id=?`, [req.user.id, baseId]);
+  const serverRow = await one(`SELECT COUNT(*) AS c, COUNT(DISTINCT user_id) AS owners
+    FROM pokemon_instances WHERE species_id=?`, [baseId]);
+  const topTrainers = await q(`SELECT u.username, u.trainer_name, u.level AS trainer_level,
+      COUNT(*) AS c, MAX(p.level) AS best, SUM(p.shiny) AS shinies
+    FROM pokemon_instances p JOIN users u ON u.id = p.user_id
+    WHERE p.species_id = ?
+    GROUP BY u.id, u.username, u.trainer_name, u.level
+    ORDER BY best DESC, trainer_level DESC LIMIT 5`, [baseId]);
+  const nature = recommendedNature(sp);
+  const guide = {
+    obtain,
+    rarityHe: rarityLabel(sp),
+    shinyPct: Math.min(100, rates.shiny),
+    shinyOneIn: rates.shiny > 0 ? Math.round(100 / Math.min(100, rates.shiny)) : 0,
+    ev: evYield(sp),
+    myDex: { caught: Number(mine?.c || 0) > 0, owned: Number(mine?.c || 0),
+      bestLevel: Number(mine?.best || 0), shinies: Number(mine?.shinies || 0) },
+    serverCount: Number(serverRow?.c || 0), serverOwners: Number(serverRow?.owners || 0),
+    catchTable: catchTable(sp, balls),
+    perfect100: perfectStats(sp, nature.id),
+    recommendedNature: nature,
+    matchups: typeMatchups(sp.types),
+    tmMoves,
+    topTrainers: topTrainers.map((t: any) => ({ username: t.username, trainerName: t.trainer_name,
+      trainerLevel: t.trainer_level, count: Number(t.c), bestLevel: Number(t.best),
+      shinies: Number(t.shinies || 0) })),
+  };
+  res.json({ species: { ...sp, zones: formDef ? [] : speciesZones(sp), region: REGIONS[sp.generation] || '', rarity: rarityKey(sp), rarityHe: rarityLabel(sp) }, rank, total: all.length, chain, moves, guide });
 }));
 
 // ---------- collection book ----------
@@ -512,7 +566,7 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
 }
-const RARITY_HE: any = { common: 'נפוץ', uncommon: 'לא נפוץ', rare: 'נדיר', veryRare: 'נדיר מאוד', legendary: 'אגדי' };
+const RARITY_HE: any = GUIDE_RARITY_HE;
 // Full species list for a zone — exactly the encounter pool: regular species
 // by the zone rule + legendary/mythical whose types fit the zone.
 app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
@@ -524,7 +578,7 @@ app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
   const pool = all.filter((sp: any) => speciesInRegion(sp, req.user.region) && (speciesInZone(sp, zone)
     || ((sp.legendary || sp.mythical) && sp.types.some((t: string) => zone.types.includes(t)))));
   const species = pool.map((sp: any) => ({ id: sp.id, name: sp.name, sprite: sp.sprite, types: sp.types,
-    rarity: rarityTier(sp), rarityHe: RARITY_HE[rarityTier(sp)], caught: owned.has(sp.id) }));
+    rarity: rarityKey(sp), rarityHe: rarityLabel(sp), caught: owned.has(sp.id) }));
   res.json({ zone: { id: zone.id, he: zone.he }, region: req.user.region || 'Kanto', species,
     caughtCount: species.filter((x: any) => x.caught).length });
 }));
@@ -545,7 +599,9 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const rows = await q('SELECT * FROM species_cache');
   const all = rows.map(serializeSpecies);
   const pool = all.filter((s: any) => speciesInRegion(s, req.user.region) && speciesInZone(s, zone));
-  const legendaryPool = all.filter((s: any) => speciesInRegion(s, req.user.region) && (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)));
+  const legendaryPool = req.user.level >= LEGENDARY_MIN_TRAINER
+    ? all.filter((s: any) => speciesInRegion(s, req.user.region) && (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)))
+    : [];
   const rates = await getRates();
   const byTier: Record<string, any[]> = {};
   for (const sp of (pool.length ? pool : all.filter((s: any) => speciesInRegion(s, req.user.region) && !s.legendary && !s.mythical))) (byTier[rarityTier(sp)] ||= []).push(sp);

@@ -309,8 +309,11 @@ export function TrainersView({ ctx }: any) {
 
 // ---------------- Pokedex / Wiki ----------------
 const RARITY_HE: any = {
-  common: '🟢 נפוץ', uncommon: '🔵 לא נפוץ', rare: '🟣 נדיר',
-  veryRare: '🟠 נדיר מאוד', legendary: '👑 אגדי',
+  common: '🟢 נפוץ', uncommon: '🔵 נדיר', rare: '🟣 נדיר מאוד',
+  veryRare: '🟠 כמעט אגדי', legendary: '👑 אגדי', special: '🌟 מיוחד',
+};
+const OBTAIN_HE: any = {
+  wild: '🌿 בטבע', egg: '🥚 מביצה', evolution: '🔗 מהתפתחות', nowild: '🚫 לא בטבע',
 };
 const REGIONS_LIST: any[] = [[1,'Kanto'],[2,'Johto'],[3,'Hoenn'],[4,'Sinnoh'],[5,'Unova'],[6,'Kalos'],[7,'Alola'],[8,'Galar'],[9,'Paldea']];
 const formName = (s: any) => {
@@ -323,24 +326,128 @@ const formName = (s: any) => {
   const mid = parts[1] !== s.form ? ' ' + parts[1][0].toUpperCase() + parts[1].slice(1) : '';
   return `${kind} ${base}${mid}${suffix ? ' ' + suffix : ''}`;
 };
+// Full guide sections for the species page: where to get it, catch odds,
+// matchups, TM compatibility and strongest owners — all server-computed.
+function GuideSections({ detail }: any) {
+  const gd = detail.guide;
+  if (!gd) return null;
+  const ob = gd.obtain;
+  const typeChip = (t: any, suffix: string) => (
+    <span key={t.type} className="type" style={{ background: TYPE_COLOR[t.type] }}>
+      {TYPE_HE[t.type] || t.type} {suffix}</span>
+  );
+  return (
+    <>
+      <section className="guide-obtain">
+        <h4>🧭 איפה משיגים?</h4>
+        <p className="guide-sentence">{ob.sentence}</p>
+        <div className="guide-chips">
+          {ob.methods.map((m: string) => <span key={m} className="guide-chip">{OBTAIN_HE[m] || m}</span>)}
+          <span className="guide-chip">✨ שייני {gd.shinyPct}%{gd.shinyOneIn ? ` (1 ל־${fmt(gd.shinyOneIn)})` : ''}</span>
+          <span className="guide-chip">🎯 EV בניצחון: {Object.entries(gd.ev.yield)
+            .map(([k, v]: any) => `+${v} ${STAT_HE[k]}`).join(' · ') || '—'}{gd.ev.derived ? ' (משוער)' : ''}</span>
+          <span className="guide-chip">{gd.myDex.caught
+            ? `✓ בפוקידקס שלי · ${gd.myDex.owned} בבעלותי · הכי גבוה Lv.${gd.myDex.bestLevel}${gd.myDex.shinies ? ` · ${gd.myDex.shinies} שייני` : ''}`
+            : 'טרם נתפס אצלי'}</span>
+          <span className="guide-chip">🌍 בשרת: {fmt(gd.serverCount)} פרטים אצל {fmt(gd.serverOwners)} מאמנים</span>
+          {ob.minTrainerLevel > 1 && <span className={`guide-chip ${ob.meetsTrainerLevel ? '' : 'warn'}`}>
+            {ob.meetsTrainerLevel ? '✓' : '🔒'} נדרשת דרגת מאמן {ob.minTrainerLevel}+</span>}
+        </div>
+        {ob.zones.length > 0 && (
+          <div className="guide-zones">
+            {ob.zones.map((z: any) => (
+              <div key={z.id} className="guide-zone">
+                <b>📍 {z.he} · {z.region}</b>
+                <span dir="ltr">{z.chancePct}%</span>
+                <small>1 ל־{fmt(z.oneIn)} קרבות{z.locked ? ` · 🔒 צריך ${z.needBadges} תגים` : ''}</small>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <h4>🎯 סיכויי לכידה לפי כדור, HP וסטטוס</h4>
+      <div className="guide-table-wrap">
+        <table className="guide-table">
+          <thead><tr><th>כדור</th><th>HP מלא</th><th>חצי HP</th><th>HP נמוך</th><th>HP נמוך + שינה/קיפאון</th></tr></thead>
+          <tbody>
+            {gd.catchTable.map((b: any) => (
+              <tr key={b.id}>
+                <td><img src={b.sprite} alt="" className="guide-ball" /> {b.he} <small className="muted">{b.en}</small></td>
+                <td dir="ltr">{b.fullHp}%</td><td dir="ltr">{b.halfHp}%</td>
+                <td dir="ltr">{b.lowHp}%</td><td dir="ltr">{b.lowHpSleep}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h4>🛡️ חולשות, עמידויות וחסינויות</h4>
+      <div className="guide-matchups">
+        <div><b>חולשות</b><div className="guide-chips">
+          {gd.matchups.weak.length ? gd.matchups.weak.map((t: any) => typeChip(t, `×${t.mult}`)) : <span className="muted">אין</span>}
+        </div></div>
+        <div><b>עמידויות</b><div className="guide-chips">
+          {gd.matchups.resist.length ? gd.matchups.resist.map((t: any) => typeChip(t, `×${t.mult}`)) : <span className="muted">אין</span>}
+        </div></div>
+        <div><b>חסינויות</b><div className="guide-chips">
+          {gd.matchups.immune.length ? gd.matchups.immune.map((t: any) => typeChip(t, '×0')) : <span className="muted">אין</span>}
+        </div></div>
+      </div>
+      <p className="muted">🌱 טבע מומלץ: <b>{gd.recommendedNature.he}</b>
+        {gd.recommendedNature.up && <> (+{STAT_HE[gd.recommendedNature.up]} / −{STAT_HE[gd.recommendedNature.down]})</>}
+        {' — '}{gd.recommendedNature.reason}.</p>
+
+      {gd.tmMoves.length > 0 && (<>
+        <h4>💿 מהלכי TM / HM תואמים בחנות</h4>
+        <div className="move-table">
+          {gd.tmMoves.map((m: any) => (
+            <div key={m.itemId} className="move-row">
+              <img src={m.sprite} alt="" className="guide-ball" />
+              <b>{moveHe(m.move)}</b>
+              <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>
+              <span className="muted">{m.power ? `עוצמה ${m.power}` : 'סטטוס'}{m.accuracy ? ` · דיוק ${m.accuracy}%` : ''} · PP {m.pp}</span>
+              <span className="muted">{m.reusable ? 'HM רב־פעמי' : 'TM חד־פעמי'} · {fmt(m.price)} כסף</span>
+            </div>
+          ))}
+        </div>
+      </>)}
+
+      <h4>🏆 המאמנים החזקים ביותר עם הפוקימון הזה</h4>
+      {gd.topTrainers.length ? (
+        <div className="guide-trainers">
+          {gd.topTrainers.map((t: any, i: number) => (
+            <div key={t.username} className="guide-trainer">
+              <b>{i + 1}. {t.trainerName}</b>
+              <span className="muted">דרגת מאמן {t.trainerLevel}</span>
+              <span>הכי גבוה Lv.{t.bestLevel}</span>
+              <span className="muted">{t.count} בבעלותו{t.shinies ? ` · ${t.shinies} שייני ✨` : ''}</span>
+            </div>
+          ))}
+        </div>
+      ) : <p className="muted">עדיין אף מאמן בשרת לא תפס אותו — היה הראשון!</p>}
+    </>
+  );
+}
+
 export function PokedexView({ ctx, wiki }: any) {
   const { say, boot } = ctx;
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState(''); const [type, setType] = useState(''); const [gen, setGen] = useState('');
   const [caught, setCaught] = useState(''); const [sort, setSort] = useState('id'); const [page, setPage] = useState(1);
-  const [zone, setZone] = useState(''); const [rarity, setRarity] = useState(''); const [form, setForm] = useState('');
+  const [zone, setZone] = useState(''); const [rarity, setRarity] = useState(''); const [form, setForm] = useState(''); const [obtain, setObtain] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detail, setDetail] = useState<any>(null);
   const [showGlobal, setShowGlobal] = useState(false);
   const load = () => {
-    const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, rarity, form, page: String(page) });
+    const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, rarity, form, obtain, page: String(page) });
     api('/api/species?' + params).then(setData).catch((e: any) => say(e.message));
   };
-  useEffect(load, [q, type, gen, caught, sort, zone, rarity, form, page]);
+  useEffect(load, [q, type, gen, caught, sort, zone, rarity, form, obtain, page]);
   const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message); } };
-  const activeFilters = [q, type, gen, zone, rarity, form, caught].filter(Boolean).length;
+  const activeFilters = [q, type, gen, zone, rarity, form, obtain, caught].filter(Boolean).length;
   const clearFilters = () => {
-    setQ(''); setType(''); setGen(''); setZone(''); setRarity(''); setForm(''); setCaught(''); setPage(1);
+    setQ(''); setType(''); setGen(''); setZone(''); setRarity(''); setForm(''); setObtain(''); setCaught(''); setPage(1);
   };
   const chip = (active: boolean, label: any, fn: () => void, style?: any) => (
     <button key={String(label)} className={`filter-chip ${active ? 'active' : ''}`} style={style}
@@ -418,6 +525,14 @@ export function PokedexView({ ctx, wiki }: any) {
               {chip(rarity === '', 'כל הנדירויות', () => setRarity(''))}
               {Object.keys(RARITY_HE).map(r =>
                 chip(rarity === r, RARITY_HE[r], () => setRarity(rarity === r ? '' : r)))}
+            </div>
+          </div>
+          <div className="dex-filter-group">
+            <b>איך משיגים</b>
+            <div className="filter-chips">
+              {chip(obtain === '', 'כל הדרכים', () => setObtain(''))}
+              {Object.keys(OBTAIN_HE).map(o =>
+                chip(obtain === o, OBTAIN_HE[o], () => setObtain(obtain === o ? '' : o)))}
             </div>
           </div>
           <div className="dex-filter-row">
@@ -536,14 +651,15 @@ export function PokedexView({ ctx, wiki }: any) {
               <p className="muted">יכולות: {detail.species.abilities.join(', ') || '—'}</p>
             </div>
             <div className="detail-main">
-              <h4>📊 סטטים בסיסיים — BST {detail.species.bst} (ממוצע עולמי {g.avgBst}) · דירוג {detail.rank}/{detail.total}</h4>
+              <h4>📊 סטטים בסיסיים — BST {detail.species.bst} (ממוצע עולמי {g.avgBst}) · דירוג {detail.rank}/{detail.total} · 💎 = מושלם ברמה 100</h4>
               <div className="iv-bars">
                 {Object.keys(STAT_HE).map(k => (
                   <div key={k} className="iv-row"><span>{STAT_HE[k]}</span>
                     <div className="progress"><i style={{ width: Math.min(100, detail.species.base[k] / 2) + '%',
                       background: detail.species.base[k] >= g.avg[k] ? 'linear-gradient(90deg,#2fbf71,#3ddc84)' : 'linear-gradient(90deg,#e6a700,#ffb020)' }} /></div>
                     <b>{detail.species.base[k]}</b>
-                    <span className="muted">{detail.species.base[k] >= g.avg[k] ? '▲' : '▼'} ממוצע {g.avg[k]}</span></div>
+                    <span className="muted">{detail.species.base[k] >= g.avg[k] ? '▲' : '▼'} ממוצע {g.avg[k]}</span>
+                    {detail.guide && <span className="guide-perfect" title="מושלם ברמה 100 (IV 31, עם הטבע המומלץ)">💎 {detail.guide.perfect100.withNature[k]}</span>}</div>
                 ))}
               </div>
               <h4>🔗 שרשרת התפתחות ודרישות</h4>
@@ -567,6 +683,7 @@ export function PokedexView({ ctx, wiki }: any) {
                 ))}
                 {detail.moves.length === 0 && <p className="muted">המהלכים יופיעו אחרי סנכרון PokeAPI.</p>}
               </div>
+              <GuideSections detail={detail} />
             </div>
           </div>
         </Modal>

@@ -37,7 +37,7 @@ export function serializeSpecies(r: any) {
   return {
     id: r.id, name: r.name, hebrew: r.hebrew_name || '', types: parse(r.types, []), base, bst,
     abilities: parse(r.abilities, []), learnset: parse(r.learnset, []), evolutions: parse(r.evolutions, []),
-    captureRate: r.capture_rate, generation: r.generation, legendary: !!r.is_legendary, mythical: !!r.is_mythical,
+    captureRate: r.capture_rate, evYield: parse(r.ev_yield, {}), generation: r.generation, legendary: !!r.is_legendary, mythical: !!r.is_mythical,
     height: r.height, weight: r.weight, baseExperience: r.base_experience, flavor: r.flavor, genus: r.genus,
     sprite: r.sprite, spriteShiny: r.sprite_shiny, artwork: r.artwork,
   };

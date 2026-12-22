@@ -198,7 +198,7 @@ export function Home({ ctx }: any) {
       <aside className="card feed">
         <SectionTitle icon="target">תפיסות אחרונות בשרת</SectionTitle>
         <div className="chips">
-          {[['all','הכול'],['shiny','שייני'],['legendary','אגדי'],['rare','נדיר'],['uncommon','לא נפוץ'],['common','נפוץ']].map(([id, label]: any) => (
+          {[['all','הכול'],['shiny','שייני'],['legendary','אגדי'],['veryRare','כמעט אגדי'],['rare','נדיר מאוד'],['uncommon','נדיר'],['common','נפוץ']].map(([id, label]: any) => (
             <button key={id} className={`chip btn-chip ${rarity === id ? 'active' : ''}`} onClick={() => setRarity(id)}>{label}</button>
           ))}
         </div>
@@ -210,7 +210,7 @@ export function Home({ ctx }: any) {
               <b>{speciesName(c)}</b> רמה {c.level}{c.shiny ? ' · שייני' : ''}
               <small>{c.trainer_name} · {timeAgo(c.caught_at)}</small>
             </span>
-            <span className={`rarity-tag rarity-${c.rarity}`}>{c.rarity === 'shiny' ? 'שייני' : c.rarity === 'legendary' ? 'אגדי' : c.rarity === 'rare' ? 'נדיר' : c.rarity === 'uncommon' ? 'לא נפוץ' : 'נפוץ'}</span>
+            <span className={`rarity-tag rarity-${c.rarity}`}>{c.rarity === 'shiny' ? 'שייני' : c.rarity === 'legendary' ? 'אגדי' : c.rarity === 'veryRare' ? 'כמעט אגדי' : c.rarity === 'rare' ? 'נדיר מאוד' : c.rarity === 'uncommon' ? 'נדיר' : 'נפוץ'}</span>
           </div>
         ))}
         <div className="feed-foot muted"><span className="online-dot" /> {boot.online} מאמנים מחוברים עכשיו · מאגר מינים {boot.speciesSynced}/1025 מסונכרן</div>

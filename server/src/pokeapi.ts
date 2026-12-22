@@ -61,8 +61,9 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
         fetchJson(`${API}/pokemon-species/${id}`),
       ]);
       const statMap: any = { hp: 'hp', attack: 'atk', defense: 'def', 'special-attack': 'spa', 'special-defense': 'spd', speed: 'spe' };
-      const base: any = {};
-      for (const s of poke.stats) base[statMap[s.stat.name]] = s.base_stat;
+      const base: any = {}; const evYield: any = {};
+      for (const s of poke.stats) { base[statMap[s.stat.name]] = s.base_stat;
+        if (s.effort) evYield[statMap[s.stat.name]] = s.effort; }
       const learnset = (poke.moves || []).flatMap((m: any) =>
         (m.version_group_details || [])
           .filter((d: any) => d.move_learn_method.name === 'level-up')
@@ -81,14 +82,14 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
       const genus = (species.genera || []).find((g: any) => g.language.name === 'en')?.genus || '';
       const gen = Number(String(species.generation?.url || '').split('/').filter(Boolean).pop() || 1);
       const existing = await one('SELECT hebrew_name FROM species_cache WHERE id=?', [id]);
-      await run(`INSERT INTO species_cache (id,name,hebrew_name,types,base_stats,abilities,learnset,evolutions,capture_rate,generation,is_legendary,is_mythical,height,weight,base_experience,flavor,genus,sprite,sprite_shiny,artwork,synced_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      await run(`INSERT INTO species_cache (id,name,hebrew_name,types,base_stats,abilities,learnset,evolutions,capture_rate,generation,is_legendary,is_mythical,height,weight,base_experience,flavor,genus,sprite,sprite_shiny,artwork,synced_at,ev_yield)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, types=excluded.types, base_stats=excluded.base_stats,
           abilities=excluded.abilities, learnset=excluded.learnset, evolutions=excluded.evolutions,
           capture_rate=excluded.capture_rate, generation=excluded.generation, is_legendary=excluded.is_legendary,
           is_mythical=excluded.is_mythical, height=excluded.height, weight=excluded.weight,
           base_experience=excluded.base_experience, flavor=excluded.flavor, genus=excluded.genus,
-          sprite=excluded.sprite, sprite_shiny=excluded.sprite_shiny, artwork=excluded.artwork, synced_at=excluded.synced_at`,
+          sprite=excluded.sprite, sprite_shiny=excluded.sprite_shiny, artwork=excluded.artwork, synced_at=excluded.synced_at, ev_yield=excluded.ev_yield`,
         [id, poke.name, existing?.hebrew_name || '', JSON.stringify(poke.types.map((t: any) => t.type.name)),
          JSON.stringify(base), JSON.stringify(poke.abilities.map((a: any) => a.ability.name)),
          JSON.stringify(learnset.length ? learnset : learnsetFor(poke.types.map((t: any) => t.type.name))),
@@ -96,7 +97,7 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
          species.is_legendary ? 1 : 0, species.is_mythical ? 1 : 0, poke.height, poke.weight,
          poke.base_experience || 64, flavor, genus,
          poke.sprites?.front_default || spriteUrl(id), poke.sprites?.front_shiny || spriteUrl(id, true),
-         poke.sprites?.other?.['official-artwork']?.front_default || artworkUrl(id), now()]);
+         poke.sprites?.other?.['official-artwork']?.front_default || artworkUrl(id), now(), JSON.stringify(evYield)]);
       done++;
       if (id % 50 === 0) log(`[pokeapi] synced ${id}/1025`);
     } catch (e: any) {
@@ -108,7 +109,8 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
 
 export async function syncAllSpecies(log = console.log) {
   const row = await one('SELECT COUNT(*) AS c FROM species_cache WHERE synced_at > 0');
-  if (Number(row?.c || 0) >= 1025) { log('[pokeapi] already fully synced'); return; }
+  const evMissing = await one("SELECT COUNT(*) AS c FROM species_cache WHERE synced_at > 0 AND (ev_yield IS NULL OR ev_yield = '{}')");
+  if (Number(row?.c || 0) >= 1025 && Number(evMissing?.c || 0) <= 100) { log('[pokeapi] already fully synced'); return; }
   log('[pokeapi] starting background sync of 1025 species…');
   // Small parallel chunks to be polite to the API.
   for (let start = 1; start <= 1025; start += 40) {

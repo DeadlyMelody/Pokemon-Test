@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS species_cache (
   generation INTEGER DEFAULT 1, is_legendary INTEGER DEFAULT 0, is_mythical INTEGER DEFAULT 0,
   height INTEGER DEFAULT 0, weight INTEGER DEFAULT 0, base_experience INTEGER DEFAULT 64,
   flavor TEXT DEFAULT '', genus TEXT DEFAULT '', sprite TEXT DEFAULT '', sprite_shiny TEXT DEFAULT '',
-  artwork TEXT DEFAULT '', synced_at BIGINT DEFAULT 0
+  artwork TEXT DEFAULT '', synced_at BIGINT DEFAULT 0, ev_yield TEXT DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS moves_cache (
   name TEXT PRIMARY KEY, type TEXT DEFAULT 'normal', power INTEGER, accuracy INTEGER,
@@ -231,6 +231,7 @@ export async function migrate() {
     ['forum_threads', 'pinned', 'INTEGER DEFAULT 0'],
     ['forum_threads', 'edited_at', 'BIGINT DEFAULT 0'],
     ['forum_posts', 'edited_at', 'BIGINT DEFAULT 0'],
+    ['species_cache', 'ev_yield', "TEXT DEFAULT '{}'"],
   ];
   for (const [col, def] of USER_COLUMNS) {
     try { await q(`ALTER TABLE users ADD COLUMN ${col} ${def}`); }

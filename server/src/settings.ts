@@ -13,9 +13,9 @@ export const DEFAULT_RATES: EncounterRates = {
 };
 export const RATE_TIERS: { id: keyof EncounterRates; he: string; hint: string }[] = [
   { id: 'common', he: 'נפוץ', hint: 'שיעור תפיסה גבוה (מעל 90)' },
-  { id: 'uncommon', he: 'לא נפוץ', hint: 'שיעור תפיסה 46–90' },
-  { id: 'rare', he: 'נדיר', hint: 'שיעור תפיסה 16–45 (כולל התחלתיים)' },
-  { id: 'veryRare', he: 'נדיר מאוד', hint: 'שיעור תפיסה 4–15' },
+  { id: 'uncommon', he: 'נדיר', hint: 'שיעור תפיסה 46–90' },
+  { id: 'rare', he: 'נדיר מאוד', hint: 'שיעור תפיסה 16–45 (כולל התחלתיים)' },
+  { id: 'veryRare', he: 'כמעט אגדי', hint: 'שיעור תפיסה 4–15' },
   { id: 'legendary', he: 'אגדי / מיתולוגי', hint: 'אגדיים ומיתולוגיים מכל האזורים' },
   { id: 'shiny', he: 'נוצץ (שייני)', hint: 'סיכוי ישיר באחוזים לכל מפגש, בנפרד מהנרמול' },
 ];
