@@ -256,7 +256,7 @@ export function BattleView({ ctx }: any) {
     let live = true; setZoneSpecies(null); setShowAllSpecies(false);
     api(`/api/zones/${zone}/species`).then(r => { if (live) setZoneSpecies(r); }).catch(() => {});
     return () => { live = false; };
-  }, [zone]);
+  }, [zone, boot.user.region]);
   const [busy, setBusy] = useState(false);
   const [anim, setAnim] = useState('');
   const [result, setResult] = useState<any>(null);
@@ -321,7 +321,7 @@ export function BattleView({ ctx }: any) {
           </div>
           <div className="field-hero-cta">
             <small>האזור הנבחר</small>
-            <b>{sel.he}</b>
+            <b>{sel.he} · {boot.user.region}</b>
             <div className="field-level-picker">
               <small>רמת הפוקימונים בשדה</small>
               <div className="field-level-row" dir="ltr">
@@ -413,7 +413,7 @@ export function BattleView({ ctx }: any) {
 
         <section className="card field-brief">
           <div className="field-brief-main">
-            <h3><span className="zone-icon big"><Icon name={ZONE_ART[sel.id]?.[0] || 'grass'} size={22} /></span> {sel.he}</h3>
+            <h3><span className="zone-icon big"><Icon name={ZONE_ART[sel.id]?.[0] || 'grass'} size={22} /></span> {sel.he} · {boot.user.region}</h3>
             <p className="muted">{ZONE_ART[sel.id]?.[3]}. הורד HP וגרום לסטטוס כדי לתפוס בקלות, ושמור כדורים לרגע הנכון.</p>
             <div className="field-brief-stats">
               <span><small>טווח רמות נבחר</small><b><bdi dir="ltr">{levelLow}–{levelHigh}</bdi></b></span>
@@ -425,7 +425,7 @@ export function BattleView({ ctx }: any) {
           </div>
           <div className="zone-species">
             <div className="zone-species-head">
-              <b>מי אפשר לפגוש ב{sel.he}?</b>
+              <b>מי אפשר לפגוש ב{sel.he} · {zoneSpecies?.region || boot.user.region}?</b>
               {zoneSpecies
                 ? <span>{zoneSpecies.caughtCount}/{zoneSpecies.species.length} נתפסו</span>
                 : <span>טוען רשימה…</span>}
@@ -449,7 +449,7 @@ export function BattleView({ ctx }: any) {
           </div>
           <button className="btn primary big-btn field-enter-2" disabled={busy || selLocked || healthy === 0}
             onClick={() => start('/api/battle/wild', { zone, levelLow })}>
-            {busy ? 'מחפש מפגש…' : <>צא לקרב שדה ב{sel.he}</>}
+            {busy ? 'מחפש מפגש…' : <>צא לקרב שדה ב{sel.he} · {boot.user.region}</>}
           </button>
         </section>
 

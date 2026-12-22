@@ -12,7 +12,7 @@ import {
   grantXp, checkEvolution, bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel,
 } from './game.js';
-import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, speciesInZone, speciesZones } from './data.js';
+import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, speciesInZone, speciesZones, speciesInRegion } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
@@ -169,7 +169,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     online: Math.max(1, Number(online?.c || 1)),
     starters: STARTERS, zones: await (async () => {
       const allSp = (await q('SELECT * FROM species_cache')).map(serializeSpecies).sort((a: any, b: any) => a.bst - b.bst);
-      return ZONES.map(z => ({ ...z, examples: allSp.filter((sp: any) => speciesInZone(sp, z))
+      return ZONES.map(z => ({ ...z, examples: allSp.filter((sp: any) => speciesInRegion(sp, u.region) && speciesInZone(sp, z))
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) }));
     })(), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
@@ -461,11 +461,11 @@ app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
   const all = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id]))
     .map((r: any) => r.species_id));
-  const pool = all.filter((sp: any) => speciesInZone(sp, zone)
-    || ((sp.legendary || sp.mythical) && sp.types.some((t: string) => zone.types.includes(t))));
+  const pool = all.filter((sp: any) => speciesInRegion(sp, req.user.region) && (speciesInZone(sp, zone)
+    || ((sp.legendary || sp.mythical) && sp.types.some((t: string) => zone.types.includes(t)))));
   const species = pool.map((sp: any) => ({ id: sp.id, name: sp.name, sprite: sp.sprite, types: sp.types,
     rarity: rarityTier(sp), rarityHe: RARITY_HE[rarityTier(sp)], caught: owned.has(sp.id) }));
-  res.json({ zone: { id: zone.id, he: zone.he }, species,
+  res.json({ zone: { id: zone.id, he: zone.he }, region: req.user.region || 'Kanto', species,
     caughtCount: species.filter((x: any) => x.caught).length });
 }));
 app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
@@ -484,18 +484,18 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const levelHigh = levelLow + fl.rangeWidth - 1;
   const rows = await q('SELECT * FROM species_cache');
   const all = rows.map(serializeSpecies);
-  const pool = all.filter((s: any) => speciesInZone(s, zone));
-  const legendaryPool = all.filter((s: any) => (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)));
+  const pool = all.filter((s: any) => speciesInRegion(s, req.user.region) && speciesInZone(s, zone));
+  const legendaryPool = all.filter((s: any) => speciesInRegion(s, req.user.region) && (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)));
   const rates = await getRates();
   const byTier: Record<string, any[]> = {};
-  for (const sp of (pool.length ? pool : all.filter((s: any) => !s.legendary))) (byTier[rarityTier(sp)] ||= []).push(sp);
+  for (const sp of (pool.length ? pool : all.filter((s: any) => speciesInRegion(s, req.user.region) && !s.legendary && !s.mythical))) (byTier[rarityTier(sp)] ||= []).push(sp);
   if (legendaryPool.length) byTier.legendary = legendaryPool;
   const tier = rollTier(rates, new Set(Object.keys(byTier).filter(t => byTier[t].length)));
   const sp = pick(byTier[tier]);
   const level = rand(levelLow, levelHigh);
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
-  await startBattle(req, res, 'wild', `${zone.he} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh });
+  await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh });
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   const gym = GYMS.find(g => g.id === req.body.gymId);

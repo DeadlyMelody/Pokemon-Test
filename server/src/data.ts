@@ -230,6 +230,15 @@ export function speciesInZone(sp: any, zone: any): boolean {
 export function speciesZones(sp: any): string[] {
   return ZONES.filter(z => speciesInZone(sp, z)).map(z => z.id);
 }
+// A player's current region decides which species they can meet in the
+// field: Kanto players only meet generation-1 species, in every zone.
+export function regionGen(region: string): number {
+  const gen = Number(Object.keys(REGIONS).find(g => REGIONS[Number(g)] === region));
+  return gen >= 1 && gen <= 9 ? gen : 1;
+}
+export function speciesInRegion(sp: any, region: string): boolean {
+  return sp.generation === regionGen(region);
+}
 
 export const GYMS = [
   { id: 'brock', he: 'ברוק', type: 'rock', badge: 'תג סלע', badgeSlug: 'boulder-badge', leader: 'brock', team: [[74,12],[95,14]] },
