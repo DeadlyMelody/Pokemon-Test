@@ -1,5 +1,6 @@
 // Shared helpers + UI atoms for the game client.
 import React from 'react';
+import { ASSETS } from './assets';
 
 export async function api(path: string, opts: any = {}) {
   const r = await fetch(path, {
@@ -64,11 +65,13 @@ export function TypeBadges({ types }: any) {
     <span key={t} className="type" style={{ background: TYPE_COLOR[t] || '#888' }}>{TYPE_HE[t] || t}</span>)}</span>;
 }
 export function HpBar({ hp, max, big }: any) {
-  const pct = Math.max(0, Math.min(100, (hp / Math.max(1, max)) * 100));
+  const safeMax = Math.max(1, Math.round(max || 1));
+  const safeHp = Math.max(0, Math.min(safeMax, Math.round(hp || 0)));
+  const pct = Math.max(0, Math.min(100, (safeHp / safeMax) * 100));
   return (
     <div className={`hpbar ${big ? 'big' : ''}`}>
       <div className="hpbar-fill" style={{ width: pct + '%', background: pct > 50 ? 'linear-gradient(90deg,#2fbf71,#3ddc84)' : pct > 20 ? 'linear-gradient(90deg,#e6a700,#ffb020)' : 'linear-gradient(90deg,#d63a2a,#ff4757)' }} />
-      <span>{hp} / {max} HP</span>
+      <span dir="ltr">{safeHp} / {safeMax} HP</span>
     </div>
   );
 }
@@ -83,22 +86,43 @@ export function GradeBadge({ grade, pct }: any) {
 }
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
   const mood = moodOf(p);
+  const mainType = (p.types || [])[0];
+  const c = TYPE_COLOR[mainType] || '#4da3ff';
   return (
     <div className={`poke-card ${p.shiny ? 'shiny' : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
       onClick={onClick} role={onClick ? 'button' : undefined}>
-      <div className="poke-card-top">
-        <span className="poke-lvl">Lv.{p.level}</span>
-        <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
+      <div className="poke-art" style={{ background: `radial-gradient(90% 90% at 50% 20%, #ffffffcc, transparent 60%), linear-gradient(160deg, ${c}, ${c}88 55%, #10204a)` }}>
+        <div className="poke-card-top">
+          <span className="poke-lvl">Lv.{p.level}</span>
+          <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
+        </div>
+        <img src={p.artwork || artwork(p.speciesId || p.id)} alt={pname(p)} loading="lazy"
+          onError={(e: any) => { e.target.src = p.sprite || sprite(p.speciesId || p.id, p.shiny); }} />
       </div>
-      <img src={p.sprite || sprite(p.speciesId || p.id, p.shiny)} alt={pname(p)} loading="lazy" />
-      <div className="poke-name">{pname(p)} {p.shiny ? '✨' : ''} <span title={mood.label}>{mood.icon}</span></div>
-      <TypeBadges types={p.types} />
-      <HpBar hp={p.hp} max={p.maxHp} />
-      <ExpBar p={p} />
-      {children}
+      <div className="poke-name-strip">
+        <span className="poke-name">{pname(p)} {p.shiny ? '✨' : ''}</span>
+        <span title={mood.label}>{mood.icon}</span>
+      </div>
+      <div className="poke-card-body">
+        <TypeBadges types={p.types} />
+        <HpBar hp={p.hp} max={p.maxHp} />
+        <ExpBar p={p} />
+        {children}
+      </div>
     </div>
   );
 }
+
+export const TRAINERS = [
+  { id: 1, label: 'מאמן 1', src: ASSETS.trainer1 },
+  { id: 2, label: 'מאמנת 1', src: ASSETS.trainer2 },
+  { id: 3, label: 'מאמנת 2', src: ASSETS.trainer3 },
+  { id: 4, label: 'מאמן 2', src: ASSETS.trainer4 },
+];
+export const trainerSrc = () => {
+  const n = Number(localStorage.getItem('trainerIdx') || 1);
+  return (TRAINERS.find(t => t.id === n) || TRAINERS[0]).src;
+};
 export function SectionTitle({ icon, children, action }: any) {
   return <div className="section-title"><h3>{icon} {children}</h3>{action}</div>;
 }

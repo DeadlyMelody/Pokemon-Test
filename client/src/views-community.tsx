@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
+  trainerSrc,
 } from './lib';
 
 // ---------------- Market ----------------
@@ -489,7 +490,7 @@ export function ProfileView({ ctx }: any) {
   return (
     <div><h2>👤 הפרופיל שלי</h2>
       <section className="card profile-hero">
-        <span className="avatar huge-avatar">{u.trainerName.slice(0, 1)}</span>
+        <img className="profile-trainer" src={trainerSrc()} alt="דמות המאמן" />
         <div style={{ flex: 1 }}>
           <h3>{u.trainerName} <small className="muted">@{u.username}</small></h3>
           <p className="muted">דרגה {u.level} · {u.region} · מאמן מאז {new Date(u.createdAt).toLocaleDateString('he-IL')}</p>

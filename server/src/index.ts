@@ -274,7 +274,7 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 
 // ---------- battle engine (server-authoritative) ----------
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
-  hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; shiny: boolean; status: string; ivPercent: number }
+  hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number }
 interface Battle { kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
   playerStatus: string; zone?: string; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[] }
 const battles = new Map<string, Battle>();
@@ -285,14 +285,15 @@ async function makeFighter(speciesId: number, level: number, shiny = false): Pro
   const stats = computeStats(sp.base, ivs, pick(Object.keys(NATURES)), level);
   const pct = Math.round((STAT_KEYS.reduce((s, k) => s + ivs[k], 0) / 186) * 100);
   return { speciesId, name: sp.name, hebrew: sp.hebrew, types: sp.types, level, hp: stats.hp, maxHp: stats.hp,
-    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, shiny, status: '', ivPercent: pct };
+    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct };
 }
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
   const moveDetails = [];
   for (const m of (active?.pub.moves || [])) moveDetails.push(await getMove(m));
   const zone = ZONES.find(z => z.id === b.zone) || null;
-  return { kind: b.kind, label: b.label, opponent: b.opponents[b.idx], opponentsLeft: b.opponents.length - b.idx,
+  const opp = b.opponents[b.idx]; if (opp) opp.hp = Math.max(0, Math.min(opp.maxHp, opp.hp));
+  return { kind: b.kind, label: b.label, opponent: opp, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
     active: active?.pub, moveDetails, playerStatus: b.playerStatus, log: b.log.slice(-12), canCatch: b.kind === 'wild',
@@ -346,7 +347,7 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   const opponent = req.body.opponentId ? others.find((o: any) => o.id === req.body.opponentId) || pick(others) : pick(others);
   const team = await userPokemon(opponent.id, 'team');
   const fighters: Fighter[] = team.map(p => ({ speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, types: p.types,
-    level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite,
+    level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite, artwork: p.artwork,
     shiny: p.shiny, status: '', ivPercent: p.ivPercent }));
   await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, 1000, { opponentUserId: opponent.id });
 }));

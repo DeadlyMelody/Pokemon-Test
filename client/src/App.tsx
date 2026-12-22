@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, TypeBadges, Pokeball } from './lib';
+import { api, sprite, artwork, speciesName, fmt, TypeBadges, Pokeball, trainerSrc } from './lib';
 import { Home, BattleView, TeamView, CenterView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
@@ -79,107 +79,86 @@ export default function App() {
   const unread = (boot.notifications || []).filter((n: any) => !n.read).length;
   const ctx = { boot, refresh, say, go, battle, setBattle, setView };
 
+  const TOPNAV: any[] = [
+    ['home', 'השחקן שלי'], ['town', 'עיר'], ['team', 'תיק פוקימונים'], ['shop', 'חנות המשחק'],
+  ];
+  const topActive = (id: string) =>
+    view === id || (id === 'town' && ['gyms','trainers','farm','winter','news'].includes(view)) ||
+    (id === 'team' && ['bag','pokedex','wiki','movemaster','powercalc','workshop','center'].includes(view)) ||
+    (id === 'shop' && ['premium','market','trade'].includes(view));
   return (
     <div className="shell">
-      <div className="bg-scene" aria-hidden>
-        <div className="bg-stars" /><div className="bg-moon" /><div className="bg-hills" />
-        <div className="snow">{Array.from({ length: 36 }).map((_, i) => (
-          <span key={i} style={{ left: (i * 37 % 100) + '%', animationDelay: (i % 10) + 's', animationDuration: 9 + (i % 7) + 's' }}>❄</span>
-        ))}</div>
-      </div>
-      {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <div className="bg-scene" aria-hidden />
+      <header className="topnav">
         <button className="logo" onClick={() => go('home')}>
-          <Pokeball size={34} />
+          <Pokeball size={32} />
           <span>Pokémon<b> Battle</b></span>
         </button>
-        <div className="sidebar-user" onClick={() => go('profile')}>
-          <span className="avatar">{u.trainerName.slice(0, 1)}</span>
-          <span className="sidebar-user-info">
+        <nav className="topnav-links">
+          {TOPNAV.map(([id, label]: any) => (
+            <button key={id} className={topActive(id) ? 'active' : ''} onClick={() => go(id)}>{label}</button>
+          ))}
+        </nav>
+        <span className="spacer" />
+        <span className="pill money hide-mobile" title="Silver">🪙 {fmt(u.silver)}</span>
+        <span className="pill money gold hide-mobile" title="זהב">⭐ {u.gold}</span>
+        <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
+          ✉️{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
+        </button>
+        <button className="pill icon-pill" title="התראות" onClick={() => go('profile')}>
+          🔔{unread > 0 && <em className="count-tag">{unread}</em>}
+        </button>
+        <button className="pill icon-pill" title="הפרופיל שלי" onClick={() => go('profile')}>⚙️</button>
+        <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="כל המדורים">☰</button>
+      </header>
+      {(boot.dailyAvailable || boot.winterAvailable) && view !== 'town' && view !== 'winter' && (
+        <div className="daily-banner" onClick={() => go(boot.dailyAvailable ? 'town' : 'winter')}>
+          {boot.dailyAvailable ? '🎁 פרס יומי ממתין לך בעירייה!' : '🎁 מתנת שלג יומית מחכה באירוע החורף!'} לחץ לאיסוף ←
+        </div>
+      )}
+      {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
+      <aside className={`drawer ${sidebarOpen ? 'open' : ''}`} aria-hidden={!sidebarOpen}>
+        <div className="drawer-head">
+          <img className="drawer-trainer" src={trainerSrc()} alt="" />
+          <div>
             <b>{u.trainerName}</b>
             <small>דרגה {u.level} · {u.region} · 🏅 {u.badges.length}/8</small>
             <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
-          </span>
+          </div>
+          <button className="icon-btn" onClick={() => setSidebarOpen(false)} aria-label="סגור תפריט">✕</button>
         </div>
-        {NAV.map(g => {
-          const isCollapsed = collapsed[g.group];
-          return (
-            <div key={g.group || 'top'} className="nav-group">
-              {g.group && (
-                <button className="nav-group-title" onClick={() => setCollapsed({ ...collapsed, [g.group]: !isCollapsed })}>
-                  <i />{g.group}<span className="nav-chevron">{isCollapsed ? '◂' : '▾'}</span>
-                </button>
-              )}
-              {!isCollapsed && g.items.map(([id, icon, label]: any) => (
-                <button key={label} className={`nav-item ${view === id && label !== 'מתנת שלג יומית' && label !== 'עוגיות ג׳ינג׳ר' ? 'active' : ''}`}
-                  onClick={() => go(id)}>
+        {NAV.map(g => (
+          <div key={g.group || 'top'} className="nav-group">
+            {g.group && <div className="nav-group-title"><i />{g.group}</div>}
+            <div className="drawer-grid">
+              {g.items.map(([id, icon, label]: any) => (
+                <button key={label} className={`nav-item ${view === id ? 'active' : ''}`} onClick={() => go(id)}>
                   <span className="nav-icon">{icon}</span>{label}
-                  {id === 'premium' && <em className="new-tag">חדש</em>}
                   {id === 'town' && boot.dailyAvailable && <em className="count-tag">🎁</em>}
                   {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
                   {id === 'winter' && label === 'מתנת שלג יומית' && boot.winterAvailable && <em className="count-tag">!</em>}
                 </button>
               ))}
             </div>
-          );
-        })}
+          </div>
+        ))}
         <div className="sidebar-foot">
           <div>📕 מאגר מינים: {boot.speciesSynced}/1025 מסונכרן</div>
           <div className="progress mini"><i style={{ width: (boot.speciesSynced / 1025 * 100) + '%' }} /></div>
-          <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI</small>
+          <div className="muted">🟢 {boot.online} מחוברים · {isDay ? '☀️ יום' : '🌙 לילה'} · איפוס יומי בעוד {resetTxt}</div>
+          <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI · <button className="link-btn" onClick={() => go('credits')}>קרדיטים לתמונות</button></small>
         </div>
       </aside>
-
-      <div className="main-col">
-        <header className="topbar">
-          <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="תפריט">☰</button>
-          <div className="profile-chip" onClick={() => go('profile')}>
-            <span className="avatar">{u.trainerName.slice(0, 1)}</span>
-            <span className="profile-chip-info">
-              <b>{u.trainerName}</b>
-              <small>דרגה {u.level} · עוד {fmt(Math.max(0, u.xpNext - u.xp))} XP לדרגה הבאה</small>
-              <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
-            </span>
-          </div>
-          <button className="pill icon-pill" title="התראות" onClick={() => go('profile')}>
-            🔔{unread > 0 && <em className="count-tag">{unread}</em>}
-          </button>
-          <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
-            ✉️{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
-          </button>
-          <span className="pill money" title="Silver">🥈 {fmt(u.silver)}</span>
-          <span className="pill money gold" title="זהב">🥇 {u.gold}</span>
-          <span className="pill money candy hide-mobile" title="ממתקי אירוע">🍬 {u.candies}</span>
-          <button className="pill icon-pill gold" title="חנות הפרמיום" onClick={() => go('premium')}>⭐</button>
-          <span className="spacer" />
-          <span className="pill hide-mobile"><span className="online-dot" /> מחוברים: {boot.online}</span>
-          <span className="pill hide-mobile">{isDay ? '☀️ יום' : '🌙 לילה'} {new Date(nowTick).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</span>
-          <span className="pill hide-mobile" title="איפוס יומי">⏳ {resetTxt}</span>
-        </header>
-        {(boot.dailyAvailable || boot.winterAvailable) && view !== 'town' && view !== 'winter' && (
-          <div className="daily-banner" onClick={() => go(boot.dailyAvailable ? 'town' : 'winter')}>
-            {boot.dailyAvailable ? '🎁 פרס יומי ממתין לך בעירייה!' : '🎁 מתנת שלג יומית מחכה באירוע החורף!'} לחץ לאיסוף ←
-          </div>
-        )}
-        <main className="content">
-          <Views view={view} ctx={ctx} />
-        </main>
-      </div>
-
+      <main className="content">
+        <Views view={view} ctx={ctx} />
+      </main>
       <nav className="dock">
-        {[['bag','🎒','תיק'],['center','🏥','מרכז'],['battle','⚔️','קרב']].map(([id, icon, label]: any) => (
-          <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><span>{icon}</span>{label}</button>
-        ))}
-        <button className="dock-ball" onClick={() => go('battle')} title={`קרב פראי · ${u.region}`}>
-          <Pokeball size={58} /><small>{u.region}</small>
-        </button>
-        {[['team','🖥️','PC'],['town','🏛️','עירייה']].map(([id, icon, label]: any) => (
+        {[['home','🏠','בית'],['battle','⚔️','קרב'],['team','👥','צוות'],['center','🏥','מרכז']].map(([id, icon, label]: any) => (
           <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><span>{icon}</span>{label}</button>
         ))}
         <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><span>💬</span>צ׳אט</button>
       </nav>
       <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים">💬</button>
-      <button className="music-fab" onClick={() => go('winter')} title="אירוע חורף">❄️</button>
       {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
       {toastStack}
     </div>
@@ -210,6 +189,7 @@ function Views({ view, ctx }: any) {
     case 'forum': return <ForumView ctx={ctx} />;
     case 'messages': return <MessagesView ctx={ctx} />;
     case 'profile': return <ProfileView ctx={ctx} />;
+    case 'credits': return <CreditsView />;
     default: return <Home ctx={ctx} />;
   }
 }
@@ -229,7 +209,7 @@ function AuthScreen({ onDone, say }: any) {
   };
   return (
     <div className="auth-wrap">
-      <div className="bg-scene" aria-hidden><div className="bg-stars" /><div className="bg-moon" /><div className="bg-hills" /></div>
+      <div className="bg-scene" aria-hidden />
       <div className="auth-layout">
         <div className="auth-hero">
           <div className="logo big"><Pokeball size={54} /><span>Pokémon<b> Battle</b></span></div>
@@ -292,7 +272,7 @@ function StarterScreen({ boot, refresh, say }: any) {
   const pickedSp = picked ? details[picked] : null;
   return (
     <div className="starter-wrap">
-      <div className="bg-scene" aria-hidden><div className="bg-stars" /><div className="bg-moon" /><div className="bg-hills" /></div>
+      <div className="bg-scene" aria-hidden />
       <div className="starter-head">
         <span className="professor">🧑‍🔬</span>
         <div>
@@ -327,6 +307,21 @@ function StarterScreen({ boot, refresh, say }: any) {
           {busy ? 'רגע…' : '🔴 זה השותף שלי!'}
         </button>
       </div>
+    </div>
+  );
+}
+
+function CreditsView() {
+  const [text, setText] = useState('');
+  useEffect(() => { fetch('/assets/CREDITS.md').then(r => r.text()).then(setText).catch(() => setText('')); }, []);
+  return (
+    <div><h2>🎨 קרדיטים וזכויות יוצרים</h2>
+      <section className="card">
+        <p>משחק מעריצים לא־מסחרי. Pokémon, שמות הפוקימונים והארטוורק © Nintendo / Game Freak / Creatures Inc.
+        נתוני מינים ומהלכים: <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokeAPI</a>.</p>
+        <p className="muted">רקעים ודמויות מאמן נאספו מהאינטרנט לשימוש מעריצים לא־מסחרי; המקורות מפורטים למטה. בעל זכויות שמבקש הסרה — נפנה אלינו ונסיר מיד.</p>
+        <pre className="credits-pre">{text || 'טוען…'}</pre>
+      </section>
     </div>
   );
 }

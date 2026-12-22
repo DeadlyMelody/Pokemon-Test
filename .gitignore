@@ -5,3 +5,8 @@ data/
 .env
 *.db
 *.log
+
+# Image binaries are embedded as base64 data URIs in client/src/assets.ts
+client/public/assets/*.jpg
+client/public/assets/*.png
+preview/

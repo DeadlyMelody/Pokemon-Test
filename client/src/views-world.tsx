@@ -5,6 +5,7 @@ import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
   TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal,
 } from './lib';
+import { ASSETS } from './assets';
 
 // ---------------- Shop / Bag / Premium ----------------
 export function ShopView({ ctx, tab }: any) {
@@ -385,7 +386,7 @@ export function FarmView({ ctx }: any) {
       <div className="wallet-row">
         <span className="pill">🌱 זרעים ×{seeds}</span><span className="pill">🥚 ביצים ×{eggs}</span><span className="pill">🍓 פירות ×{berries}</span>
       </div>
-      <section className="card farm-scene">
+      <section className="farm-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.25), rgba(255,255,255,.55)), url("${ASSETS.bgFarm}")` }} onError={undefined}>
         <div className="farm-grid">
           {data.plots.map((p: any) => {
             const ready = p.crop && p.ready_at <= Date.now();

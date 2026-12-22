@@ -3,14 +3,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball,
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc,
 } from './lib';
+import { ASSETS } from './assets';
 
 export function Home({ ctx }: any) {
   const { boot, go } = ctx;
   const u = boot.user;
   const ace = [...boot.team].sort((a: any, b: any) => b.level - a.level || b.ivPercent - a.ivPercent)[0];
   const [rarity, setRarity] = useState('all');
+  const [trainer, setTrainer] = useState(trainerSrc());
   const [quests, setQuests] = useState<any[]>([]);
   const [news, setNews] = useState<any[]>([]);
   useEffect(() => {
@@ -45,41 +47,72 @@ export function Home({ ctx }: any) {
   ];
   const w = boot.weather;
   return (
-    <div className="home-grid">
-      <div className="home-main">
-        <section className="hero">
-          <div className="hero-lights"><i className="r" /><i className="y" /><i className="g" /><span className="hero-screen-tag">POKÉDEX OS</span></div>
-          <div className="hero-text">
-            <div className="hero-greet">{greet}, מאמן 👋</div>
-            <h1>{u.trainerName}</h1>
-            <p className="muted">📍 {u.region} · דרגה {u.level} · תגים {u.badges.length}/8 {u.badges.length ? '🏅'.repeat(Math.min(8, u.badges.length)) : ''}</p>
-            <div className="xp-line">
-              <span>XP {fmt(u.xp)} / {fmt(u.xpNext)}</span>
-              <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
-            </div>
-            <div className="stat-pills">
-              <span>🥈 {fmt(u.silver)}</span><span>🥇 {u.gold}</span><span>🍬 {u.candies}</span>
-              <span>📕 פוקידקס {boot.caughtCount ?? '—'}/1025</span>
-              <span>🏆 ניצחונות {u.stats.wins || 0}</span><span>🎯 תפיסות {u.stats.catches || 0}</span>
-            </div>
-            <div className="row wrap">
-              <button className="btn primary big-btn" onClick={() => go('battle')}>⚔️ צא לקרב</button>
-              {boot.dailyAvailable && <button className="btn gold-btn big-btn" onClick={() => go('town')}>🎁 פרס יומי מחכה</button>}
-            </div>
+    <div className="home-wrap">
+      <section className="stage">
+        <div className="stage-sun" aria-hidden />
+        <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך" />
+        {ace && <img className="stage-buddy" src={ace.artwork || ace.sprite} alt={pname(ace)}
+          onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
+        <div className="profile-panel">
+          <h3>{u.trainerName} <span className="vip-tag">VIP</span></h3>
+          <small>{greet} 👋 · {u.region} · דרגה {u.level} · תגים {u.badges.length}/8</small>
+          <div className="xp-line">
+            <span>XP <bdi dir="ltr">{fmt(u.xp)} / {fmt(u.xpNext)}</bdi></span>
+            <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
+            <small className="muted">עוד {fmt(Math.max(0, u.xpNext - u.xp))} XP לדרגה הבאה</small>
           </div>
-          {ace && (
-            <div className="ace-card" onClick={() => go('team')}>
-              <div className="ace-tag">⭐ ACE</div>
-              <img src={ace.artwork || ace.sprite} alt={pname(ace)} />
-              <b>{pname(ace)} {ace.shiny ? '✨' : ''}</b>
-              <span className="muted">רמה {ace.level} · {moodOf(ace).icon} {moodOf(ace).label}</span>
-              <TypeBadges types={ace.types} />
-              <GradeBadge grade={ace.ivGrade} pct={ace.ivPercent} />
-              <HpBar hp={ace.hp} max={ace.maxHp} />
-            </div>
-          )}
-        </section>
+          <div className="stat-pills">
+            <span>📕 {boot.caughtCount ?? '—'}<small>פוקידקס</small></span>
+            <span>{u.badges.length}/8<small>תגים</small></span>
+            <span>🏆 {u.stats.wins || 0}<small>ניצחונות</small></span>
+            <span>🎯 {u.stats.catches || 0}<small>תפיסות</small></span>
+          </div>
+          {ace && <div className="ace-line" onClick={() => go('team')}>
+            <b>⭐ {pname(ace)}{ace.shiny ? ' ✨' : ''}</b>
+            <span className="muted">רמה {ace.level} · {moodOf(ace).icon} {moodOf(ace).label}</span>
+            <HpBar hp={ace.hp} max={ace.maxHp} />
+          </div>}
+          <div className="trainer-picker" title="בחר דמות מאמן">
+            {TRAINERS.map(t => (
+              <button key={t.id} className={trainer === t.src ? 'active' : ''} aria-label={t.label}
+                onClick={() => { localStorage.setItem('trainerIdx', String(t.id)); setTrainer(t.src); }}>
+                <img src={t.src} alt={t.label} loading="lazy" onError={(e: any) => { e.currentTarget.parentElement.style.display = 'none'; }} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="stage-pills">
+          <span className="pill money">🪙 {fmt(u.silver)}</span>
+          <span className="pill money gold">⭐ {u.gold}</span>
+          <span className="pill money candy">🍬 {u.candies}</span>
+          <div className="stage-icons">
+            <button title="הודעות" onClick={() => go('messages')}>✉️{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}</button>
+            <button title="פרס יומי" onClick={() => go('town')}>🎁{boot.dailyAvailable && <em className="count-tag">!</em>}</button>
+            <button title="משימות" onClick={() => go('town')}>📋</button>
+            <button title="התראות" onClick={() => go('profile')}>🔔</button>
+          </div>
+        </div>
+        <button className="cta-arena" onClick={() => go('battle')}>אתגר לקרב זירה</button>
+        {boot.dailyAvailable && <button className="cta-daily" onClick={() => go('town')}>🎁 פרס יומי מחכה</button>}
+      </section>
 
+      <div className="team-strip-head">
+        <h3>הקבוצה שלי ({boot.team.length}/6{boot.pcCount ? ` · עוד ${boot.pcCount} ב-PC` : ''})</h3>
+        <button className="link-btn" onClick={() => go('team')}>לניהול הצוות ←</button>
+      </div>
+      <div className="team-strip">
+        {boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => go('team')} />)}
+        {Array.from({ length: 6 - boot.team.length }).map((_, i) => (
+          <button key={i} className="poke-card empty-slot" onClick={() => go('battle')}><span>＋</span><small>צא לתפוס!</small></button>
+        ))}
+      </div>
+      <div className="home-bottom-row">
+        <button className="chat-strip" onClick={() => go('forum')}>💬 צ׳אט ופורום שחקנים · מישהו לקרב חברותי?</button>
+        <span className="online-strip">מחוברים <b>{boot.online}</b></span>
+      </div>
+
+      <div className="home-grid">
+      <div className="home-main">
         {w && (
           <section className="weather-card">
             <span className="weather-icon">{w.icon}</span>
@@ -129,13 +162,6 @@ export function Home({ ctx }: any) {
           </section>
         )}
 
-        <section className="card">
-          <SectionTitle icon="👥" action={<button className="link-btn" onClick={() => go('team')}>לניהול הצוות ←</button>}>
-            השישייה שלי ({boot.team.length}/6{boot.pcCount ? ` · עוד ${boot.pcCount} ב-PC` : ''})
-          </SectionTitle>
-          <div className="poke-grid">{boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => go('team')} />)}</div>
-        </section>
-
         <div className="tiles">
           {tiles.map(([id, icon, label, sub, color]: any) => (
             <button key={label} className="tile" style={{ borderInlineStartColor: color }} onClick={() => go(id)}>
@@ -173,20 +199,25 @@ export function Home({ ctx }: any) {
         ))}
         <div className="feed-foot muted">🟢 {boot.online} מאמנים מחוברים עכשיו · מאגר מינים {boot.speciesSynced}/1025 מסונכרן</div>
       </aside>
+      </div>
     </div>
   );
 }
 
 // ---------------- Battle ----------------
 const ZONE_ART: any = {
-  meadow: ['🌿', 'linear-gradient(180deg,#7ec8e3 0%,#a8e063 55%,#3d8b37 100%)'],
-  lake: ['🌊', 'linear-gradient(180deg,#89c4f4 0%,#3a7bd5 60%,#1c4e80 100%)'],
-  beach: ['🏖️', 'linear-gradient(180deg,#aee3ff 0%,#f7e7a0 55%,#e8c97a 100%)'],
-  cave: ['🪨', 'linear-gradient(180deg,#2b2b3a 0%,#4a3b2c 70%,#241a10 100%)'],
-  haunted: ['👻', 'linear-gradient(180deg,#1a1033 0%,#3b2566 60%,#120826 100%)'],
-  volcano: ['🌋', 'linear-gradient(180deg,#3a0d0d 0%,#a8321e 55%,#5c1a08 100%)'],
-  dojo: ['🥋', 'linear-gradient(180deg,#f4d8a0 0%,#c98a4b 60%,#7a4a21 100%)'],
-  snow: ['🏔️', 'linear-gradient(180deg,#cfe8ff 0%,#eef7ff 55%,#b9d6f2 100%)'],
+  meadow: ['🌿', ASSETS.bgField],
+  lake: ['🌊', ASSETS.bgBeach],
+  beach: ['🏖️', ASSETS.bgBeach],
+  cave: ['🪨', ASSETS.bgMountain],
+  haunted: ['👻', ASSETS.bgNight],
+  volcano: ['🌋', ASSETS.bgDesert],
+  dojo: ['🥋', ASSETS.bgCity],
+  snow: ['🏔️', ASSETS.bgSnow],
+};
+const zoneBgStyle = (id: string) => {
+  const img = ZONE_ART[id]?.[1] || ASSETS.bgField;
+  return { backgroundImage: `linear-gradient(180deg, rgba(16,32,74,.08), rgba(16,32,74,.28)), url("${img}")` };
 };
 
 export function BattleView({ ctx }: any) {
@@ -257,10 +288,10 @@ export function BattleView({ ctx }: any) {
           {boot.zones.map((z: any, i: number) => {
             const needBadges = Math.max(0, i - 2);
             const locked = badges < needBadges;
-            const [icon, bg] = ZONE_ART[z.id] || ['🌿', ''];
+            const [icon] = ZONE_ART[z.id] || ['🌿'];
             return (
               <button key={z.id} className={`zone-card ${zone === z.id ? 'selected' : ''} ${locked ? 'locked' : ''}`}
-                style={{ background: bg }} disabled={locked} onClick={() => setZone(z.id)}>
+                style={zoneBgStyle(z.id)} disabled={locked} onClick={() => setZone(z.id)}>
                 <span className="zone-icon">{locked ? '🔒' : icon}</span>
                 <b>{z.he}</b>
                 <small>רמות {z.min}–{z.max}</small>
@@ -292,7 +323,7 @@ export function BattleView({ ctx }: any) {
   const opp = battle.opponent, active = battle.active;
   const balls = boot.inventory.filter((i: any) => i.kind === 'ball');
   const items = boot.inventory.filter((i: any) => ['heal', 'cure', 'revive'].includes(i.kind));
-  const zoneBg = battle.zone ? ZONE_ART[battle.zone.id]?.[1] : 'linear-gradient(180deg,#2a3a6e,#141f42)';
+  const zoneBg = zoneBgStyle(battle.zone?.id || 'meadow');
   const catchChance = battle.canCatch
     ? Math.min(100, Math.round(((3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp)) * 100)) : 0;
   return (
@@ -314,9 +345,25 @@ export function BattleView({ ctx }: any) {
           ))}
         </div>
       )}
-      <section className="battle-arena" style={{ background: zoneBg }}>
-        <div className="arena-sky" />
-        <div className="fighter opponent">
+      <section className="battle-arena" style={zoneBg} dir="ltr">
+        <div className="arena-floor" aria-hidden />
+        <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
+        <div className="fighter player" dir="rtl">
+          <div className="fighter-info">
+            <div className="row-between"><b>{pname(active)} {active.shiny ? '✨' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
+            <div className="row wrap tight"><TypeBadges types={active.types} />
+              {battle.playerStatus && <span className="status-tag">{STATUS_HE[battle.playerStatus] || battle.playerStatus}</span>}
+            </div>
+            <HpBar hp={active.hp} max={active.maxHp} big />
+            <ExpBar p={active} />
+          </div>
+          <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
+            <img className="battle-sprite" src={active.artwork || active.sprite} alt={pname(active)}
+              onError={(e: any) => { e.target.src = active.sprite; }} />
+            <div className="platform" aria-hidden />
+          </div>
+        </div>
+        <div className="fighter opponent" dir="rtl">
           <div className="fighter-info">
             <div className="row-between"><b>{pname(opp)} {opp.shiny ? '✨' : ''}</b><span className="poke-lvl">Lv.{opp.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={opp.types} />
@@ -329,22 +376,9 @@ export function BattleView({ ctx }: any) {
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''}`}>
             {anim === 'catching' && <span className="throw-ball"><Pokeball size={44} spinning /></span>}
             <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
-              src={opp.sprite} alt={pname(opp)} />
-            <div className="sprite-shadow" />
-          </div>
-        </div>
-        <div className="fighter player">
-          <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
-            <img className="battle-sprite back" src={active.sprite} alt={pname(active)} />
-            <div className="sprite-shadow" />
-          </div>
-          <div className="fighter-info">
-            <div className="row-between"><b>{pname(active)} {active.shiny ? '✨' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
-            <div className="row wrap tight"><TypeBadges types={active.types} />
-              {battle.playerStatus && <span className="status-tag">{STATUS_HE[battle.playerStatus] || battle.playerStatus}</span>}
-            </div>
-            <HpBar hp={active.hp} max={active.maxHp} big />
-            <ExpBar p={active} />
+              src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
+              onError={(e: any) => { e.target.src = opp.sprite; }} />
+            <div className="platform foe" aria-hidden />
           </div>
         </div>
       </section>
@@ -361,7 +395,7 @@ export function BattleView({ ctx }: any) {
           <div className="move-grid">
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
               <button key={m.name} className="move-btn" disabled={busy}
-                style={{ borderInlineStartColor: TYPE_COLOR[m.type] || '#888', background: `linear-gradient(135deg, ${(TYPE_COLOR[m.type] || '#888')}33, rgba(10,16,36,.85))` }}
+                style={{ borderInlineStartColor: TYPE_COLOR[m.type] || '#888', background: `linear-gradient(135deg, #ffffff, ${(TYPE_COLOR[m.type] || '#888')}30)` }}
                 onClick={() => act({ action: 'move', move: m.name })}>
                 <span className="move-name">{moveHe(m.name)}</span>
                 <span className="move-meta">
@@ -535,7 +569,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           </div>
           <HpBar hp={p.hp} max={p.maxHp} big />
           <ExpBar p={p} />
-          <small className="muted">EXP {fmt(p.xp)} / {fmt(p.xpNext)}</small>
+          <small className="muted">EXP <bdi dir="ltr">{fmt(p.xp)} / {fmt(p.xpNext)}</bdi></small>
           <div className="row wrap">
             <input placeholder="כינוי…" value={nickname} maxLength={24} onChange={e => setNickname(e.target.value)} style={{ flex: 1 }} />
             <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/nickname`, { body: { nickname } }), 'הכינוי נשמר!')}>שמור</button>
@@ -635,7 +669,7 @@ export function CenterView({ ctx }: any) {
   };
   return (
     <div><h2>🏥 פוקי־סנטר</h2>
-      <section className="card center-scene">
+      <section className="card center-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,255,255,.9)), url("${ASSETS.bgCenter}")` }} onError={undefined}>
         <div className="center-roof">🏥 POKÉMON CENTER</div>
         <div className="nurse-row">
           <span className="nurse">👩‍⚕️</span>
