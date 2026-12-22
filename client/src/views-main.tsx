@@ -1,0 +1,670 @@
+// Home, battle, team/PC, center screens.
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball,
+} from './lib';
+
+export function Home({ ctx }: any) {
+  const { boot, go } = ctx;
+  const u = boot.user;
+  const ace = [...boot.team].sort((a: any, b: any) => b.level - a.level || b.ivPercent - a.ivPercent)[0];
+  const [rarity, setRarity] = useState('all');
+  const [quests, setQuests] = useState<any[]>([]);
+  const [news, setNews] = useState<any[]>([]);
+  useEffect(() => {
+    api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
+    api('/api/news').then(r => setNews(r.news.slice(0, 2))).catch(() => {});
+  }, []);
+  const catches = (boot.recentCatches || []).filter((c: any) => rarity === 'all' || c.rarity === rarity);
+  const hour = new Date().getHours();
+  const greet = hour < 5 ? 'לילה טוב' : hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב';
+  const steps = [
+    { label: 'צא לקרב ראשון', done: (u.stats.wins || 0) > 0, view: 'battle', icon: '⚔️' },
+    { label: 'תפוס פוקימון', done: (u.stats.catches || 0) > 0, view: 'battle', icon: '🔴' },
+    { label: 'אסוף פרס יומי', done: !boot.dailyAvailable, view: 'town', icon: '🎁' },
+    { label: 'לטף את הצוות', done: (u.stats.pets || 0) > 0, view: 'team', icon: '💛' },
+    { label: 'נצח במכון', done: u.badges.length > 0, view: 'gyms', icon: '🏅' },
+    { label: 'השלם משימה יומית', done: quests.some(q => q.claimed), view: 'town', icon: '📋' },
+  ];
+  const next = steps.find(s => !s.done);
+  const tiles: any[] = [
+    ['battle','🌿','קרב פראי','8 אזורים, תפיסה ושייני','#3ddc84'],
+    ['team','👥','הצוות ו-PC','IV, טבעות, אושר והתפתחויות','#ff5a3c'],
+    ['center','🏥','פוקי־סנטר','ריפוי מלא וחינם','#ff6eb4'],
+    ['shop','🛒','פוקי־מארט','כדורים, שיקויים ואבנים','#ffb020'],
+    ['gyms','🏟️','מכונים וליגה','8 תגים, Elite Four ואלוף','#4da3ff'],
+    ['trainers','🥋','זירת מאמנים','מאמן נודד מתחלף כל שעה','#b06ee8'],
+    ['pvp','🆚','קרב שחקנים','מול צוותים אמיתיים של שחקנים','#e64980'],
+    ['market','🏪','השוק','קנה ומכור מול שחקנים','#f7d02c'],
+    ['trade','🔄','מסחר','החלפות דו־צדדיות','#96d9d6'],
+    ['farm','🌾','החווה','פירות, מיץ וביצים בוקעות','#7ac74c'],
+    ['town','🏛️','העירייה','פרס יומי, גלגל ומשימות','#e2bf65'],
+    ['pokedex','📕','פוקידקס','1,025 מינים וגלובל סטטס','#d63a2a'],
+  ];
+  const w = boot.weather;
+  return (
+    <div className="home-grid">
+      <div className="home-main">
+        <section className="hero">
+          <div className="hero-lights"><i className="r" /><i className="y" /><i className="g" /><span className="hero-screen-tag">POKÉDEX OS</span></div>
+          <div className="hero-text">
+            <div className="hero-greet">{greet}, מאמן 👋</div>
+            <h1>{u.trainerName}</h1>
+            <p className="muted">📍 {u.region} · דרגה {u.level} · תגים {u.badges.length}/8 {u.badges.length ? '🏅'.repeat(Math.min(8, u.badges.length)) : ''}</p>
+            <div className="xp-line">
+              <span>XP {fmt(u.xp)} / {fmt(u.xpNext)}</span>
+              <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
+            </div>
+            <div className="stat-pills">
+              <span>🥈 {fmt(u.silver)}</span><span>🥇 {u.gold}</span><span>🍬 {u.candies}</span>
+              <span>📕 פוקידקס {boot.caughtCount ?? '—'}/1025</span>
+              <span>🏆 ניצחונות {u.stats.wins || 0}</span><span>🎯 תפיסות {u.stats.catches || 0}</span>
+            </div>
+            <div className="row wrap">
+              <button className="btn primary big-btn" onClick={() => go('battle')}>⚔️ צא לקרב</button>
+              {boot.dailyAvailable && <button className="btn gold-btn big-btn" onClick={() => go('town')}>🎁 פרס יומי מחכה</button>}
+            </div>
+          </div>
+          {ace && (
+            <div className="ace-card" onClick={() => go('team')}>
+              <div className="ace-tag">⭐ ACE</div>
+              <img src={ace.artwork || ace.sprite} alt={pname(ace)} />
+              <b>{pname(ace)} {ace.shiny ? '✨' : ''}</b>
+              <span className="muted">רמה {ace.level} · {moodOf(ace).icon} {moodOf(ace).label}</span>
+              <TypeBadges types={ace.types} />
+              <GradeBadge grade={ace.ivGrade} pct={ace.ivPercent} />
+              <HpBar hp={ace.hp} max={ace.maxHp} />
+            </div>
+          )}
+        </section>
+
+        {w && (
+          <section className="weather-card">
+            <span className="weather-icon">{w.icon}</span>
+            <div><b>מזג האוויר היום: {w.he}</b><small>{w.desc} · בכל האזורים</small></div>
+            <span className="type" style={{ background: TYPE_COLOR[w.type] }}>{TYPE_HE[w.type]} +20%</span>
+          </section>
+        )}
+
+        <section className="card">
+          <SectionTitle icon="🏡">הבית של הצוות</SectionTitle>
+          <div className="home-scene">
+            <div className="scene-sun" /><div className="scene-hills" />
+            {boot.team.map((p: any, i: number) => (
+              <div key={p.id} className="wanderer" style={{ left: `${6 + i * 15}%`, animationDelay: `${i * 1.3}s`, animationDuration: `${7 + i}s` }}
+                title={`${pname(p)} · ${moodOf(p).label}`} onClick={() => go('team')}>
+                <span className="mood-bubble">{moodOf(p).icon}</span>
+                <img src={p.sprite} alt={pname(p)} />
+                <small>{pname(p)}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card">
+          <SectionTitle icon="🧭">הצעדים הראשונים שלך</SectionTitle>
+          <div className="progress"><i style={{ width: (steps.filter(s => s.done).length / steps.length * 100) + '%' }} /></div>
+          <div className="steps-grid">
+            {steps.map(s => (
+              <button key={s.label} className={`step ${s.done ? 'done' : ''}`} onClick={() => go(s.view)}>
+                <span>{s.done ? '✅' : s.icon}</span>{s.label}
+              </button>
+            ))}
+          </div>
+          {next && <button className="btn primary" onClick={() => go(next.view)}>הצעד הבא: {next.label} ←</button>}
+        </section>
+
+        {quests.length > 0 && (
+          <section className="card">
+            <SectionTitle icon="📋" action={<button className="link-btn" onClick={() => go('town')}>לכל המשימות ←</button>}>משימות היום</SectionTitle>
+            {quests.slice(0, 3).map(q => (
+              <div key={q.id} className="quest-row">
+                <span>{q.claimed ? '✅' : q.progress >= q.goal ? '🎁' : '○'} {q.he}</span>
+                <div className="progress"><i style={{ width: (q.progress / q.goal * 100) + '%' }} /></div>
+                <span className="muted">{q.progress}/{q.goal} · +{q.reward}🥈</span>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <section className="card">
+          <SectionTitle icon="👥" action={<button className="link-btn" onClick={() => go('team')}>לניהול הצוות ←</button>}>
+            השישייה שלי ({boot.team.length}/6{boot.pcCount ? ` · עוד ${boot.pcCount} ב-PC` : ''})
+          </SectionTitle>
+          <div className="poke-grid">{boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => go('team')} />)}</div>
+        </section>
+
+        <div className="tiles">
+          {tiles.map(([id, icon, label, sub, color]: any) => (
+            <button key={label} className="tile" style={{ borderInlineStartColor: color }} onClick={() => go(id)}>
+              <span className="tile-icon" style={{ background: color + '2e' }}>{icon}</span>
+              <span><b>{label}</b><small>{sub}</small></span>
+            </button>
+          ))}
+        </div>
+
+        {news.length > 0 && (
+          <section className="card">
+            <SectionTitle icon="📰" action={<button className="link-btn" onClick={() => go('news')}>כל החדשות ←</button>}>מהחדשות</SectionTitle>
+            {news.map(n => <div key={n.id} className="news-mini"><b>{n.title}</b><p className="muted">{n.body}</p></div>)}
+          </section>
+        )}
+      </div>
+
+      <aside className="card feed">
+        <SectionTitle icon="🎯">תפיסות אחרונות בשרת</SectionTitle>
+        <div className="chips">
+          {[['all','הכול'],['shiny','✨ שייני'],['legendary','👑 אגדי'],['rare','💜 נדיר'],['uncommon','💙 לא נפוץ'],['common','נפוץ']].map(([id, label]: any) => (
+            <button key={id} className={`chip btn-chip ${rarity === id ? 'active' : ''}`} onClick={() => setRarity(id)}>{label}</button>
+          ))}
+        </div>
+        {catches.length === 0 && <Empty icon="🌿" text="עדיין אין תפיסות בקטגוריה הזו… היה הראשון!" />}
+        {catches.map((c: any, i: number) => (
+          <div key={i} className={`catch-row rarity-${c.rarity}`}>
+            <img src={c.sprite || sprite(c.species_id, !!c.shiny)} alt="" />
+            <span>
+              <b>{speciesName(c)}</b> רמה {c.level}{c.shiny ? ' ✨' : ''}
+              <small>{c.trainer_name} · {timeAgo(c.caught_at)}</small>
+            </span>
+            <span className={`rarity-tag rarity-${c.rarity}`}>{c.rarity === 'shiny' ? 'שייני' : c.rarity === 'legendary' ? 'אגדי' : c.rarity === 'rare' ? 'נדיר' : c.rarity === 'uncommon' ? 'לא נפוץ' : 'נפוץ'}</span>
+          </div>
+        ))}
+        <div className="feed-foot muted">🟢 {boot.online} מאמנים מחוברים עכשיו · מאגר מינים {boot.speciesSynced}/1025 מסונכרן</div>
+      </aside>
+    </div>
+  );
+}
+
+// ---------------- Battle ----------------
+const ZONE_ART: any = {
+  meadow: ['🌿', 'linear-gradient(180deg,#7ec8e3 0%,#a8e063 55%,#3d8b37 100%)'],
+  lake: ['🌊', 'linear-gradient(180deg,#89c4f4 0%,#3a7bd5 60%,#1c4e80 100%)'],
+  beach: ['🏖️', 'linear-gradient(180deg,#aee3ff 0%,#f7e7a0 55%,#e8c97a 100%)'],
+  cave: ['🪨', 'linear-gradient(180deg,#2b2b3a 0%,#4a3b2c 70%,#241a10 100%)'],
+  haunted: ['👻', 'linear-gradient(180deg,#1a1033 0%,#3b2566 60%,#120826 100%)'],
+  volcano: ['🌋', 'linear-gradient(180deg,#3a0d0d 0%,#a8321e 55%,#5c1a08 100%)'],
+  dojo: ['🥋', 'linear-gradient(180deg,#f4d8a0 0%,#c98a4b 60%,#7a4a21 100%)'],
+  snow: ['🏔️', 'linear-gradient(180deg,#cfe8ff 0%,#eef7ff 55%,#b9d6f2 100%)'],
+};
+
+export function BattleView({ ctx }: any) {
+  const { boot, battle, setBattle, say, refresh, go } = ctx;
+  const [zone, setZone] = useState(boot.zones[0].id);
+  const [busy, setBusy] = useState(false);
+  const [anim, setAnim] = useState('');
+  const [result, setResult] = useState<any>(null);
+  const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
+  const logRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { logRef.current?.scrollTo(0, 99999); }, [battle?.log?.length]);
+  useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
+
+  const start = async (path: string, body: any = {}) => {
+    setBusy(true); setResult(null);
+    try { const r = await api(path, { body }); setBattle(r.battle); }
+    catch (e: any) { say(e.message); }
+    setBusy(false);
+  };
+  const act = async (body: any) => {
+    if (busy) return;
+    setBusy(true);
+    const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
+    if (body.action === 'move') setAnim('lunge-player');
+    if (body.action === 'catch') setAnim('catching');
+    try {
+      const r = await api('/api/battle/action', { body });
+      if (body.action === 'catch') await new Promise(res => setTimeout(res, 1100));
+      if (r.battle) {
+        setBattle(r.battle);
+        if (r.battle.opponent.hp < prevOppHp && r.battle.opponent.speciesId === prevOppId) setAnim('hurt-opp');
+        else if (r.battle.active.hp < prevMyHp) setAnim('hurt-player');
+        else setAnim('');
+      } else {
+        setAnim('');
+        setBattle(null);
+        setResult({ ...r, zone });
+        refresh();
+      }
+    } catch (e: any) { say(e.message); setAnim(''); }
+    setTimeout(() => setAnim(''), 650);
+    setBusy(false);
+  };
+
+  if (!battle) {
+    const badges = boot.user.badges.length;
+    return (
+      <div>
+        <h2>⚔️ קרב פראי — מפת האזורים</h2>
+        {result && (
+          <section className={`card result-card ${result.result}`}>
+            {result.result === 'won' && <><div className="result-icon">🏆</div><h3>ניצחת!</h3>
+              <p>+{fmt(result.rewardSilver || 0)} Silver{result.badge ? ` · קיבלת ${result.badge} 🏅` : ''}</p></>}
+            {result.result === 'caught' && result.caught && <><div className="result-icon">🎉</div><h3>תפסת את {pname(result.caught)}!</h3>
+              <img className="result-sprite" src={result.caught.sprite} alt="" />
+              <p>רמה {result.caught.level} · IV {result.caught.ivPercent}% (דרגה {result.caught.ivGrade}){result.caught.shiny ? ' · ✨ שייני!' : ''} · נשלח ל{result.caught.location === 'team' ? 'צוות' : 'PC'}</p></>}
+            {result.result === 'lost' && <><div className="result-icon">😵</div><h3>הצוות התעלף…</h3><p>רוץ לפוקי־סנטר לריפוי חינם.</p></>}
+            {result.result === 'fled' && <><div className="result-icon">🏃</div><h3>ברחת בשלום</h3></>}
+            <div className="battle-log mini">{(result.log || []).slice(-4).map((l: string, i: number) => <div key={i}>{l}</div>)}</div>
+            <div className="row wrap center">
+              <button className="btn primary" disabled={busy} onClick={() => start('/api/battle/wild', { zone: result.zone || zone })}>🌿 קרב נוסף באזור</button>
+              {result.result === 'lost' && <button className="btn" onClick={() => go('center')}>🏥 לפוקי־סנטר</button>}
+              <button className="btn ghost" onClick={() => { setResult(null); go('home'); }}>🏠 הביתה</button>
+            </div>
+          </section>
+        )}
+        <div className="zone-grid">
+          {boot.zones.map((z: any, i: number) => {
+            const needBadges = Math.max(0, i - 2);
+            const locked = badges < needBadges;
+            const [icon, bg] = ZONE_ART[z.id] || ['🌿', ''];
+            return (
+              <button key={z.id} className={`zone-card ${zone === z.id ? 'selected' : ''} ${locked ? 'locked' : ''}`}
+                style={{ background: bg }} disabled={locked} onClick={() => setZone(z.id)}>
+                <span className="zone-icon">{locked ? '🔒' : icon}</span>
+                <b>{z.he}</b>
+                <small>רמות {z.min}–{z.max}</small>
+                <TypeBadges types={z.types} />
+                <small className="zone-weather">{locked ? `נפתח עם ${needBadges} תגים` : `מזג אוויר: ${TYPE_HE[z.weather]} +20%`}</small>
+              </button>
+            );
+          })}
+        </div>
+        <section className="card">
+          <div className="row-between wrap">
+            <div>
+              <h3>{ZONE_ART[zone]?.[0]} {boot.zones.find((z: any) => z.id === zone)?.he}</h3>
+              <p className="muted">סיכוי לשייני 1/256 · סיכוי קטן למפגש אגדי · הורד HP וגרום לסטטוס כדי לתפוס בקלות</p>
+            </div>
+            <button className="btn primary big-btn" disabled={busy} onClick={() => start('/api/battle/wild', { zone })}>🌿 היכנס לדשא</button>
+          </div>
+          <SectionTitle icon="👥">הצוות שיוצא לקרב</SectionTitle>
+          <div className="poke-grid">{boot.team.map((p: any) => <PokeCard key={p.id} p={p} dim={p.hp <= 0} />)}</div>
+          {boot.team.every((p: any) => p.hp <= 0) && (
+            <div className="row"><span className="warn">⚠️ כל הצוות מעולף!</span>
+              <button className="btn" onClick={() => go('center')}>🏥 רפא בפוקי־סנטר</button></div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  const opp = battle.opponent, active = battle.active;
+  const balls = boot.inventory.filter((i: any) => i.kind === 'ball');
+  const items = boot.inventory.filter((i: any) => ['heal', 'cure', 'revive'].includes(i.kind));
+  const zoneBg = battle.zone ? ZONE_ART[battle.zone.id]?.[1] : 'linear-gradient(180deg,#2a3a6e,#141f42)';
+  const catchChance = battle.canCatch
+    ? Math.min(100, Math.round(((3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp)) * 100)) : 0;
+  return (
+    <div>
+      <div className="row-between wrap">
+        <h2>{battle.label}</h2>
+        <div className="chips">
+          {battle.opponentsTotal > 1 && <span className="chip">יריבים שנותרו: {battle.opponentsLeft}/{battle.opponentsTotal}</span>}
+          {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he}</span>}
+          {battle.rewardSilver > 0 && <span className="chip">🏆 פרס: {fmt(battle.rewardSilver)}🥈</span>}
+        </div>
+      </div>
+      {battle.opponentsPreview?.length > 1 && (
+        <div className="opp-preview">
+          {battle.opponentsPreview.map((o: any, i: number) => (
+            <span key={i} className={`opp-slot ${o.fainted ? 'fainted' : ''} ${o.current ? 'current' : ''}`} title={`${speciesName(o)} רמה ${o.level}`}>
+              <img src={o.sprite} alt="" />
+            </span>
+          ))}
+        </div>
+      )}
+      <section className="battle-arena" style={{ background: zoneBg }}>
+        <div className="arena-sky" />
+        <div className="fighter opponent">
+          <div className="fighter-info">
+            <div className="row-between"><b>{pname(opp)} {opp.shiny ? '✨' : ''}</b><span className="poke-lvl">Lv.{opp.level}</span></div>
+            <div className="row wrap tight"><TypeBadges types={opp.types} />
+              <GradeBadge grade={opp.ivPercent >= 90 ? 'S' : opp.ivPercent >= 75 ? 'A' : opp.ivPercent >= 55 ? 'B' : opp.ivPercent >= 35 ? 'C' : 'D'} pct={opp.ivPercent} />
+              {opp.status && <span className="status-tag">{STATUS_HE[opp.status] || opp.status}</span>}
+            </div>
+            <HpBar hp={opp.hp} max={opp.maxHp} big />
+            {battle.canCatch && <small className="catch-hint">🎯 מד תפיסה: {catchChance}%{opp.status ? ' + בונוס סטטוס' : ''}</small>}
+          </div>
+          <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''}`}>
+            {anim === 'catching' && <span className="throw-ball"><Pokeball size={44} spinning /></span>}
+            <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
+              src={opp.sprite} alt={pname(opp)} />
+            <div className="sprite-shadow" />
+          </div>
+        </div>
+        <div className="fighter player">
+          <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
+            <img className="battle-sprite back" src={active.sprite} alt={pname(active)} />
+            <div className="sprite-shadow" />
+          </div>
+          <div className="fighter-info">
+            <div className="row-between"><b>{pname(active)} {active.shiny ? '✨' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
+            <div className="row wrap tight"><TypeBadges types={active.types} />
+              {battle.playerStatus && <span className="status-tag">{STATUS_HE[battle.playerStatus] || battle.playerStatus}</span>}
+            </div>
+            <HpBar hp={active.hp} max={active.maxHp} big />
+            <ExpBar p={active} />
+          </div>
+        </div>
+      </section>
+
+      <section className="card battle-controls">
+        <div className="tabs">
+          <button className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>⚔️ מהלכים</button>
+          {battle.canCatch && <button className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>🔴 כדורים</button>}
+          <button className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>🎒 פריטים</button>
+          <button className={tab === 'switch' ? 'active' : ''} onClick={() => setTab('switch')}>🔄 החלפה</button>
+          {battle.canCatch && <button className="run-btn" disabled={busy} onClick={() => act({ action: 'run' })}>🏃 ברח</button>}
+        </div>
+        {tab === 'moves' && (
+          <div className="move-grid">
+            {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
+              <button key={m.name} className="move-btn" disabled={busy}
+                style={{ borderInlineStartColor: TYPE_COLOR[m.type] || '#888', background: `linear-gradient(135deg, ${(TYPE_COLOR[m.type] || '#888')}33, rgba(10,16,36,.85))` }}
+                onClick={() => act({ action: 'move', move: m.name })}>
+                <span className="move-name">{moveHe(m.name)}</span>
+                <span className="move-meta">
+                  {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
+                  {m.power ? <span>עוצמה {m.power}</span> : <span>סטטוס</span>}
+                  {m.accuracy ? <span>דיוק {m.accuracy}%</span> : null}
+                  {m.pp ? <span>PP {m.pp}</span> : null}
+                  {active.types.includes(m.type) && <span className="stab">STAB</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === 'balls' && (
+          <div className="row wrap">
+            {balls.map((b: any) => (
+              <button key={b.itemId} className="btn ball-btn" disabled={busy} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
+                {itemIcon(b.itemId)} {b.he} ×{b.qty}<small>כוח ×{b.power}</small>
+              </button>
+            ))}
+            {balls.length === 0 && <Empty icon="🎒" text="אין כדורים בתיק — קנה בפוקי־מארט" />}
+          </div>
+        )}
+        {tab === 'items' && (
+          <div className="row wrap">
+            {items.map((b: any) => (
+              <button key={b.itemId} className="btn ball-btn" disabled={busy || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
+                {itemIcon(b.itemId)} {b.he} ×{b.qty}<small>{b.desc}</small>
+              </button>
+            ))}
+            {items.length === 0 && <Empty icon="🧪" text="אין פריטי ריפוי בתיק" />}
+          </div>
+        )}
+        {tab === 'switch' && (
+          <div className="poke-grid small-grid">
+            {boot.team.map((p: any) => (
+              <PokeCard key={p.id} p={p} dim={p.hp <= 0 || p.id === active.id}
+                onClick={p.hp > 0 && p.id !== active.id && !busy ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
+            ))}
+          </div>
+        )}
+        <div className="battle-log" ref={logRef}>
+          {(battle.log || []).map((l: string, i: number) => <div key={i} className={i === battle.log.length - 1 ? 'last' : ''}>{l}</div>)}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ---------------- Team / PC ----------------
+export function TeamView({ ctx }: any) {
+  const { say, refresh, boot, go } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('caught');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const load = () => api('/api/pokemon').then(setData).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  if (!data) return <p className="muted">טוען צוות…</p>;
+  const act = async (fn: () => Promise<any>, msg?: string) => {
+    try {
+      const r = await fn();
+      if (r?.evolvedTo) say('✨ הפוקימון התפתח!');
+      else if (msg) say(msg);
+      load(); refresh();
+      return r;
+    } catch (e: any) { say(e.message); }
+  };
+  const sortFn = (a: any, b: any) =>
+    sort === 'level' ? b.level - a.level : sort === 'iv' ? b.ivPercent - a.ivPercent
+    : sort === 'name' ? pname(a).localeCompare(pname(b)) : (b.caughtAt || 0) - (a.caughtAt || 0);
+  const pc = data.pc.filter((p: any) =>
+    (pname(p).includes(search) || p.name.includes(search.toLowerCase()) || String(p.speciesId) === search) &&
+    (filter === 'all' || (filter === 'shiny' ? p.shiny : filter === 'fainted' ? p.hp <= 0 : p.types.includes(filter))))
+    .sort(sortFn);
+  const detail = selected ? [...data.team, ...data.pc].find((p: any) => p.id === selected) : null;
+  const toggleCheck = (id: string) => setChecked(prev => {
+    const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n;
+  });
+  const bulk = async (to: string) => {
+    const r = await act(() => api('/api/pokemon/bulk-move', { body: { ids: [...checked], to } }));
+    if (r) { say(`הועברו ${r.moved} פוקימונים`); setChecked(new Set()); }
+  };
+  return (
+    <div>
+      <h2>👥 צוות ו-PC</h2>
+      <section className="card">
+        <SectionTitle icon="⭐" action={<span className="muted">לחץ על פוקימון לפרטים מלאים</span>}>השישייה ({data.team.length}/6)</SectionTitle>
+        <div className="poke-grid">
+          {data.team.map((p: any, i: number) => (
+            <PokeCard key={p.id} p={p} onClick={() => setSelected(p.id)}>
+              {i === 0 && <span className="lead-tag">מוביל</span>}
+              <button className="btn small" onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'pc' } }), 'הועבר ל-PC'); }}>ל־PC</button>
+            </PokeCard>
+          ))}
+          {Array.from({ length: 6 - data.team.length }).map((_, i) => (
+            <div key={i} className="poke-card empty-slot"><span>＋</span><small>מקום פנוי</small></div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card">
+        <SectionTitle icon="🖥️">תיבת PC ({data.pc.length})</SectionTitle>
+        <div className="row wrap toolbar">
+          <input placeholder="🔍 חיפוש שם / מספר…" value={search} onChange={e => setSearch(e.target.value)} />
+          <select value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="all">כל הטיפוסים</option><option value="shiny">✨ שייני בלבד</option><option value="fainted">😵 מעולפים</option>
+            {Object.keys(TYPE_HE).map(t => <option key={t} value={t}>{TYPE_HE[t]}</option>)}
+          </select>
+          <select value={sort} onChange={e => setSort(e.target.value)}>
+            <option value="caught">מיון: נתפס לאחרונה</option><option value="level">מיון: רמה</option>
+            <option value="iv">מיון: IV</option><option value="name">מיון: שם</option>
+          </select>
+          {checked.size > 0 && <>
+            <span className="chip">נבחרו {checked.size}</span>
+            <button className="btn small" onClick={() => bulk('team')}>העבר לצוות</button>
+            <button className="btn small ghost" onClick={() => setChecked(new Set())}>נקה בחירה</button>
+          </>}
+        </div>
+        <div className="poke-grid">
+          {pc.map((p: any) => (
+            <div key={p.id} className="pc-wrap">
+              <label className="pc-check" onClick={e => e.stopPropagation()}>
+                <input type="checkbox" checked={checked.has(p.id)} onChange={() => toggleCheck(p.id)} />
+              </label>
+              <PokeCard p={p} selected={checked.has(p.id)} onClick={() => setSelected(p.id)}>
+                <button className="btn small" disabled={data.team.length >= 6}
+                  onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
+                  {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
+              </PokeCard>
+            </div>
+          ))}
+        </div>
+        {pc.length === 0 && <Empty icon="🖥️" text={data.pc.length ? 'אין תוצאות לסינון הזה' : 'התיבה ריקה — צא לתפוס פוקימונים!'}
+          ><button className="btn primary" onClick={() => go('battle')}>🌿 לקרב פראי</button></Empty>}
+      </section>
+
+      {detail && (
+        <PokemonDetail p={detail} boot={boot} act={act} say={say} close={() => setSelected(null)}
+          onRelease={async () => { await act(() => api(`/api/pokemon/${detail.id}/release`, { body: {} }), 'שוחרר לטבע 🕊️'); setSelected(null); }} />
+      )}
+    </div>
+  );
+}
+
+export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
+  const [nickname, setNickname] = useState(p.nickname || '');
+  const [chain, setChain] = useState<any[]>([]);
+  const [moveDetails, setMoveDetails] = useState<any[]>([]);
+  useEffect(() => {
+    api('/api/species/' + p.speciesId).then(r => {
+      setChain(r.chain || []);
+      setMoveDetails((r.moves || []).filter((m: any) => p.moves.includes(m.move)));
+    }).catch(() => {});
+  }, [p.speciesId]);
+  const mood = moodOf(p);
+  const bond = p.happiness >= 200 ? 'קשר מקסימלי 💞' : p.happiness >= 140 ? 'קשר חזק 💛' : p.happiness >= 80 ? 'ידידותי 🙂' : 'עוד מתרגלים זה לזה';
+  return (
+    <Modal title={`${pname(p)} ${p.shiny ? '✨' : ''} · רמה ${p.level}`} onClose={close} wide>
+      <div className="detail-grid">
+        <div className="detail-side">
+          <img className="detail-img" src={p.artwork || p.sprite} alt={pname(p)} />
+          <TypeBadges types={p.types} />
+          <div className="detail-facts">
+            <span>#{p.speciesId} {p.name}</span>
+            <span>טבע: {p.natureHe}</span>
+            <span>{mood.icon} {mood.label}</span>
+            <span>נתפס: {p.caughtAt ? new Date(p.caughtAt).toLocaleDateString('he-IL') : '—'}</span>
+          </div>
+          <HpBar hp={p.hp} max={p.maxHp} big />
+          <ExpBar p={p} />
+          <small className="muted">EXP {fmt(p.xp)} / {fmt(p.xpNext)}</small>
+          <div className="row wrap">
+            <input placeholder="כינוי…" value={nickname} maxLength={24} onChange={e => setNickname(e.target.value)} style={{ flex: 1 }} />
+            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/nickname`, { body: { nickname } }), 'הכינוי נשמר!')}>שמור</button>
+          </div>
+        </div>
+        <div className="detail-main">
+          <div className="row-between wrap">
+            <h4>🧬 IV — דרגה {p.ivGrade} ({p.ivPercent}%)</h4>
+            <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
+          </div>
+          <div className="iv-bars">
+            {Object.keys(STAT_HE).map(k => (
+              <div key={k} className="iv-row">
+                <span>{STAT_HE[k]}</span>
+                <div className="progress"><i style={{ width: (p.ivs[k] / 31 * 100) + '%', background: p.ivs[k] === 31 ? 'linear-gradient(90deg,#ffb020,#ffd75e)' : undefined }} /></div>
+                <b>{p.ivs[k]}/31</b>
+                <span className="muted">{ivJudge(p.ivs[k])} · סטט {p.stats[k]}</span>
+              </div>
+            ))}
+          </div>
+          <h4>💛 אושר וקשר — {p.happiness}/255 · {bond}</h4>
+          <div className="progress heart"><i style={{ width: (p.happiness / 255 * 100) + '%' }} /></div>
+          <div className="row wrap">
+            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'pet' } }), '💛 ליטפת! +5 אושר')}>💛 לטף</button>
+            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'play' } }), '🎾 שיחקתם! +8 אושר')}>🎾 שחק</button>
+            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'feed' } }), '🍓 טעים! +12 אושר')}>🍓 האכל פרי</button>
+          </div>
+          <h4>⚔️ מהלכים</h4>
+          <div className="chips">
+            {p.moves.map((m: string) => {
+              const d = moveDetails.find((x: any) => x.move === m);
+              return <span key={m} className="chip move-chip" style={{ borderColor: TYPE_COLOR[d?.type] || undefined }}>
+                {moveHe(m)}{d?.power ? ` · ${d.power}` : ''}{d?.type ? ` · ${TYPE_HE[d.type]}` : ''}
+              </span>;
+            })}
+          </div>
+          {(p.evolutions || []).length > 0 && <>
+            <h4>✨ התפתחות</h4>
+            {p.evolutions.map((e: any, i: number) => {
+              const target = chain.find((s: any) => s.id === e.to);
+              const progress = e.level ? Math.min(100, p.level / e.level * 100)
+                : e.happiness ? Math.min(100, p.happiness / e.happiness * 100) : null;
+              return (
+                <div key={i} className="evo-row">
+                  <img src={target?.sprite || sprite(e.to)} alt="" />
+                  <div style={{ flex: 1 }}>
+                    <b>{target ? speciesName(target) : '#' + e.to}</b>
+                    <small className="muted"> {evoText(e, boot.items)}
+                      {e.level ? ` (אתה ברמה ${p.level})` : ''}{e.happiness ? ` (אושר ${p.happiness})` : ''}</small>
+                    {progress != null && <div className="progress"><i style={{ width: progress + '%' }} /></div>}
+                  </div>
+                  {e.item && boot.items[e.item] && (
+                    <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolve-stone`, { body: { itemId: e.item } }))}>
+                      ✨ פתח עם {boot.items[e.item].he}</button>
+                  )}
+                </div>
+              );
+            })}
+          </>}
+          {chain.length > 1 && <>
+            <h4>🔗 שרשרת התפתחות</h4>
+            <div className="chain-row">
+              {chain.map((s: any) => (
+                <span key={s.id} className={`chain-item ${s.id === p.speciesId ? 'current' : ''}`}>
+                  <img src={s.sprite} alt="" />{speciesName(s)}
+                  {(s.evolutions || []).map((e: any, i: number) => <small key={i}>→ {evoText(e, boot.items)}</small>)}
+                </span>
+              ))}
+            </div>
+          </>}
+          <div className="row wrap danger-row">
+            <button className="btn small ghost danger" onClick={() => {
+              if (confirm(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`)) onRelease();
+            }}>🕊️ שחרר לטבע</button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------- Center ----------------
+export function CenterView({ ctx }: any) {
+  const { boot, say, refresh, go } = ctx;
+  const [healing, setHealing] = useState(false);
+  const [healed, setHealed] = useState(false);
+  const needHeal = boot.team.some((p: any) => p.hp < p.maxHp);
+  const heal = async () => {
+    setHealing(true); setHealed(false);
+    await new Promise(r => setTimeout(r, 1600));
+    try {
+      await api('/api/heal', { body: {} });
+      setHealed(true); say('💚 הצוות רופא במלואו!');
+      refresh();
+    } catch (e: any) { say(e.message); }
+    setHealing(false);
+  };
+  return (
+    <div><h2>🏥 פוקי־סנטר</h2>
+      <section className="card center-scene">
+        <div className="center-roof">🏥 POKÉMON CENTER</div>
+        <div className="nurse-row">
+          <span className="nurse">👩‍⚕️</span>
+          <div className="speech">
+            {healing ? 'רגע אחד… מרפאים את הצוות שלך ✨'
+              : healed ? 'הצוות שלך בריא ומלא אנרגיה! בהצלחה בחוץ 💚'
+              : needHeal ? 'ברוכים הבאים! הפוקימונים שלך נראים עייפים מהקרבות. לרפא אותם?'
+              : 'ברוכים הבאים לפוקי־סנטר! הצוות שלך נראה מצוין היום.'}
+          </div>
+          <span className="chansey">🥚</span>
+        </div>
+        <div className="heal-machine">
+          {boot.team.map((p: any) => (
+            <div key={p.id} className={`heal-slot ${healing ? 'healing' : ''}`}>
+              <Pokeball size={40} spinning={healing} />
+              <img src={p.sprite} alt={pname(p)} />
+              <small>{pname(p)}</small>
+              <HpBar hp={healed ? p.maxHp : p.hp} max={p.maxHp} />
+            </div>
+          ))}
+        </div>
+        <button className="btn primary big-btn" disabled={healing} onClick={heal}>
+          {healing ? '✨ מרפא…' : '💚 רפא את כל הצוות (חינם)'}
+        </button>
+        <div className="row wrap center">
+          <button className="btn ghost" onClick={() => go('shop')}>🛒 לפוקי־מארט</button>
+          <button className="btn ghost" onClick={() => go('battle')}>⚔️ חזרה לקרב</button>
+        </div>
+      </section>
+    </div>
+  );
+}

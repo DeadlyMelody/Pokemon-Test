@@ -58,6 +58,19 @@ const publicUser = (u: any) => ({
   region: u.region, badges: parse(u.badges, []), stats: parse(u.stats, {}),
   dailyStreak: u.daily_streak, createdAt: u.created_at,
 });
+const WEATHERS = [
+  { id:'sun', he:'שמש חזקה', icon:'☀️', type:'fire', desc:'מהלכי אש חזקים ב־20%' },
+  { id:'rain', he:'גשם', icon:'🌧️', type:'water', desc:'מהלכי מים חזקים ב־20%' },
+  { id:'storm', he:'סופת ברקים', icon:'⛈️', type:'electric', desc:'מהלכי חשמל חזקים ב־20%' },
+  { id:'bloom', he:'פריחה', icon:'🌸', type:'grass', desc:'מהלכי עשב חזקים ב־20%' },
+  { id:'snow', he:'שלג', icon:'❄️', type:'ice', desc:'מהלכי קרח חזקים ב־20%' },
+  { id:'sand', he:'סופת חול', icon:'🏜️', type:'ground', desc:'מהלכי אדמה חזקים ב־20%' },
+  { id:'fog', he:'ערפל רוחות', icon:'🌫️', type:'ghost', desc:'מהלכי רוח חזקים ב־20%' },
+];
+export function dailyWeather() {
+  const d = new Date(); const seed = d.getFullYear()*372 + (d.getMonth()+1)*31 + d.getDate();
+  return WEATHERS[seed % WEATHERS.length];
+}
 const wrap = (fn: any) => (req: any, res: any) => fn(req, res).catch((e: any) => {
   console.error(e); res.status(500).json({ error: e.message || 'שגיאת שרת' });
 });
@@ -122,6 +135,9 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     online: Math.max(1, Number(online?.c || 1)),
     starters: STARTERS, zones: ZONES, items: ITEMS, gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
+    weather: dailyWeather(), serverTime: now(),
+    caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
+    totalPokemon: Number((await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
   });
 }));
 
@@ -171,10 +187,24 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   if (!sp) return res.status(404).json({ error: 'לא נמצא' });
   const all = (await q('SELECT * FROM species_cache')).map(serializeSpecies);
   const rank = [...all].sort((a: any, b: any) => b.bst - a.bst).findIndex((s: any) => s.id === sp.id) + 1;
+  const byId = new Map(all.map((s: any) => [s.id, s]));
   const chainIds = new Set<number>([sp.id]);
-  for (const e of sp.evolutions) chainIds.add(e.to);
-  const pre = all.filter((s: any) => (s.evolutions || []).some((e: any) => e.to === sp.id));
-  for (const p of pre) { chainIds.add(p.id); for (const e of p.evolutions) chainIds.add(e.to); }
+  // ancestors
+  let frontier = [sp.id];
+  while (frontier.length) {
+    const next: number[] = [];
+    for (const s of all) for (const e of (s.evolutions || []))
+      if (frontier.includes(e.to) && !chainIds.has(s.id)) { chainIds.add(s.id); next.push(s.id); }
+    frontier = next;
+  }
+  // descendants (all branches, e.g. Eevee x8)
+  frontier = [...chainIds];
+  while (frontier.length) {
+    const next: number[] = [];
+    for (const id of frontier) for (const e of (byId.get(id)?.evolutions || []))
+      if (!chainIds.has(e.to)) { chainIds.add(e.to); next.push(e.to); }
+    frontier = next;
+  }
   const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
   const moves = [];
   for (const l of sp.learnset.slice(0, 30)) moves.push({ ...l, ...(await getMove(l.move)) });
@@ -223,7 +253,7 @@ app.post('/api/pokemon/:id/evolve-stone', auth, wrap(async (req: any, res: any) 
 app.post('/api/heal', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(req.user.id, 'team');
   for (const p of team) await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [p.maxHp, p.id]);
-  res.json({ ok: true, healed: team.length });
+  res.json({ ok: true, healed: team.length, team: await userPokemon(req.user.id, 'team') });
 }));
 app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
@@ -259,8 +289,14 @@ async function makeFighter(speciesId: number, level: number, shiny = false): Pro
 }
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
+  const moveDetails = [];
+  for (const m of (active?.pub.moves || [])) moveDetails.push(await getMove(m));
+  const zone = ZONES.find(z => z.id === b.zone) || null;
   return { kind: b.kind, label: b.label, opponent: b.opponents[b.idx], opponentsLeft: b.opponents.length - b.idx,
-    active: active?.pub, playerStatus: b.playerStatus, log: b.log.slice(-8), canCatch: b.kind === 'wild' };
+    opponentsTotal: b.opponents.length,
+    opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
+    active: active?.pub, moveDetails, playerStatus: b.playerStatus, log: b.log.slice(-12), canCatch: b.kind === 'wild',
+    zone, weather: dailyWeather(), rewardSilver: b.rewardSilver };
 }
 async function startBattle(req: any, res: any, kind: string, label: string, opponents: Fighter[], rewardSilver: number, extra: any = {}) {
   const team = await userPokemon(req.user.id, 'team');
@@ -390,7 +426,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const doPlayer = async () => {
       if (b.playerStatus === 'sleep' && Math.random() < 0.6) { b.log.push(`${displayName(active)} ישן…`); return; }
       if (b.playerStatus === 'paralysis' && Math.random() < 0.25) { b.log.push(`${displayName(active)} משותק!`); return; }
-      const r = await damageCalc(active, opp, move, zone?.weather);
+      const r = await damageCalc(active, opp, move, zone?.weather || dailyWeather().type);
       if (r.missed) b.log.push(`${displayName(active)} החטיא עם ${move}!`);
       else if (r.dmg > 0) {
         opp.hp = Math.max(0, opp.hp - r.dmg);
@@ -406,7 +442,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       if (opp.status === 'paralysis' && Math.random() < 0.25) { b.log.push(`${displayName(opp)} משותק!`); return; }
       const oppMove = pick(opp.moves);
       const fresh = (await loadInstance(b.activeId))!.pub;
-      const r = await damageCalc(opp, fresh, oppMove, zone?.weather);
+      const r = await damageCalc(opp, fresh, oppMove, zone?.weather || dailyWeather().type);
       if (r.missed) b.log.push(`${displayName(opp)} החטיא עם ${oppMove}!`);
       else if (r.dmg > 0) {
         await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [Math.max(0, fresh.hp - r.dmg), b.activeId]);
@@ -743,9 +779,10 @@ app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
     { label: '5 זהב', run: async () => addCurrency(req.user.id, 'gold', 5) },
     { label: 'כדור מעולה', run: async () => giveItem(req.user.id, 'great-ball', 1) },
   ];
-  const prize = pick(prizes);
+  const prizeIndex = Math.floor(Math.random() * prizes.length);
+  const prize = prizes[prizeIndex];
   await prize.run();
-  res.json({ ok: true, prize: prize.label });
+  res.json({ ok: true, prize: prize.label, prizeIndex, prizes: prizes.map(p => p.label) });
 }));
 app.get('/api/town/quests', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT stats FROM users WHERE id=?', [req.user.id]);
@@ -809,6 +846,62 @@ app.get('/api/news', auth, wrap(async (_req: any, res: any) => {
 app.post('/api/notifications/read', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE notifications SET read=1 WHERE user_id=?', [req.user.id]);
   res.json({ ok: true });
+}));
+
+// ---------- extra: players, history, nickname/release/bulk ----------
+app.get('/api/players', auth, wrap(async (req: any, res: any) => {
+  const users = await q('SELECT id, trainer_name, level, last_seen FROM users WHERE id != ? ORDER BY last_seen DESC LIMIT 50', [req.user.id]);
+  const players = [];
+  for (const u of users) {
+    const team = await userPokemon(u.id, 'team');
+    const all = await userPokemon(u.id);
+    players.push({ id: u.id, trainer_name: u.trainer_name, level: u.level,
+      online: u.last_seen > now() - 10 * 60 * 1000,
+      team: team.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types })),
+      pokemon: all.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types, location: p.location })) });
+  }
+  res.json({ players });
+}));
+app.get('/api/history', auth, wrap(async (req: any, res: any) => {
+  const rows = await q('SELECT * FROM battle_history WHERE user_id=? ORDER BY created_at DESC LIMIT 40', [req.user.id]);
+  res.json({ history: rows });
+}));
+app.post('/api/pokemon/:id/nickname', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const nickname = String(req.body.nickname || '').slice(0, 24).trim();
+  await run('UPDATE pokemon_instances SET nickname=? WHERE id=?', [nickname, req.params.id]);
+  res.json({ ok: true, nickname });
+}));
+app.post('/api/pokemon/:id/release', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  if (loaded.row.location === 'market') return res.status(400).json({ error: 'הפוקימון במודעת שוק' });
+  if (loaded.row.location === 'team') {
+    const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
+    if (Number(c.c) <= 1) return res.status(400).json({ error: 'אי אפשר לשחרר את האחרון בצוות' });
+  }
+  await run('DELETE FROM pokemon_instances WHERE id=?', [req.params.id]);
+  res.json({ ok: true });
+}));
+app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
+  const ids: string[] = Array.isArray(req.body.ids) ? req.body.ids.slice(0, 60) : [];
+  const to = req.body.to === 'team' ? 'team' : 'pc';
+  let moved = 0;
+  for (const id of ids) {
+    const loaded = await loadInstance(id);
+    if (!loaded || loaded.row.user_id !== req.user.id || loaded.row.location === 'market' || loaded.row.location === to) continue;
+    if (to === 'team') {
+      const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
+      if (Number(c.c) >= 6) break;
+    } else {
+      const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
+      if (Number(c.c) <= 1) break;
+    }
+    await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, id]);
+    moved++;
+  }
+  res.json({ ok: true, moved });
 }));
 
 // ---------- static client + start ----------
