@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc, fmtDate, fmtTime, ItemIcon } from './lib';
+  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -358,7 +358,7 @@ export function ForumView({ ctx }: any) {
           ))}
           <div className="row">
             <input placeholder="כתוב תגובה…" value={reply} style={{ flex: 1 }} onChange={e => setReply(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && reply && api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } }).then(() => { setReply(''); open(openThread.thread.id); })} />
+              onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && reply && api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } }).then(() => { setReply(''); open(openThread.thread.id); })} />
             <button className="btn primary" disabled={!reply} onClick={async () => {
               try { await api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } }); setReply(''); open(openThread.thread.id); }
               catch (e: any) { say(e.message); }
@@ -460,7 +460,7 @@ export function MessagesView({ ctx }: any) {
             </div>
             <div className="row">
               <input placeholder="כתוב הודעה…" value={body} style={{ flex: 1 }} onChange={e => setBody(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && send()} />
+                onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} />
               <button className="btn primary" disabled={!body.trim()} onClick={send}>שלח</button>
             </div>
           </> : <Empty icon="✉️" text="בחר שיחה מהרשימה או התחל שיחה חדשה" />}
@@ -540,52 +540,163 @@ export function ProfileView({ ctx }: any) {
 }
 
 // ---------------- Floating chat ----------------
+const CHAT_EMOJI = ['❤️', '👍', '😂', '🔥', '😮', '🎉'];
+// Stable per-user name color (same user = same color everywhere).
+export const nameColor = (name: string) => {
+  let h = 0; for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 75% 42%)`;
+};
 export function ChatPanel({ ctx, close }: any) {
-  const { say, boot } = ctx;
+  const { say, boot, go } = ctx;
   const [data, setData] = useState<any>(null);
   const [body, setBody] = useState('');
+  const [tab, setTab] = useState<'chat' | 'friends'>('chat');
+  const [expanded, setExpanded] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [newBelow, setNewBelow] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const stickRef = useRef(true);
+  const countRef = useRef(0);
+  const me = boot.user.trainerName;
   const load = () => api('/api/chat').then(r => {
+    const n = r.messages?.length || 0;
+    if (!stickRef.current && n > countRef.current) setNewBelow(x => x + (n - countRef.current));
+    countRef.current = n;
     setData(r);
-    setTimeout(() => boxRef.current?.scrollTo(0, 99999), 50);
   }).catch(() => {});
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
+  useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    if (stickRef.current && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  }, [data?.messages?.length, tab, expanded, minimized]);
+  const onScroll = () => {
+    const el = boxRef.current; if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+    if (stickRef.current) setNewBelow(0);
+  };
+  const jumpDown = () => { stickRef.current = true; setNewBelow(0);
+    if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight; };
   const send = async () => {
     if (!body.trim()) return;
-    try { await api('/api/chat', { body: { body } }); setBody(''); load(); }
+    try { await api('/api/chat', { body: { body } }); setBody(''); stickRef.current = true; load(); }
     catch (e: any) { say(e.message); }
   };
-  const nameColor = (name: string) => {
-    let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-    return `hsl(${h} 80% 72%)`;
+  const react = async (id: string, emoji: string) => {
+    setPickerFor(null);
+    try { await api(`/api/chat/${id}/react`, { body: { emoji } }); load(); }
+    catch (e: any) { say(e.message); }
   };
+  const mention = (name: string) => {
+    setTab('chat');
+    setBody(b => (b.includes('@' + name) ? b : `@${name} ${b}`));
+    setTimeout(() => inputRef.current?.focus(), 60);
+  };
+  const renderBody = (text: string) => String(text).split(/(@[^\s@]+)/g).map((part, i) =>
+    part.startsWith('@')
+      ? <b key={i} className={part === '@' + me ? 'mention-me' : 'mention'}>{part}</b>
+      : <span key={i}>{part}</span>);
+  const online = data?.online || [];
   return (
-    <div className="chat-panel">
-      <div className="row-between"><b>💬 צ׳אט מאמנים</b><button className="icon-btn" onClick={close}>✕</button></div>
-      <div className="chat-online">
-        <span className="online-dot" /> מחוברים ({data?.online?.length || 0}):
-        {(data?.online || []).map((o: any) => (
-          <span key={o.trainer_name} className="online-chip" style={{ color: nameColor(o.trainer_name) }}>
-            {o.trainer_name} <small>Lv.{o.level}</small></span>
-        ))}
+    <div className={`chat-panel ${expanded ? 'expanded' : ''} ${minimized ? 'minimized' : ''}`}>
+      <div className="chat-head">
+        <div className="chat-title">
+          <span className="chat-ball" aria-hidden>🔴</span>
+          <div><b>צ׳אט מאמנים</b>
+            <small><span className="online-dot" /> {online.length} מחוברים עכשיו</small></div>
+        </div>
+        <div className="chat-head-btns">
+          <button className="icon-btn" title={expanded ? 'הקטן' : 'הרחב'} onClick={() => setExpanded(!expanded)}>{expanded ? '🗗' : '⛶'}</button>
+          <button className="icon-btn" title={minimized ? 'פתח' : 'מזער'} onClick={() => setMinimized(!minimized)}>{minimized ? '▴' : '▾'}</button>
+          <button className="icon-btn" title="סגור" onClick={close}>✕</button>
+        </div>
       </div>
-      <div className="chat-messages" ref={boxRef}>
-        {(data?.messages || []).map((m: any) => m.kind === 'system'
-          ? <div key={m.id} className="chat-system">📣 {m.body}</div>
-          : (
-            <div key={m.id} className={`chat-msg ${m.username === boot.user.trainerName ? 'mine' : ''}`}>
-              <b style={{ color: nameColor(m.username) }}>{m.username}</b>
-              <span className="chat-time">{fmtTime(m.created_at)}</span>
-              <div>{m.body}</div>
-            </div>
-          ))}
-        {(data?.messages || []).length === 0 && <p className="muted center">הצ׳אט שקט… כתוב הודעה ראשונה!</p>}
-      </div>
-      <div className="row">
-        <input placeholder="כתוב הודעה לכולם…" value={body} style={{ flex: 1 }} maxLength={300}
-          onChange={e => setBody(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} />
-        <button className="btn primary" disabled={!body.trim()} onClick={send}>שלח</button>
-      </div>
+      {!minimized && <>
+        <div className="chat-tabs">
+          <button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>💬 צ׳אט</button>
+          <button className={tab === 'friends' ? 'active' : ''} onClick={() => setTab('friends')}>
+            👥 חברים <em>{online.length}</em></button>
+        </div>
+        {tab === 'friends' ? (
+          <div className="chat-friends">
+            {online.map((o: any) => (
+              <div key={o.trainer_name} className="friend-row">
+                <span className="chat-avatar"><img src={avatarSrc(boot, o.trainer_avatar)} alt="" /></span>
+                <div className="friend-meta">
+                  <b style={{ color: nameColor(o.trainer_name) }}>{o.trainer_name}</b>
+                  {o.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
+                  <small>דרגה {o.level} · מחובר עכשיו</small>
+                </div>
+                {o.trainer_name !== me && <>
+                  <button className="btn small ghost" onClick={() => mention(o.trainer_name)}>@ אזכר</button>
+                  <button className="btn small ghost" onClick={() => { close(); go('messages'); }}>✉️</button>
+                </>}
+              </div>
+            ))}
+            {online.length === 0 && <p className="muted center">אין מאמנים מחוברים כרגע</p>}
+          </div>
+        ) : <>
+          <div className="chat-online">
+            {online.slice(0, 8).map((o: any) => (
+              <button key={o.trainer_name} className="online-chip" title={`${o.trainer_name} · דרגה ${o.level}`}
+                onClick={() => o.trainer_name !== me && mention(o.trainer_name)}>
+                <img src={avatarSrc(boot, o.trainer_avatar)} alt="" />
+                <span style={{ color: nameColor(o.trainer_name) }}>{o.trainer_name}</span>
+              </button>
+            ))}
+            {online.length > 8 && <span className="online-chip more">+{online.length - 8}</span>}
+          </div>
+          <div className="chat-messages" ref={boxRef} onScroll={onScroll}>
+            {(data?.messages || []).map((m: any) => m.kind === 'system'
+              ? <div key={m.id} className="chat-system">📣 {m.body}</div>
+              : (
+                <div key={m.id} className={`chat-row ${m.username === me ? 'mine' : ''} ${String(m.body).includes('@' + me) ? 'mentioned' : ''}`}>
+                  <span className="chat-avatar" style={{ borderColor: nameColor(m.username) }}>
+                    <img src={avatarSrc(boot, m.trainer_avatar)} alt="" /></span>
+                  <div className="chat-bubble">
+                    <div className="chat-meta">
+                      <button className="chat-name" style={{ color: nameColor(m.username) }}
+                        title="לחץ לאזכור" onClick={() => m.username !== me && mention(m.username)}>
+                        {m.username}</button>
+                      {m.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
+                      {!m.isAdmin && Number(m.user_level) >= 10 && <span className="role-tag vip">⭐ VIP</span>}
+                      <span className="chat-time">{fmtTime(m.created_at)}</span>
+                      <button className="react-btn" title="הגב באימוג׳י"
+                        onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>😊</button>
+                    </div>
+                    <div className="chat-text">{renderBody(m.body)}</div>
+                    {!!Object.keys(m.reactions || {}).length && (
+                      <div className="chat-reactions">
+                        {Object.entries(m.reactions).map(([emoji, r]: any) => (
+                          <button key={emoji} className={`reaction-chip ${r.mine ? 'mine' : ''}`}
+                            onClick={() => react(m.id, emoji)}>{emoji} {r.count}</button>
+                        ))}
+                      </div>
+                    )}
+                    {pickerFor === m.id && (
+                      <div className="emoji-picker">
+                        {CHAT_EMOJI.map(e => (
+                          <button key={e} onClick={() => react(m.id, e)}>{e}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            {(data?.messages || []).length === 0 && <p className="muted center">הצ׳אט שקט… כתוב הודעה ראשונה!</p>}
+          </div>
+          {newBelow > 0 && (
+            <button className="chat-new-below" onClick={jumpDown}>⬇ {newBelow} הודעות חדשות</button>
+          )}
+          <div className="chat-compose">
+            <input ref={inputRef} dir="auto" lang="he" autoComplete="off" placeholder="כתוב הודעה לכולם… (@ לאזכור)"
+              value={body} maxLength={300}
+              onChange={e => setBody(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} />
+            <button className="btn primary" disabled={!body.trim()} onClick={send}>שלח ➤</button>
+          </div>
+        </>}
+      </>}
     </div>
   );
 }

@@ -12,7 +12,7 @@ import {
   grantXp, checkEvolution, bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel,
 } from './game.js';
-import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES } from './data.js';
+import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, speciesInZone, speciesZones } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
 
@@ -164,7 +164,11 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     speciesTotal: Number(speciesCount?.c || 0), speciesSynced: Number(synced?.c || 0),
     recentCatches: recentCatches.map((r: any) => ({ ...r, rarity: r.shiny ? 'shiny' : rarityTier({ captureRate: r.capture_rate }) })),
     online: Math.max(1, Number(online?.c || 1)),
-    starters: STARTERS, zones: ZONES, items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
+    starters: STARTERS, zones: await (async () => {
+      const allSp = (await q('SELECT * FROM species_cache')).map(serializeSpecies).sort((a: any, b: any) => a.bst - b.bst);
+      return ZONES.map(z => ({ ...z, examples: allSp.filter((sp: any) => speciesInZone(sp, z))
+        .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) }));
+    })(), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
     weather: dailyWeather(), serverTime: now(),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
@@ -184,13 +188,14 @@ app.post('/api/starter', auth, wrap(async (req: any, res: any) => {
 
 // ---------- species / pokedex ----------
 app.get('/api/species', auth, wrap(async (req: any, res: any) => {
-  const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1' } = req.query;
+  const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '' } = req.query;
   const rows = await q('SELECT * FROM species_cache ORDER BY id');
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id])).map((r: any) => r.species_id));
-  let list = rows.map(serializeSpecies).map((s: any) => ({ ...s, caught: owned.has(s.id) }));
+  let list = rows.map(serializeSpecies).map((s: any) => ({ ...s, caught: owned.has(s.id), zones: speciesZones(s), region: REGIONS[s.generation] || '' }));
   if (search) list = list.filter((s: any) => s.name.includes(String(search).toLowerCase()) || s.hebrew.includes(search) || String(s.id) === search);
   if (type) list = list.filter((s: any) => s.types.includes(type));
   if (gen) list = list.filter((s: any) => s.generation === Number(gen));
+  if (zone) list = list.filter((s: any) => s.zones.includes(String(zone)));
   if (caught === 'yes') list = list.filter((s: any) => s.caught);
   if (caught === 'no') list = list.filter((s: any) => !s.caught);
   if (sort === 'bst') list.sort((a: any, b: any) => b.bst - a.bst);
@@ -240,7 +245,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
   const moves = [];
   for (const l of sp.learnset.slice(0, 30)) moves.push({ ...l, ...(await getMove(l.move)) });
-  res.json({ species: sp, rank, total: all.length, chain, moves });
+  res.json({ species: { ...sp, zones: speciesZones(sp), region: REGIONS[sp.generation] || '' }, rank, total: all.length, chain, moves });
 }));
 
 // ---------- team / pc / care ----------
@@ -369,7 +374,7 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const zone = ZONES.find(z => z.id === req.body.zone) || ZONES[0];
   const rows = await q('SELECT * FROM species_cache');
   const all = rows.map(serializeSpecies);
-  const pool = all.filter((s: any) => s.types.some((t: string) => zone.types.includes(t)) && !s.legendary && !s.mythical && s.bst <= 320 + zone.max * 9);
+  const pool = all.filter((s: any) => speciesInZone(s, zone));
   const legendaryPool = all.filter((s: any) => s.legendary || s.mythical);
   const rates = await getRates();
   const byTier: Record<string, any[]> = {};
@@ -387,7 +392,7 @@ app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   if (!gym) return res.status(400).json({ error: 'מכון לא מוכר' });
   const fighters = [];
   for (const [sid, lvl] of gym.team) fighters.push(await makeFighter(sid, lvl));
-  await startBattle(req, res, 'gym', `מכון ${gym.he}`, fighters, 1500, { gymId: gym.id });
+  await startBattle(req, res, 'gym', `מכון ${gym.he}`, fighters, Number((await gameConfig()).gymReward), { gymId: gym.id });
 }));
 app.post('/api/battle/league', auth, wrap(async (req: any, res: any) => {
   const member = LEAGUE.find(l => l.id === req.body.memberId);
@@ -396,13 +401,13 @@ app.post('/api/battle/league', auth, wrap(async (req: any, res: any) => {
   if (parse(badgeRow.badges, []).length < 8) return res.status(403).json({ error: 'הליגה נעולה עד לאיסוף כל 8 התגים' });
   const fighters = [];
   for (const [sid, lvl] of member.team) fighters.push(await makeFighter(sid, lvl));
-  await startBattle(req, res, 'league', `ליגה — ${member.he}`, fighters, 4000, { gymId: member.id });
+  await startBattle(req, res, 'league', `ליגה — ${member.he}`, fighters, Number((await gameConfig()).leagueReward), { gymId: member.id });
 }));
 app.post('/api/battle/trainer', auth, wrap(async (req: any, res: any) => {
   const trainer = TRAINERS.find(t => t.id === req.body.trainerId) || TRAINERS[0];
   const fighters = [];
   for (const [sid, lvl] of trainer.team) fighters.push(await makeFighter(sid, lvl));
-  await startBattle(req, res, 'trainer', trainer.he, fighters, 800);
+  await startBattle(req, res, 'trainer', trainer.he, fighters, Number((await gameConfig()).trainerReward));
 }));
 app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   // Asynchronous PvP against a real player's saved team.
@@ -721,19 +726,115 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
 }));
 
 // ---------- chat / forum / messages / leaderboard ----------
-app.get('/api/chat', auth, wrap(async (_req: any, res: any) => {
-  const rows = await q('SELECT * FROM chat_messages ORDER BY created_at DESC LIMIT 60');
-  const online = await q('SELECT trainer_name, level FROM users WHERE last_seen > ? ORDER BY level DESC LIMIT 30', [now() - 10 * 60 * 1000]);
-  res.json({ messages: rows.reverse(), online });
+app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
+  const rows = await q(`SELECT m.*, u.is_admin, u.level AS user_level, u.trainer_avatar
+    FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
+    ORDER BY m.created_at DESC LIMIT 80`);
+  const messages = rows.reverse();
+  const reactions = messages.length
+    ? await q(`SELECT * FROM chat_reactions WHERE message_id IN (${messages.map(() => '?').join(',')})`, messages.map((m: any) => m.id))
+    : [];
+  for (const m of messages) {
+    const mine = reactions.filter((r: any) => r.message_id === m.id);
+    const grouped: Record<string, { count: number; mine: boolean }> = {};
+    for (const r of mine) {
+      grouped[r.emoji] = grouped[r.emoji] || { count: 0, mine: false };
+      grouped[r.emoji].count++;
+      if (r.user_id === req.user.id) grouped[r.emoji].mine = true;
+    }
+    m.reactions = grouped;
+    m.isAdmin = Number(m.is_admin) === 1;
+  }
+  const online = await q(`SELECT trainer_name, level, is_admin, trainer_avatar FROM users
+    WHERE last_seen > ? ORDER BY level DESC LIMIT 30`, [now() - 10 * 60 * 1000]);
+  res.json({ messages, online: online.map((o: any) => ({ ...o, isAdmin: Number(o.is_admin) === 1 })) });
 }));
+const CHAT_EMOJI = ['❤️', '👍', '😂', '🔥', '😮', '🎉'];
+app.post('/api/chat/:id/react', auth, wrap(async (req: any, res: any) => {
+  const emoji = String(req.body.emoji || '');
+  if (!CHAT_EMOJI.includes(emoji)) return res.status(400).json({ error: 'אימוג׳י לא נתמך' });
+  if (Number(req.user.muted_until || 0) > now())
+    return res.status(403).json({ error: 'הושתקת מהצ׳אט' });
+  const msg = await one('SELECT id FROM chat_messages WHERE id=?', [req.params.id]);
+  if (!msg) return res.status(404).json({ error: 'ההודעה לא נמצאה' });
+  const existing = await one('SELECT * FROM chat_reactions WHERE message_id=? AND user_id=? AND emoji=?',
+    [req.params.id, req.user.id, emoji]);
+  if (existing) await run('DELETE FROM chat_reactions WHERE message_id=? AND user_id=? AND emoji=?',
+    [req.params.id, req.user.id, emoji]);
+  else await run('INSERT INTO chat_reactions (message_id,user_id,emoji,created_at) VALUES (?,?,?,?)',
+    [req.params.id, req.user.id, emoji, now()]);
+  res.json({ ok: true, reacted: !existing });
+}));
+
+// ---------- Game config (admin-editable) + auto-moderation ----------
+const DEFAULT_CONFIG: any = {
+  dailyBase: 500, dailyStep: 100, gymReward: 1500, leagueReward: 4000, trainerReward: 800,
+  wheel: [
+    { label: '200 כסף', kind: 'silver', amount: 200, itemId: '' },
+    { label: '5 פוקדורים', kind: 'item', amount: 5, itemId: 'poke-ball' },
+    { label: '1,000 כסף', kind: 'silver', amount: 1000, itemId: '' },
+    { label: 'שיקוי־על', kind: 'item', amount: 1, itemId: 'super-potion' },
+    { label: '5 זהב', kind: 'gold', amount: 5, itemId: '' },
+    { label: 'כדור מעולה', kind: 'item', amount: 1, itemId: 'great-ball' },
+  ],
+  questRewards: {},
+};
+async function gameConfig() {
+  const row = await one("SELECT value FROM game_settings WHERE key='config'");
+  const saved = parse(row?.value, {});
+  return { ...DEFAULT_CONFIG, ...saved,
+    wheel: Array.isArray(saved.wheel) && saved.wheel.length >= 2 ? saved.wheel : DEFAULT_CONFIG.wheel,
+    questRewards: saved.questRewards || {} };
+}
+const DEFAULT_BANNED = ['זונה','בן זונה','כוס','זין','חרא','מניאק','מפגר','דפוק','תמות','אני אהרוג',
+  'fuck','shit','bitch','asshole','nigger','faggot','kill yourself','kys','free robux','bitcoin giveaway'];
+async function bannedWords(): Promise<string[]> {
+  const row = await one("SELECT value FROM game_settings WHERE key='banned_words'");
+  const saved = parse(row?.value, null);
+  return Array.isArray(saved) ? saved : DEFAULT_BANNED;
+}
+// Censors banned words / suspicious links / spam; logs an event; auto-mutes repeat offenders.
+async function moderate(user: any, source: string, raw: string) {
+  if (Number(user.is_admin) === 1) return { body: raw, flagged: false, eventId: '' };
+  const words = await bannedWords();
+  let body = raw; const matched: string[] = [];
+  for (const w of words) {
+    if (!w) continue;
+    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(esc, 'gi');
+    if (re.test(body)) { matched.push(w); body = body.replace(re, '***'); }
+  }
+  const linkRe = /(https?:\/\/|www\.)[^\s]+/gi;
+  if (linkRe.test(body)) { matched.push('קישור'); body = body.replace(linkRe, '[קישור הוסר]'); }
+  if (/(.)\1{9,}/.test(body)) { matched.push('ספאם'); body = body.replace(/(.)\1{9,}/g, '$1$1$1'); }
+  if (!matched.length) return { body, flagged: false, eventId: '' };
+  const eventId = uid();
+  await run(`INSERT INTO moderation_events (id,user_id,username,source,body,matched,action,status,created_at)
+    VALUES (?,?,?,?,?,?, 'censored','pending',?)`,
+    [eventId, user.id, user.trainer_name, source, raw, matched.join(', '), now()]);
+  const strikes = await one(`SELECT COUNT(*) AS c FROM moderation_events
+    WHERE user_id=? AND created_at > ?`, [user.id, now() - 24 * 3600 * 1000]);
+  const n = Number(strikes.c);
+  if (n >= 3) {
+    const muteMs = n >= 5 ? 24 * 3600 * 1000 : 3600 * 1000;
+    await run('UPDATE users SET muted_until=? WHERE id=?', [now() + muteMs, user.id]);
+    await run("UPDATE moderation_events SET action=? WHERE id=?",
+      [n >= 5 ? 'auto-mute-24h' : 'auto-mute-1h', eventId]);
+  }
+  await notify(user.id, '⚠️ ההודעה שלך צונזרה בגלל שפה לא נאותה. הפרות חוזרות יובילו להשתקה.');
+  return { body, flagged: true, eventId };
+}
 app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
     return res.status(403).json({ error: `הושתקת מהצ׳אט עד ${new Date(Number(req.user.muted_until)).toLocaleString('he-IL')}` });
-  const body = String(req.body.body || '').slice(0, 300).trim();
-  if (!body) return res.status(400).json({ error: 'הודעה ריקה' });
+  const raw = String(req.body.body || '').normalize('NFC').slice(0, 300).trim();
+  if (!raw) return res.status(400).json({ error: 'הודעה ריקה' });
+  const mod = await moderate(req.user, 'chat', raw);
+  const mid = uid();
   await run('INSERT INTO chat_messages (id,user_id,username,body,created_at) VALUES (?,?,?,?,?)',
-    [uid(), req.user.id, req.user.trainer_name, body, now()]);
-  res.json({ ok: true });
+    [mid, req.user.id, req.user.trainer_name, mod.body, now()]);
+  if (mod.eventId) await run('UPDATE moderation_events SET message_id=? WHERE id=?', [mid, mod.eventId]);
+  res.json({ ok: true, moderated: mod.flagged });
 }));
 app.get('/api/forum', auth, wrap(async (_req: any, res: any) => {
   const threads = await q(`SELECT t.*, (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies
@@ -741,9 +842,11 @@ app.get('/api/forum', auth, wrap(async (_req: any, res: any) => {
   res.json({ threads });
 }));
 app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
-  const title = String(req.body.title || '').slice(0, 120).trim();
-  const body = String(req.body.body || '').slice(0, 2000).trim();
-  if (!title || !body) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  const titleRaw = String(req.body.title || '').normalize('NFC').slice(0, 120).trim();
+  const bodyRaw = String(req.body.body || '').normalize('NFC').slice(0, 2000).trim();
+  if (!titleRaw || !bodyRaw) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  const title = (await moderate(req.user, 'forum', titleRaw)).body;
+  const body = (await moderate(req.user, 'forum', bodyRaw)).body;
   const id = uid();
   await run('INSERT INTO forum_threads (id,user_id,username,title,body,created_at) VALUES (?,?,?,?,?,?)',
     [id, req.user.id, req.user.trainer_name, title, body, now()]);
@@ -756,7 +859,8 @@ app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
   res.json({ thread, posts });
 }));
 app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
-  const body = String(req.body.body || '').slice(0, 1000).trim();
+  const body = (await moderate(req.user, 'forum',
+    String(req.body.body || '').normalize('NFC').slice(0, 1000).trim())).body;
   if (!body) return res.status(400).json({ error: 'הודעה ריקה' });
   await run('INSERT INTO forum_posts (id,thread_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
     [uid(), req.params.id, req.user.id, req.user.trainer_name, body, now()]);
@@ -771,7 +875,8 @@ app.get('/api/messages', auth, wrap(async (req: any, res: any) => {
   res.json({ messages: rows, players });
 }));
 app.post('/api/messages', auth, wrap(async (req: any, res: any) => {
-  const body = String(req.body.body || '').slice(0, 500).trim();
+  const body = (await moderate(req.user, 'message',
+    String(req.body.body || '').normalize('NFC').slice(0, 500).trim())).body;
   if (!body || !req.body.toUser) return res.status(400).json({ error: 'חסר נמען/תוכן' });
   await run('INSERT INTO messages (id,from_user,to_user,body,created_at) VALUES (?,?,?,?,?)',
     [uid(), req.user.id, req.body.toUser, body, now()]);
@@ -815,10 +920,12 @@ app.post('/api/farm/plant', auth, wrap(async (req: any, res: any) => {
     return res.json({ ok: true });
   }
   const berryId = BERRY_GROW[req.body.crop] ? req.body.crop : 'oran-berry';
-  // Planting consumes one berry (canonical). Legacy berry-seed / berry work for Oran.
-  const consumed = await takeItem(req.user.id, berryId)
-    || (berryId === 'oran-berry' && (await takeItem(req.user.id, 'berry-seed') || await takeItem(req.user.id, 'berry')));
-  if (!consumed) return res.status(400).json({ error: `אין ${(await getItem(berryId))?.he || berryId} בתיק לשתילה` });
+  // Planting consumes a seed pack if owned, otherwise one berry (canonical).
+  // Legacy berry-seed / berry work for Oran.
+  const seedId = berryId === 'oran-berry' ? 'berry-seed' : berryId.replace('-berry', '-seed');
+  const consumed = await takeItem(req.user.id, seedId) || await takeItem(req.user.id, berryId)
+    || (berryId === 'oran-berry' && await takeItem(req.user.id, 'berry'));
+  if (!consumed) return res.status(400).json({ error: `אין זרעים או ${(await getItem(berryId))?.he || berryId} בתיק לשתילה` });
   const growMs = (BERRY_GROW[berryId] || 3) * 60 * 1000;
   await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=? WHERE user_id=? AND plot=?',
     [berryId, now(), now() + growMs, req.user.id, plot]);
@@ -858,12 +965,18 @@ app.post('/api/farm/juice', auth, wrap(async (req: any, res: any) => {
   await giveItem(req.user.id, 'lemonade', 1);
   res.json({ ok: true });
 }));
+app.get('/api/town/config', auth, wrap(async (_req: any, res: any) => {
+  const cfg = await gameConfig();
+  res.json({ dailyBase: cfg.dailyBase, dailyStep: cfg.dailyStep,
+    wheel: cfg.wheel.map((p: any) => p.label) });
+}));
 app.post('/api/town/daily', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   if (u.daily_last === today()) return res.status(400).json({ error: 'כבר אספת היום' });
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const streak = u.daily_last === yesterday ? u.daily_streak + 1 : 1;
-  const reward = 500 + streak * 100;
+  const cfg = await gameConfig();
+  const reward = Number(cfg.dailyBase) + streak * Number(cfg.dailyStep);
   await addCurrency(req.user.id, 'silver', reward);
   await run('UPDATE users SET daily_last=?, daily_streak=? WHERE id=?', [today(), streak, req.user.id]);
   res.json({ ok: true, reward, streak });
@@ -872,17 +985,12 @@ app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   if (u.wheel_last === today()) return res.status(400).json({ error: 'כבר סובבת היום' });
   await run('UPDATE users SET wheel_last=? WHERE id=?', [today(), req.user.id]);
-  const prizes = [
-    { label: '200 כסף', run: async () => addCurrency(req.user.id, 'silver', 200) },
-    { label: '5 פוקדורים', run: async () => giveItem(req.user.id, 'poke-ball', 5) },
-    { label: '1,000 כסף', run: async () => addCurrency(req.user.id, 'silver', 1000) },
-    { label: 'שיקוי־על', run: async () => giveItem(req.user.id, 'super-potion', 1) },
-    { label: '5 זהב', run: async () => addCurrency(req.user.id, 'gold', 5) },
-    { label: 'כדור מעולה', run: async () => giveItem(req.user.id, 'great-ball', 1) },
-  ];
+  const cfg = await gameConfig();
+  const prizes = cfg.wheel;
   const prizeIndex = Math.floor(Math.random() * prizes.length);
   const prize = prizes[prizeIndex];
-  await prize.run();
+  if (prize.kind === 'item' && prize.itemId) await giveItem(req.user.id, prize.itemId, Math.max(1, Number(prize.amount) || 1));
+  else await addCurrency(req.user.id, prize.kind === 'gold' ? 'gold' : 'silver', Math.max(0, Number(prize.amount) || 0));
   res.json({ ok: true, prize: prize.label, prizeIndex, prizes: prizes.map(p => p.label) });
 }));
 app.get('/api/town/quests', auth, wrap(async (req: any, res: any) => {
@@ -890,7 +998,8 @@ app.get('/api/town/quests', auth, wrap(async (req: any, res: any) => {
   const stats = parse(u.stats, {});
   const claimed = await q('SELECT quest_id FROM quests WHERE user_id=? AND day=? AND claimed=1', [req.user.id, today()]);
   const claimedSet = new Set(claimed.map((r: any) => r.quest_id));
-  res.json({ quests: QUESTS.map(qst => ({ ...qst, progress: Math.min(qst.goal, stats[qst.counter] || 0), claimed: claimedSet.has(qst.id) })) });
+  const cfg = await gameConfig();
+  res.json({ quests: QUESTS.map(qst => ({ ...qst, reward: Number(cfg.questRewards[qst.id] ?? qst.reward), progress: Math.min(qst.goal, stats[qst.counter] || 0), claimed: claimedSet.has(qst.id) })) });
 }));
 app.post('/api/town/quests/:id/claim', auth, wrap(async (req: any, res: any) => {
   const quest = QUESTS.find(x => x.id === req.params.id);
@@ -901,8 +1010,10 @@ app.post('/api/town/quests/:id/claim', auth, wrap(async (req: any, res: any) => 
   if (existing?.claimed) return res.status(400).json({ error: 'כבר נאסף' });
   await run(`INSERT INTO quests (user_id,quest_id,progress,claimed,day) VALUES (?,?,?,?,?)
     ON CONFLICT(user_id,quest_id,day) DO UPDATE SET claimed=1`, [req.user.id, quest.id, quest.goal, 1, today()]);
-  await addCurrency(req.user.id, 'silver', quest.reward);
-  res.json({ ok: true, reward: quest.reward });
+  const cfg = await gameConfig();
+  const reward = Number(cfg.questRewards[quest.id] ?? quest.reward);
+  await addCurrency(req.user.id, 'silver', reward);
+  res.json({ ok: true, reward });
 }));
 app.post('/api/winter/claim', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
@@ -1387,6 +1498,7 @@ app.get('/api/admin/chat', ...admin, wrap(async (_req: any, res: any) => {
 app.delete('/api/admin/chat/:id', ...admin, wrap(async (req: any, res: any) => {
   const msg = await one('SELECT * FROM chat_messages WHERE id=?', [req.params.id]);
   if (!msg) return res.status(404).json({ error: 'הודעה לא נמצאה' });
+  await run('DELETE FROM chat_reactions WHERE message_id=?', [req.params.id]);
   await run('DELETE FROM chat_messages WHERE id=?', [req.params.id]);
   await adminLog(req, 'chat.delete', msg.username, String(msg.body).slice(0, 120));
   res.json({ ok: true });
@@ -1394,6 +1506,7 @@ app.delete('/api/admin/chat/:id', ...admin, wrap(async (req: any, res: any) => {
 app.post('/api/admin/chat/clear', ...admin, wrap(async (req: any, res: any) => {
   if (req.body?.confirm !== 'CLEAR') return res.status(400).json({ error: 'נדרש אישור ניקוי' });
   const c = Number((await one('SELECT COUNT(*) AS c FROM chat_messages'))?.c || 0);
+  await run('DELETE FROM chat_reactions');
   await run('DELETE FROM chat_messages');
   await systemChat('🧹 הצ׳אט נוקה על ידי המנהל.');
   await adminLog(req, 'chat.clear', '', `${c} הודעות נמחקו`);
@@ -1416,6 +1529,92 @@ app.delete('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: an
 }));
 
 // ----- logs -----
+
+app.get('/api/admin/config', auth, adminOnly, wrap(async (_req: any, res: any) => {
+  res.json({ config: await gameConfig(), quests: QUESTS, bannedWords: await bannedWords() });
+}));
+app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const cur = await gameConfig();
+  const next: any = { ...cur };
+  for (const k of ['dailyBase','dailyStep','gymReward','leagueReward','trainerReward'])
+    if (req.body[k] !== undefined) next[k] = Math.max(0, Math.min(1000000, Number(req.body[k]) || 0));
+  if (Array.isArray(req.body.wheel) && req.body.wheel.length >= 2 && req.body.wheel.length <= 12)
+    next.wheel = req.body.wheel.map((p: any) => ({
+      label: String(p.label || '').slice(0, 40) || 'פרס',
+      kind: ['silver','gold','item'].includes(p.kind) ? p.kind : 'silver',
+      amount: Math.max(0, Math.min(100000, Number(p.amount) || 0)),
+      itemId: String(p.itemId || '').slice(0, 60),
+    }));
+  if (req.body.questRewards && typeof req.body.questRewards === 'object') {
+    next.questRewards = {};
+    for (const qst of QUESTS)
+      if (req.body.questRewards[qst.id] !== undefined)
+        next.questRewards[qst.id] = Math.max(0, Math.min(1000000, Number(req.body.questRewards[qst.id]) || 0));
+  }
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(next), now()]);
+  await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
+  res.json({ ok: true, config: next });
+}));
+app.get('/api/admin/moderation', auth, adminOnly, wrap(async (_req: any, res: any) => {
+  const events = await q('SELECT * FROM moderation_events ORDER BY created_at DESC LIMIT 100');
+  res.json({ events, bannedWords: await bannedWords() });
+}));
+app.put('/api/admin/moderation/words', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const words = (Array.isArray(req.body.words) ? req.body.words : [])
+    .map((w: any) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 300);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('banned_words',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(words), now()]);
+  await adminLog(req, 'moderation-words', '', `${words.length} מילים`);
+  res.json({ ok: true, bannedWords: words });
+}));
+app.post('/api/admin/moderation/:id/action', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const ev = await one('SELECT * FROM moderation_events WHERE id=?', [req.params.id]);
+  if (!ev) return res.status(404).json({ error: 'אירוע לא נמצא' });
+  const action = String(req.body.action || '');
+  if (action === 'restore') {
+    if (ev.message_id) await run('UPDATE chat_messages SET body=? WHERE id=?', [ev.body, ev.message_id]);
+    await run("UPDATE moderation_events SET status='restored' WHERE id=?", [ev.id]);
+  } else if (action === 'dismiss') {
+    await run("UPDATE moderation_events SET status='dismissed' WHERE id=?", [ev.id]);
+  } else if (action === 'mute') {
+    await run('UPDATE users SET muted_until=? WHERE id=?', [now() + 24 * 3600 * 1000, ev.user_id]);
+    await run("UPDATE moderation_events SET status='muted' WHERE id=?", [ev.id]);
+  } else if (action === 'ban') {
+    await run('UPDATE users SET banned=1, token_version=token_version+1 WHERE id=?', [ev.user_id]);
+    await run("UPDATE moderation_events SET status='banned' WHERE id=?", [ev.id]);
+  } else return res.status(400).json({ error: 'פעולה לא מוכרת' });
+  await adminLog(req, 'moderation-' + action, ev.username, ev.matched);
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/news', auth, adminOnly, wrap(async (_req: any, res: any) => {
+  res.json({ news: await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 50') });
+}));
+app.post('/api/admin/news', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const title = String(req.body.title || '').normalize('NFC').slice(0, 160).trim();
+  const body = String(req.body.body || '').normalize('NFC').slice(0, 4000).trim();
+  if (!title || !body) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  const id = uid();
+  await run('INSERT INTO news (id,title,body,created_at) VALUES (?,?,?,?)', [id, title, body, now()]);
+  await adminLog(req, 'news.create', title, '');
+  res.json({ ok: true, id });
+}));
+app.put('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const title = String(req.body.title || '').normalize('NFC').slice(0, 160).trim();
+  const body = String(req.body.body || '').normalize('NFC').slice(0, 4000).trim();
+  if (!title || !body) return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
+  await run('UPDATE news SET title=?, body=? WHERE id=?', [title, body, req.params.id]);
+  await adminLog(req, 'news.update', title, '');
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+  await run('DELETE FROM news WHERE id=?', [req.params.id]);
+  await adminLog(req, 'news.delete', req.params.id, '');
+  res.json({ ok: true });
+}));
 app.get('/api/admin/logs', ...admin, wrap(async (req: any, res: any) => {
   const type = String(req.query.type || 'admin');
   const limit = clampInt(req.query.limit, 10, 300, 100);
@@ -1454,12 +1653,13 @@ if (clientDir) {
   });
 }
 async function seedNews() {
+  await run("UPDATE news SET title=REPLACE(title,'טבעות','טבע'), body=REPLACE(body,'טבעות','טבע')");
   const c = await one('SELECT COUNT(*) AS c FROM news');
   if (Number(c.c) > 0) return;
   const items = [
     ['ברוכים הבאים לעולם!', 'המשחק העצמאי עלה לאוויר: חשבונות אמיתיים, שוק בין שחקנים, מסחר, צ׳אט ופורום. בהצלחה, מאמנים!'],
     ['אירוע חורף 2026 ❄', 'אספו מתנת שלג יומית, צברו ממתקים ופנקו את הצוות בעוגיות חורף.'],
-    ['טיפ: IV וטבעות', 'בדקו את ה־IV של כל פוקימון במסך הצוות — דרגה S היא נדירה ויקרה בשוק!'],
+    ['טיפ: IV וטבע', 'בדקו את ה־IV והטבע של כל פוקימון במסך הצוות — דרגה S היא נדירה ויקרה בשוק!'],
   ];
   for (const [title, body] of items)
     await run('INSERT INTO news (id,title,body,created_at) VALUES (?,?,?,?)', [uid(), title, body, now()]);

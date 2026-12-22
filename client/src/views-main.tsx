@@ -16,7 +16,7 @@ export function Home({ ctx }: any) {
   const [news, setNews] = useState<any[]>([]);
   useEffect(() => {
     api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
-    api('/api/news').then(r => setNews(r.news.slice(0, 2))).catch(() => {});
+    api('/api/news').then(r => setNews(r.news.slice(0, 3))).catch(() => {});
   }, []);
   const catches = (boot.recentCatches || []).filter((c: any) => rarity === 'all' || c.rarity === rarity);
   const hour = new Date().getHours();
@@ -32,7 +32,7 @@ export function Home({ ctx }: any) {
   const next = steps.find(s => !s.done);
   const tiles: any[] = [
     ['battle','🌿','קרב פראי','8 אזורים, תפיסה ושייני','#3ddc84'],
-    ['team','👥','הצוות ו-PC','IV, טבעות, אושר והתפתחויות','#ff5a3c'],
+    ['team','👥','הצוות ו-PC','IV, טבע, אושר והתפתחויות','#ff5a3c'],
     ['center','🏥','פוקי־סנטר','ריפוי מלא וחינם','#ff6eb4'],
     ['shop','🛒','פוקי־מארט','כדורים, שיקויים ואבנים','#ffb020'],
     ['gyms','🏟️','מכונים וליגה','8 תגים, Elite Four ואלוף','#4da3ff'],
@@ -125,6 +125,19 @@ export function Home({ ctx }: any) {
           </section>
         )}
 
+        {news.length > 0 && (
+          <section className="card home-news">
+            <SectionTitle icon="📰" action={<button className="link-btn" onClick={() => go('news')}>כל החדשות ←</button>}>חדשות אחרונות</SectionTitle>
+            {news.map((n, i) => (
+              <button key={n.id} className="home-news-item" onClick={() => go('news')}>
+                <span className="home-news-date">{i === 0 ? '🆕' : '📰'} {fmtDate(n.created_at)}</span>
+                <b>{n.title}</b>
+                <small>{n.body}</small>
+              </button>
+            ))}
+          </section>
+        )}
+
         <section className="card">
           <SectionTitle icon="🏡">הבית של הצוות</SectionTitle>
           <div className="home-scene">
@@ -175,12 +188,6 @@ export function Home({ ctx }: any) {
           ))}
         </div>
 
-        {news.length > 0 && (
-          <section className="card">
-            <SectionTitle icon="📰" action={<button className="link-btn" onClick={() => go('news')}>כל החדשות ←</button>}>מהחדשות</SectionTitle>
-            {news.map(n => <div key={n.id} className="news-mini"><b>{n.title}</b><p className="muted">{n.body}</p></div>)}
-          </section>
-        )}
       </div>
 
       <aside className="card feed">
@@ -298,9 +305,16 @@ export function BattleView({ ctx }: any) {
                 style={zoneBgStyle(z.id)} disabled={locked} onClick={() => setZone(z.id)}>
                 <span className="zone-icon">{locked ? '🔒' : icon}</span>
                 <b>{z.he}</b>
-                <small>רמות {z.min}–{z.max}</small>
+                <small>רמות <bdi dir="ltr">{z.min}–{z.max}</bdi>{needBadges > 0 ? ` · צריך ${needBadges} תגים` : ' · פתוח'}</small>
                 <TypeBadges types={z.types} />
-                <small className="zone-weather">{locked ? `נפתח עם ${needBadges} תגים` : `מזג אוויר: ${TYPE_HE[z.weather]} +20%`}</small>
+                {(z.examples || []).length > 0 && (
+                  <span className="zone-examples">
+                    {z.examples.map((ex: any) => (
+                      <img key={ex.id} src={ex.sprite} alt={ex.hebrew || ex.name} title={ex.hebrew || ex.name} loading="lazy" />
+                    ))}
+                  </span>
+                )}
+                <small className="zone-weather">{locked ? `🔒 נפתח עם ${needBadges} תגים` : `מזג אוויר: ${TYPE_HE[z.weather]} +20%`}</small>
               </button>
             );
           })}
@@ -567,7 +581,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           <TypeBadges types={p.types} />
           <div className="detail-facts">
             <span>#{p.speciesId} {p.name}</span>
-            <span>טבע: {p.natureHe}</span>
+            <span>טבע: {p.natureHe}{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
             <span>{mood.icon} {mood.label}</span>
             <span>נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
           </div>
@@ -584,10 +598,14 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
             <h4>🧬 IV — דרגה {p.ivGrade} ({p.ivPercent}%)</h4>
             <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
           </div>
+          <p className="nature-note">🌿 <b>טבע: {p.natureHe}</b>{p.natureUp
+            ? <> — מגביר את <b className="stat-up">{STAT_HE[p.natureUp]} ב־10% ▲</b> ומפחית את <b className="stat-down">{STAT_HE[p.natureDown]} ב־10% ▼</b>. הטבע נקבע בלידה/תפיסה ומשפיע על הסטטים הסופיים.</>
+            : ' — טבע ניטרלי, בלי בונוס או קנס לסטטים.'}</p>
           <div className="iv-bars">
             {Object.keys(STAT_HE).map(k => (
               <div key={k} className="iv-row">
-                <span>{STAT_HE[k]}</span>
+                <span className={k === p.natureUp ? 'stat-up' : k === p.natureDown ? 'stat-down' : ''}>
+                  {STAT_HE[k]}{k === p.natureUp ? ' ▲' : k === p.natureDown ? ' ▼' : ''}</span>
                 <div className="progress"><i style={{ width: (p.ivs[k] / 31 * 100) + '%', background: p.ivs[k] === 31 ? 'linear-gradient(90deg,#ffb020,#ffd75e)' : undefined }} /></div>
                 <b>{p.ivs[k]}/31</b>
                 <span className="muted">{ivJudge(p.ivs[k])} · סטט {p.stats[k]}</span>

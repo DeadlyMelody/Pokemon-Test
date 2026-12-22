@@ -1,5 +1,6 @@
 // Shared helpers + UI atoms for the game client.
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { ASSETS } from './assets';
 
 export async function api(path: string, opts: any = {}) {
@@ -170,15 +171,20 @@ export function SectionTitle({ icon, children, action }: any) {
 export function Empty({ icon = '🌫️', text, children }: any) {
   return <div className="empty"><span>{icon}</span><p>{text}</p>{children}</div>;
 }
+export const avatarSrc = (boot: any, avatarId?: string) => {
+  const chars = bootCharacters(boot);
+  return characterSrc(chars.find((c: any) => c.id === avatarId) || chars[0]);
+};
 export function Modal({ title, onClose, children, wide }: any) {
-  return (
+  // Portal to <body>: ancestors with backdrop-filter/transform would otherwise
+  // become the containing block for position:fixed and clip the modal.
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className={`modal ${wide ? 'wide' : ''}`} onClick={e => e.stopPropagation()}>
         <div className="modal-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose}>✕</button></div>
         <div className="modal-body">{children}</div>
       </div>
-    </div>
-  );
+    </div>, document.body);
 }
 export function Pokeball({ size = 56, spinning }: any) {
   return <span className={`pokeball ${spinning ? 'spin' : ''}`} style={{ width: size, height: size }} />;

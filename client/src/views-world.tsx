@@ -37,6 +37,8 @@ export function ShopView({ ctx, tab }: any) {
   const bagPage = Math.min(page, bagPages);
   const bagPageItems = boot.inventory.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
+  const seedIdOf = (id: string) => id === 'oran-berry' ? 'berry-seed' : id.replace('-berry', '-seed');
+  const plantable = (id: string) => owned(seedIdOf(id)) + owned(id) + (id === 'oran-berry' ? owned('berry') : 0);
   const sellable = boot.inventory.filter((i: any) => (cat === 'all' || catOf(i) === cat));
   const doBuy = async (id: string) => {
     try { await api('/api/shop/buy', { body: { itemId: id, qty: qty[id] || 1 } }); say('נקנה! 🎒'); refresh(); }
@@ -311,13 +313,14 @@ export function PokedexView({ ctx, wiki }: any) {
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState(''); const [type, setType] = useState(''); const [gen, setGen] = useState('');
   const [caught, setCaught] = useState(''); const [sort, setSort] = useState('id'); const [page, setPage] = useState(1);
+  const [zone, setZone] = useState('');
   const [detail, setDetail] = useState<any>(null);
   const [showGlobal, setShowGlobal] = useState(true);
   const load = () => {
-    const params = new URLSearchParams({ search: q, type, gen, caught, sort, page: String(page) });
+    const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, page: String(page) });
     api('/api/species?' + params).then(setData).catch((e: any) => say(e.message));
   };
-  useEffect(load, [q, type, gen, caught, sort, page]);
+  useEffect(load, [q, type, gen, caught, sort, zone, page]);
   const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message); } };
   if (!data) return <p className="muted">טוען פוקידקס…</p>;
   const g = data.global;
@@ -364,8 +367,11 @@ export function PokedexView({ ctx, wiki }: any) {
         <input placeholder="🔍 חיפוש שם / מספר…" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} />
         <select value={type} onChange={e => { setType(e.target.value); setPage(1); }}><option value="">כל הטיפוסים</option>
           {Object.keys(TYPE_HE).map(t => <option key={t} value={t}>{TYPE_HE[t]}</option>)}</select>
-        <select value={gen} onChange={e => { setGen(e.target.value); setPage(1); }}><option value="">כל הדורות</option>
-          {[1,2,3,4,5,6,7,8,9].map(n => <option key={n} value={n}>דור {n}</option>)}</select>
+        <select value={gen} onChange={e => { setGen(e.target.value); setPage(1); }}><option value="">כל המחוזות</option>
+          {[[1,'Kanto'],[2,'Johto'],[3,'Hoenn'],[4,'Sinnoh'],[5,'Unova'],[6,'Kalos'],[7,'Alola'],[8,'Galar'],[9,'Paldea']]
+            .map(([n, r]: any) => <option key={n} value={n}>{r} · דור {n}</option>)}</select>
+        <select value={zone} onChange={e => { setZone(e.target.value); setPage(1); }}><option value="">כל אזורי ההימצאות</option>
+          {(boot.zones || []).map((z: any) => <option key={z.id} value={z.id}>📍 {z.he}</option>)}</select>
         <select value={caught} onChange={e => { setCaught(e.target.value); setPage(1); }}>
           <option value="">הכול</option><option value="yes">✓ נתפסו</option><option value="no">צלליות / חסרים</option></select>
         <select value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}>
@@ -380,6 +386,12 @@ export function PokedexView({ ctx, wiki }: any) {
             <div className="poke-name">{s.caught ? speciesName(s) : '???'}</div>
             <TypeBadges types={s.types} />
             <div className="muted">BST {s.bst}{s.caught ? ' · ✓ נתפס' : ''}</div>
+            <div className="dex-where">
+              <span>🗺️ {s.region} · דור {s.generation}</span>
+              {(s.zones || []).length
+                ? <span>📍 {(s.zones || []).map((zid: string) => boot.zones.find((z: any) => z.id === zid)?.he).filter(Boolean).join(' · ')}</span>
+                : <span>📍 לא מופיע בפרא</span>}
+            </div>
           </div>
         ))}
       </div>
@@ -397,7 +409,10 @@ export function PokedexView({ ctx, wiki }: any) {
               <TypeBadges types={detail.species.types} />
               <div className="detail-facts">
                 <span>{detail.species.genus || '—'}</span>
-                <span>דור {detail.species.generation}</span>
+                <span>🗺️ מחוז {detail.species.region} · דור {detail.species.generation}</span>
+                <span>📍 {(detail.species.zones || []).length
+                  ? 'נמצא ב: ' + detail.species.zones.map((zid: string) => boot.zones.find((z: any) => z.id === zid)?.he).filter(Boolean).join(' · ')
+                  : 'לא מופיע בפרא (אגדי/מיוחד)'}</span>
                 <span>גובה {(detail.species.height / 10).toFixed(1)} מ׳</span>
                 <span>משקל {(detail.species.weight / 10).toFixed(1)} ק״ג</span>
                 <span>שיעור תפיסה {detail.species.captureRate}/255</span>
@@ -471,6 +486,8 @@ export function FarmView({ ctx }: any) {
     } catch (e: any) { say(e.message); }
   };
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
+  const seedIdOf = (id: string) => id === 'oran-berry' ? 'berry-seed' : id.replace('-berry', '-seed');
+  const plantable = (id: string) => owned(seedIdOf(id)) + owned(id) + (id === 'oran-berry' ? owned('berry') : 0);
   const eggs = owned('egg');
   const oran = owned('oran-berry') + owned('berry');
   const inc = data.incubator;
@@ -488,12 +505,12 @@ export function FarmView({ ctx }: any) {
                 <ItemIcon item={item} id={id} size={44} />
                 <b>{item?.he || id}</b>
                 <small dir="ltr">{item?.en || ''}</small>
-                <span className="qty-tag">בתיק <span dir="ltr">×{owned(id)}</span></span>
+                <span className="qty-tag">לשתילה <span dir="ltr">×{plantable(id)}</span></span>
               </button>
             );
           })}
         </div>
-        <p className="muted">שותלים פרי אחד, קוצרים שלושה. השקיה מקצרת את זמן הגדילה ב־30%.</p>
+        <p className="muted">שותלים זרעים או פרי אחד, קוצרים שלושה פירות. זרעים לכל הפירות נמכרים בחנות, בקטגוריית חווה. השקיה מקצרת את זמן הגדילה ב־30%.</p>
       </section>
       <section className="farm-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.45)), url("${ASSETS.bgFarm}")` }}>
         <div className="farm-grid">
@@ -516,7 +533,7 @@ export function FarmView({ ctx }: any) {
                   : ready ? `✨ ${cropItem?.he} מוכן לקציר!`
                   : `${cropItem?.he} גדל… עוד ${mm}:${String(ss).padStart(2, '0')}`}</small>
                 {p.crop && !ready && <div className="progress"><i style={{ width: pct + '%' }} /></div>}
-                {!p.crop && <button className="btn small primary" disabled={!owned(selected) && !(selected === 'oran-berry' && (owned('berry-seed') || owned('berry')))}
+                {!p.crop && <button className="btn small primary" disabled={!plantable(selected)}
                   onClick={() => act('/api/farm/plant', { plot: p.plot, crop: selected }, `נשתל ${boot.items[selected]?.he}!`)}>
                   שתול {boot.items[selected]?.he}</button>}
                 {p.crop && !ready && <button className="btn small" onClick={() => act('/api/farm/water', { plot: p.plot }, '💧 הושקה! הגדילה התקצרה')}>
@@ -548,75 +565,122 @@ export function FarmView({ ctx }: any) {
 }
 
 // ---------------- Town ----------------
-const WHEEL_PRIZES = ['200 כסף', '5 פוקדורים', '1,000 כסף', 'שיקוי־על', '5 זהב', 'כדור מעולה'];
+const WHEEL_COLORS = ['#f26430', '#2f7fe0', '#ffb020', '#35b26f', '#8b5cf6', '#ef4d7a',
+  '#14b8a6', '#f97316', '#3b82f6', '#84cc16', '#ec4899', '#06b6d4'];
 export function TownView({ ctx }: any) {
   const { boot, say, refresh } = ctx;
   const [quests, setQuests] = useState<any[]>([]);
+  const [cfg, setCfg] = useState<any>({ dailyBase: 500, dailyStep: 100,
+    wheel: ['200 כסף', '5 פוקדורים', '1,000 כסף', 'שיקוי־על', '5 זהב', 'כדור מעולה'] });
   const [spinDeg, setSpinDeg] = useState(0);
   const [spinning, setSpinning] = useState(false);
-  const load = () => api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
+  const [won, setWon] = useState('');
+  const load = () => {
+    api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
+    api('/api/town/config').then(setCfg).catch(() => {});
+  };
   useEffect(() => { load(); }, []);
   const act = async (path: string, msg?: (r: any) => string) => {
     try { const r = await api(path, { body: {} }); say(msg ? msg(r) : 'בוצע!'); refresh(); load(); return r; }
     catch (e: any) { say(e.message); }
   };
+  const prizes: string[] = cfg.wheel?.length ? cfg.wheel : ['פרס'];
+  const seg = 360 / prizes.length;
   const spin = async () => {
     if (spinning) return;
-    setSpinning(true);
+    setSpinning(true); setWon('');
     try {
       const r = await api('/api/town/wheel', { body: {} });
-      const idx = r.prizeIndex ?? WHEEL_PRIZES.indexOf(r.prize);
-      const seg = 360 / WHEEL_PRIZES.length;
-      setSpinDeg(prev => prev + 1440 + (360 - (idx * seg + seg / 2)) - (prev % 360));
-      setTimeout(() => { say(`🎉 זכית: ${r.prize}`); refresh(); setSpinning(false); }, 2600);
+      const idx = r.prizeIndex ?? 0;
+      setSpinDeg(prev => prev + 1800 + ((360 - (idx * seg + seg / 2)) - (prev % 360) + 360) % 360);
+      setTimeout(() => { setWon(r.prize); say(`🎉 זכית: ${r.prize}`); refresh(); setSpinning(false); }, 3400);
     } catch (e: any) { say(e.message); setSpinning(false); }
   };
   const streak = boot.user.dailyStreak || 0;
+  const nextDay = boot.dailyAvailable ? (streak % 7) + 1 : Math.max(1, streak % 7 || 7);
+  const wheelBg = `conic-gradient(${prizes.map((_, i) =>
+    `${WHEEL_COLORS[i % WHEEL_COLORS.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(', ')})`;
   return (
-    <div><h2>🏛️ העירייה</h2>
-      <div className="town-grid">
-        <section className="card town-card">
-          <span className="tile-icon big">🎁</span><b>פרס יומי</b>
-          <div className="streak-row">
-            {[1,2,3,4,5,6,7].map(d => (
-              <span key={d} className={`streak-day ${streak >= d ? 'on' : ''} ${boot.dailyAvailable && streak + 1 === d ? 'next' : ''}`}>
-                {streak >= d ? '✓' : d}<small dir="ltr">🪙 {500 + d * 100}</small>
-              </span>
-            ))}
+    <div>
+      <section className="card town-hero">
+        <div className="town-hero-text">
+          <h2>🏛️ העירייה</h2>
+          <p>פרסים יומיים, גלגל מזל ומשימות — חזור כל יום כדי להגדיל את הרצף!</p>
+          <div className="town-hero-chips">
+            <span>🔥 רצף {streak} ימים</span>
+            <span>🪙 {fmt(boot.user.silver)} כסף</span>
+            <span>⭐ {fmt(boot.user.gold)} זהב</span>
           </div>
-          <small className="muted">רצף נוכחי: {streak} ימים · הפרס גדל עם הרצף</small>
-          <button className="btn primary big-btn" disabled={!boot.dailyAvailable}
+        </div>
+        <div className="town-hero-pokes">
+          <img src={artwork(52)} alt="Meowth" onError={(e: any) => e.currentTarget.remove()} />
+          <img className="big" src={artwork(113)} alt="Chansey" onError={(e: any) => e.currentTarget.remove()} />
+          <img src={artwork(39)} alt="Jigglypuff" onError={(e: any) => e.currentTarget.remove()} />
+        </div>
+      </section>
+      <div className="town-grid">
+        <section className="card town-card daily-card">
+          <div className="town-card-head"><span className="tile-icon big">🎁</span>
+            <div><b>פרס יומי</b><small>שבוע של פרסים — כל יום שווה יותר</small></div></div>
+          <div className="daily-week">
+            {[1,2,3,4,5,6,7].map(d => {
+              const state = d < nextDay || (!boot.dailyAvailable && d <= nextDay) ? 'done'
+                : d === nextDay && boot.dailyAvailable ? 'next' : '';
+              return (
+                <div key={d} className={`daily-day ${state}`}>
+                  <small>יום {d}</small>
+                  <span className="daily-coin">{state === 'done' ? '✓' : d === 7 ? '👑' : '🪙'}</span>
+                  <b dir="ltr">{fmt(Number(cfg.dailyBase) + d * Number(cfg.dailyStep))}</b>
+                </div>
+              );
+            })}
+          </div>
+          <p className="muted center">רצף נוכחי: {streak} ימים · מחר הפרס גדל ב־{fmt(Number(cfg.dailyStep))} כסף</p>
+          <button className="btn primary big-btn town-cta" disabled={!boot.dailyAvailable}
             onClick={() => act('/api/town/daily', r => `🎁 +${fmt(r.reward)} כסף! רצף ${r.streak} ימים`)}>
-            {boot.dailyAvailable ? 'אסוף פרס' : '✓ נאסף היום'}</button>
+            {boot.dailyAvailable ? '🎁 אסוף את הפרס של היום' : '✓ נאסף היום — נתראה מחר'}</button>
         </section>
-        <section className="card town-card">
-          <span className="tile-icon big">🎡</span><b>גלגל המזל</b>
+        <section className="card town-card wheel-card">
+          <div className="town-card-head"><span className="tile-icon big">🎡</span>
+            <div><b>גלגל המזל</b><small>סיבוב אחד חינם בכל יום</small></div></div>
           <div className="wheel-wrap">
             <div className="wheel-pointer">▼</div>
-            <div className="wheel" style={{ transform: `rotate(${spinDeg}deg)` }}>
-              {WHEEL_PRIZES.map((p, i) => (
-                <span key={p} className="wheel-seg" style={{ transform: `rotate(${i * 60 + 30}deg)` }}>{p}</span>
+            <div className={`wheel ${spinning ? 'spinning' : ''}`}
+              style={{ background: wheelBg, transform: `rotate(${spinDeg}deg)` }}>
+              {prizes.map((p, i) => (
+                <span key={i} className="wheel-seg"
+                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-110px) rotate(90deg)` }}>
+                  {p}</span>
               ))}
             </div>
-            <div className="wheel-hub">🎡</div>
+            <div className="wheel-hub"><span /></div>
           </div>
-          <small className="muted">סיבוב אחד חינם ביום</small>
-          <button className="btn primary big-btn" disabled={!boot.wheelAvailable || spinning} onClick={spin}>
-            {spinning ? 'מסתובב…' : boot.wheelAvailable ? 'סובב!' : '✓ סובבת היום'}</button>
+          {won && <div className="wheel-won">🎉 זכית ב־<b>{won}</b>!</div>}
+          <button className="btn primary big-btn town-cta" disabled={!boot.wheelAvailable || spinning} onClick={spin}>
+            {spinning ? '🎡 מסתובב…' : boot.wheelAvailable ? '🎡 סובב את הגלגל!' : '✓ סובבת היום — חזור מחר'}</button>
         </section>
       </div>
       <section className="card">
         <SectionTitle icon="📋">משימות יומיות</SectionTitle>
-        {quests.map(q => (
-          <div key={q.id} className={`quest-row ${q.claimed ? 'claimed' : ''}`}>
-            <span>{q.claimed ? '✅' : q.progress >= q.goal ? '🎁' : '○'} {q.he}</span>
-            <div className="progress"><i style={{ width: (q.progress / q.goal * 100) + '%' }} /></div>
-            <span className="muted">{q.progress}/{q.goal} · +{q.reward}🪙</span>
-            <button className="btn small primary" disabled={q.claimed || q.progress < q.goal}
-              onClick={() => act(`/api/town/quests/${q.id}/claim`, r => `🎁 +${r.reward} כסף!`)}>
-              {q.claimed ? 'נאסף' : q.progress >= q.goal ? 'אסוף!' : 'בתהליך'}</button>
-          </div>
-        ))}
+        <div className="quest-grid">
+          {quests.map(q => {
+            const done = q.progress >= q.goal;
+            return (
+              <div key={q.id} className={`quest-card ${q.claimed ? 'claimed' : done ? 'ready' : ''}`}>
+                <span className="quest-icon">{q.claimed ? '✅' : done ? '🎁' : '🎯'}</span>
+                <div className="quest-meta">
+                  <b>{q.he}</b>
+                  <div className="progress"><i style={{ width: Math.min(100, q.progress / q.goal * 100) + '%' }} /></div>
+                  <small dir="ltr">{q.progress} / {q.goal}</small>
+                  <small className="quest-reward">פרס: <b dir="ltr">🪙 {fmt(q.reward)}</b></small>
+                </div>
+                <button className="btn small primary" disabled={q.claimed || !done}
+                  onClick={() => act(`/api/town/quests/${q.id}/claim`, r => `🎁 +${fmt(r.reward)} כסף!`)}>
+                  {q.claimed ? 'נאסף ✓' : done ? 'אסוף!' : 'בתהליך'}</button>
+              </div>
+            );
+          })}
+        </div>
         {quests.length === 0 && <p className="muted">טוען משימות…</p>}
       </section>
     </div>
@@ -628,14 +692,24 @@ export function NewsView({ ctx }: any) {
   const [news, setNews] = useState<any[]>([]);
   useEffect(() => { api('/api/news').then(r => setNews(r.news)).catch(() => {}); }, []);
   return (
-    <div><h2>📰 חדשות העולם</h2>
-      {news.map((n, i) => (
-        <section key={n.id} className={`card news-card ${i === 0 ? 'latest' : ''}`}>
-          {i === 0 && <span className="new-tag">חדש</span>}
-          <h3>{n.title}</h3><p>{n.body}</p>
-          <small className="muted">{fmtDate(n.created_at)}</small>
-        </section>
-      ))}
+    <div>
+      <section className="card news-hero">
+        <div><h2>📰 חדשות העולם</h2>
+          <p>עדכונים, אירועים וטיפים מצוות המשחק — הכול במקום אחד.</p></div>
+        <span className="news-hero-icon">🗞️</span>
+      </section>
+      <div className="news-grid">
+        {news.map((n, i) => (
+          <article key={n.id} className={`card news-post ${i === 0 ? 'latest' : ''}`}>
+            <div className="news-post-head">
+              <span className="news-tag">{i === 0 ? '🆕 הכי חדש' : '📰 עדכון'}</span>
+              <time>{fmtDate(n.created_at)}</time>
+            </div>
+            <h3>{n.title}</h3>
+            <p>{n.body}</p>
+          </article>
+        ))}
+      </div>
       {news.length === 0 && <Empty icon="📰" text="אין חדשות עדיין" />}
     </div>
   );
@@ -780,6 +854,8 @@ export function WorkshopView({ ctx }: any) {
     { id: 'lemonade', cost: { 'oran-berry': 3 }, silver: 0 },
   ];
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
+  const seedIdOf = (id: string) => id === 'oran-berry' ? 'berry-seed' : id.replace('-berry', '-seed');
+  const plantable = (id: string) => owned(seedIdOf(id)) + owned(id) + (id === 'oran-berry' ? owned('berry') : 0);
   return (
     <div><h2>🔨 הסדנה</h2>
       <p className="muted">הפוך פריטים בסיסיים לחזקים יותר. יש לך {fmt(boot.user.silver)}🪙.</p>

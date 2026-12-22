@@ -81,7 +81,7 @@ export default function App() {
   const ctx = { boot, refresh, say, go, battle, setBattle, setView };
 
   const TOPNAV: any[] = [
-    ['home', 'השחקן שלי'], ['town', 'עיר'], ['team', 'תיק פוקימונים'], ['shop', 'חנות המשחק'],
+    ['home', 'עמוד ראשי'], ['town', 'עיר'], ['team', 'שישיה שלי'], ['shop', 'חנות המשחק'],
   ];
   const topActive = (id: string) =>
     view === id || (id === 'town' && ['gyms','trainers','farm','winter','news'].includes(view)) ||
@@ -118,7 +118,7 @@ export default function App() {
         </div>
       )}
       {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`drawer ${sidebarOpen ? 'open' : ''}`} aria-hidden={!sidebarOpen}>
+      <aside className={`drawer ${sidebarOpen ? 'open' : ''}`}>
         <div className="drawer-head">
           <img className="drawer-trainer" src={trainerSrc(boot)} alt="" />
           <div>
@@ -218,7 +218,7 @@ function AuthScreen({ onDone, say }: any) {
           <h1>עולם פוקימון שלם,<br />בעברית, בדפדפן.</h1>
           <div className="auth-features">
             <span>⚔️ קרבות ותפיסה ב־8 אזורים</span>
-            <span>📕 כל 1,025 המינים עם IV וטבעות</span>
+            <span>📕 כל 1,025 המינים עם IV וטבע</span>
             <span>🏟️ מכונים, ליגה ו־PvP מול שחקנים</span>
             <span>🏪 שוק, מסחר, צ׳אט ופורום אמיתיים</span>
           </div>

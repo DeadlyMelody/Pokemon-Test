@@ -122,6 +122,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   id TEXT PRIMARY KEY, user_id TEXT, username TEXT NOT NULL, body TEXT NOT NULL,
   kind TEXT DEFAULT 'chat', created_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_reactions (
+  message_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL,
+  created_at BIGINT NOT NULL, PRIMARY KEY (message_id, user_id, emoji)
+);
+CREATE TABLE IF NOT EXISTS moderation_events (
+  id TEXT PRIMARY KEY, user_id TEXT, username TEXT DEFAULT '', source TEXT DEFAULT 'chat',
+  message_id TEXT DEFAULT '', body TEXT DEFAULT '', matched TEXT DEFAULT '',
+  action TEXT DEFAULT 'censored', status TEXT DEFAULT 'pending', created_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS forum_threads (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL,
   title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL

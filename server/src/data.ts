@@ -133,6 +133,13 @@ export const ITEMS: Record<string, ItemDef> = {
   'lum-berry': I('פרי לאם','Lum Berry','lum-berry',500,'food','מרפא כל סטטוס · ניתן לשתילה',{power:10,cure:'all'}),
   'berry': I('פרי אורן','Oran Berry','oran-berry',150,'food','מרפא 10 HP ואושר +10',{power:10}),
   'berry-seed': I('זרעי פרי אורן','Oran Berry Seeds','oran-berry',100,'seed','לשתילת פרי אורן בחווה'),
+  'sitrus-seed': I('זרעי פרי סיטרוס','Sitrus Berry Seeds','sitrus-berry',200,'seed','לשתילת פרי סיטרוס בחווה'),
+  'pecha-seed': I('זרעי פרי פצ׳ה','Pecha Berry Seeds','pecha-berry',130,'seed','לשתילת פרי פצ׳ה בחווה'),
+  'cheri-seed': I('זרעי פרי צ׳רי','Cheri Berry Seeds','cheri-berry',130,'seed','לשתילת פרי צ׳רי בחווה'),
+  'rawst-seed': I('זרעי פרי רוסט','Rawst Berry Seeds','rawst-berry',130,'seed','לשתילת פרי רוסט בחווה'),
+  'aspear-seed': I('זרעי פרי אספיר','Aspear Berry Seeds','aspear-berry',130,'seed','לשתילת פרי אספיר בחווה'),
+  'leppa-seed': I('זרעי פרי לפה','Leppa Berry Seeds','leppa-berry',170,'seed','לשתילת פרי לפה בחווה'),
+  'lum-seed': I('זרעי פרי לאם','Lum Berry Seeds','lum-berry',340,'seed','לשתילת פרי לאם בחווה'),
   'miracle-seed': I('זרע פלא','Miracle Seed','miracle-seed',1000,'seed','זרע מסתורי שמחזק מהלכי עשב'),
   'fresh-water': I('מים צלולים','Fresh Water','fresh-water',200,'heal','מרפא 30 HP',{power:30}),
   'lemonade': I('לימונדה','Lemonade','lemonade',350,'heal','מרפא 70 HP',{power:70}),
@@ -196,15 +203,30 @@ Object.assign(ITEMS, TM_ITEMS);
 export const BERRIES = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];
 
 export const ZONES = [
-  { id: 'meadow', he: 'אחו ירוק', types: ['grass','normal','bug'], min: 2, max: 8, weather: 'grass' },
-  { id: 'lake', he: 'אגם', types: ['water'], min: 5, max: 14, weather: 'water' },
+  { id: 'meadow', he: 'דשא', types: ['grass','normal','bug'], min: 2, max: 8, weather: 'grass' },
+  { id: 'lake', he: 'מים', types: ['water'], min: 5, max: 14, weather: 'water' },
   { id: 'beach', he: 'חוף ים', types: ['water','flying'], min: 8, max: 18, weather: 'water' },
   { id: 'cave', he: 'מערה', types: ['rock','ground','poison'], min: 10, max: 22, weather: 'rock' },
   { id: 'haunted', he: 'בית רוחות', types: ['ghost','dark','psychic'], min: 14, max: 28, weather: 'ghost' },
   { id: 'volcano', he: 'הר געש', types: ['fire','dragon'], min: 18, max: 34, weather: 'fire' },
   { id: 'dojo', he: 'בית לחימה', types: ['fighting','steel'], min: 16, max: 30, weather: 'fighting' },
-  { id: 'snow', he: 'פסגה מושלגת', types: ['ice','flying'], min: 20, max: 38, weather: 'ice' },
+  { id: 'snow', he: 'שלג / קרח', types: ['ice','flying'], min: 20, max: 38, weather: 'ice' },
 ];
+
+export const REGIONS: Record<number, string> = {
+  1: 'Kanto', 2: 'Johto', 3: 'Hoenn', 4: 'Sinnoh', 5: 'Unova',
+  6: 'Kalos', 7: 'Alola', 8: 'Galar', 9: 'Paldea',
+};
+// Single source of truth for species -> zone mapping; the wild encounter
+// engine and the Pokedex display both use this exact rule.
+export function speciesInZone(sp: any, zone: any): boolean {
+  return !sp.legendary && !sp.mythical
+    && sp.types.some((t: string) => zone.types.includes(t))
+    && sp.bst <= 320 + zone.max * 9;
+}
+export function speciesZones(sp: any): string[] {
+  return ZONES.filter(z => speciesInZone(sp, z)).map(z => z.id);
+}
 
 export const GYMS = [
   { id: 'brock', he: 'ברוק', type: 'rock', badge: 'תג סלע', badgeSlug: 'boulder-badge', leader: 'brock', team: [[74,12],[95,14]] },

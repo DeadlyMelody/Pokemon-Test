@@ -6,7 +6,8 @@ import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
   ['rates', '🎲 אחוזי הופעה'], ['characters', '🧑‍🎨 דמויות'],
-  ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['logs', '📜 לוגים'],
+  ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['moderation', '🛡️ מודרציה'],
+  ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['logs', '📜 לוגים'],
 ];
 const KIND_HE: any = {
   ball: 'כדור תפיסה', heal: 'ריפוי HP', revive: 'החייאה', cure: 'ריפוי סטטוס',
@@ -32,6 +33,9 @@ export function AdminView({ ctx }: any) {
       {tab === 'characters' && <Characters ctx={ctx} />}
       {tab === 'users' && <Users ctx={ctx} />}
       {tab === 'chat' && <ChatModeration ctx={ctx} />}
+      {tab === 'moderation' && <Moderation ctx={ctx} />}
+      {tab === 'settings' && <GameSettings ctx={ctx} />}
+      {tab === 'news' && <NewsAdmin ctx={ctx} />}
       {tab === 'logs' && <Logs ctx={ctx} />}
     </div>
   );
@@ -685,5 +689,194 @@ function Rates({ ctx }: any) {
         <button className="btn ghost" onClick={reset}>↩️ איפוס לברירת מחדל</button>
       </div>
     </section>
+  );
+}
+
+
+// ---------------- Game settings (town, wheel, quests, battle rewards) ----------------
+function GameSettings({ ctx }: any) {
+  const { say } = ctx;
+  const [cfg, setCfg] = useState<any>(null);
+  const [quests, setQuests] = useState<any[]>([]);
+  useEffect(() => {
+    api('/api/admin/config').then(r => { setCfg(r.config); setQuests(r.quests); })
+      .catch((e: any) => say(e.message));
+  }, []);
+  if (!cfg) return <p className="muted">טוען הגדרות…</p>;
+  const num = (k: string) => (
+    <input type="number" min={0} value={cfg[k]}
+      onChange={e => setCfg({ ...cfg, [k]: Number(e.target.value) })} style={{ width: 130 }} />);
+  const save = async () => {
+    try { const r = await api('/api/admin/config', { method: 'PUT', body: cfg });
+      setCfg(r.config); say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד'); }
+    catch (e: any) { say(e.message); }
+  };
+  return (
+    <div className="grid" style={{ gap: 16 }}>
+      <section className="card">
+        <SectionTitle icon="🏛️">עירייה ופרסים</SectionTitle>
+        <div className="row wrap" style={{ gap: 18 }}>
+          <label>פרס יומי — בסיס {num('dailyBase')}</label>
+          <label>תוספת לכל יום רצף {num('dailyStep')}</label>
+        </div>
+        <h4>🎡 פרסי גלגל המזל</h4>
+        {cfg.wheel.map((p: any, i: number) => (
+          <div key={i} className="row wrap" style={{ marginBottom: 8 }}>
+            <b>מקטע {i + 1}</b>
+            <input value={p.label} style={{ width: 150 }} placeholder="תווית"
+              onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], label: e.target.value }; setCfg({ ...cfg, wheel: w }); }} />
+            <select value={p.kind} onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], kind: e.target.value }; setCfg({ ...cfg, wheel: w }); }}>
+              <option value="silver">🪙 כסף</option><option value="gold">⭐ זהב</option><option value="item">🎒 פריט</option>
+            </select>
+            <input type="number" min={0} value={p.amount} style={{ width: 100 }} title="כמות"
+              onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], amount: Number(e.target.value) }; setCfg({ ...cfg, wheel: w }); }} />
+            {p.kind === 'item' && (
+              <input value={p.itemId} style={{ width: 170 }} placeholder="מזהה פריט (poke-ball)"
+                onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], itemId: e.target.value }; setCfg({ ...cfg, wheel: w }); }} />
+            )}
+            <button className="btn small ghost" disabled={cfg.wheel.length <= 2}
+              onClick={() => setCfg({ ...cfg, wheel: cfg.wheel.filter((_: any, j: number) => j !== i) })}>הסר</button>
+          </div>
+        ))}
+        <button className="btn small" disabled={cfg.wheel.length >= 12}
+          onClick={() => setCfg({ ...cfg, wheel: [...cfg.wheel, { label: '100 כסף', kind: 'silver', amount: 100, itemId: '' }] })}>
+          ➕ הוסף מקטע</button>
+        <h4>📋 תגמולי משימות יומיות</h4>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {quests.map((q: any) => (
+            <label key={q.id}>{q.he}{' '}
+              <input type="number" min={0} style={{ width: 110 }}
+                value={cfg.questRewards?.[q.id] ?? q.reward}
+                onChange={e => setCfg({ ...cfg, questRewards: { ...cfg.questRewards, [q.id]: Number(e.target.value) } })} />
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="card">
+        <SectionTitle icon="⚔️">תגמולי קרבות</SectionTitle>
+        <div className="row wrap" style={{ gap: 18 }}>
+          <label>ניצחון במכון 🪙 {num('gymReward')}</label>
+          <label>ניצחון בליגה 🪙 {num('leagueReward')}</label>
+          <label>ניצחון על מאמן 🪙 {num('trainerReward')}</label>
+        </div>
+        <p className="muted">מחירי חנות נערכים בלשונית פריטים; אחוזי הופעה בלשונית אחוזי הופעה.</p>
+        <button className="btn primary big-btn" onClick={save}>💾 שמור הגדרות</button>
+      </section>
+    </div>
+  );
+}
+
+// ---------------- Auto-moderation queue ----------------
+const SOURCE_HE: any = { chat: '💬 צ׳אט', forum: '🗣️ פורום', message: '✉️ הודעה פרטית' };
+const STATUS_HE: any = { pending: '⏳ ממתין', restored: '↩️ שוחזר', dismissed: '✓ נסגר', muted: '🔇 הושתק', banned: '⛔ נחסם' };
+function Moderation({ ctx }: any) {
+  const { say } = ctx;
+  const [events, setEvents] = useState<any[]>([]);
+  const [words, setWords] = useState('');
+  const load = () => api('/api/admin/moderation').then(r => {
+    setEvents(r.events); setWords(r.bannedWords.join('\n'));
+  }).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  const act = async (id: string, action: string, msg: string) => {
+    try { await api(`/api/admin/moderation/${id}/action`, { body: { action } }); say(msg); load(); }
+    catch (e: any) { say(e.message); }
+  };
+  const saveWords = async () => {
+    try { await api('/api/admin/moderation/words', { method: 'PUT',
+      body: { words: words.split('\n').map(w => w.trim()).filter(Boolean) } });
+      say('🛡️ רשימת המילים עודכנה'); load(); }
+    catch (e: any) { say(e.message); }
+  };
+  return (
+    <div className="grid" style={{ gap: 16 }}>
+      <section className="card">
+        <SectionTitle icon="🛡️">תור מודרציה אוטומטית</SectionTitle>
+        <p className="muted">הודעות עם שפה לא נאותה, קישורים או ספאם מצונזרות אוטומטית בצ׳אט, בפורום ובהודעות פרטיות.
+          3 הפרות ביום = השתקה לשעה, 5 = השתקה ליממה.</p>
+        {events.length === 0 && <Empty icon="🌤️" text="אין אירועי מודרציה — הכול נקי" />}
+        {events.map(ev => (
+          <div key={ev.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
+            <div style={{ flex: 1 }}>
+              <b>{ev.username}</b> · {SOURCE_HE[ev.source] || ev.source} · {dt(ev.created_at)}
+              {' '}· <span className="role-tag vip">{STATUS_HE[ev.status] || ev.status}</span>
+              <div style={{ margin: '5px 0' }}>{ev.body}</div>
+              <small className="muted">נתפס: {ev.matched} · פעולה: {ev.action}</small>
+            </div>
+            {ev.status === 'pending' && (
+              <div className="row wrap">
+                <button className="btn small" onClick={() => act(ev.id, 'restore', 'ההודעה שוחזרה')}>↩️ שחזר</button>
+                <button className="btn small" onClick={() => act(ev.id, 'dismiss', 'האירוע נסגר')}>✓ סגור</button>
+                <button className="btn small" onClick={() => act(ev.id, 'mute', 'המשתמש הושתק ליממה')}>🔇 השתק</button>
+                <button className="btn small danger" onClick={() => act(ev.id, 'ban', 'המשתמש נחסם')}>⛔ חסום</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
+      <section className="card">
+        <SectionTitle icon="🚫">מילים אסורות (מילה בכל שורה)</SectionTitle>
+        <textarea dir="auto" lang="he" rows={12} style={{ width: '100%' }} value={words}
+          onChange={e => setWords(e.target.value)} />
+        <button className="btn primary" onClick={saveWords} style={{ marginTop: 10 }}>💾 שמור רשימה</button>
+      </section>
+    </div>
+  );
+}
+
+
+// ---------------- News posts ----------------
+function NewsAdmin({ ctx }: any) {
+  const { say } = ctx;
+  const [news, setNews] = useState<any[]>([]);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const load = () => api('/api/admin/news').then(r => setNews(r.news)).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  const submit = async () => {
+    try {
+      if (editId) await api(`/api/admin/news/${editId}`, { method: 'PUT', body: { title, body } });
+      else await api('/api/admin/news', { body: { title, body } });
+      say(editId ? '📰 הפוסט עודכן' : '📰 הפוסט פורסם');
+      setTitle(''); setBody(''); setEditId(null); load();
+    } catch (e: any) { say(e.message); }
+  };
+  return (
+    <div className="grid" style={{ gap: 16 }}>
+      <section className="card">
+        <SectionTitle icon="✍️">{editId ? 'עריכת פוסט' : 'פוסט חדש'}</SectionTitle>
+        <div className="grid" style={{ gap: 10 }}>
+          <input dir="auto" lang="he" placeholder="כותרת…" value={title} maxLength={160}
+            onChange={e => setTitle(e.target.value)} />
+          <textarea dir="auto" lang="he" placeholder="תוכן הפוסט…" rows={5} value={body}
+            onChange={e => setBody(e.target.value)} />
+          <div className="row wrap">
+            <button className="btn primary" disabled={!title.trim() || !body.trim()} onClick={submit}>
+              {editId ? '💾 שמור שינויים' : '📰 פרסם'}</button>
+            {editId && <button className="btn ghost" onClick={() => { setEditId(null); setTitle(''); setBody(''); }}>ביטול</button>}
+          </div>
+        </div>
+      </section>
+      <section className="card">
+        <SectionTitle icon="📰">פוסטים קיימים ({news.length})</SectionTitle>
+        {news.map(n => (
+          <div key={n.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
+            <div style={{ flex: 1 }}>
+              <b>{n.title}</b> <small className="muted">{dt(n.created_at)}</small>
+              <div className="muted" style={{ marginTop: 4 }}>{n.body}</div>
+            </div>
+            <div className="row wrap">
+              <button className="btn small" onClick={() => { setEditId(n.id); setTitle(n.title); setBody(n.body); window.scrollTo(0, 0); }}>✏️ ערוך</button>
+              <button className="btn small danger" onClick={async () => {
+                if (!confirm(`למחוק את "${n.title}"?`)) return;
+                try { await api(`/api/admin/news/${n.id}`, { method: 'DELETE' }); say('הפוסט נמחק'); load(); }
+                catch (e: any) { say(e.message); }
+              }}>🗑️ מחק</button>
+            </div>
+          </div>
+        ))}
+        {news.length === 0 && <Empty icon="📰" text="אין פוסטים עדיין" />}
+      </section>
+    </div>
   );
 }
