@@ -412,7 +412,7 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const level = rand(zone.min, zone.max);
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
-  await startBattle(req, res, 'wild', `${zone.he} — ${sp.hebrew || sp.name}`, [fighter], level * 8, { zone: zone.id });
+  await startBattle(req, res, 'wild', `${zone.he} — ${sp.name}`, [fighter], level * 8, { zone: zone.id });
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   const gym = GYMS.find(g => g.id === req.body.gymId);
@@ -463,7 +463,7 @@ async function damageCalc(attacker: any, defender: any, moveName: string, weathe
   const dmg = Math.max(eff === 0 ? 0 : 1, Math.floor(base * stab * eff * weather * (crit ? 1.5 : 1) * (0.85 + Math.random() * 0.15)));
   return { dmg, move, missed: false, eff, crit };
 }
-const displayName = (f: any) => f.hebrew || f.name;
+const displayName = (f: any) => f.name;
 const STATUS_HE: any = { poison:'הורעל', burn:'נשרף', paralysis:'שותק', sleep:'נרדם', freeze:'קפא' };
 
 app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
@@ -1451,7 +1451,7 @@ app.post('/api/admin/users/:id/grant-pokemon', ...admin, wrap(async (req: any, r
   const created = await createInstance(u.id, speciesId, level, {
     shiny: !!req.body.shiny, happiness: clampInt(req.body.happiness, 0, 255, 90), ivs,
   });
-  await notify(u.id, `🎁 קיבלת מהמנהל: ${sp.hebrew || sp.name} רמה ${level}${req.body.shiny ? ' שייני ✨' : ''}!`);
+  await notify(u.id, `🎁 קיבלת מהמנהל: ${sp.name} רמה ${level}${req.body.shiny ? ' שייני ✨' : ''}!`);
   await adminLog(req, 'pokemon.grant', u.username, `${sp.name} #${speciesId} Lv.${level}${req.body.shiny ? ' shiny' : ''}`);
   res.json({ ok: true, pokemon: created!.pub });
 }));
@@ -1550,7 +1550,7 @@ app.post('/api/admin/grant', ...admin, wrap(async (req: any, res: any) => {
       : undefined;
     const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs });
     grantedPokemon = created!.pub;
-    summary.push(`🎁 ${sp.hebrew || sp.name} Lv.${level}${b.pokemon.shiny ? ' ✨' : ''}`);
+    summary.push(`🎁 ${sp.name} Lv.${level}${b.pokemon.shiny ? ' ✨' : ''}`);
   }
   let eggPlaced = false;
   if (b.egg) {

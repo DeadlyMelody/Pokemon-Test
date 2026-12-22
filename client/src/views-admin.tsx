@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf } from './lib';
+import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead } from './lib';
 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
@@ -19,7 +19,7 @@ export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   return (
     <div>
-      <h2>🛡️ פאנל אדמין</h2>
+      <PageHead theme="admin" title="פאנל אדמין" sub="שליטה מלאה באתר ובמשחק" />
       <p className="muted">ניהול המשחק דרך המשתמש שלך. כל פעולה נרשמת בלוג האדמין.</p>
       <div className="tabs admin-tabs">
         {TABS.map(([id, label]) => (

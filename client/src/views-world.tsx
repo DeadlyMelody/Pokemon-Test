@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, Icon, CurrencyIcon, Pokeball, itemSprite } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -102,14 +102,14 @@ export function ShopView({ ctx, tab }: any) {
   };
   return (
     <div>
-      <h2>{premium ? '⭐ חנות הפרמיום' : tab === 'bag' ? '🎒 התיק שלי' : '🛒 פוקי־מארט'}</h2>
+      <PageHead theme={premium ? 'premium' : tab === 'bag' ? 'bag' : 'shop'} title={premium ? 'חנות הפרמיום' : tab === 'bag' ? 'התיק שלי' : 'פוקי־מארט'} sub={premium ? 'פריטים מיוחדים תמורת זהב' : tab === 'bag' ? 'כל הפריטים שאספת במסע' : 'כדורים, שיקויים, TM/HM ועוד'} />
       <div className="wallet-row">
-        <span className="pill money">🪙 {fmt(boot.user.silver)} כסף</span>
-        <span className="pill money gold">⭐ {boot.user.gold} זהב</span>
-        <span className="pill money candy">🍬 {boot.user.candies} ממתקי אירוע</span>
+        <span className="pill money"><CurrencyIcon kind="silver" size={19} /> {fmt(boot.user.silver)} כסף</span>
+        <span className="pill money gold"><CurrencyIcon kind="gold" size={19} /> {boot.user.gold} זהב</span>
+        <span className="pill money candy"><CurrencyIcon kind="candy" size={19} /> {boot.user.candies} ממתקי אירוע</span>
       </div>
       {!premium && <div className="tabs">
-        {[['buy','🛒 קנייה'],['sell','💰 מכירה'],['bag','🎒 תיק']].map(([id, label]: any) => (
+        {[['buy','קנייה'],['sell','מכירה'],['bag','תיק']].map(([id, label]: any) => (
           <button key={id} className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>
         ))}
       </div>}
@@ -221,7 +221,7 @@ export function GymsView({ ctx }: any) {
   const badges = boot.user.badges;
   return (
     <div>
-      <h2>🏟️ מכונים — מחוז Kanto</h2>
+      <PageHead theme="gyms" title="מכונים — מחוז Kanto" sub="שמונה מנהיגים, שמונה תגים, ליגה אחת" />
       <section className="card badge-case">
         <SectionTitle icon="🏅">תיק התגים ({badges.length}/8)</SectionTitle>
         <div className="badge-row">
@@ -284,7 +284,7 @@ export function TrainersView({ ctx }: any) {
     catch (e: any) { say(e.message); }
   };
   return (
-    <div><h2>🥋 זירת מאמנים</h2>
+    <div><PageHead theme="trainers" title="זירת מאמנים" sub="מאמן נודד חדש מחכה לך בכל שעה" />
       <section className="card wandering-card">
         <SectionTitle icon="🧭">מאמן נודד — מתחלף בעוד {minsLeft} דקות</SectionTitle>
         <div className="row-between wrap">
@@ -362,7 +362,7 @@ export function PokedexView({ ctx, wiki }: any) {
           {activeFilters > 0 && <span className="count-tag">{activeFilters}</span>}
         </button>
         <div className="dex-head-title">
-          <h2>{wiki ? '📖 פוקיפדיה' : '📕 פוקידקס'}</h2>
+          <PageHead theme="pokedex" title={wiki ? 'פוקיפדיה' : 'פוקידקס'} sub="כל 1,025 המינים, מגות, פרימלים וסטטיסטיקות" />
           <small>נתפסו {g.caughtCount}/{g.count} · {g.megaCount || 0} מגות · {g.primalCount || 0} פרימלים</small>
         </div>
         <span className="spacer" />
@@ -601,7 +601,7 @@ export function FarmView({ ctx }: any) {
   const incReady = inc?.crop && Number(inc.ready_at) <= Date.now();
   const incRemain = inc?.crop ? Math.max(0, Number(inc.ready_at) - Date.now()) : 0;
   return (
-    <div><h2>🌾 חוות פירות היער</h2>
+    <div><PageHead theme="farm" title="חוות פירות היער" sub="שותלים, משקים, קוצרים — וביצים בוקעות במדגרה" />
       <section className="card farm-picker">
         <SectionTitle icon="🫐">בחר פרי לשתילה</SectionTitle>
         <div className="berry-row">
@@ -711,7 +711,7 @@ export function TownView({ ctx }: any) {
     <div>
       <section className="card town-hero">
         <div className="town-hero-text">
-          <h2>🏛️ העירייה</h2>
+          <h2>העירייה</h2>
           <p>פרסים יומיים, גלגל מזל ומשימות — חזור כל יום כדי להגדיל את הרצף!</p>
           <div className="town-hero-chips">
             <span>🔥 רצף {streak} ימים</span>
@@ -801,7 +801,7 @@ export function NewsView({ ctx }: any) {
   return (
     <div>
       <section className="card news-hero">
-        <div><h2>📰 חדשות העולם</h2>
+        <div><PageHead theme="news" title="חדשות העולם" sub="עדכונים, אירועים והכרזות מההנהלה" />
           <p>עדכונים, אירועים וטיפים מצוות המשחק — הכול במקום אחד.</p></div>
         <span className="news-hero-icon">🗞️</span>
       </section>
@@ -832,7 +832,7 @@ export function WinterView({ ctx }: any) {
     { item: 'lum-berry', label: 'פרי לאם חורפי', sub: 'גדל לאט בחווה, מרפא כל סטטוס', view: 'farm' },
   ];
   return (
-    <div><h2>❄️ אירוע חורף 2026</h2>
+    <div><PageHead theme="winter" title="אירוע חורף 2026" sub="מתנת שלג יומית, עוגיות ג׳ינג׳ר ופוקימוני קרח" />
       <section className="card winter-banner">
         <img className="winter-hero-sprite" src={artwork(225)} alt="Delibird" />
         <div>
@@ -1094,7 +1094,7 @@ export function PowerCalcView({ ctx }: any) {
       : Math.floor(((2 * sp.base[k] + ivv) * level) / 100) + 5;
   };
   return (
-    <div><h2>🧮 מחשבון עוצמה</h2>
+    <div><PageHead theme="powercalc" title="מחשבון עוצמה" sub="סטטים לפי מין, רמה ו-IV" />
       <section className="card">
         <div className="calc-controls">
           <label>חיפוש מין (שם באנגלית, למשל Pikachu)
@@ -1142,8 +1142,9 @@ export function WorkshopView({ ctx }: any) {
   const seedIdOf = (id: string) => id === 'oran-berry' ? 'berry-seed' : id.replace('-berry', '-seed');
   const plantable = (id: string) => owned(seedIdOf(id)) + owned(id) + (id === 'oran-berry' ? owned('berry') : 0);
   return (
-    <div><h2>🔨 הסדנה</h2>
-      <p className="muted">הפוך פריטים בסיסיים לחזקים יותר. יש לך {fmt(boot.user.silver)}🪙.</p>
+    <div><PageHead theme="workshop" title="הסדנה" sub="הפוך פריטים בסיסיים לחזקים יותר">
+        <span className="page-head-chip"><CurrencyIcon kind="silver" size={18} /> יש לך {fmt(boot.user.silver)} כסף</span>
+      </PageHead>
       <div className="tiles gym-tiles">
         {recipes.map(r => {
           const item = boot.items[r.id];

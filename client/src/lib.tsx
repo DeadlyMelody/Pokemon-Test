@@ -35,8 +35,9 @@ export const fmtDate = (ts: any) => { const n = parseTs(ts); return n ? new Date
 export const fmtTime = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''; };
 export const fmtDateTime = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleString('he-IL') : '—'; };
 
-export const pname = (p: any) => p?.nickname || p?.hebrew || p?.hebrew_name || capName(p?.name || '');
-export const speciesName = (s: any) => s?.hebrew || s?.hebrew_name || capName(s?.name || '');
+// Species names stay in English everywhere (user preference); nicknames kept.
+export const pname = (p: any) => p?.nickname || capName(p?.name || '');
+export const speciesName = (s: any) => capName(s?.name || '');
 export const sprite = (id: number, shiny = false) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 export const artwork = (id: number) =>
@@ -135,6 +136,50 @@ export function CurrencyIcon({ kind, size = 20 }: any) {
   const slug = kind === 'gold' ? 'star-piece' : kind === 'candy' ? 'rare-candy' : 'nugget';
   return <img className="currency-sprite" src={itemSprite(slug)} alt="" width={size} height={size} loading="lazy"
     onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />;
+}
+
+
+// Real theme artwork per section: item sprites, Pokemon artwork, trainers.
+export const THEME_ICON: any = {
+  home: [artwork(133), '#ffb020'], profile: ['https://play.pokemonshowdown.com/sprites/trainers/red.png', '#f26430'],
+  news: [itemSprite('town-map'), '#2f7fe0'], wiki: [artwork(151), '#ff6eb4'],
+  pokedex: [artwork(151), '#d63a2a'], town: [itemSprite('lucky-egg'), '#e2bf65'],
+  winter: [artwork(225), '#57b6ff'], battle: [itemSprite('poke-ball'), '#3ddc84'],
+  gyms: [artwork(95), '#b08968'], trainers: ['https://play.pokemonshowdown.com/sprites/trainers/blue.png', '#7b5ea7'],
+  team: [artwork(25), '#f7d02c'], bag: [itemSprite('great-ball'), '#2f7fe0'],
+  shop: [itemSprite('ultra-ball'), '#f26430'], premium: [itemSprite('star-piece'), '#ffb020'],
+  center: [artwork(113), '#ff6eb4'], movemaster: [itemSprite('tm-normal'), '#96d9d6'],
+  powercalc: [itemSprite('exp-share'), '#57b6ff'], workshop: [itemSprite('hard-stone'), '#e2bf65'],
+  farm: [itemSprite('oran-berry'), '#7ac74c'], leaderboard: [itemSprite('gold-bottle-cap'), '#ffb020'],
+  pvp: [artwork(448), '#e64980'], trade: [itemSprite('kings-rock'), '#b06ee8'],
+  market: [itemSprite('nugget'), '#f7d02c'], messages: [artwork(279), '#4da3ff'],
+  forum: [artwork(39), '#ff9ec7'], admin: [itemSprite('master-ball'), '#7b2ff7'],
+  notifications: [artwork(358), '#ffb020'], credits: [artwork(235), '#7ac74c'],
+  chat: [artwork(39), '#ff9ec7'], settings: [itemSprite('gear'), '#54709e'],
+};
+export function ThemeIcon({ name, size = 34, className = '' }: any) {
+  const [src, color] = THEME_ICON[name] || THEME_ICON.home;
+  return (
+    <span className={`theme-icon ${className}`} style={{ width: size, height: size, ['--theme' as any]: color }}>
+      <img src={src} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+    </span>
+  );
+}
+// Designed page header banner: theme artwork + title + subtitle on a panel,
+// so headings never dissolve into the sky background.
+export function PageHead({ theme = 'home', title, sub, action, children }: any) {
+  const [, color] = THEME_ICON[theme] || THEME_ICON.home;
+  return (
+    <div className="page-head" style={{ ['--theme' as any]: color }}>
+      <ThemeIcon name={theme} size={58} className="page-head-icon" />
+      <div className="page-head-text">
+        <h2>{title}</h2>
+        {sub && <p>{sub}</p>}
+        {children}
+      </div>
+      {action && <div className="page-head-action">{action}</div>}
+    </div>
+  );
 }
 
 export function TypeBadges({ types }: any) {

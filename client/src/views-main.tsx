@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon } from './lib';
 import { ASSETS } from './assets';
 
 export function Home({ ctx }: any) {
@@ -49,6 +49,7 @@ export function Home({ ctx }: any) {
     <div className="home-wrap">
       <section className="stage">
         <div className="stage-sun" aria-hidden />
+        <div className="stage-glass" aria-hidden />
         <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך" />
         {ace && <img className="stage-buddy" src={ace.artwork || ace.sprite} alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
@@ -290,7 +291,7 @@ export function BattleView({ ctx }: any) {
         <section className="field-hero" style={{ backgroundImage: `linear-gradient(100deg, rgba(10,22,64,.82) 20%, rgba(10,22,64,.35) 60%, rgba(10,22,64,.08)), url("${ZONE_ART[sel.id]?.[1] || ASSETS.bgField}")` }}>
           <div className="field-hero-text">
             <span className="field-kicker"><Icon name="grass" size={16} /> מפת ההרפתקה</span>
-            <h2>קרבות שדה</h2>
+            <PageHead theme="battle" title="קרבות שדה" sub="בחר אזור, צא לשדה ותפוס פוקימונים פראיים" />
             <p>צא אל הטבע, פגוש פוקימונים פראיים באזורים חיים, הילחם, החלש ותפוס. כל אזור — עולם אחר, טיפוסים אחרים, הפתעות אחרות.</p>
             <div className="field-hero-chips">
               <span><Icon name="paw" size={15} /> {boot.zones.length} אזורים</span>
@@ -345,7 +346,7 @@ export function BattleView({ ctx }: any) {
                 <span className="field-card-shade" aria-hidden />
                 {(z.examples || []).slice(0, 3).map((ex: any, j: number) => (
                   <img key={ex.id} className={`field-peek peek-${j}`} src={ex.sprite}
-                    alt="" title={ex.hebrew || ex.name} loading="lazy" />
+                    alt="" title={capName(ex.name)} loading="lazy" />
                 ))}
                 <span className="field-card-top">
                   <span className="zone-icon"><Icon name={locked ? 'lock' : icon} size={21} /></span>
@@ -364,7 +365,7 @@ export function BattleView({ ctx }: any) {
                   <TypeBadges types={z.types} />
                   {(z.examples || []).length > 0 && (
                     <small className="field-examples-names">
-                      נמצאים כאן: {(z.examples || []).slice(0, 3).map((ex: any) => ex.hebrew || ex.name).join(' · ')}
+                      נמצאים כאן: {(z.examples || []).slice(0, 3).map((ex: any) => capName(ex.name)).join(' · ')}
                     </small>
                   )}
                 </span>
@@ -567,7 +568,7 @@ export function TeamView({ ctx }: any) {
   };
   return (
     <div>
-      <h2>צוות ו-PC</h2>
+      <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, טבע, אושר והתפתחויות" />
       <section className="card">
         <SectionTitle icon="star" action={<span className="muted">לחץ על פוקימון לפרטים מלאים</span>}>השישייה ({data.team.length}/6)</SectionTitle>
         <div className="poke-grid">
@@ -756,7 +757,7 @@ export function CenterView({ ctx }: any) {
     setHealing(false);
   };
   return (
-    <div><h2>פוקי־סנטר</h2>
+    <div><PageHead theme="center" title="פוקי־סנטר" sub="ריפוי מלא לצוות — חינם, תמיד" />
       <section className="card center-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,255,255,.9)), url("${ASSETS.bgCenter}")` }} onError={undefined}>
         <div className="center-roof">POKÉMON CENTER</div>
         <div className="nurse-row">

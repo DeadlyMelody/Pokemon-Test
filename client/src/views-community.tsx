@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball } from './lib';
+  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -35,7 +35,7 @@ export function MarketView({ ctx }: any) {
   if (sort === 'level') listings = [...listings].sort((a: any, b: any) => (b.pokemon?.level || 0) - (a.pokemon?.level || 0));
   return (
     <div>
-      <h2>🏪 השוק — מודעות שחקנים אמיתיות</h2>
+      <PageHead theme="market" title="השוק" sub="מודעות אמיתיות של שחקנים — קנה ומכור" />
       <section className="card stall-card">
         <SectionTitle icon="🧺">הבסטה שלי</SectionTitle>
         <div className="row wrap">
@@ -142,7 +142,7 @@ export function TradeView({ ctx }: any) {
     </div>
   );
   return (
-    <div><h2>🔄 מסחר דו־צדדי בין שחקנים</h2>
+    <div><PageHead theme="trade" title="מסחר" sub="החלפות דו־צדדיות בטוחות בין שחקנים" />
       <section className="card">
         <SectionTitle icon="🤝">הצעה חדשה</SectionTitle>
         {players.length === 0
@@ -234,7 +234,7 @@ export function PvpView({ ctx }: any) {
   const rating = 1000 + wins * 25 - pvpHistory.filter(h => h.result === 'lost').length * 15;
   const rank = rating >= 1400 ? '💎 יהלום' : rating >= 1250 ? '⭐ זהב' : rating >= 1100 ? '🪙 כסף' : '🥉 ארד';
   return (
-    <div><h2>🆚 PvP — קרב שחקנים</h2>
+    <div><PageHead theme="pvp" title="PvP — קרב שחקנים" sub="הילחם בצוותים האמיתיים של שחקני השרת" />
       <section className="card pvp-hero">
         <div className="pvp-stats">
           <div><b>{rank}</b><small>דרגת PvP</small></div>
@@ -288,7 +288,7 @@ export function LeaderboardView({ ctx }: any) {
   const cats: any = { wins: '🏆 ניצחונות', pvpWins: '🆚 PvP', caught: '📕 פוקידקס', catches: '🎯 תפיסות', shiny: '✨ שייני', badges: '🏅 תגים', level: '⭐ דרגה' };
   const podiumOrder = [sorted[1], sorted[0], sorted[2]].filter(Boolean);
   return (
-    <div><h2>🏆 לוח המובילים של השרת</h2>
+    <div><PageHead theme="leaderboard" title="לוח המובילים" sub="המאמנים החזקים ביותר בשרת" />
       <div className="chips">{Object.entries(cats).map(([id, label]: any) => (
         <button key={id} className={`chip btn-chip ${cat === id ? 'active' : ''}`} onClick={() => setCat(id)}>{label}</button>
       ))}</div>
@@ -383,7 +383,7 @@ export function ForumView({ ctx }: any) {
     } catch (e: any) { say(e.message); }
   };
   return (
-    <div><h2>💬 פורום המאמנים</h2>
+    <div><PageHead theme="forum" title="פורום המאמנים" sub="דיונים, מדריכים וקהילה" />
       {editing && (
         <Modal title={editing.kind === 'thread' ? '✏️ עריכת אשכול (אדמין)' : '✏️ עריכת תגובה (אדמין)'}
           onClose={() => setEditing(null)} wide>
@@ -508,7 +508,7 @@ export function MessagesView({ ctx }: any) {
     catch (e: any) { say(e.message); }
   };
   return (
-    <div><h2>✉️ הודעות פרטיות</h2>
+    <div><PageHead theme="messages" title="הודעות פרטיות" sub="שיחות אישיות עם מאמנים אחרים" />
       <div className="messages-layout">
         <aside className="card convo-list">
           <SectionTitle icon="💬">שיחות</SectionTitle>
@@ -577,7 +577,7 @@ export function NotificationsView({ ctx }: any) {
       <div className="page-hero notif-hero">
         <span className="page-hero-icon"><Icon name="bell" size={30} /></span>
         <div>
-          <h2>התראות</h2>
+          <PageHead theme="notifications" title="התראות" sub="כל מה שקרה בעולם שלך" />
           <p>{data ? `${data.total} התראות${data.unread ? ` · ${data.unread} חדשות שלא נקראו` : ' · הכול נקרא'}` : 'טוען…'}</p>
         </div>
         <span className="spacer" />
@@ -626,7 +626,7 @@ export function ProfileView({ ctx }: any) {
     { icon: '🏪', label: 'עסקה ראשונה', done: (u.stats.trades || 0) >= 1 },
   ];
   return (
-    <div><h2>👤 הפרופיל שלי</h2>
+    <div><PageHead theme="profile" title="הפרופיל שלי" sub="המאמן, ההישגים וההגדרות שלך" />
       <section className="card profile-hero">
         <img className="profile-trainer" src={trainerSrc(boot)} alt="דמות המאמן" />
         <div style={{ flex: 1 }}>

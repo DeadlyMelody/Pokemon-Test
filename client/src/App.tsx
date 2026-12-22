@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon } from './lib';
+import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead } from './lib';
 import { Home, BattleView, TeamView, CenterView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
@@ -13,7 +13,7 @@ import { AdminView } from './views-admin';
 
 const NAV: any[] = [
   { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['news','news','חדשות'],['wiki','book','פוקיפדיה'],['town','town','עירייה']] },
-  { group: 'אירוע חורף 2026', items: [['winter','snow','אירוע החורף'],['winter','gift','מתנת שלג יומית'],['winter','cookie','עוגיות ג׳ינג׳ר']] },
+  { group: 'אירוע חורף 2026', items: [['winter','snow','אירוע החורף']] },
   { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
   { group: 'הפוקימונים שלי', items: [
     ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],
@@ -141,10 +141,10 @@ export default function App() {
             <div className="drawer-grid">
               {g.items.map(([id, icon, label]: any) => (
                 <button key={label} className={`nav-item ${view === id ? 'active' : ''}`} onClick={() => go(id)}>
-                  <span className="nav-icon"><Icon name={icon} size={18} /></span>{label}
+                  <ThemeIcon name={id} size={36} className="nav-theme" /><span className="nav-label">{label}</span>
                   {id === 'town' && boot.dailyAvailable && <em className="count-tag">!</em>}
                   {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
-                  {id === 'winter' && label === 'מתנת שלג יומית' && boot.winterAvailable && <em className="count-tag">!</em>}
+                  {id === 'winter' && boot.winterAvailable && <em className="count-tag">!</em>}
                 </button>
               ))}
             </div>
@@ -161,10 +161,10 @@ export default function App() {
         <Views view={view} ctx={ctx} />
       </main>
       <nav className="dock">
-        {[['home','home','בית'],['battle','grass','שדה'],['team','team','צוות'],['center','center','מרכז']].map(([id, icon, label]: any) => (
-          <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><span><Icon name={icon} size={21} /></span>{label}</button>
+        {[['home','בית'],['battle','שדה'],['team','צוות'],['center','מרכז']].map(([id, label]: any) => (
+          <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><ThemeIcon name={id} size={34} className="dock-theme" />{label}</button>
         ))}
-        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><span><Icon name="chat" size={21} /></span>צ׳אט</button>
+        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><ThemeIcon name="chat" size={34} className="dock-theme" />צ׳אט</button>
       </nav>
       <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים"><Icon name="chat" size={26} /></button>
       {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
@@ -382,7 +382,7 @@ function CreditsView() {
   const [text, setText] = useState('');
   useEffect(() => { fetch('/assets/CREDITS.md').then(r => r.text()).then(setText).catch(() => setText('')); }, []);
   return (
-    <div><h2>🎨 קרדיטים וזכויות יוצרים</h2>
+    <div><PageHead theme="credits" title="קרדיטים וזכויות יוצרים" />
       <section className="card">
         <p>משחק מעריצים לא־מסחרי. Pokémon, שמות הפוקימונים והארטוורק © Nintendo / Game Freak / Creatures Inc.
         נתוני מינים ומהלכים: <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokeAPI</a>.</p>
