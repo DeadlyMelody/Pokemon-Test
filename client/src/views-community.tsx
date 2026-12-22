@@ -3,7 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon } from './lib';
+  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon,
+  itemSprite, artwork, sprite, BadgeIcon, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -281,11 +282,12 @@ export function PvpView({ ctx }: any) {
 
 // ---------------- Leaderboard ----------------
 export function LeaderboardView({ ctx }: any) {
+  const { boot, openProfile } = ctx;
   const [rows, setRows] = useState<any[]>([]);
   const [cat, setCat] = useState('wins');
   useEffect(() => { api('/api/leaderboard').then(r => setRows(r.rows)).catch(() => {}); }, []);
   const sorted = [...rows].sort((a, b) => (b[cat] || 0) - (a[cat] || 0));
-  const cats: any = { wins: '🏆 ניצחונות', pvpWins: '🆚 PvP', caught: '📕 פוקידקס', catches: '🎯 תפיסות', shiny: '✨ שייני', badges: '🏅 תגים', level: '⭐ דרגה' };
+  const cats: any = { wins: 'ניצחונות', pvpWins: 'PvP', caught: 'פוקידקס', catches: 'תפיסות', shiny: 'שייני', badges: 'תגים', level: 'דרגה' };
   const podiumOrder = [sorted[1], sorted[0], sorted[2]].filter(Boolean);
   return (
     <div><PageHead theme="leaderboard" title="לוח המובילים" sub="המאמנים החזקים ביותר בשרת" />
@@ -298,9 +300,10 @@ export function LeaderboardView({ ctx }: any) {
             const place = sorted.indexOf(r);
             return (
               <div key={r.id} className={`podium-item p${place} ${r.me ? 'me' : ''}`}>
-                <span className="podium-medal">{['🥇','🥈','🥉'][place]}</span>
-                <span className="avatar big-avatar">{r.trainerName.slice(0, 1)}</span>
-                <b>{r.trainerName}{r.me ? ' (אני)' : ''}</b>
+                <button className="podium-profile" title="לפרופיל" onClick={() => openProfile(r.username)}>
+                  <ProfileAvatar boot={boot} user={r} size={64} />
+                  <b>{r.trainerName}{r.me ? ' (אני)' : ''}</b>
+                </button>
                 <small>דרגה {r.level}</small>
                 <span className="podium-score">{r[cat] || 0}</span>
                 <div className="podium-base">{place + 1}</div>
@@ -314,8 +317,10 @@ export function LeaderboardView({ ctx }: any) {
           <thead><tr><th>#</th><th>מאמן</th><th>דרגה</th><th>ניצחונות</th><th>PvP</th><th>פוקידקס</th><th>תפיסות</th><th>שייני</th><th>תגים</th></tr></thead>
           <tbody>{sorted.map((r, i) => (
             <tr key={r.id} className={r.me ? 'me' : ''}>
-              <td>{i < 3 ? ['🥇','🥈','🥉'][i] : i + 1}</td>
-              <td><span className="avatar mini">{r.trainerName.slice(0, 1)}</span> {r.trainerName}{r.me ? ' (אני)' : ''}</td>
+              <td>{i + 1}</td>
+              <td><button className="profile-link" title="לפרופיל" onClick={() => openProfile(r.username)}>
+                <ProfileAvatar boot={boot} user={r} size={34} /> {r.trainerName}{r.me ? ' (אני)' : ''}
+                {r.status && <small className="muted"> · {r.status}</small>}</button></td>
               <td>{r.level}</td><td>{r.wins}</td><td>{r.pvpWins}</td><td>{r.caught}/1025</td>
               <td>{r.catches}</td><td>{r.shiny}</td><td>{r.badges}/8</td>
             </tr>
@@ -329,7 +334,7 @@ export function LeaderboardView({ ctx }: any) {
 
 // ---------------- Forum ----------------
 export function ForumView({ ctx }: any) {
-  const { say, boot } = ctx;
+  const { say, boot, openProfile } = ctx;
   const isAdmin = !!boot?.user?.isAdmin;
   const [threads, setThreads] = useState<any[]>([]);
   const [openThread, setOpenThread] = useState<any>(null);
@@ -405,15 +410,17 @@ export function ForumView({ ctx }: any) {
             {openThread.thread.locked && <span className="chip locked-chip">🔒 נעול</span>}</h3>
           {threadAdminBar(openThread.thread)}
           <div className="post main-post">
-            <span className="avatar mini">{openThread.thread.username.slice(0, 1)}</span>
-            <div style={{ flex: 1 }}><b>{openThread.thread.username}</b> <small className="muted">{timeAgo(openThread.thread.created_at)}
+            <button className="profile-link" title="לפרופיל" onClick={() => openProfile(openThread.thread.account)}>
+              <ProfileAvatar boot={boot} user={openThread.thread} size={38} /></button>
+            <div style={{ flex: 1 }}><button className="profile-link" onClick={() => openProfile(openThread.thread.account)}><b>{openThread.thread.username}</b></button> <small className="muted">{timeAgo(openThread.thread.created_at)}
               {Number(openThread.thread.edited_at) > 0 && ' · נערך'}</small>
               <RichBody html={openThread.thread.body} /></div>
           </div>
           {openThread.posts.map((p: any) => (
             <div key={p.id} className="post">
-              <span className="avatar mini">{p.username.slice(0, 1)}</span>
-              <div style={{ flex: 1 }}><b>{p.username}</b> <small className="muted">{timeAgo(p.created_at)}
+              <button className="profile-link" title="לפרופיל" onClick={() => openProfile(p.account)}>
+                <ProfileAvatar boot={boot} user={p} size={38} /></button>
+              <div style={{ flex: 1 }}><button className="profile-link" onClick={() => openProfile(p.account)}><b>{p.username}</b></button> <small className="muted">{timeAgo(p.created_at)}
                 {Number(p.edited_at) > 0 && ' · נערך'}</small>
                 <RichBody html={p.body} />
                 {isAdmin && (
@@ -462,7 +469,8 @@ export function ForumView({ ctx }: any) {
         </div>
         {visible.map(t => (
           <section key={t.id} className={`card thread-row ${t.pinned ? 'pinned' : ''}`} onClick={() => open(t.id)}>
-            <span className="avatar mini">{t.username.slice(0, 1)}</span>
+            <button className="profile-link" title="לפרופיל" onClick={e => { e.stopPropagation(); openProfile(t.account); }}>
+              <ProfileAvatar boot={boot} user={t} size={42} /></button>
             <div style={{ flex: 1 }}>
               <b>{t.pinned && '📌 '}{t.title}</b>
               {t.locked && <span className="chip locked-chip">🔒 נעול</span>}
@@ -610,54 +618,359 @@ export function NotificationsView({ ctx }: any) {
   );
 }
 
-export function ProfileView({ ctx }: any) {
-  const { boot, refresh, say, go } = ctx;
-  const u = boot.user;
-  const achievements = [
-    { icon: '⚔️', label: 'ניצחון ראשון', done: (u.stats.wins || 0) >= 1 },
-    { icon: '🏆', label: '10 ניצחונות', done: (u.stats.wins || 0) >= 10 },
-    { icon: '🎯', label: 'תפיסה ראשונה', done: (u.stats.catches || 0) >= 1 },
-    { icon: '📕', label: '25 מינים בפוקידקס', done: (boot.caughtCount || 0) >= 25 },
-    { icon: '🏅', label: 'תג ראשון', done: u.badges.length >= 1 },
-    { icon: '👑', label: 'כל 8 התגים', done: u.badges.length >= 8 },
-    { icon: '✨', label: 'התפתחות ראשונה', done: (u.stats.evolutions || 0) >= 1 },
-    { icon: '🆚', label: 'ניצחון PvP', done: (u.stats.pvpWins || 0) >= 1 },
-    { icon: '💛', label: 'חבר של הצוות', done: (u.stats.pets || 0) >= 10 },
-    { icon: '🏪', label: 'עסקה ראשונה', done: (u.stats.trades || 0) >= 1 },
-  ];
+
+const ACHIEVEMENTS = (u: any, caughtCount: any) => [
+  { img: itemSprite('kings-rock'), label: 'ניצחון ראשון', done: (u.stats?.wins || 0) >= 1 },
+  { img: itemSprite('gold-bottle-cap'), label: '10 ניצחונות', done: (u.stats?.wins || 0) >= 10 },
+  { img: itemSprite('poke-ball'), label: 'תפיסה ראשונה', done: (u.stats?.catches || 0) >= 1 },
+  { img: itemSprite('town-map'), label: '25 מינים בפוקידקס', done: (caughtCount || 0) >= 25 },
+  { badge: 'boulder-badge', label: 'תג ראשון', done: (u.badges || []).length >= 1 },
+  { badge: 'earth-badge', label: 'כל 8 התגים', done: (u.badges || []).length >= 8 },
+  { img: itemSprite('shiny-stone'), label: 'התפתחות ראשונה', done: (u.stats?.evolutions || 0) >= 1 },
+  { img: artwork(448), label: 'ניצחון PvP', done: (u.stats?.pvpWins || 0) >= 1 },
+  { img: itemSprite('soothe-bell'), label: 'חבר של הצוות', done: (u.stats?.pets || 0) >= 10 },
+  { img: itemSprite('nugget'), label: 'עסקה ראשונה', done: (u.stats?.trades || 0) >= 1 },
+];
+const GYM_BADGES = ['boulder-badge','cascade-badge','thunder-badge','rainbow-badge','soul-badge','marsh-badge','volcano-badge','earth-badge'];
+
+function ProfileHero({ ctx, data }: any) {
+  const u = data.user;
   return (
-    <div><PageHead theme="profile" title="הפרופיל שלי" sub="המאמן, ההישגים וההגדרות שלך" />
-      <section className="card profile-hero">
-        <img className="profile-trainer" src={trainerSrc(boot)} alt="דמות המאמן" />
-        <div style={{ flex: 1 }}>
-          <h3>{u.trainerName} <small className="muted">@{u.username}</small></h3>
-          <p className="muted">דרגה {u.level} · {u.region} · מאמן מאז {fmtDate(u.createdAt)}</p>
-          <div className="xp-line"><span>XP {fmt(u.xp)}/{fmt(u.xpNext)}</span>
+    <section className={`card profile-hero-v2 frame-${u.profileFrame || 'classic'}`} style={profileBgStyle(u.profileBg)}>
+      <div className="profile-hero-shade" />
+      <div className="profile-hero-main">
+        <ProfileAvatar boot={ctx.boot} user={u} size={118} />
+        <div className="profile-hero-text">
+          <h3>{u.trainerName} {u.isAdmin && <span className="role-tag admin">אדמין</span>}
+            <small>@{u.username}</small></h3>
+          {u.status && <p className="profile-status">“{u.status}”</p>}
+          <p className="profile-meta">
+            <span className={data.online ? 'online-dot' : 'offline-dot'} />
+            {data.online ? 'מחובר עכשיו' : `נראה לאחרונה ${timeAgo(u.lastSeen)}`}
+            {' · '}דרגה {u.level} · {u.region} · מאמן מאז {fmtDate(u.createdAt)}
+          </p>
+          {u.bio && <p className="profile-bio">{u.bio}</p>}
+          <div className="xp-line light"><span>XP {fmt(u.xp)}/{fmt(u.xpNext)}</span>
             <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div></div>
-          <div className="stat-pills">
-            <span>🪙 {fmt(u.silver)}</span><span>⭐ {u.gold}</span><span>🍬 {u.candies}</span>
-            <span>🏅 תגים {u.badges.length}/8</span><span>🏆 ניצחונות {u.stats.wins || 0}</span>
-            <span>🎯 תפיסות {u.stats.catches || 0}</span><span>🆚 PvP {u.stats.pvpWins || 0}</span>
-            <span>📕 פוקידקס {boot.caughtCount ?? '—'}/1025</span><span>👥 פוקימונים {boot.totalPokemon ?? boot.team.length}</span>
+          <div className="profile-follow-counts">
+            <span><b>{data.followers.length}</b> עוקבים</span>
+            <span><b>{data.following.length}</b> נעקבים</span>
+            {u.featuredSpecies > 0 && (
+              <span className="featured-chip"><img src={sprite(u.featuredSpecies)} alt="" /> פוקימון מוביל</span>)}
           </div>
         </div>
-      </section>
-      <section className="card">
-        <SectionTitle icon="🏅">הישגים ({achievements.filter(a => a.done).length}/{achievements.length})</SectionTitle>
-        <div className="achievements">
-          {achievements.map(a => (
-            <div key={a.label} className={`achievement ${a.done ? 'done' : ''}`}>
-              <span>{a.done ? a.icon : '🔒'}</span><small>{a.label}</small>
+        {u.featuredSpecies > 0 && (
+          <img className="profile-featured" src={artwork(u.featuredSpecies)} alt=""
+            onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />)}
+      </div>
+    </section>
+  );
+}
+
+function ProfileStats({ data }: any) {
+  const u = data.user;
+  if (data.statsHidden) return (
+    <section className="card center"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
+      <p><b>הסטטיסטיקות פרטיות</b></p><p className="muted">המאמן בחר להסתיר את הנתונים שלו.</p></section>);
+  const pills: any[] = [
+    ...(data.self ? [
+      [<CurrencyIcon kind="silver" size={20} />, fmt(u.silver), 'כסף'],
+      [<CurrencyIcon kind="gold" size={20} />, u.gold, 'זהב'],
+      [<CurrencyIcon kind="candy" size={20} />, u.candies, 'ממתקים'],
+    ] : []),
+    [<img className="stat-sprite" src={itemSprite('badge-case')} alt="" onError={(e: any) => { e.currentTarget.src = itemSprite('kings-rock'); }} />, `${u.badges.length}/8`, 'תגים'],
+    [<img className="stat-sprite" src={itemSprite('gold-bottle-cap')} alt="" />, u.stats?.wins || 0, 'ניצחונות'],
+    [<img className="stat-sprite" src={itemSprite('poke-ball')} alt="" />, u.stats?.catches || 0, 'תפיסות'],
+    [<img className="stat-sprite" src={artwork(448)} alt="" />, u.stats?.pvpWins || 0, 'PvP'],
+    [<img className="stat-sprite" src={itemSprite('town-map')} alt="" />, `${data.caughtCount ?? '—'}/1025`, 'פוקידקס'],
+    [<img className="stat-sprite" src={itemSprite('shiny-stone')} alt="" />, data.shinyCount ?? 0, 'שייני'],
+    [<img className="stat-sprite" src={itemSprite('great-ball')} alt="" />, data.totalPokemon ?? '—', 'פוקימונים'],
+  ];
+  const achievements = ACHIEVEMENTS(u, data.caughtCount);
+  return (<>
+    <section className="card">
+      <div className="stat-pills profile-stats">
+        {pills.map(([icon, val, label]: any, i: number) => (
+          <span key={i}>{icon}<b>{val}</b><small>{label}</small></span>))}
+      </div>
+      <div className="badge-wall" title="תגי מכון">
+        {GYM_BADGES.map(b => <BadgeIcon key={b} slug={b} owned={u.badges.includes(b)} size={44} />)}
+      </div>
+    </section>
+    <section className="card">
+      <SectionTitle icon="trophy">הישגים ({achievements.filter(a => a.done).length}/{achievements.length})</SectionTitle>
+      <div className="achievements">
+        {achievements.map(a => (
+          <div key={a.label} className={`achievement ${a.done ? 'done' : ''}`}>
+            {a.badge
+              ? <BadgeIcon slug={a.badge} owned={a.done} size={46} />
+              : <img className="achievement-img" src={a.img} alt="" loading="lazy"
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />}
+            <small>{a.label}</small>
+            {!a.done && <span className="achievement-lock"><Icon name="lock" size={15} /></span>}
+          </div>
+        ))}
+      </div>
+    </section>
+  </>);
+}
+
+function FollowLists({ ctx, data }: any) {
+  const row = (r: any) => (
+    <button key={r.id} className="follow-row" onClick={() => ctx.openProfile(r.username)}>
+      <ProfileAvatar boot={ctx.boot} user={r} size={42} />
+      <span><b>{r.trainerName}</b><small>@{r.username} · דרגה {r.level}{r.online ? ' · מחובר' : ''}</small></span>
+    </button>
+  );
+  if (!data.followers.length && !data.following.length) return null;
+  return (
+    <section className="card follow-lists">
+      <div><SectionTitle icon="team">עוקבים ({data.followers.length})</SectionTitle>
+        {data.followers.map(row)}{!data.followers.length && <p className="muted">אין עוקבים עדיין</p>}</div>
+      <div><SectionTitle icon="compass">נעקבים ({data.following.length})</SectionTitle>
+        {data.following.map(row)}{!data.following.length && <p className="muted">לא עוקב אחרי אף אחד עדיין</p>}</div>
+    </section>
+  );
+}
+
+function TeamSection({ ctx, data, title }: any) {
+  if (data.teamHidden) return (
+    <section className="card center"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
+      <p><b>השישייה חסומה</b></p><p className="muted">המאמן בחר להסתיר את הצוות שלו מעיניים זרות.</p></section>);
+  return (
+    <section className="card">
+      <SectionTitle icon="team">{title}</SectionTitle>
+      <div className="poke-grid">{data.team.map((p: any) => <PokeCard key={p.id} p={p} />)}</div>
+      {!data.team.length && <p className="muted center">אין פוקימונים בשישייה</p>}
+    </section>
+  );
+}
+
+export function PublicProfileView({ ctx, username }: any) {
+  const { say, go, refresh } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [gift, setGift] = useState({ currency: 'silver', amount: 100, message: '' });
+  const load = () => api(`/api/profile/${encodeURIComponent(username)}`)
+    .then(setData).catch((e: any) => say(e.message));
+  useEffect(() => { setData(null); load(); }, [username]);
+  if (!data) return <p className="muted center">טוען פרופיל…</p>;
+  const u = data.user;
+  const act = async (fn: () => Promise<any>, msg?: string) => {
+    try { const r = await fn(); if (r?.user) setData(r); if (msg) say(msg); refresh(); }
+    catch (e: any) { say(e.message); }
+  };
+  const share = async () => {
+    const url = `${location.origin}${location.pathname}?profile=${u.username}`;
+    try { await navigator.clipboard.writeText(url); say('הקישור לפרופיל הועתק'); }
+    catch { say(url); }
+  };
+  return (
+    <div>
+      <PageHead theme="profile" title={`הפרופיל של ${u.trainerName}`} sub="מאמן בעולם שלנו"
+        action={<button className="dex-global-btn" onClick={share}>שתף פרופיל</button>} />
+      <ProfileHero ctx={ctx} data={data} />
+      {!data.self && (
+        <section className="card profile-actions">
+          <div className="row wrap">
+            <button className={`btn ${data.isFollowing ? 'ghost' : 'primary'}`}
+              onClick={() => act(() => api(`/api/profile/${u.id}/follow`, { body: {} }),
+                data.isFollowing ? 'הפסקת לעקוב' : `עכשיו אתה עוקב אחרי ${u.trainerName}`)}>
+              {data.isFollowing ? 'עוקב ✓ — בטל מעקב' : 'עקוב אחריו'}</button>
+            <button className="btn" onClick={() => go('messages')}>הודעה פרטית</button>
+            <button className="btn" onClick={() => go('pvp')}>אתגר PvP</button>
+            <button className="btn" onClick={() => go('trade')}>הצע מסחר</button>
+          </div>
+          <div className="gift-box">
+            <b><img className="stat-sprite" src={itemSprite('lucky-egg')} alt="" /> שלח מתנה</b>
+            <div className="row wrap">
+              <select value={gift.currency} onChange={e => setGift({ ...gift, currency: e.target.value })}>
+                <option value="silver">כסף (Silver)</option><option value="gold">זהב (Gold)</option>
+              </select>
+              <input type="number" min={1} value={gift.amount} style={{ width: 110 }}
+                onChange={e => setGift({ ...gift, amount: Number(e.target.value) })} />
+              <input dir="auto" lang="he" placeholder="הודעה קצרה (לא חובה)" value={gift.message}
+                maxLength={140} style={{ flex: 1, minWidth: 160 }}
+                onChange={e => setGift({ ...gift, message: e.target.value })} />
+              <button className="btn primary" onClick={() => act(async () => {
+                await api(`/api/profile/${u.id}/gift`, { body: gift }); load();
+              }, `המתנה נשלחה ל${u.trainerName}`)}>שלח מתנה</button>
             </div>
-          ))}
-        </div>
-      </section>
+            <small className="muted">היתרה שלך: {fmt(ctx.boot.user.silver)} כסף · {ctx.boot.user.gold} זהב</small>
+          </div>
+        </section>
+      )}
+      <ProfileStats data={data} />
+      <TeamSection ctx={ctx} data={data} title={`השישייה של ${u.trainerName}`} />
+      <FollowLists ctx={ctx} data={data} />
+    </div>
+  );
+}
+
+export function ProfileView({ ctx }: any) {
+  const { boot, refresh, say, go } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<any>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const load = () => api(`/api/profile/${encodeURIComponent(boot.user.username)}`)
+    .then((d: any) => { setData(d); }).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  const u = data?.user || boot.user;
+  const startEdit = () => {
+    setForm({
+      displayName: u.trainerName, status: u.status || '', bio: u.bio || '',
+      bg: u.profileBg || 'sky', frame: u.profileFrame || 'classic',
+      picture: u.profilePic || '', privacyTeam: !!u.privacyTeam,
+      privacyStats: !!u.privacyStats, featuredSpecies: u.featuredSpecies || 0,
+    });
+    setEditing(true);
+  };
+  const save = async () => {
+    try {
+      const d = await api('/api/profile', { method: 'PUT', body: form });
+      setData(d); setEditing(false); refresh(); say('הפרופיל עודכן');
+    } catch (e: any) { say(e.message); }
+  };
+  const buyFrame = async (f: any) => {
+    try {
+      await api('/api/profile/frame/buy', { body: { frameId: f.id } });
+      setForm((x: any) => ({ ...x, frame: f.id }));
+      await load(); refresh(); say(`מסגרת ${f.label} נרכשה ונבחרה`);
+    } catch (e: any) { say(e.message); }
+  };
+  const upload = (file: File) => {
+    if (!file.type.startsWith('image/')) { say('אפשר להעלות רק תמונות'); return; }
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 400;
+      canvas.getContext('2d')?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 400, 400);
+      let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      if (dataUrl.length > 380_000) dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+      URL.revokeObjectURL(img.src);
+      setForm((x: any) => ({ ...x, picture: dataUrl }));
+    };
+    img.src = URL.createObjectURL(file);
+  };
+  const share = async () => {
+    const url = `${location.origin}${location.pathname}?profile=${boot.user.username}`;
+    try { await navigator.clipboard.writeText(url); say('הקישור לפרופיל הועתק'); } catch { say(url); }
+  };
+  if (!data) return <p className="muted center">טוען פרופיל…</p>;
+  const owned: string[] = data.user.ownedFrames || [];
+  return (
+    <div><PageHead theme="profile" title="הפרופיל שלי" sub="המאמן, ההישגים וההגדרות שלך"
+      action={<div className="dex-head-actions">
+        <button className="dex-global-btn" onClick={share}>שתף פרופיל</button>
+        <button className="dex-filter-btn" onClick={() => editing ? setEditing(false) : startEdit()}>
+          {editing ? 'סגור עריכה' : 'ערוך פרופיל'}</button>
+      </div>} />
+      <ProfileHero ctx={ctx} data={data} />
+      {editing && form && (
+        <section className="card profile-editor">
+          <SectionTitle icon="gear">עריכת פרופיל</SectionTitle>
+          <div className="profile-edit-grid">
+            <label>כינוי תצוגה
+              <input dir="auto" lang="he" maxLength={30} value={form.displayName}
+                onChange={e => setForm({ ...form, displayName: e.target.value })} /></label>
+            <label>סטטוס קצר
+              <input dir="auto" lang="he" maxLength={80} placeholder="למשל: צד שייני בדשא"
+                value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} /></label>
+          </div>
+          <label className="profile-bio-label">ביו
+            <textarea dir="auto" lang="he" maxLength={400} rows={3} placeholder="ספר קצת על עצמך כמאמן…"
+              value={form.bio} onChange={e => setForm({ ...form, bio: e.target.value })} /></label>
+
+          <h4>תמונת פרופיל</h4>
+          <div className="picker-row">
+            {bootCharacters(boot).map((c: any) => (
+              <button key={c.id} title={c.label}
+                className={`picker-item ${!form.picture && boot.user.avatar === c.id ? 'selected' : ''}`}
+                onClick={async () => {
+                  try { await api('/api/profile/avatar', { body: { characterId: c.id } });
+                    setForm({ ...form, picture: '' }); refresh(); say('הדמות עודכנה'); }
+                  catch (e: any) { say(e.message); }
+                }}>
+                <img src={characterSrc(c)} alt={c.label} /><small>{c.label}</small>
+              </button>
+            ))}
+            {boot.team.map((p: any) => (
+              <button key={p.id} title={pname(p)}
+                className={`picker-item ${form.picture === `pokemon:${p.speciesId}` ? 'selected' : ''}`}
+                onClick={() => setForm({ ...form, picture: `pokemon:${p.speciesId}` })}>
+                <img src={artwork(p.speciesId)} alt="" /><small>{pname(p)}</small>
+              </button>
+            ))}
+            <button className={`picker-item upload ${form.picture.startsWith('data:') ? 'selected' : ''}`}
+              onClick={() => fileRef.current?.click()}>
+              {form.picture.startsWith('data:')
+                ? <img src={form.picture} alt="" />
+                : <img src={itemSprite('town-map')} alt="" />}
+              <small>העלה תמונה</small>
+            </button>
+            <input ref={fileRef} type="file" accept="image/*" hidden
+              onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
+          </div>
+
+          <h4>רקע לקונטיינר</h4>
+          <div className="picker-row">
+            {Object.entries(PROFILE_BGS).map(([id, [label]]: any) => (
+              <button key={id} title={label}
+                className={`picker-item bg-picker ${form.bg === id ? 'selected' : ''}`}
+                style={profileBgStyle(id)} onClick={() => setForm({ ...form, bg: id })}>
+                <small>{label}</small>
+              </button>
+            ))}
+          </div>
+
+          <h4>מסגרת לקונטיינר</h4>
+          <div className="picker-row">
+            {(data.frames || []).map((f: any) => {
+              const has = owned.includes(f.id);
+              return (
+                <button key={f.id} title={f.label}
+                  className={`picker-item frame-picker frame-${f.id} ${form.frame === f.id ? 'selected' : ''}`}
+                  onClick={() => has ? setForm({ ...form, frame: f.id }) : buyFrame(f)}>
+                  <ProfileAvatar boot={boot} user={{ ...u, profilePic: form.picture }} size={54} frame={f.id} />
+                  <small>{f.label}</small>
+                  <small className="frame-price">{has
+                    ? (form.frame === f.id ? 'נבחרה' : 'בבעלותך')
+                    : <><CurrencyIcon kind="gold" size={14} /> {f.gold}</>}</small>
+                </button>
+              );
+            })}
+          </div>
+          <small className="muted">מסגרות זהב הן התחלה — בעתיד תהיה חנות מסגרות מלאה.</small>
+
+          <div className="profile-edit-grid">
+            <label>פוקימון מוביל
+              <select value={form.featuredSpecies}
+                onChange={e => setForm({ ...form, featuredSpecies: Number(e.target.value) })}>
+                <option value={0}>ללא</option>
+                {boot.team.map((p: any) => (
+                  <option key={p.id} value={p.speciesId}>{pname(p)} · Lv.{p.level}</option>))}
+              </select></label>
+            <div className="privacy-toggles">
+              <label><input type="checkbox" checked={form.privacyTeam}
+                onChange={e => setForm({ ...form, privacyTeam: e.target.checked })} />
+                הסתר את השישייה שלי מאחרים</label>
+              <label><input type="checkbox" checked={form.privacyStats}
+                onChange={e => setForm({ ...form, privacyStats: e.target.checked })} />
+                הסתר סטטיסטיקות והישגים מאחרים</label>
+            </div>
+          </div>
+          <div className="row wrap">
+            <button className="btn primary" onClick={save}>שמור פרופיל</button>
+            <button className="btn ghost" onClick={() => setEditing(false)}>ביטול</button>
+          </div>
+        </section>
+      )}
+      <ProfileStats data={data} />
+      <TeamSection ctx={ctx} data={data} title="השישייה שלי" />
+      <FollowLists ctx={ctx} data={data} />
       <section className="card">
-        <SectionTitle icon="👥" action={<button className="link-btn" onClick={() => go('team')}>לצוות ←</button>}>השישייה שלי</SectionTitle>
-        <div className="poke-grid">{boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => go('team')} />)}</div>
-      </section>
-      <section className="card">
-        <SectionTitle icon="🔔" action={
+        <SectionTitle icon="bell" action={
           <button className="btn small ghost" onClick={async () => { await api('/api/notifications/read', { body: {} }); refresh(); say('סומן כנקרא'); }}>
             סמן הכול כנקרא</button>}>
           התראות
@@ -668,10 +981,10 @@ export function ProfileView({ ctx }: any) {
             <div style={{ flex: 1 }}>{n.body}<small className="muted"> · {timeAgo(n.created_at)}</small></div>
           </div>
         ))}
-        {(!boot.notifications || boot.notifications.length === 0) && <Empty icon="🔔" text="אין התראות" />}
+        {(!boot.notifications || boot.notifications.length === 0) && <Empty icon="bell" text="אין התראות" />}
         <div className="row">
           <button className="btn ghost danger" onClick={async () => { await api('/api/auth/logout', { body: {} }); location.reload(); }}>
-            🚪 התנתק</button>
+            התנתק</button>
         </div>
       </section>
     </div>
@@ -688,7 +1001,7 @@ export const nameHue = (name: string) => {
 };
 export const nameColor = (name: string) => `hsl(${nameHue(name)} 90% 72%)`;
 export function ChatPanel({ ctx, close }: any) {
-  const { say, boot, go } = ctx;
+  const { say, boot, go, openProfile } = ctx;
   const [data, setData] = useState<any>(null);
   const [body, setBody] = useState('');
   const [tab, setTab] = useState<'chat' | 'friends'>('chat');
@@ -772,10 +1085,12 @@ export function ChatPanel({ ctx, close }: any) {
             {online.map((o: any) => (
               <div key={o.trainer_name} className="friend-row"
                 style={{ '--hue': nameHue(o.trainer_name) } as React.CSSProperties}>
-                <span className="chat-avatar" style={{ borderColor: nameColor(o.trainer_name) }}>
-                  <img src={avatarSrc(boot, o.trainer_avatar)} alt="" /><i className="avatar-online" /></span>
+                <button className="chat-avatar" title="לפרופיל" style={{ borderColor: nameColor(o.trainer_name) }}
+                  onClick={() => openProfile(o.username)}>
+                  <img src={profilePicSrc(boot, o)} alt="" /><i className="avatar-online" /></button>
                 <div className="friend-meta">
-                  <b style={{ color: nameColor(o.trainer_name) }}>{o.trainer_name}</b>
+                  <button className="chat-name" style={{ color: nameColor(o.trainer_name) }}
+                    onClick={() => openProfile(o.username)}>{o.trainer_name}</button>
                   {o.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
                   <small>דרגה {o.level} · מחובר עכשיו</small>
                 </div>
@@ -804,14 +1119,15 @@ export function ChatPanel({ ctx, close }: any) {
               : (
                 <div key={m.id} style={{ '--hue': nameHue(m.username) } as React.CSSProperties}
                   className={`chat-row ${m.username === me ? 'mine' : ''} ${String(m.body).includes('@' + me) ? 'mentioned' : ''}`}>
-                  <span className="chat-avatar" style={{ borderColor: nameColor(m.username) }}>
-                    <img src={avatarSrc(boot, m.trainer_avatar)} alt="" />
+                  <button className="chat-avatar" title="לפרופיל" style={{ borderColor: nameColor(m.username) }}
+                    onClick={() => openProfile(m.account)}>
+                    <img src={profilePicSrc(boot, m)} alt="" />
                     {online.some((o: any) => o.trainer_name === m.username) && <i className="avatar-online" />}
-                  </span>
+                  </button>
                   <div className="chat-bubble">
                     <div className="chat-meta">
                       <button className="chat-name" style={{ color: nameColor(m.username) }}
-                        title="לחץ לאזכור" onClick={() => m.username !== me && mention(m.username)}>
+                        title="לפרופיל" onClick={() => openProfile(m.account)}>
                         {m.username}</button>
                       {m.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
                       {!m.isAdmin && Number(m.user_level) >= 10 && <span className="role-tag vip">⭐ VIP</span>}

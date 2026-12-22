@@ -182,6 +182,15 @@ CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
 CREATE TABLE IF NOT EXISTS game_settings (
   key TEXT PRIMARY KEY, value TEXT DEFAULT '', updated_at BIGINT DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id TEXT NOT NULL, following_id TEXT NOT NULL, created_at BIGINT NOT NULL,
+  PRIMARY KEY (follower_id, following_id)
+);
+CREATE TABLE IF NOT EXISTS gift_log (
+  id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL,
+  currency TEXT NOT NULL, amount INTEGER NOT NULL, message TEXT DEFAULT '',
+  created_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS collection_claims (
   user_id TEXT NOT NULL, collection_id TEXT NOT NULL, reward INTEGER DEFAULT 0,
   claimed_at BIGINT NOT NULL, PRIMARY KEY (user_id, collection_id)
@@ -194,6 +203,15 @@ const USER_COLUMNS: [string, string][] = [
   ['muted_until', 'BIGINT DEFAULT 0'],
   ['trainer_avatar', "TEXT DEFAULT ''"],
   ['token_version', 'INTEGER DEFAULT 0'],
+  ['profile_pic', "TEXT DEFAULT ''"],
+  ['profile_bg', "TEXT DEFAULT 'sky'"],
+  ['profile_frame', "TEXT DEFAULT 'classic'"],
+  ['owned_frames', "TEXT DEFAULT '[]'"],
+  ['profile_status', "TEXT DEFAULT ''"],
+  ['bio', "TEXT DEFAULT ''"],
+  ['privacy_team', 'INTEGER DEFAULT 0'],
+  ['privacy_stats', 'INTEGER DEFAULT 0'],
+  ['featured_species', 'INTEGER DEFAULT 0'],
 ];
 
 export async function migrate() {

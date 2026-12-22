@@ -1,13 +1,13 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead } from './lib';
+import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc } from './lib';
 import { Home, BattleView, TeamView, CenterView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
   NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView, CollectionBookView,
 } from './views-world';
 import {
-  MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, ChatPanel, NotificationsView,
+  MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, PublicProfileView, ChatPanel, NotificationsView,
 } from './views-community';
 import { AdminView } from './views-admin';
 
@@ -29,6 +29,7 @@ const NAV: any[] = [
 export default function App() {
   const [boot, setBoot] = useState<any>(undefined); // undefined=loading, null=logged out
   const [view, setView] = useState('home');
+  const [profileTarget, setProfileTarget] = useState('');
   const [toasts, setToasts] = useState<any[]>([]);
   const [battle, setBattle] = useState<any>(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -47,6 +48,8 @@ export default function App() {
     catch { setBoot(null); }
   };
   useEffect(() => {
+    const target = new URLSearchParams(location.search).get('profile');
+    if (target) { setProfileTarget(target); setView('public-profile'); }
     refresh();
     const t = setInterval(() => setNowTick(Date.now()), 20000);
     const t2 = setInterval(() => { if (boot) refresh(); }, 90000);
@@ -79,7 +82,12 @@ export default function App() {
   const resetIn = Math.max(0, midnight.getTime() - nowTick);
   const resetTxt = `${Math.floor(resetIn / 3600000)}:${String(Math.floor(resetIn / 60000) % 60).padStart(2, '0')}`;
   const unread = (boot.notifications || []).filter((n: any) => !n.read).length;
-  const ctx = { boot, refresh, say, go, battle, setBattle, setView, openNotifications: () => setNotifOpen(true) };
+  const openProfile = (username: string) => {
+    if (!username) return;
+    if (username.toLowerCase() === u.username.toLowerCase()) { go('profile'); return; }
+    setProfileTarget(username); setChatOpen(false); setView('public-profile'); setSidebarOpen(false); window.scrollTo(0, 0);
+  };
+  const ctx = { boot, refresh, say, go, battle, setBattle, setView, openProfile, openNotifications: () => setNotifOpen(true) };
 
   const TOPNAV: any[] = [
     ['home', 'עמוד ראשי'], ['town', 'עיר'], ['team', 'שישיה שלי'], ['shop', 'חנות המשחק'],
@@ -125,7 +133,7 @@ export default function App() {
       <aside className={`drawer ${sidebarOpen ? 'open' : ''}`}>
         <div className="drawer-head">
           <button className="drawer-profile" title="הפרופיל שלי" onClick={() => go('profile')}>
-            <img className="drawer-trainer" src={trainerSrc(boot)} alt="" />
+            <img className="drawer-trainer" src={profilePicSrc(boot, u)} alt="" />
             <span className="drawer-profile-text">
               <b>{u.trainerName}</b>
               <small>דרגה {u.level} · {u.region} · תגים {u.badges.length}/8</small>
@@ -158,7 +166,7 @@ export default function App() {
         </div>
       </aside>
       <main className="content">
-        <Views view={view} ctx={ctx} />
+        <Views view={view} ctx={ctx} profileTarget={profileTarget} />
       </main>
       <nav className="dock">
         {[['home','בית'],['battle','שדה'],['team','צוות'],['center','מרכז']].map(([id, label]: any) => (
@@ -230,7 +238,7 @@ function NotificationsPop({ ctx, close }: any) {
   );
 }
 
-function Views({ view, ctx }: any) {
+function Views({ view, ctx, profileTarget }: any) {
   switch (view) {
     case 'home': return <Home ctx={ctx} />;
     case 'battle': return <BattleView ctx={ctx} />;
@@ -255,6 +263,7 @@ function Views({ view, ctx }: any) {
     case 'forum': return <ForumView ctx={ctx} />;
     case 'messages': return <MessagesView ctx={ctx} />;
     case 'profile': return <ProfileView ctx={ctx} />;
+    case 'public-profile': return <PublicProfileView ctx={ctx} username={profileTarget} />;
     case 'notifications': return <NotificationsView ctx={ctx} />;
     case 'credits': return <CreditsView />;
     case 'admin': return ctx.boot.user.isAdmin ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;

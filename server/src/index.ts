@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { q, one, run, migrate, uid, now, usingPostgres } from './db.js';
+import { q, one, run, migrate, uid, now, usingPostgres, tx } from './db.js';
 import { seedLocalSpecies, syncAllSpecies, getMove, parse } from './pokeapi.js';
 import {
   getSpecies, serializeSpecies, serializeInstance, loadInstance, userPokemon, createInstance,
@@ -77,7 +77,67 @@ const publicUser = (u: any) => ({
   dailyStreak: u.daily_streak, createdAt: u.created_at,
   isAdmin: !!Number(u.is_admin), avatar: u.trainer_avatar || '',
   mutedUntil: Number(u.muted_until || 0),
+  profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
+  profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
+  status: u.profile_status || '', bio: u.bio || '',
+  privacyTeam: !!Number(u.privacy_team), privacyStats: !!Number(u.privacy_stats),
+  featuredSpecies: Number(u.featured_species || 0), lastSeen: Number(u.last_seen || 0),
 });
+
+// ---------- profile customization catalogs ----------
+// Frames: some free, some bought with gold (foundation for a frame shop).
+export const PROFILE_FRAMES = [
+  { id: 'classic', label: 'קלאסי', gold: 0 },
+  { id: 'grass', label: 'דשא', gold: 0 },
+  { id: 'water', label: 'מים', gold: 0 },
+  { id: 'fire', label: 'אש', gold: 0 },
+  { id: 'electric', label: 'ברק', gold: 30 },
+  { id: 'gold', label: 'זהב מלכותי', gold: 50 },
+  { id: 'rainbow', label: 'קשת', gold: 80 },
+  { id: 'galaxy', label: 'גלקסיה', gold: 120 },
+  { id: 'shiny', label: 'שייני נוצץ', gold: 150 },
+  { id: 'master', label: 'מאסטר', gold: 200 },
+];
+export const PROFILE_BGS = ['sky','night','field','beach','mountain','desert','city','snow','center','farm',
+  'sunset','ocean','forest','volcano','purple','pink'];
+const ownedFrameIds = (u: any) => {
+  const owned = new Set<string>(parse(u.owned_frames, []));
+  for (const f of PROFILE_FRAMES) if (f.gold === 0) owned.add(f.id);
+  return [...owned];
+};
+async function profilePayload(target: any, viewer: any) {
+  const self = target.id === viewer.id;
+  const hideTeam = !self && Number(target.privacy_team) === 1;
+  const hideStats = !self && Number(target.privacy_stats) === 1;
+  const [team, followers, following, isFollowing, caught, total, shiny] = await Promise.all([
+    hideTeam ? Promise.resolve([]) : userPokemon(target.id, 'team'),
+    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.profile_pic, u.profile_frame, u.last_seen
+       FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? ORDER BY f.created_at DESC LIMIT 100`, [target.id]),
+    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.profile_pic, u.profile_frame, u.last_seen
+       FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=? ORDER BY f.created_at DESC LIMIT 100`, [target.id]),
+    one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [viewer.id, target.id]),
+    one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [target.id]),
+    one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [target.id]),
+    one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [target.id]),
+  ]);
+  const mini = (r: any) => ({ id: r.id, username: r.username, trainerName: r.trainer_name, level: r.level,
+    avatar: r.trainer_avatar || '', profilePic: r.profile_pic || '', profileFrame: r.profile_frame || 'classic',
+    online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000 });
+  const pub = publicUser(target);
+  return {
+    user: { ...pub, silver: self ? pub.silver : undefined, gold: self ? pub.gold : undefined,
+      candies: self ? pub.candies : undefined, mutedUntil: undefined,
+      stats: hideStats ? null : pub.stats, ownedFrames: self ? ownedFrameIds(target) : undefined },
+    self, team, teamHidden: hideTeam, statsHidden: hideStats,
+    caughtCount: hideStats ? null : Number(caught?.c || 0),
+    totalPokemon: hideStats ? null : Number(total?.c || 0),
+    shinyCount: hideStats ? null : Number(shiny?.c || 0),
+    followers: followers.map(mini), following: following.map(mini),
+    isFollowing: !!isFollowing,
+    online: Number(target.last_seen || 0) > now() - 10 * 60 * 1000,
+    frames: PROFILE_FRAMES, backgrounds: PROFILE_BGS,
+  };
+}
 const WEATHERS = [
   { id:'sun', he:'שמש חזקה', icon:'☀️', type:'fire', desc:'מהלכי אש חזקים ב־20%' },
   { id:'rain', he:'גשם', icon:'🌧️', type:'water', desc:'מהלכי מים חזקים ב־20%' },
@@ -837,7 +897,7 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
 
 // ---------- chat / forum / messages / leaderboard ----------
 app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
-  const rows = await q(`SELECT m.*, u.is_admin, u.level AS user_level, u.trainer_avatar
+  const rows = await q(`SELECT m.*, u.is_admin, u.level AS user_level, u.trainer_avatar, u.username AS account, u.profile_pic, u.profile_frame
     FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
     ORDER BY m.created_at DESC LIMIT 80`);
   const messages = rows.reverse();
@@ -855,7 +915,7 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
     m.reactions = grouped;
     m.isAdmin = Number(m.is_admin) === 1;
   }
-  const online = await q(`SELECT trainer_name, level, is_admin, trainer_avatar FROM users
+  const online = await q(`SELECT id, username, trainer_name, level, is_admin, trainer_avatar, profile_pic, profile_frame FROM users
     WHERE last_seen > ? ORDER BY level DESC LIMIT 30`, [now() - 10 * 60 * 1000]);
   res.json({ messages, online: online.map((o: any) => ({ ...o, isAdmin: Number(o.is_admin) === 1 })) });
 }));
@@ -1002,8 +1062,9 @@ app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
 const threadPub = (t: any) => ({ ...t, body: sanitizeRich(t.body), locked: !!Number(t.locked), pinned: !!Number(t.pinned),
   preview: richPlainText(t.body).slice(0, 220) });
 app.get('/api/forum', auth, wrap(async (_req: any, res: any) => {
-  const threads = await q(`SELECT t.*, (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies
-    FROM forum_threads t ORDER BY t.pinned DESC, t.created_at DESC LIMIT 50`);
+  const threads = await q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar,
+      (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies
+    FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.pinned DESC, t.created_at DESC LIMIT 50`);
   res.json({ threads: threads.map(threadPub) });
 }));
 app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
@@ -1018,9 +1079,11 @@ app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
   res.json({ ok: true, id });
 }));
 app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
-  const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
+  const thread = await one(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar
+    FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id WHERE t.id=?`, [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'לא נמצא' });
-  const posts = await q('SELECT * FROM forum_posts WHERE thread_id=? ORDER BY created_at', [req.params.id]);
+  const posts = await q(`SELECT p.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar
+    FROM forum_posts p LEFT JOIN users u ON u.id=p.user_id WHERE p.thread_id=? ORDER BY p.created_at`, [req.params.id]);
   res.json({ thread: threadPub(thread), posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body) })) });
 }));
 app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
@@ -1060,7 +1123,7 @@ app.get('/api/leaderboard', auth, wrap(async (req: any, res: any) => {
     const caught = await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]);
     const shiny = await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [u.id]);
     const stats = parse(u.stats, {});
-    rows.push({ id: u.id, trainerName: u.trainer_name, level: u.level, wins: stats.wins || 0,
+    rows.push({ id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level, avatar: u.trainer_avatar || '', profilePic: u.profile_pic || '', profileFrame: u.profile_frame || 'classic', status: u.profile_status || '', wins: stats.wins || 0,
       pvpWins: stats.pvpWins || 0, catches: stats.catches || 0, caught: Number(caught.c),
       shiny: Number(shiny.c), badges: parse(u.badges, []).length, me: u.id === req.user.id });
   }
@@ -1896,6 +1959,98 @@ app.get('/api/admin/logs', ...admin, wrap(async (req: any, res: any) => {
     JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC LIMIT ?`, [limit]);
   else return res.status(400).json({ error: 'סוג לוג לא מוכר' });
   res.json({ type, rows });
+}));
+
+
+// ---------- profiles: public view, editing, frames, gifts, follows ----------
+app.get('/api/profile/:username', auth, wrap(async (req: any, res: any) => {
+  const target = await one('SELECT * FROM users WHERE lower(username)=lower(?)', [req.params.username]);
+  if (!target) return res.status(404).json({ error: 'המאמן לא נמצא' });
+  res.json(await profilePayload(target, req.user));
+}));
+app.put('/api/profile', auth, wrap(async (req: any, res: any) => {
+  const b = req.body || {}; const u = req.user;
+  const displayName = String(b.displayName ?? u.trainer_name).normalize('NFC').trim().slice(0, 30);
+  if (displayName.length < 2) return res.status(400).json({ error: 'כינוי תצוגה קצר מדי' });
+  const status = (await moderate(u, 'profile', String(b.status ?? u.profile_status ?? '').normalize('NFC').trim().slice(0, 80))).body;
+  const bio = (await moderate(u, 'profile', String(b.bio ?? u.bio ?? '').normalize('NFC').trim().slice(0, 400))).body;
+  const bg = PROFILE_BGS.includes(b.bg) ? b.bg : (u.profile_bg || 'sky');
+  const frame = PROFILE_FRAMES.some(f => f.id === b.frame) ? b.frame : (u.profile_frame || 'classic');
+  if (!ownedFrameIds(u).includes(frame))
+    return res.status(403).json({ error: 'המסגרת הזו עדיין לא בבעלותך — קנה אותה בזהב' });
+  let pic = String(b.picture ?? u.profile_pic ?? '');
+  if (pic && !/^pokemon:\d{1,4}$/.test(pic) && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(pic))
+    return res.status(400).json({ error: 'תמונת פרופיל לא תקינה' });
+  if (pic.length > 400_000) return res.status(400).json({ error: 'התמונה גדולה מדי' });
+  if (pic.startsWith('pokemon:')) {
+    const sid = Number(pic.split(':')[1]);
+    const owns = await one('SELECT 1 AS x FROM pokemon_instances WHERE user_id=? AND species_id=?', [u.id, sid]);
+    if (!owns) return res.status(403).json({ error: 'אפשר לבחור רק פוקימון שבבעלותך' });
+  }
+  const featured = Math.max(0, Math.min(1025, Math.round(Number(b.featuredSpecies ?? u.featured_species ?? 0)) || 0));
+  await run(`UPDATE users SET trainer_name=?, profile_status=?, bio=?, profile_bg=?, profile_frame=?,
+      profile_pic=?, privacy_team=?, privacy_stats=?, featured_species=? WHERE id=?`,
+    [displayName, status, bio, bg, frame, pic,
+     b.privacyTeam ? 1 : 0, b.privacyStats ? 1 : 0, featured, u.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [u.id]);
+  res.json(await profilePayload(fresh, fresh));
+}));
+app.post('/api/profile/frame/buy', auth, wrap(async (req: any, res: any) => {
+  const frame = PROFILE_FRAMES.find(f => f.id === req.body.frameId);
+  if (!frame) return res.status(400).json({ error: 'מסגרת לא קיימת' });
+  if (ownedFrameIds(req.user).includes(frame.id))
+    return res.status(409).json({ error: 'המסגרת כבר בבעלותך' });
+  if (Number(req.user.gold) < frame.gold)
+    return res.status(400).json({ error: `אין מספיק זהב (צריך ${frame.gold})` });
+  const owned = [...new Set([...parse(req.user.owned_frames, []), frame.id])];
+  await tx(async () => {
+    const r: any = await run('UPDATE users SET gold=gold-? WHERE id=? AND gold>=?', [frame.gold, req.user.id, frame.gold]);
+    // sqlite reports changes; pg path verified by re-read below
+    const fresh = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
+    if (Number(fresh.gold) < 0) throw new Error('אין מספיק זהב');
+    await run('UPDATE users SET owned_frames=?, profile_frame=? WHERE id=?', [JSON.stringify(owned), frame.id, req.user.id]);
+  });
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, gold: fresh.gold, ownedFrames: ownedFrameIds(fresh), profileFrame: fresh.profile_frame });
+}));
+app.post('/api/profile/:id/gift', auth, wrap(async (req: any, res: any) => {
+  const target = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
+  if (!target) return res.status(404).json({ error: 'המאמן לא נמצא' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'אי אפשר לשלוח מתנה לעצמך' });
+  const currency = req.body.currency === 'gold' ? 'gold' : 'silver';
+  const amount = Math.round(Number(req.body.amount) || 0);
+  const cap = currency === 'gold' ? 500 : 100000;
+  if (amount < 1 || amount > cap) return res.status(400).json({ error: `סכום לא תקין (1–${cap})` });
+  const message = (await moderate(req.user, 'gift',
+    String(req.body.message || '').normalize('NFC').trim().slice(0, 140))).body;
+  const col = currency; // 'gold' | 'silver' — column names match
+  const balance = Number(req.user[col]);
+  if (balance < amount)
+    return res.status(400).json({ error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף' });
+  await tx(async () => {
+    await run(`UPDATE users SET ${col}=${col}-? WHERE id=? AND ${col}>=?`, [amount, req.user.id, amount]);
+    const fresh = await one(`SELECT ${col} AS bal FROM users WHERE id=?`, [req.user.id]);
+    if (Number(fresh.bal) !== balance - amount) throw new Error('היתרה השתנתה — נסה שוב');
+    await run(`UPDATE users SET ${col}=${col}+? WHERE id=?`, [amount, target.id]);
+    await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,message,created_at) VALUES (?,?,?,?,?,?,?)',
+      [uid(), req.user.id, target.id, currency, amount, message, now()]);
+  });
+  await notify(target.id, `🎁 ${req.user.trainer_name} שלח לך ${amount} ${currency === 'gold' ? 'זהב' : 'כסף'}${message ? `: "${message}"` : ''}`);
+  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, silver: fresh.silver, gold: fresh.gold });
+}));
+app.post('/api/profile/:id/follow', auth, wrap(async (req: any, res: any) => {
+  const target = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
+  if (!target) return res.status(404).json({ error: 'המאמן לא נמצא' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'אי אפשר לעקוב אחרי עצמך' });
+  const existing = await one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [req.user.id, target.id]);
+  if (existing) {
+    await run('DELETE FROM follows WHERE follower_id=? AND following_id=?', [req.user.id, target.id]);
+  } else {
+    await run('INSERT INTO follows (follower_id,following_id,created_at) VALUES (?,?,?)', [req.user.id, target.id, now()]);
+    await notify(target.id, `👀 ${req.user.trainer_name} התחיל לעקוב אחריך`);
+  }
+  res.json(await profilePayload(target, req.user));
 }));
 
 app.post('/api/profile/avatar', auth, wrap(async (req: any, res: any) => {

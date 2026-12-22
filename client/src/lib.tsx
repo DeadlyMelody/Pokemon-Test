@@ -462,3 +462,38 @@ export function RichEditor({ value, onChange, placeholder = 'כתוב כאן…'
     </div>
   );
 }
+
+// ---------- profile customization (backgrounds / frames / picture) ----------
+export const PROFILE_BGS: any = {
+  sky: ['שמיים', ASSETS.sky], night: ['לילה', ASSETS.bgNight], field: ['שדה', ASSETS.bgField],
+  beach: ['חוף', ASSETS.bgBeach], mountain: ['הרים', ASSETS.bgMountain], desert: ['מדבר', ASSETS.bgDesert],
+  city: ['עיר', ASSETS.bgCity], snow: ['שלג', ASSETS.bgSnow], center: ['פוקי־סנטר', ASSETS.bgCenter],
+  farm: ['חווה', ASSETS.bgFarm],
+  sunset: ['שקיעה', 'linear-gradient(150deg,#ff9a56,#f26430 45%,#7b2ff7)'],
+  ocean: ['אוקיינוס', 'linear-gradient(150deg,#57b6ff,#2f7fe0 55%,#10204a)'],
+  forest: ['יער', 'linear-gradient(150deg,#7ac74c,#2fbf71 55%,#14532d)'],
+  volcano: ['הר געש', 'linear-gradient(150deg,#ffb020,#ee8130 50%,#7f1d1d)'],
+  purple: ['סגול', 'linear-gradient(150deg,#b06ee8,#7b2ff7 55%,#2a0a4a)'],
+  pink: ['ורוד', 'linear-gradient(150deg,#ff9ec7,#f95587 55%,#831843)'],
+};
+export const profileBgStyle = (id: string) => {
+  const bg = PROFILE_BGS[id] || PROFILE_BGS.sky;
+  return bg[1].startsWith('data:')
+    ? { backgroundImage: `url(${bg[1]})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : { background: bg[1] };
+};
+// Picture resolution: uploaded data URL > chosen team Pokemon > trainer character.
+export const profilePicSrc = (boot: any, user: any) => {
+  const pic = user?.profilePic || user?.profile_pic || '';
+  if (pic.startsWith('data:')) return pic;
+  if (pic.startsWith('pokemon:')) return artwork(Number(pic.split(':')[1]) || 25);
+  return avatarSrc(boot, user?.avatar || user?.trainer_avatar);
+};
+export function ProfileAvatar({ boot, user, size = 84, frame }: any) {
+  return (
+    <span className={`profile-avatar frame-${frame || user?.profileFrame || user?.profile_frame || 'classic'}`}
+      style={{ width: size, height: size }}>
+      <img src={profilePicSrc(boot, user)} alt="" />
+    </span>
+  );
+}
