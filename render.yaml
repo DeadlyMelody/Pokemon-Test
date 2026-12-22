@@ -3,6 +3,7 @@ services:
     name: pokemon-battle
     runtime: node
     plan: free
+    region: frankfurt
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /
