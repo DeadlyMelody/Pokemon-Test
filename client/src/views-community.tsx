@@ -541,11 +541,13 @@ export function ProfileView({ ctx }: any) {
 
 // ---------------- Floating chat ----------------
 const CHAT_EMOJI = ['❤️', '👍', '😂', '🔥', '😮', '🎉'];
-// Stable per-user name color (same user = same color everywhere).
-export const nameColor = (name: string) => {
+const QUICK_EMOJI = ['😂', '❤️', '🔥', '🎉', '👍', '😮', '⚡', '🏆'];
+// Stable per-user color (same user = same color everywhere in chat).
+export const nameHue = (name: string) => {
   let h = 0; for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${h} 75% 42%)`;
+  return h;
 };
+export const nameColor = (name: string) => `hsl(${nameHue(name)} 90% 72%)`;
 export function ChatPanel({ ctx, close }: any) {
   const { say, boot, go } = ctx;
   const [data, setData] = useState<any>(null);
@@ -601,9 +603,18 @@ export function ChatPanel({ ctx, close }: any) {
     <div className={`chat-panel ${expanded ? 'expanded' : ''} ${minimized ? 'minimized' : ''}`}>
       <div className="chat-head">
         <div className="chat-title">
-          <span className="chat-ball" aria-hidden>🔴</span>
+          <span className="chat-ball" aria-hidden />
           <div><b>צ׳אט מאמנים</b>
             <small><span className="online-dot" /> {online.length} מחוברים עכשיו</small></div>
+          {!!online.length && (
+            <span className="chat-head-avatars" aria-hidden>
+              {online.slice(0, 4).map((o: any) => (
+                <img key={o.trainer_name} src={avatarSrc(boot, o.trainer_avatar)} alt=""
+                  style={{ borderColor: nameColor(o.trainer_name) }} />
+              ))}
+              {online.length > 4 && <em>+{online.length - 4}</em>}
+            </span>
+          )}
         </div>
         <div className="chat-head-btns">
           <button className="icon-btn" title={expanded ? 'הקטן' : 'הרחב'} onClick={() => setExpanded(!expanded)}>{expanded ? '🗗' : '⛶'}</button>
@@ -620,8 +631,10 @@ export function ChatPanel({ ctx, close }: any) {
         {tab === 'friends' ? (
           <div className="chat-friends">
             {online.map((o: any) => (
-              <div key={o.trainer_name} className="friend-row">
-                <span className="chat-avatar"><img src={avatarSrc(boot, o.trainer_avatar)} alt="" /></span>
+              <div key={o.trainer_name} className="friend-row"
+                style={{ '--hue': nameHue(o.trainer_name) } as React.CSSProperties}>
+                <span className="chat-avatar" style={{ borderColor: nameColor(o.trainer_name) }}>
+                  <img src={avatarSrc(boot, o.trainer_avatar)} alt="" /><i className="avatar-online" /></span>
                 <div className="friend-meta">
                   <b style={{ color: nameColor(o.trainer_name) }}>{o.trainer_name}</b>
                   {o.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
@@ -648,11 +661,14 @@ export function ChatPanel({ ctx, close }: any) {
           </div>
           <div className="chat-messages" ref={boxRef} onScroll={onScroll}>
             {(data?.messages || []).map((m: any) => m.kind === 'system'
-              ? <div key={m.id} className="chat-system">📣 {m.body}</div>
+              ? <div key={m.id} className="chat-system"><span>✨</span> {m.body} <span>✨</span></div>
               : (
-                <div key={m.id} className={`chat-row ${m.username === me ? 'mine' : ''} ${String(m.body).includes('@' + me) ? 'mentioned' : ''}`}>
+                <div key={m.id} style={{ '--hue': nameHue(m.username) } as React.CSSProperties}
+                  className={`chat-row ${m.username === me ? 'mine' : ''} ${String(m.body).includes('@' + me) ? 'mentioned' : ''}`}>
                   <span className="chat-avatar" style={{ borderColor: nameColor(m.username) }}>
-                    <img src={avatarSrc(boot, m.trainer_avatar)} alt="" /></span>
+                    <img src={avatarSrc(boot, m.trainer_avatar)} alt="" />
+                    {online.some((o: any) => o.trainer_name === m.username) && <i className="avatar-online" />}
+                  </span>
                   <div className="chat-bubble">
                     <div className="chat-meta">
                       <button className="chat-name" style={{ color: nameColor(m.username) }}
@@ -683,11 +699,23 @@ export function ChatPanel({ ctx, close }: any) {
                   </div>
                 </div>
               ))}
-            {(data?.messages || []).length === 0 && <p className="muted center">הצ׳אט שקט… כתוב הודעה ראשונה!</p>}
+            {(data?.messages || []).length === 0 && (
+              <div className="chat-empty">
+                <span className="chat-empty-ball" aria-hidden />
+                <b>הזירה שקטה… בינתיים</b>
+                <p>כתוב הודעה ראשונה, אתגר מישהו לקרב,<br />או ספר לכולם מה תפסת היום!</p>
+              </div>
+            )}
           </div>
           {newBelow > 0 && (
             <button className="chat-new-below" onClick={jumpDown}>⬇ {newBelow} הודעות חדשות</button>
           )}
+          <div className="chat-quick-emoji">
+            {QUICK_EMOJI.map(e => (
+              <button key={e} title={`הוסף ${e}`}
+                onClick={() => { setBody(b => (b + e).slice(0, 300)); inputRef.current?.focus(); }}>{e}</button>
+            ))}
+          </div>
           <div className="chat-compose">
             <input ref={inputRef} dir="auto" lang="he" autoComplete="off" placeholder="כתוב הודעה לכולם… (@ לאזכור)"
               value={body} maxLength={300}
