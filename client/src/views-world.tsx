@@ -351,25 +351,32 @@ export function PokedexView({ ctx, wiki }: any) {
   const maxType = Math.max(1, ...Object.values(g.typeCounts) as number[]);
   return (
     <div className="dex-page">
-      <div className="dex-head">
-        <button className={`dex-filter-btn ${filtersOpen ? 'open' : ''}`}
-          onClick={() => setFiltersOpen(!filtersOpen)} title="סינון">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-            strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 5h18l-7 8v5l-4 2v-7L3 5z" />
-          </svg>
-          מסנן
-          {activeFilters > 0 && <span className="count-tag">{activeFilters}</span>}
-        </button>
-        <div className="dex-head-title">
-          <PageHead theme="pokedex" title={wiki ? 'פוקיפדיה' : 'פוקידקס'} sub="כל 1,025 המינים, מגות, פרימלים וסטטיסטיקות" />
-          <small>נתפסו {g.caughtCount}/{g.count} · {g.megaCount || 0} מגות · {g.primalCount || 0} פרימלים</small>
+      <PageHead theme="pokedex" title={wiki ? 'פוקיפדיה' : 'פוקידקס'}
+        sub="כל 1,025 המינים, מגות, פרימלים וסטטיסטיקות"
+        action={(
+          <div className="dex-head-actions">
+            <button className={`dex-filter-btn ${filtersOpen ? 'open' : ''}`}
+              onClick={() => setFiltersOpen(!filtersOpen)} title="סינון">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 5h18l-7 8v5l-4 2v-7L3 5z" />
+              </svg>
+              מסנן
+              {activeFilters > 0 && <span className="count-tag">{activeFilters}</span>}
+            </button>
+            <button className={`dex-global-btn ${showGlobal ? 'open' : ''}`}
+              onClick={() => setShowGlobal(!showGlobal)}>
+              🌍 גלובל סטטס {showGlobal ? '▲' : '▼'}</button>
+          </div>
+        )}>
+        <div className="dex-head-stats">
+          <span className="page-head-chip">נתפסו <b dir="ltr">{g.caughtCount}/{g.count}</b></span>
+          <span className="page-head-chip">✨ {g.megaCount || 0} מגות</span>
+          <span className="page-head-chip">🌋 {g.primalCount || 0} פרימלים</span>
         </div>
-        <span className="spacer" />
-        <button className="btn small ghost" onClick={() => setShowGlobal(!showGlobal)}>
-          🌍 גלובל סטטס {showGlobal ? '▲' : '▼'}</button>
-      </div>
-      <div className="progress dex-progress"><i style={{ width: (g.caughtCount / Math.max(1, g.count) * 100) + '%' }} /></div>
+        <div className="progress dex-progress" title={`נתפסו ${g.caughtCount} מתוך ${g.count}`}>
+          <i style={{ width: (g.caughtCount / Math.max(1, g.count) * 100) + '%' }} /></div>
+      </PageHead>
 
       {filtersOpen && (
         <section className="card dex-filters">

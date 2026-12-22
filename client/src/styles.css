@@ -1335,9 +1335,18 @@ input, textarea { unicode-bidi: plaintext; }
 .thread-row { cursor: pointer; }
 
 /* ---- pokedex v2 ---- */
-.dex-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
-.dex-head-title h2 { margin: 0; }
-.dex-head-title small { color: var(--muted); font-weight: 800; }
+/* unified banner head: title, counters and tools in one panel */
+.dex-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dex-head-stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.dex-head-stats .page-head-chip { margin-top: 0; }
+.dex-progress { width: min(420px, 100%); height: 10px; margin-top: 9px;
+  background: rgba(255,255,255,.22); border: 1px solid rgba(255,255,255,.35); }
+.dex-global-btn { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0;
+  background: rgba(255,255,255,.14); color: #fff; border: 1.5px solid rgba(255,255,255,.45);
+  border-radius: 16px; padding: 12px 18px; font-size: 15px; font-weight: 900; font-family: inherit;
+  backdrop-filter: blur(4px); transition: transform .13s, background .13s; cursor: pointer; }
+.dex-global-btn:hover { transform: translateY(-2px); background: rgba(255,255,255,.24); }
+.dex-global-btn.open { background: rgba(255,255,255,.92); color: #10204a; }
 .dex-filter-btn { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
   background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border: none;
   border-radius: 16px; padding: 12px 18px; font-size: 16px; font-weight: 900;
@@ -1383,7 +1392,6 @@ input, textarea { unicode-bidi: plaintext; }
 @media (max-width: 640px) {
   .dex-grid2 { grid-template-columns: repeat(auto-fill, minmax(152px,1fr)); gap: 10px; }
   .dex-card2-art img { width: 96px; height: 96px; }
-  .dex-head { flex-wrap: wrap; }
 }
 
 /* ============================================================
@@ -1752,7 +1760,7 @@ img { max-width: 100%; }
 button:hover > .theme-icon img, .nav-item:hover .theme-icon img { transform: scale(1.14) rotate(-3deg); }
 
 /* ---- page head banner ---- */
-.page-head { position: relative; display: flex; align-items: center; gap: 16px; overflow: hidden;
+.page-head { position: relative; display: flex; align-items: center; gap: 16px; overflow: hidden; flex-wrap: wrap;
   background: var(--panel-dark); color: #fff; border-radius: 24px; padding: 18px 22px;
   margin-bottom: 16px; box-shadow: 0 20px 42px rgba(10,22,64,.38);
   border: 1px solid rgba(255,255,255,.35); }
@@ -1873,6 +1881,9 @@ button:hover > .theme-icon img, .nav-item:hover .theme-icon img { transform: sca
   .profile-panel { width: 100%; max-width: 100%; }
   .page-head { padding: 15px 16px; gap: 12px; }
   .page-head-icon { width: 48px !important; height: 48px !important; }
+  .page-head-action { margin-inline-start: 0; width: 100%; }
+  .dex-head-actions { width: 100%; }
+  .dex-head-actions > button { flex: 1; justify-content: center; }
   .drawer { width: min(360px, 94vw); }
 }
 @media (max-width: 420px) {

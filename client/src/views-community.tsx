@@ -574,16 +574,16 @@ export function NotificationsView({ ctx }: any) {
   };
   return (
     <div className="notif-page">
-      <div className="page-hero notif-hero">
-        <span className="page-hero-icon"><Icon name="bell" size={30} /></span>
-        <div>
-          <PageHead theme="notifications" title="התראות" sub="כל מה שקרה בעולם שלך" />
-          <p>{data ? `${data.total} התראות${data.unread ? ` · ${data.unread} חדשות שלא נקראו` : ' · הכול נקרא'}` : 'טוען…'}</p>
-        </div>
-        <span className="spacer" />
-        {data?.unread > 0 && <button className="btn" onClick={markAll}>סמן הכול כנקרא</button>}
-        <button className="btn ghost" onClick={() => go('profile')}>לפרופיל שלי</button>
-      </div>
+      <PageHead theme="notifications" title="התראות" sub="כל מה שקרה בעולם שלך"
+        action={(
+          <div className="dex-head-actions">
+            {data?.unread > 0 && <button className="dex-filter-btn" onClick={markAll}>סמן הכול כנקרא</button>}
+            <button className="dex-global-btn" onClick={() => go('profile')}>לפרופיל שלי</button>
+          </div>
+        )}>
+        <span className="page-head-chip">
+          {data ? `${data.total} התראות${data.unread ? ` · ${data.unread} חדשות שלא נקראו` : ' · הכול נקרא'}` : 'טוען…'}</span>
+      </PageHead>
       <section className="card notif-card">
         {!data && <p className="muted center">טוען התראות…</p>}
         {data && data.notifications.length === 0 && (
