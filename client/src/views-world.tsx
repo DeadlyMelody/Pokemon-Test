@@ -5,6 +5,7 @@ import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
   TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite } from './lib';
 import { ASSETS } from './assets';
+import { Pager } from './views-admin';
 
 // ---------------- Shop / Bag / Premium ----------------
 export function ShopView({ ctx, tab }: any) {
@@ -13,13 +14,28 @@ export function ShopView({ ctx, tab }: any) {
   const [cat, setCat] = useState('all');
   const [qty, setQty] = useState<any>({});
   const [useItem, setUseItem] = useState<any>(null);
-  useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); }, [tab]);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [allPokemon, setAllPokemon] = useState<any[] | null>(null);
+  const [teachState, setTeachState] = useState<any>(null);
+  useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
+  useEffect(() => { setPage(1); }, [mode, cat, search]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false);
-  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
+  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM / HM', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
   const catOf = (i: any) => i.category || (i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind);
   const premium = tab === 'premium';
   let visible = premium ? items.filter(i => i.gold > 0) : items.filter(i => !(i.gold > 0 && !(i.price > 0)));
   if (cat !== 'all') visible = visible.filter(i => catOf(i) === cat);
+  if (search) visible = visible.filter(i => i.he.includes(search)
+    || (i.en || '').toLowerCase().includes(search.toLowerCase())
+    || (i.move || '').includes(search.toLowerCase()));
+  const PER_PAGE = 18;
+  const shopPages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
+  const shopPage = Math.min(page, shopPages);
+  const visiblePage = visible.slice((shopPage - 1) * PER_PAGE, shopPage * PER_PAGE);
+  const bagPages = Math.max(1, Math.ceil(boot.inventory.length / PER_PAGE));
+  const bagPage = Math.min(page, bagPages);
+  const bagPageItems = boot.inventory.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
   const sellable = boot.inventory.filter((i: any) => (cat === 'all' || catOf(i) === cat));
   const doBuy = async (id: string) => {
@@ -30,14 +46,33 @@ export function ShopView({ ctx, tab }: any) {
     try { await api('/api/shop/sell', { body: { itemId: id, qty: qty[id] || 1 } }); say('נמכר! 🪙'); refresh(); }
     catch (e: any) { say(e.message); }
   };
-  const applyItem = async (pokemonId: string) => {
-    try {
-      await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId } });
-      say(`השתמשת ב${useItem.he}!`);
-      setUseItem(null); refresh();
-    } catch (e: any) { say(e.message); }
+  const openUse = async (i: any) => {
+    setUseItem(i); setTeachState(null);
+    if (i.kind === 'tm') {
+      try { const r = await api('/api/pokemon'); setAllPokemon([...r.team, ...r.pc]); }
+      catch { setAllPokemon(boot.team); }
+    }
   };
-  const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure'].includes(i.kind);
+  const applyItem = async (pokemonId: string, extra: any = {}) => {
+    try {
+      const r = await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId, ...extra } });
+      say(r.learned ? `🎓 הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`);
+      setUseItem(null); setTeachState(null); refresh();
+    } catch (e: any) {
+      // Server asks for a move to replace or an incompatibility confirmation.
+      try {
+        const raw = await fetch(`/api/pokemon/${pokemonId}/use-item`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+          body: JSON.stringify({ itemId: useItem.itemId, ...extra }),
+        });
+        const data = await raw.json().catch(() => ({}));
+        if (data.needsReplace) { setTeachState({ pokemonId, moves: data.moves, ...extra }); return; }
+        if (data.needsConfirm) { setTeachState({ pokemonId, warning: data.warning, ...extra }); return; }
+        say(data.error || e.message);
+      } catch { say(e.message); }
+    }
+  };
+  const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure', 'tm'].includes(i.kind);
   const totalQty = boot.inventory.reduce((s: number, i: any) => s + i.qty, 0);
   const card = (i: any, sell = false) => {
     const price = i.gold > 0 && premium ? i.gold : i.price;
@@ -76,6 +111,10 @@ export function ShopView({ ctx, tab }: any) {
           <button key={id} className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>
         ))}
       </div>}
+      {mode === 'buy' && (
+        <input className="admin-search" placeholder="חיפוש פריט / מהלך (למשל Surf)…" value={search}
+          onChange={e => setSearch(e.target.value)} />
+      )}
       {mode !== 'bag' && (
         <div className="chips">
           {Object.entries(cats).filter(([id]) => id === 'all' || items.some(i => catOf(i) === id && (premium ? i.gold > 0 : true)))
@@ -88,7 +127,7 @@ export function ShopView({ ctx, tab }: any) {
         <section className="card">
           <SectionTitle icon="🎒">מה יש בתיק ({boot.inventory.length} סוגים · {totalQty} פריטים)</SectionTitle>
           <div className="item-grid">
-            {boot.inventory.map((i: any) => (
+            {bagPageItems.map((i: any) => (
               <div key={i.itemId} className="item-card">
                 <span className="item-icon big-sprite"><ItemIcon item={i} size={56} /></span>
                 <b>{i.he}</b>
@@ -96,7 +135,7 @@ export function ShopView({ ctx, tab }: any) {
                 <span className="qty-tag" dir="ltr">×{i.qty}</span>
                 <small>{i.desc}</small>
                 {usable(i)
-                  ? <button className="btn small primary" onClick={() => setUseItem(i)}>השתמש</button>
+                  ? <button className="btn small primary" onClick={() => openUse(i)}>{i.kind === 'tm' ? '🎓 למד מהלך' : 'השתמש'}</button>
                   : i.kind === 'ball' ? <button className="btn small" onClick={() => go('battle')}>לקרב תפיסה</button>
                   : i.kind === 'stone' ? <button className="btn small" onClick={() => go('team')}>לצוות</button>
                   : i.kind === 'seed' || i.kind === 'egg' || i.itemId?.endsWith('-berry') ? <button className="btn small" onClick={() => go('farm')}>לחווה</button>
@@ -105,23 +144,56 @@ export function ShopView({ ctx, tab }: any) {
             ))}
           </div>
           {boot.inventory.length === 0 && <Empty icon="🎒" text="התיק ריק." />}
+          <Pager page={bagPage} pages={bagPages} total={boot.inventory.length} perPage={PER_PAGE} setPage={setPage} />
         </section>
       ) : (
         <section className="card">
           <div className="item-grid">
             {mode === 'sell' && !premium
               ? sellable.map((i: any) => card({ id: i.itemId, ...i }, true))
-              : visible.map((i: any) => card(i))}
+              : visiblePage.map((i: any) => card(i))}
           </div>
           {mode === 'sell' && sellable.length === 0 && <Empty icon="💰" text="אין פריטים למכירה בקטגוריה הזו." />}
           {mode !== 'sell' && visible.length === 0 && <Empty icon="🛒" text="אין פריטים בקטגוריה הזו." />}
+          {mode === 'buy' && <Pager page={shopPage} pages={shopPages} total={visible.length} perPage={PER_PAGE} setPage={setPage} />}
         </section>
       )}
       {useItem && (
-        <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => setUseItem(null)}>
-          <div className="poke-grid small-grid">
-            {boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => applyItem(p.id)} />)}
-          </div>
+        <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => { setUseItem(null); setTeachState(null); }} wide={useItem.kind === 'tm'}>
+          {teachState?.warning && (
+            <div className="teach-warning">
+              <p>⚠️ {teachState.warning}</p>
+              <button className="btn primary" onClick={() => applyItem(teachState.pokemonId, { confirmIncompatible: true })}>למד בכל זאת</button>
+              <button className="btn ghost" onClick={() => setTeachState(null)}>ביטול</button>
+            </div>
+          )}
+          {teachState?.moves && (
+            <div className="teach-warning">
+              <p>לפוקימון יש כבר 4 מהלכים. איזה מהלך להחליף ב־<b dir="ltr">{useItem.move}</b>?</p>
+              <div className="chips">
+                {teachState.moves.map((m: string) => (
+                  <button key={m} className="chip btn-chip" dir="ltr"
+                    onClick={() => applyItem(teachState.pokemonId, { replaceMove: m, confirmIncompatible: teachState.confirmIncompatible })}>
+                    {m}</button>
+                ))}
+              </div>
+              <button className="btn ghost" onClick={() => setTeachState(null)}>ביטול</button>
+            </div>
+          )}
+          {!teachState && (
+            <div className="poke-grid small-grid">
+              {(useItem.kind === 'tm' && allPokemon ? allPokemon : boot.team).map((p: any) => (
+                <PokeCard key={p.id} p={p} onClick={() => applyItem(p.id)}>
+                  {useItem.kind === 'tm' && (
+                    <small className="muted block">
+                      {p.location === 'pc' ? 'ב־PC · ' : 'בצוות · '}
+                      {p.moves?.includes(useItem.move) ? '✅ כבר יודע את המהלך' : `מהלכים: ${(p.moves || []).join(', ')}`}
+                    </small>
+                  )}
+                </PokeCard>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
     </div>

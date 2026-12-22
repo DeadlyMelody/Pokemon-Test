@@ -14,6 +14,7 @@ import {
 } from './game.js';
 import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
+import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -161,7 +162,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     user: publicUser(u), team, pcCount: pc.length, inventory: inv,
     notifications: notifs, unreadMessages: Number((await one('SELECT COUNT(*) AS c FROM messages WHERE to_user=? AND read=0', [u.id]))?.c || 0),
     speciesTotal: Number(speciesCount?.c || 0), speciesSynced: Number(synced?.c || 0),
-    recentCatches: recentCatches.map((r: any) => ({ ...r, rarity: r.shiny ? 'shiny' : r.capture_rate <= 3 ? 'legendary' : r.capture_rate <= 45 ? 'rare' : r.capture_rate <= 90 ? 'uncommon' : 'common' })),
+    recentCatches: recentCatches.map((r: any) => ({ ...r, rarity: r.shiny ? 'shiny' : rarityTier({ captureRate: r.capture_rate }) })),
     online: Math.max(1, Number(online?.c || 1)),
     starters: STARTERS, zones: ZONES, items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
@@ -291,8 +292,32 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
   if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
   const item = await getItem(req.body.itemId);
   if (!item) return res.status(400).json({ error: 'פריט לא מוכר' });
-  if (!(await takeItem(req.user.id, req.body.itemId))) return res.status(400).json({ error: 'הפריט לא בתיק' });
   const pub = loaded.pub;
+  if (item.kind === 'tm') {
+    const moveName = item.move || '';
+    if (!moveName) return res.status(400).json({ error: 'לפריט הזה לא הוגדר מהלך ללימוד' });
+    const owned = await one('SELECT qty FROM inventory WHERE user_id=? AND item_id=?', [req.user.id, req.body.itemId]);
+    if (!owned || owned.qty < 1) return res.status(400).json({ error: 'הפריט לא בתיק' });
+    if (pub.moves.includes(moveName)) return res.status(400).json({ error: 'הפוקימון כבר יודע את המהלך הזה' });
+    const moveDef = await getMove(moveName);
+    const compatible = loaded.species.learnset.some((l: any) => l.move === moveName)
+      || pub.types.includes(moveDef.type) || moveDef.type === 'normal';
+    if (!compatible && !req.body.confirmIncompatible)
+      return res.status(409).json({ error: 'המהלך לא מתאים באופן טבעי לפוקימון הזה', needsConfirm: true,
+        warning: `${displayName(pub)} לא לומד ${moveName} באופן טבעי. ללמד בכל זאת?` });
+    let moves = [...pub.moves];
+    if (moves.length >= 4) {
+      const replace = String(req.body.replaceMove || '');
+      if (!moves.includes(replace))
+        return res.status(409).json({ error: 'יש כבר 4 מהלכים — בחר מהלך להחלפה', needsReplace: true, moves });
+      moves = moves.map(m => m === replace ? moveName : m);
+    } else moves.push(moveName);
+    if (!item.reusable && !(await takeItem(req.user.id, req.body.itemId)))
+      return res.status(400).json({ error: 'הפריט לא בתיק' });
+    await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.params.id]);
+    return res.json({ ok: true, learned: moveName, moves, compatible, consumed: !item.reusable });
+  }
+  if (!(await takeItem(req.user.id, req.body.itemId))) return res.status(400).json({ error: 'הפריט לא בתיק' });
   if (item.kind === 'heal') await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [Math.min(pub.maxHp, pub.hp + (item.power || 0)), req.params.id]);
   else if (item.kind === 'cure') { /* status lives in battle; outside battle it still counts as care */ await run('UPDATE pokemon_instances SET happiness=? WHERE id=?', [Math.min(255, pub.happiness + 2), req.params.id]); }
   else if (item.kind === 'revive') {
@@ -343,12 +368,17 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
 app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const zone = ZONES.find(z => z.id === req.body.zone) || ZONES[0];
   const rows = await q('SELECT * FROM species_cache');
-  const pool = rows.map(serializeSpecies).filter((s: any) => s.types.some((t: string) => zone.types.includes(t)) && !s.legendary && s.bst <= 320 + zone.max * 9);
-  const legendaryPool = rows.map(serializeSpecies).filter((s: any) => s.legendary);
-  const useLegendary = Math.random() < 0.01 && legendaryPool.length;
-  const sp = useLegendary ? pick(legendaryPool) : pick(pool.length ? pool : rows.map(serializeSpecies));
+  const all = rows.map(serializeSpecies);
+  const pool = all.filter((s: any) => s.types.some((t: string) => zone.types.includes(t)) && !s.legendary && !s.mythical && s.bst <= 320 + zone.max * 9);
+  const legendaryPool = all.filter((s: any) => s.legendary || s.mythical);
+  const rates = await getRates();
+  const byTier: Record<string, any[]> = {};
+  for (const sp of (pool.length ? pool : all.filter((s: any) => !s.legendary))) (byTier[rarityTier(sp)] ||= []).push(sp);
+  if (legendaryPool.length) byTier.legendary = legendaryPool;
+  const tier = rollTier(rates, new Set(Object.keys(byTier).filter(t => byTier[t].length)));
+  const sp = pick(byTier[tier]);
   const level = rand(zone.min, zone.max);
-  const shiny = Math.random() < 1 / 256;
+  const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
   await startBattle(req, res, 'wild', `${zone.he} — ${sp.hebrew || sp.name}`, [fighter], level * 8, { zone: zone.id });
 }));
@@ -797,7 +827,7 @@ app.post('/api/farm/plant', auth, wrap(async (req: any, res: any) => {
 app.post('/api/farm/water', auth, wrap(async (req: any, res: any) => {
   const plot = Number(req.body.plot);
   const row = await one('SELECT * FROM farm_plots WHERE user_id=? AND plot=?', [req.user.id, plot]);
-  if (!row || !row.crop || row.crop === 'egg') return res.status(400).json({ error: 'אין צמח להשקות' });
+  if (!row || !row.crop || String(row.crop).startsWith('egg')) return res.status(400).json({ error: 'אין צמח להשקות' });
   const remain = Number(row.ready_at) - now();
   if (remain <= 0) return res.status(400).json({ error: 'כבר מוכן לקציר' });
   const readyAt = now() + Math.max(5000, Math.floor(remain * 0.7));
@@ -810,9 +840,11 @@ app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
   if (!row || !row.crop) return res.status(400).json({ error: 'החלקה ריקה' });
   if (Number(row.ready_at) > now()) return res.status(400).json({ error: 'עדיין לא מוכן' });
   await run("UPDATE farm_plots SET crop='', planted_at=0, ready_at=0 WHERE user_id=? AND plot=?", [req.user.id, plot]);
-  if (row.crop === 'egg') {
+  if (String(row.crop).startsWith('egg')) {
+    const wanted = Number(String(row.crop).split(':')[1] || 0);
     const species = await q('SELECT id FROM species_cache WHERE is_legendary=0');
-    const created = await createInstance(req.user.id, pick(species).id, 1, { happiness: 120 });
+    const speciesId = wanted && await getSpecies(wanted) ? wanted : pick(species).id;
+    const created = await createInstance(req.user.id, speciesId, 1, { happiness: 120 });
     return res.json({ ok: true, hatched: created!.pub });
   }
   const berryId = BERRY_GROW[row.crop] ? row.crop : 'oran-berry';
@@ -1022,6 +1054,8 @@ function validateItem(body: any, existingId?: string) {
       en: String(body.en || '').slice(0, 80),
       sprite: String(body.sprite || (/^https?:/.test(body.icon || '') ? body.icon : '')).slice(0, 500),
       category: String(body.category || categoryOf(kind)).slice(0, 30),
+      move: String(body.move || '').trim().toLowerCase().slice(0, 60),
+      reusable: body.reusable === true || body.reusable === 1 ? 1 : 0,
       active: body.active === false || body.active === 0 ? 0 : 1,
       sort: clampInt(body.sort, 0, 10000, 999),
     },
@@ -1036,9 +1070,9 @@ app.post('/api/admin/items', ...admin, wrap(async (req: any, res: any) => {
   if (await one('SELECT id FROM shop_items WHERE id=?', [value!.id]))
     return res.status(409).json({ error: 'מזהה הפריט כבר קיים' });
   const v = value!;
-  await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [v.id, v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), now(), v.en, v.sprite]);
+  await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite,move,reusable)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [v.id, v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), now(), v.en, v.sprite, v.move, v.reusable]);
   invalidateCatalog();
   await adminLog(req, 'item.create', v.id, `${v.he} · ${v.kind} · ${v.price} כסף`);
   res.json({ ok: true, item: await getItem(v.id) });
@@ -1049,8 +1083,8 @@ app.put('/api/admin/items/:id', ...admin, wrap(async (req: any, res: any) => {
   const { value, error } = validateItem(req.body || {}, req.params.id);
   if (error) return res.status(400).json({ error });
   const v = value!;
-  await run(`UPDATE shop_items SET he=?,price=?,gold=?,kind=?,power=?,description=?,icon=?,category=?,active=?,sort=?,updated_at=?,en=?,sprite=? WHERE id=?`,
-    [v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), v.en, v.sprite, v.id]);
+  await run(`UPDATE shop_items SET he=?,price=?,gold=?,kind=?,power=?,description=?,icon=?,category=?,active=?,sort=?,updated_at=?,en=?,sprite=?,move=?,reusable=? WHERE id=?`,
+    [v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), v.en, v.sprite, v.move, v.reusable, v.id]);
   invalidateCatalog();
   await adminLog(req, 'item.update', v.id, `${v.he} · ${v.kind} · ${v.price} כסף · פעיל=${v.active}`);
   res.json({ ok: true, item: await getItem(v.id) });
@@ -1215,8 +1249,11 @@ app.post('/api/admin/users/:id/grant-pokemon', ...admin, wrap(async (req: any, r
   const sp = await getSpecies(speciesId);
   if (!sp) return res.status(400).json({ error: 'מין לא קיים במאגר' });
   const level = clampInt(req.body.level, 1, 100, 5);
+  const ivs = req.body.ivPercent != null
+    ? Object.fromEntries(STAT_KEYS.map(k => [k, Math.max(0, Math.min(31, Math.round(clampInt(req.body.ivPercent, 0, 100, 50) / 100 * 31) + rand(-2, 2)))]))
+    : undefined;
   const created = await createInstance(u.id, speciesId, level, {
-    shiny: !!req.body.shiny, happiness: clampInt(req.body.happiness, 0, 255, 90),
+    shiny: !!req.body.shiny, happiness: clampInt(req.body.happiness, 0, 255, 90), ivs,
   });
   await notify(u.id, `🎁 קיבלת מהמנהל: ${sp.hebrew || sp.name} רמה ${level}${req.body.shiny ? ' שייני ✨' : ''}!`);
   await adminLog(req, 'pokemon.grant', u.username, `${sp.name} #${speciesId} Lv.${level}${req.body.shiny ? ' shiny' : ''}`);
@@ -1258,6 +1295,87 @@ app.post('/api/admin/users/:id/give-item', ...admin, wrap(async (req: any, res: 
   else if (!(await takeItem(u.id, item.id, -qty))) return res.status(400).json({ error: 'אין מספיק מהפריט אצל המשתמש' });
   await adminLog(req, 'item.grant', u.username, `${item.id} ×${qty}`);
   res.json({ ok: true });
+}));
+
+
+// ----- encounter rarity rates -----
+app.get('/api/admin/rates', ...admin, wrap(async (_req: any, res: any) => {
+  const rates = await getRates();
+  res.json({ rates, effective: effectiveRates(rates), defaults: DEFAULT_RATES, tiers: RATE_TIERS });
+}));
+app.put('/api/admin/rates', ...admin, wrap(async (req: any, res: any) => {
+  const rates = await setRates(sanitizeRates(req.body?.rates || req.body || {}));
+  await adminLog(req, 'rates.update', 'encounter_rates',
+    Object.entries(rates).map(([k, v]) => `${k}=${v}`).join(', '));
+  res.json({ ok: true, rates, effective: effectiveRates(rates) });
+}));
+app.post('/api/admin/rates/reset', ...admin, wrap(async (req: any, res: any) => {
+  const rates = await setRates({ ...DEFAULT_RATES });
+  await adminLog(req, 'rates.reset', 'encounter_rates', 'אופס לברירת מחדל');
+  res.json({ ok: true, rates, effective: effectiveRates(rates) });
+}));
+
+// ----- quick grant (resources / items / pokemon / egg, incl. self) -----
+app.post('/api/admin/grant', ...admin, wrap(async (req: any, res: any) => {
+  const b = req.body || {};
+  const targetId = !b.userId || b.userId === 'self' ? req.user.id : String(b.userId);
+  const u = await one('SELECT * FROM users WHERE id=?', [targetId]);
+  if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
+  const summary: string[] = [];
+  for (const [field, col, icon] of [['silver', 'silver', '🪙'], ['gold', 'gold', '⭐'], ['candies', 'candies', '🍬']] as any) {
+    const amount = clampInt(b[field], -1000000, 1000000, 0);
+    if (amount) { await addCurrency(u.id, col, amount); summary.push(`${icon} ${amount > 0 ? '+' : ''}${amount}`); }
+  }
+  const items = await getItems();
+  const grants: { itemId: string; qty: number }[] = Array.isArray(b.items) ? b.items : [];
+  if (b.allItemsQty) {
+    const qty = clampInt(b.allItemsQty, 1, 999, 0);
+    for (const item of Object.values(items)) if (item.active) grants.push({ itemId: item.id, qty });
+  }
+  let itemCount = 0;
+  for (const g of grants.slice(0, 300)) {
+    const item = items[g.itemId];
+    const qty = clampInt(g.qty, -999, 999, 0);
+    if (!item || !qty) continue;
+    if (qty > 0) await giveItem(u.id, item.id, qty);
+    else if (!(await takeItem(u.id, item.id, -qty))) continue;
+    itemCount++;
+    if (grants.length <= 5) summary.push(`${item.he} ×${qty}`);
+  }
+  if (itemCount > 5) summary.push(`🎒 ${itemCount} סוגי פריטים`);
+  let grantedPokemon = null;
+  if (b.pokemon?.speciesId) {
+    const speciesId = clampInt(b.pokemon.speciesId, 1, 100000);
+    const sp = await getSpecies(speciesId);
+    if (!sp) return res.status(400).json({ error: 'מין פוקימון לא קיים במאגר' });
+    const level = clampInt(b.pokemon.level, 1, 100, 5);
+    const ivs = b.pokemon.ivPercent != null
+      ? Object.fromEntries(STAT_KEYS.map(k => [k, Math.max(0, Math.min(31, Math.round(clampInt(b.pokemon.ivPercent, 0, 100, 50) / 100 * 31) + rand(-2, 2)))]))
+      : undefined;
+    const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs });
+    grantedPokemon = created!.pub;
+    summary.push(`🎁 ${sp.hebrew || sp.name} Lv.${level}${b.pokemon.shiny ? ' ✨' : ''}`);
+  }
+  let eggPlaced = false;
+  if (b.egg) {
+    const speciesId = b.egg.speciesId ? clampInt(b.egg.speciesId, 1, 100000) : 0;
+    if (speciesId && !(await getSpecies(speciesId))) return res.status(400).json({ error: 'מין ביצה לא קיים במאגר' });
+    await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,99) ON CONFLICT(user_id,plot) DO NOTHING', [u.id]);
+    const incubator = await one('SELECT * FROM farm_plots WHERE user_id=? AND plot=99', [u.id]);
+    if (incubator && !incubator.crop) {
+      await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=? WHERE user_id=? AND plot=99',
+        [speciesId ? `egg:${speciesId}` : 'egg', now(), now() + 10 * 60 * 1000, u.id]);
+      eggPlaced = true;
+      summary.push('🥚 ביצה במדגרה');
+    } else {
+      await giveItem(u.id, 'egg', 1);
+      summary.push('🥚 ביצה בתיק (המדגרה תפוסה)');
+    }
+  }
+  if (!summary.length) return res.status(400).json({ error: 'לא נבחר שום דבר להענקה' });
+  await notify(u.id, `🎁 קיבלת מהמנהל: ${summary.join(' · ')}`);
+  await adminLog(req, 'grant', u.username, summary.join(' · '));
+  res.json({ ok: true, summary, pokemon: grantedPokemon, eggPlaced, target: u.username });
 }));
 
 // ----- chat / forum moderation -----

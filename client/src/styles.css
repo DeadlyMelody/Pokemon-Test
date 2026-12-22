@@ -878,3 +878,14 @@ input[type="range"] { direction: ltr; }
   .chat-fab { bottom: 22px; }
   .content { padding-bottom: 48px; }
 }
+
+/* pagination / rates / grant / TM teaching */
+.pager{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+.pager-btns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.admin-filter-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.admin-filter-row .admin-search{flex:1;min-width:200px}
+.rate-input{width:110px;padding:8px;border-radius:10px;border:1px solid #cbd5e1;font-size:16px}
+.rate-bar{display:block;height:8px;background:#e2e8f0;border-radius:99px;margin-top:4px;min-width:90px;overflow:hidden}
+.rate-bar i{display:block;height:100%;background:linear-gradient(90deg,#f26430,#ffb020);border-radius:99px}
+.teach-warning{background:#fff7e6;border:1px solid #f5c542;border-radius:14px;padding:14px;margin-bottom:12px}
+.teach-warning .btn{margin-inline-end:8px}

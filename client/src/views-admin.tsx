@@ -4,12 +4,13 @@ import React, { useEffect, useState } from 'react';
 import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime } from './lib';
 
 const TABS: any[] = [
-  ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['characters', '🧑‍🎨 דמויות'],
+  ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
+  ['rates', '🎲 אחוזי הופעה'], ['characters', '🧑‍🎨 דמויות'],
   ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['logs', '📜 לוגים'],
 ];
 const KIND_HE: any = {
   ball: 'כדור תפיסה', heal: 'ריפוי HP', revive: 'החייאה', cure: 'ריפוי סטטוס',
-  candy: 'סוכרייה (רמה)', stone: 'אבן התפתחות', seed: 'זרע/חווה', food: 'מזון/אושר', egg: 'ביצה',
+  candy: 'סוכרייה (רמה)', stone: 'אבן התפתחות', seed: 'זרע/חווה', food: 'מזון/אושר', egg: 'ביצה', tm: 'TM/HM (לימוד מהלך)',
 };
 const dt = (ts: any) => fmtDateTime(ts);
 
@@ -26,6 +27,8 @@ export function AdminView({ ctx }: any) {
       </div>
       {tab === 'overview' && <Overview ctx={ctx} go={setTab} />}
       {tab === 'items' && <Items ctx={ctx} />}
+      {tab === 'grant' && <Grant ctx={ctx} />}
+      {tab === 'rates' && <Rates ctx={ctx} />}
       {tab === 'characters' && <Characters ctx={ctx} />}
       {tab === 'users' && <Users ctx={ctx} />}
       {tab === 'chat' && <ChatModeration ctx={ctx} />}
@@ -91,16 +94,25 @@ function Overview({ ctx, go }: any) {
   );
 }
 
-const EMPTY_ITEM = { id: '', he: '', en: '', price: 100, gold: 0, kind: 'food', power: 0, desc: '', icon: '', sprite: '', category: '', active: true, sort: 999 };
+const EMPTY_ITEM = { id: '', he: '', en: '', price: 100, gold: 0, kind: 'food', power: 0, desc: '', icon: '', sprite: '', category: '', active: true, sort: 999, move: '', reusable: false };
+const ITEMS_PER_PAGE = 18;
 function Items({ ctx }: any) {
   const { say, refresh } = ctx;
   const { data, error, load } = useLoad('/api/admin/items');
   const [form, setForm] = useState<any>(null);
   const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('all');
+  const [page, setPage] = useState(1);
   if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
-  const items = data.items.filter((i: any) =>
-    !search || i.he.includes(search) || i.id.includes(search.toLowerCase()));
+  const categories = [...new Set(data.items.map((i: any) => i.category || i.kind))];
+  const filtered = data.items.filter((i: any) =>
+    (catFilter === 'all' || (i.category || i.kind) === catFilter) &&
+    (!search || i.he.includes(search) || i.id.includes(search.toLowerCase())
+      || (i.en || '').toLowerCase().includes(search.toLowerCase()) || (i.move || '').includes(search.toLowerCase())));
+  const pages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(page, pages);
+  const items = filtered.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
   const save = async () => {
     try {
       if (form.isNew) await api('/api/admin/items', { body: form });
@@ -127,7 +139,15 @@ function Items({ ctx }: any) {
       <SectionTitle icon="🛒" action={
         <button className="btn small primary" onClick={() => setForm({ ...EMPTY_ITEM, isNew: true })}>＋ פריט חדש</button>
       }>קטלוג החנות ({data.items.length})</SectionTitle>
-      <input className="admin-search" placeholder="חיפוש פריט…" value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="admin-filter-row">
+        <input className="admin-search" placeholder="חיפוש פריט / מהלך…" value={search}
+          onChange={e => { setSearch(e.target.value); setPage(1); }} />
+        <select value={catFilter} onChange={e => { setCatFilter(e.target.value); setPage(1); }}>
+          <option value="all">כל הקטגוריות</option>
+          {categories.map((c: any) => <option key={c} value={c}>{c === 'tm' ? 'TM / HM' : c}</option>)}
+        </select>
+      </div>
+      <Pager page={safePage} pages={pages} total={filtered.length} perPage={ITEMS_PER_PAGE} setPage={setPage} />
       <div className="admin-table-wrap"><table className="admin-table">
         <thead><tr><th>פריט</th><th>סוג</th><th>מחיר</th><th>עוצמה</th><th>מצב</th><th>פעולות</th></tr></thead>
         <tbody>
@@ -148,6 +168,7 @@ function Items({ ctx }: any) {
           ))}
         </tbody>
       </table></div>
+      <Pager page={safePage} pages={pages} total={filtered.length} perPage={ITEMS_PER_PAGE} setPage={setPage} />
       {form && (
         <Modal title={form.isNew ? '➕ פריט חדש' : `✏️ עריכת ${form.he}`} onClose={() => setForm(null)} wide>
           <div className="admin-form">
@@ -172,6 +193,11 @@ function Items({ ctx }: any) {
               <input dir="ltr" value={form.sprite || ''} onChange={e => setForm({ ...form, sprite: e.target.value, icon: e.target.value })} placeholder="https://…/items/poke-ball.png" /></label>
             <label>קטגוריה בחנות
               <input value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} placeholder="ball / heal / stone / food / seed" /></label>
+            <label>מהלך ללימוד (TM/HM בלבד)
+              <input dir="ltr" value={form.move || ''} onChange={e => setForm({ ...form, move: e.target.value.toLowerCase() })} placeholder="flamethrower" /></label>
+            <label className="check-label">
+              <input type="checkbox" checked={!!form.reusable} onChange={e => setForm({ ...form, reusable: e.target.checked })} />
+              רב־פעמי (HM)</label>
             <label className="span2">תיאור
               <input value={form.desc} onChange={e => setForm({ ...form, desc: e.target.value })} /></label>
             <label>סדר תצוגה
@@ -496,6 +522,168 @@ function Logs({ ctx }: any) {
             </span>
           </div>
         ))}
+    </section>
+  );
+}
+
+export function Pager({ page, pages, total, perPage, setPage }: any) {
+  if (total === 0) return <p className="muted pager-line">אין פריטים להצגה</p>;
+  const from = (page - 1) * perPage + 1;
+  const to = Math.min(total, page * perPage);
+  const nums = [...new Set([1, page - 1, page, page + 1, pages].filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  return (
+    <div className="pager">
+      <span className="muted">מציג {from}–{to} מתוך {total}</span>
+      <span className="pager-btns">
+        <button className="btn small ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>› הקודם</button>
+        {nums.map((n, i) => (
+          <span key={n}>{i > 0 && nums[i - 1] < n - 1 && <span className="muted">…</span>}
+            <button className={`btn small ${n === page ? 'primary' : 'ghost'}`} onClick={() => setPage(n)}>{n}</button></span>
+        ))}
+        <button className="btn small ghost" disabled={page >= pages} onClick={() => setPage(page + 1)}>הבא ‹</button>
+      </span>
+    </div>
+  );
+}
+
+function Grant({ ctx }: any) {
+  const { say, refresh, boot } = ctx;
+  const { data: usersData } = useLoad('/api/admin/users');
+  const [userId, setUserId] = useState('self');
+  const [money, setMoney] = useState({ silver: 0, gold: 0, candies: 0 });
+  const [item, setItem] = useState({ itemId: 'poke-ball', qty: 10 });
+  const [allQty, setAllQty] = useState(0);
+  const [poke, setPoke] = useState({ enabled: false, speciesId: 25, level: 5, shiny: false, ivPercent: 80 });
+  const [egg, setEgg] = useState({ enabled: false, speciesId: 0 });
+  const [busy, setBusy] = useState(false);
+  const catalog = Object.values(boot.items).filter((i: any) => i.active !== false);
+  const submit = async (only?: string) => {
+    setBusy(true);
+    try {
+      const body: any = { userId };
+      if (!only || only === 'money') Object.assign(body, money);
+      if (!only || only === 'item') body.items = [{ itemId: item.itemId, qty: item.qty }];
+      if ((!only && allQty > 0) || only === 'all') body.allItemsQty = allQty || 1;
+      if ((!only && poke.enabled) || only === 'pokemon')
+        body.pokemon = { speciesId: poke.speciesId, level: poke.level, shiny: poke.shiny, ivPercent: poke.ivPercent };
+      if ((!only && egg.enabled) || only === 'egg') body.egg = { speciesId: egg.speciesId || null };
+      const r = await api('/api/admin/grant', { body });
+      say(`הוענק ל־${r.target}: ${r.summary.join(' · ')} 🎁`);
+      refresh();
+    } catch (e: any) { say(e.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="card">
+      <SectionTitle icon="🎁">הענקת משאבים</SectionTitle>
+      <p className="muted">הענק לעצמך או לכל שחקן: מטבעות, פריטים (כולל TM/HM), פוקימון וביצה. המקבל מקבל התראה והכול נרשם בלוג.</p>
+      <div className="admin-form">
+        <label>מקבל
+          <select value={userId} onChange={e => setUserId(e.target.value)}>
+            <option value="self">🙋 אני ({boot.user.username})</option>
+            {(usersData?.users || []).filter((u: any) => u.id !== boot.user.id)
+              .map((u: any) => <option key={u.id} value={u.id}>{u.trainerName} (@{u.username})</option>)}
+          </select></label>
+      </div>
+      <h4>🪙 מטבעות</h4>
+      <div className="admin-form">
+        <label>כסף<input type="number" value={money.silver} onChange={e => setMoney({ ...money, silver: Number(e.target.value) })} /></label>
+        <label>זהב<input type="number" value={money.gold} onChange={e => setMoney({ ...money, gold: Number(e.target.value) })} /></label>
+        <label>ממתקים<input type="number" value={money.candies} onChange={e => setMoney({ ...money, candies: Number(e.target.value) })} /></label>
+        <button className="btn" disabled={busy} onClick={() => submit('money')}>הענק מטבעות</button>
+      </div>
+      <h4>🎒 פריטים</h4>
+      <div className="admin-form">
+        <label>פריט
+          <select value={item.itemId} onChange={e => setItem({ ...item, itemId: e.target.value })}>
+            {catalog.map((i: any) => <option key={i.id} value={i.id}>{i.he}{i.en ? ` (${i.en})` : ''}</option>)}
+          </select></label>
+        <label>כמות<input type="number" value={item.qty} onChange={e => setItem({ ...item, qty: Number(e.target.value) })} /></label>
+        <button className="btn" disabled={busy} onClick={() => submit('item')}>הענק פריט</button>
+        <label>הענק הכול — כמות מכל פריט בקטלוג
+          <input type="number" min="0" value={allQty} onChange={e => setAllQty(Number(e.target.value))} /></label>
+        <button className="btn" disabled={busy || allQty < 1} onClick={() => submit('all')}>🎒 הענק את כל הפריטים</button>
+      </div>
+      <h4>🔴 פוקימון וביצה</h4>
+      <div className="admin-form">
+        <label className="check-label"><input type="checkbox" checked={poke.enabled}
+          onChange={e => setPoke({ ...poke, enabled: e.target.checked })} /> הענק פוקימון</label>
+        <label>מספר מין<input type="number" min="1" max="1025" value={poke.speciesId}
+          onChange={e => setPoke({ ...poke, speciesId: Number(e.target.value) })} /></label>
+        <label>רמה<input type="number" min="1" max="100" value={poke.level}
+          onChange={e => setPoke({ ...poke, level: Number(e.target.value) })} /></label>
+        <label>IV באחוזים<input type="number" min="0" max="100" value={poke.ivPercent}
+          onChange={e => setPoke({ ...poke, ivPercent: Number(e.target.value) })} /></label>
+        <label className="check-label"><input type="checkbox" checked={poke.shiny}
+          onChange={e => setPoke({ ...poke, shiny: e.target.checked })} /> שייני ✨</label>
+        <button className="btn" disabled={busy} onClick={() => submit('pokemon')}>הענק פוקימון</button>
+        <label className="check-label"><input type="checkbox" checked={egg.enabled}
+          onChange={e => setEgg({ ...egg, enabled: e.target.checked })} /> הענק ביצה למדגרה</label>
+        <label>מין הביצה (0 = אקראי)<input type="number" min="0" max="1025" value={egg.speciesId}
+          onChange={e => setEgg({ ...egg, speciesId: Number(e.target.value) })} /></label>
+        <button className="btn" disabled={busy} onClick={() => submit('egg')}>🥚 הענק ביצה</button>
+      </div>
+      <div className="admin-form-actions">
+        <button className="btn primary" disabled={busy} onClick={() => submit()}>🎁 הענק הכול ביחד</button>
+      </div>
+    </section>
+  );
+}
+
+function Rates({ ctx }: any) {
+  const { say } = ctx;
+  const { data, error, load } = useLoad('/api/admin/rates');
+  const [rates, setRates] = useState<any>(null);
+  useEffect(() => { if (data?.rates) setRates({ ...data.rates }); }, [data?.rates]);
+  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (!data || !rates) return <section className="card">טוען…</section>;
+  const tiers = data.tiers;
+  const speciesTiers = tiers.filter((t: any) => t.id !== 'shiny');
+  const total = speciesTiers.reduce((s: number, t: any) => s + (Number(rates[t.id]) || 0), 0) || 1;
+  const eff = (id: string) => id === 'shiny'
+    ? Math.min(100, Number(rates.shiny) || 0)
+    : Math.round(((Number(rates[id]) || 0) / total) * 10000) / 100;
+  const save = async () => {
+    try {
+      const r = await api('/api/admin/rates', { method: 'PUT', body: { rates } });
+      setRates({ ...r.rates }); say('אחוזי ההופעה נשמרו ומשפיעים מיד 🎲');
+    } catch (e: any) { say(e.message); }
+  };
+  const reset = async () => {
+    if (!confirm('לאפס את אחוזי ההופעה לברירת המחדל?')) return;
+    try {
+      const r = await api('/api/admin/rates/reset', { body: {} });
+      setRates({ ...r.rates }); say('אופס לברירת מחדל ↩️'); load();
+    } catch (e: any) { say(e.message); }
+  };
+  return (
+    <section className="card">
+      <SectionTitle icon="🎲">אחוזי הופעה במפגשים פראיים</SectionTitle>
+      <p className="muted">
+        הערכים הם משקלים יחסיים שמנורמלים ל־100% בין דרגות הנדירות — אפשר עשרוניות,
+        למשל נפוץ 0.9 ונדיר 0.6. שייני הוא סיכוי ישיר באחוזים לכל מפגש, בנפרד.
+        השינוי נכנס לתוקף מיד בקרבות פראיים.
+      </p>
+      <div className="admin-table-wrap"><table className="admin-table">
+        <thead><tr><th>דרגת נדירות</th><th>הגדרה</th><th>משקל / אחוז</th><th>אחוז אפקטיבי</th><th>ברירת מחדל</th></tr></thead>
+        <tbody>
+          {tiers.map((t: any) => (
+            <tr key={t.id}>
+              <td><b>{t.he}</b></td>
+              <td className="muted">{t.hint}</td>
+              <td><input className="rate-input" type="number" min="0" step="0.1" dir="ltr" value={rates[t.id]}
+                onChange={e => setRates({ ...rates, [t.id]: Number(e.target.value) })} /></td>
+              <td><b dir="ltr">{eff(t.id)}%</b>
+                <span className="rate-bar"><i style={{ width: Math.min(100, eff(t.id)) + '%' }} /></span></td>
+              <td dir="ltr" className="muted">{data.defaults[t.id]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      <div className="admin-form-actions">
+        <button className="btn primary" onClick={save}>💾 שמור אחוזים</button>
+        <button className="btn ghost" onClick={reset}>↩️ איפוס לברירת מחדל</button>
+      </div>
     </section>
   );
 }

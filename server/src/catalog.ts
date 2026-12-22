@@ -6,27 +6,27 @@ import { ITEMS } from './data.js';
 export interface ShopItem {
   id: string; he: string; price: number; gold: number; kind: string;
   power: number; desc: string; icon: string; category: string; en: string; sprite: string; cure?: string;
-  active: boolean; sort: number;
+  active: boolean; sort: number; move?: string; reusable?: boolean;
 }
 export interface TrainerCharacter {
   id: string; label: string; imageUrl: string; active: boolean; sort: number;
 }
 
-export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg'];
+export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm'];
 const KIND_ICON: Record<string, string> = {
   ball: '🔴', heal: '🧪', revive: '💎', cure: '🌿', candy: '🍬',
-  stone: '💎', seed: '🌱', food: '🍓', egg: '🥚',
+  stone: '💎', seed: '🌱', food: '🍓', egg: '🥚', tm: '💿',
 };
 
 export const categoryOf = (kind: string) =>
-  kind === 'revive' || kind === 'cure' ? 'heal' : kind === 'egg' ? 'seed' : kind;
+  kind === 'revive' || kind === 'cure' ? 'heal' : kind === 'egg' ? 'seed' : kind === 'tm' ? 'tm' : kind;
 
 const serializeItem = (r: any): ShopItem => ({
   id: r.id, he: r.he, price: Number(r.price || 0), gold: Number(r.gold || 0),
   kind: r.kind, power: Number(r.power || 0), desc: r.description || '',
   icon: r.sprite || r.icon || KIND_ICON[r.kind] || '🎒', category: r.category || categoryOf(r.kind),
   en: r.en || ITEMS[r.id]?.en || '', sprite: r.sprite || ITEMS[r.id]?.sprite || '',
-  cure: ITEMS[r.id]?.cure,
+  cure: ITEMS[r.id]?.cure, move: r.move || ITEMS[r.id]?.move || '', reusable: Number(r.reusable) !== 0 || !!ITEMS[r.id]?.reusable,
   active: Number(r.active) !== 0, sort: Number(r.sort || 0),
 });
 const serializeCharacter = (r: any): TrainerCharacter => ({
@@ -46,15 +46,16 @@ export async function seedCatalog() {
   for (const [id, v] of Object.entries(ITEMS)) {
     const row = await one('SELECT * FROM shop_items WHERE id=?', [id]);
     if (!row) {
-      await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite)
-        VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)`,
+      await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite,move,reusable)
+        VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
         [id, v.he, v.price || 0, v.gold || 0, v.kind, v.power || 0, v.desc,
-         v.sprite, categoryOf(v.kind), sort, now(), now(), v.en, v.sprite]);
+         v.sprite, categoryOf(v.kind), sort, now(), now(), v.en, v.sprite, v.move || '', v.reusable ? 1 : 0]);
     } else if (!/^https?:/.test(row.icon || '') || !row.sprite) {
       await run(`UPDATE shop_items SET he=?, price=?, gold=?, kind=?, power=?, description=?, icon=?, category=?, en=?, sprite=?, updated_at=? WHERE id=?`,
         [v.he, v.price || 0, v.gold || 0, v.kind, v.power || 0, v.desc, v.sprite, categoryOf(v.kind), v.en, v.sprite, now(), id]);
-    } else if (!row.en) {
-      await run('UPDATE shop_items SET en=? WHERE id=?', [v.en, id]);
+    } else if (!row.en || (v.move && !row.move)) {
+      await run('UPDATE shop_items SET en=?, move=?, reusable=? WHERE id=?',
+        [row.en || v.en, row.move || v.move || '', Number(row.reusable) || (v.reusable ? 1 : 0), id]);
     }
     sort++;
   }

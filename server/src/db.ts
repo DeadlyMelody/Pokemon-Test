@@ -168,6 +168,9 @@ CREATE TABLE IF NOT EXISTS admin_log (
   target TEXT DEFAULT '', details TEXT DEFAULT '', created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
+CREATE TABLE IF NOT EXISTS game_settings (
+  key TEXT PRIMARY KEY, value TEXT DEFAULT '', updated_at BIGINT DEFAULT 0
+);
 `;
 
 const USER_COLUMNS: [string, string][] = [
@@ -185,8 +188,9 @@ export async function migrate() {
   }
   // Additive column migration, safe on both PostgreSQL and SQLite and on
   // databases created before the admin system existed.
-  for (const [col, def] of [...USER_COLUMNS, ['en', "TEXT DEFAULT ''"], ['sprite', "TEXT DEFAULT ''"]] as [string,string][]) {
-    const table = col === 'en' || col === 'sprite' ? 'shop_items' : 'users';
+  for (const [col, def] of [...USER_COLUMNS, ['en', "TEXT DEFAULT ''"], ['sprite', "TEXT DEFAULT ''"],
+    ['move', "TEXT DEFAULT ''"], ['reusable', 'INTEGER DEFAULT 0']] as [string,string][]) {
+    const table = ['en','sprite','move','reusable'].includes(col) ? 'shop_items' : 'users';
     try { await q(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); }
     catch (e: any) {
       if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
