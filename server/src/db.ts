@@ -182,6 +182,10 @@ CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
 CREATE TABLE IF NOT EXISTS game_settings (
   key TEXT PRIMARY KEY, value TEXT DEFAULT '', updated_at BIGINT DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS collection_claims (
+  user_id TEXT NOT NULL, collection_id TEXT NOT NULL, reward INTEGER DEFAULT 0,
+  claimed_at BIGINT NOT NULL, PRIMARY KEY (user_id, collection_id)
+);
 `;
 
 const USER_COLUMNS: [string, string][] = [

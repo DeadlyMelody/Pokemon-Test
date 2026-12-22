@@ -143,7 +143,7 @@ export function CurrencyIcon({ kind, size = 20 }: any) {
 export const THEME_ICON: any = {
   home: [artwork(133), '#ffb020'], profile: ['https://play.pokemonshowdown.com/sprites/trainers/red.png', '#f26430'],
   news: [itemSprite('town-map'), '#2f7fe0'], wiki: [artwork(151), '#ff6eb4'],
-  pokedex: [artwork(151), '#d63a2a'], town: [itemSprite('lucky-egg'), '#e2bf65'],
+  pokedex: [artwork(151), '#d63a2a'], collections: [artwork(493), '#e6a700'], town: [itemSprite('lucky-egg'), '#e2bf65'],
   winter: [artwork(225), '#57b6ff'], battle: [itemSprite('poke-ball'), '#3ddc84'],
   gyms: [artwork(95), '#b08968'], trainers: ['https://play.pokemonshowdown.com/sprites/trainers/blue.png', '#7b5ea7'],
   team: [artwork(25), '#f7d02c'], bag: [itemSprite('great-ball'), '#2f7fe0'],

@@ -7,7 +7,7 @@ const TABS: any[] = [
   ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
   ['rates', '🎲 אחוזי הופעה'], ['characters', '🧑‍🎨 דמויות'],
   ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['moderation', '🛡️ מודרציה'],
-  ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['logs', '📜 לוגים'],
+  ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['collections', '📖 אוספים'], ['logs', '📜 לוגים'],
 ];
 const KIND_HE: any = {
   ball: 'כדור תפיסה', heal: 'ריפוי HP', revive: 'החייאה', cure: 'ריפוי סטטוס',
@@ -36,6 +36,7 @@ export function AdminView({ ctx }: any) {
       {tab === 'moderation' && <Moderation ctx={ctx} />}
       {tab === 'settings' && <GameSettings ctx={ctx} />}
       {tab === 'news' && <NewsAdmin ctx={ctx} />}
+      {tab === 'collections' && <CollectionsAdmin ctx={ctx} />}
       {tab === 'logs' && <Logs ctx={ctx} />}
     </div>
   );
@@ -878,5 +879,41 @@ function NewsAdmin({ ctx }: any) {
         {news.length === 0 && <Empty icon="📰" text="אין פוסטים עדיין" />}
       </section>
     </div>
+  );
+}
+
+// ---------------- Collection book claims ----------------
+function CollectionsAdmin({ ctx }: any) {
+  const { say } = ctx;
+  const [claims, setClaims] = useState<any[]>([]);
+  const load = () => api('/api/admin/collections').then(r => setClaims(r.claims)).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  const reset = async (body: any, label: string) => {
+    if (!confirm(`לאפס ${label}? השחקן יוכל לאסוף את הפרס שוב.`)) return;
+    try {
+      const r = await api('/api/admin/collections/reset', { body });
+      say(`📖 אופסו ${r.deleted} השלמות`); load();
+    } catch (e: any) { say(e.message); }
+  };
+  return (
+    <section className="card">
+      <SectionTitle icon="📖">השלמות אוספים ({claims.length})</SectionTitle>
+      <p className="muted">פרסי ספר האוספים שנאספו. איפוס מוחק את רישום ההשלמה ומאפשר איסוף חוזר.</p>
+      {claims.map((c: any) => (
+        <div key={c.user_id + c.collection_id} className="quest-row">
+          <div style={{ flex: 1 }}>
+            <b>{c.title}</b>
+            <small className="muted"> · {c.trainer_name} (@{c.username}) · {c.reward} זהב · {dt(c.claimed_at)}</small>
+          </div>
+          <div className="row wrap">
+            <button className="btn small" onClick={() => reset(
+              { userId: c.user_id, collectionId: c.collection_id }, `את "${c.title}" של ${c.trainer_name}`)}>אפס השלמה</button>
+            <button className="btn small danger" onClick={() => reset(
+              { userId: c.user_id }, `את כל האוספים של ${c.trainer_name}`)}>אפס למשתמש</button>
+          </div>
+        </div>
+      ))}
+      {claims.length === 0 && <Empty icon="📖" text="אף שחקן עוד לא השלים אוסף" />}
+    </section>
   );
 }

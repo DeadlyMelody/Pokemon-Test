@@ -4,7 +4,7 @@ import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, 
 import { Home, BattleView, TeamView, CenterView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
-  NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView,
+  NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView, CollectionBookView,
 } from './views-world';
 import {
   MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, ChatPanel, NotificationsView,
@@ -17,7 +17,7 @@ const NAV: any[] = [
   { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
   { group: 'הפוקימונים שלי', items: [
     ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],
-    ['center','center','פוקי־סנטר'],['pokedex','book','פוקידקס'],['movemaster','cap','מאסטר המהלכים'],
+    ['center','center','פוקי־סנטר'],['pokedex','book','פוקידקס'],['collections','book','ספר אוספים'],['movemaster','cap','מאסטר המהלכים'],
     ['powercalc','calc','מחשבון עוצמה'],['workshop','hammer','הסדנה'],['farm','sprout','החווה'],
   ] },
   { group: 'קהילה', items: [
@@ -86,7 +86,7 @@ export default function App() {
   ];
   const topActive = (id: string) =>
     view === id || (id === 'town' && ['gyms','trainers','farm','winter','news'].includes(view)) ||
-    (id === 'team' && ['bag','pokedex','wiki','movemaster','powercalc','workshop','center'].includes(view)) ||
+    (id === 'team' && ['bag','pokedex','collections','wiki','movemaster','powercalc','workshop','center'].includes(view)) ||
     (id === 'shop' && ['premium','market','trade'].includes(view));
   return (
     <div className="shell">
@@ -240,6 +240,7 @@ function Views({ view, ctx }: any) {
     case 'gyms': return <GymsView ctx={ctx} />;
     case 'trainers': return <TrainersView ctx={ctx} />;
     case 'pokedex': case 'wiki': return <PokedexView ctx={ctx} wiki={view === 'wiki'} />;
+    case 'collections': return <CollectionBookView ctx={ctx} />;
     case 'farm': return <FarmView ctx={ctx} />;
     case 'town': return <TownView ctx={ctx} />;
     case 'news': return <NewsView ctx={ctx} />;

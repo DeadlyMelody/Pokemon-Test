@@ -429,7 +429,7 @@ export function PokedexView({ ctx, wiki }: any) {
             <label>מצב תפיסה
               <select value={caught} onChange={e => { setCaught(e.target.value); setPage(1); }}>
                 <option value="">הכול</option><option value="yes">✓ נתפסו</option>
-                <option value="no">צלליות / חסרים</option>
+                <option value="no">טרם נתפסו</option>
               </select></label>
             <label>מיון
               <select value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}>
@@ -477,9 +477,8 @@ export function PokedexView({ ctx, wiki }: any) {
       <div className="dex-grid2">
         {data.items.map((s: any) => {
           const c = TYPE_COLOR[(s.types || [])[0]] || '#4da3ff';
-          const hidden = !s.caught && !s.form;
           return (
-            <button key={s.id} className={`dex-card2 ${hidden ? 'silhouette' : ''} ${s.form ? 'is-form' : ''}`}
+            <button key={s.id} className={`dex-card2 ${s.caught ? 'caught' : 'uncaught'} ${s.form ? 'is-form' : ''}`}
               onClick={() => open(s.id)}>
               <span className="dex-card2-art" style={{ background:
                 `radial-gradient(90% 90% at 50% 15%, #ffffffd9, transparent 62%), linear-gradient(160deg, ${c}, ${c}99 58%, #10204a)` }}>
@@ -491,7 +490,7 @@ export function PokedexView({ ctx, wiki }: any) {
                   onError={(e: any) => { e.currentTarget.src = s.sprite; }} />
               </span>
               <span className="dex-card2-body">
-                <b className="dex-name2">{hidden ? '???' : formName(s)}</b>
+                <b className="dex-name2">{formName(s)}</b>
                 <TypeBadges types={s.types} />
                 <small className="dex-meta2">
                   {RARITY_HE[s.rarity] || ''} · {s.region} · BST {s.bst}
@@ -575,6 +574,127 @@ export function PokedexView({ ctx, wiki }: any) {
     </div>
   );
 }
+
+// ---------------- Collection Book ----------------
+const KIND_HE: any = {
+  type: 'לפי טיפוס', starters: 'התחלתיים', legendary: 'אגדיים',
+  region: 'מחוז מלא', final: 'התפתחויות', special: 'מיוחד', shiny: 'שייני',
+};
+export function CollectionBookView({ ctx }: any) {
+  const { say, refresh } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [gen, setGen] = useState(1);
+  const [openId, setOpenId] = useState<string>('');
+  const [onlyReady, setOnlyReady] = useState(false);
+  const [busy, setBusy] = useState('');
+  const load = () => api('/api/collections').then(setData).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  if (!data) return <p className="muted">פותח את ספר האוספים…</p>;
+  const cols = data.collections;
+  const ready = cols.filter((c: any) => c.complete && !c.claimed);
+  const claimedCount = cols.filter((c: any) => c.claimed).length;
+  const goldEarned = cols.filter((c: any) => c.claimed).reduce((s: number, c: any) => s + c.reward, 0);
+  const gens = [...new Set(cols.map((c: any) => c.gen))].sort((a: any, b: any) => (a === 0 ? 99 : a) - (b === 0 ? 99 : b));
+  const visible = cols.filter((c: any) =>
+    (onlyReady ? (c.complete && !c.claimed) : c.gen === gen));
+  const claim = async (c: any) => {
+    setBusy(c.id);
+    try {
+      const r = await api(`/api/collections/${c.id}/claim`, { body: {} });
+      say(`📖 אספת ${r.reward} זהב על "${c.title}"!`);
+      await load(); refresh();
+    } catch (e: any) { say(e.message); }
+    setBusy('');
+  };
+  const sticker = (m: any) => (
+    <span key={m.id} className={`sticker ${m.caught ? 'caught' : 'missing'}`}
+      title={m.caught ? speciesName(m) : 'טרם נלכד'}>
+      <img src={m.artwork || m.sprite} alt={m.caught ? speciesName(m) : ''} loading="lazy"
+        onError={(e: any) => { e.currentTarget.src = m.sprite; }} />
+      <small>{m.caught ? speciesName(m) : '???'}</small>
+      <em dir="ltr">#{String(m.id).padStart(4, '0')}</em>
+    </span>
+  );
+  return (
+    <div className="collection-page">
+      <PageHead theme="collections" title="ספר האוספים"
+        sub="אלבום המדבקות שלך — לכוד פוקימונים, השלם אוספים וזכה בזהב">
+        <div className="dex-head-stats">
+          <span className="page-head-chip">📖 הושלמו <b dir="ltr">{claimedCount}/{cols.length}</b></span>
+          <span className="page-head-chip">⭐ נאספו <b dir="ltr">{fmt(goldEarned)}</b> זהב</span>
+          {ready.length > 0 && <span className="page-head-chip ready-chip">🎁 {ready.length} פרסים מחכים לאיסוף!</span>}
+        </div>
+      </PageHead>
+
+      <div className="collection-tabs" role="tablist">
+        {gens.map((g: any) => {
+          const inGen = cols.filter((c: any) => c.gen === g);
+          const done = inGen.filter((c: any) => c.claimed).length;
+          const hasReady = inGen.some((c: any) => c.complete && !c.claimed);
+          return (
+            <button key={g} role="tab" className={`collection-tab ${!onlyReady && gen === g ? 'active' : ''}`}
+              onClick={() => { setGen(g); setOnlyReady(false); setOpenId(''); }}>
+              {g === 0 ? '✨ מיוחדים' : REGIONS_LIST.find(([n]: any) => n === g)?.[1] || `דור ${g}`}
+              <small dir="ltr">{done}/{inGen.length}</small>
+              {hasReady && <i className="ready-dot" title="יש פרס לאיסוף" />}
+            </button>
+          );
+        })}
+        {ready.length > 0 && (
+          <button className={`collection-tab ready-tab ${onlyReady ? 'active' : ''}`}
+            onClick={() => { setOnlyReady(true); setOpenId(''); }}>
+            🎁 מוכנים לאיסוף <small dir="ltr">{ready.length}</small>
+          </button>
+        )}
+      </div>
+
+      <div className="collection-grid">
+        {visible.map((c: any) => {
+          const color = c.type ? TYPE_COLOR[c.type]
+            : c.kind === 'legendary' ? '#e6a700' : c.kind === 'shiny' ? '#ff6eb4'
+            : c.kind === 'starters' ? '#2fbf71' : '#4da3ff';
+          const pct = Math.round(c.caughtCount / Math.max(1, c.total) * 100);
+          const open = openId === c.id;
+          return (
+            <section key={c.id} className={`collection-card ${c.claimed ? 'claimed' : ''} ${c.complete && !c.claimed ? 'ready' : ''} ${open ? 'open' : ''}`}
+              style={{ ['--col' as any]: color }}>
+              <button className="collection-card-head" onClick={() => setOpenId(open ? '' : c.id)}
+                aria-expanded={open}>
+                <span className="collection-spine" aria-hidden />
+                <span className="collection-title">
+                  <b>{c.title}</b>
+                  <small>{c.desc}</small>
+                </span>
+                <span className="collection-kind">{KIND_HE[c.kind] || c.kind}</span>
+              </button>
+              <div className="collection-progress">
+                <div className="progress"><i style={{ width: pct + '%', background: color }} /></div>
+                <span dir="ltr">{c.caughtCount}/{c.total}</span>
+                <span className="collection-reward"><CurrencyIcon kind="gold" size={18} /> {c.reward} זהב</span>
+              </div>
+              {c.claimed
+                ? <div className="collection-stamp">הושלם ✓</div>
+                : c.complete
+                  ? <button className="btn collection-claim" disabled={busy === c.id} onClick={() => claim(c)}>
+                      🎁 אסוף פרס — {c.reward} זהב</button>
+                  : <button className="btn ghost small collection-toggle" onClick={() => setOpenId(open ? '' : c.id)}>
+                      {open ? 'סגור את העמוד ▲' : `פתח את העמוד — חסרים ${c.total - c.caughtCount} ▼`}</button>}
+              {open && (
+                c.species.length
+                  ? <div className="sticker-grid">{c.species.map(sticker)}</div>
+                  : <p className="muted collection-shiny-note">
+                      ✨ לכדת עד כה {data.shinyCount} פוקימונים נוצצים. המשך לצוד בקרבות שדה!
+                    </p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      {visible.length === 0 && <Empty icon="📖" text="אין אוספים כאן עדיין" />}
+    </div>
+  );
+}
+
 
 // ---------------- Farm ----------------
 const BERRY_IDS = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];

@@ -17,6 +17,7 @@ import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
 import { SPECIAL_FORMS } from './forms.js';
+import { buildCollections } from './collections.js';
 
 const app = express();
 app.use(express.json({ limit: '2.5mb' })); // rich posts may carry one compressed image
@@ -273,6 +274,59 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const moves = [];
   for (const l of sp.learnset.slice(0, 30)) moves.push({ ...l, ...(await getMove(l.move)) });
   res.json({ species: { ...sp, zones: formDef ? [] : speciesZones(sp), region: REGIONS[sp.generation] || '', rarity: rarityTier(sp) }, rank, total: all.length, chain, moves });
+}));
+
+// ---------- collection book ----------
+async function collectionsForUser(userId: string) {
+  const species = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
+  const byId = new Map(species.map((s: any) => [s.id, s]));
+  const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [userId]))
+    .map((r: any) => Number(r.species_id)));
+  const shinyCount = Number((await one(
+    'SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [userId]))?.c || 0);
+  const claims = new Map((await q('SELECT * FROM collection_claims WHERE user_id=?', [userId]))
+    .map((r: any) => [r.collection_id, r]));
+  const collections = buildCollections(species).map(c => {
+    const members = c.speciesIds.map(id => {
+      const s: any = byId.get(id);
+      return { id, name: s.name, sprite: s.sprite, artwork: s.artwork, types: s.types, caught: owned.has(id) };
+    });
+    const total = c.shinyGoal || members.length;
+    const caughtCount = c.shinyGoal ? Math.min(shinyCount, c.shinyGoal)
+      : members.filter(m => m.caught).length;
+    return {
+      id: c.id, title: c.title, desc: c.desc, kind: c.kind, gen: c.gen, type: c.type || '',
+      region: c.gen ? REGIONS[c.gen] : 'מיוחד', reward: c.reward,
+      species: members, total, caughtCount,
+      complete: total > 0 && caughtCount >= total,
+      claimed: claims.has(c.id), claimedAt: claims.get(c.id)?.claimed_at || 0,
+    };
+  });
+  return { collections, shinyCount };
+}
+app.get('/api/collections', auth, wrap(async (req: any, res: any) => {
+  res.json(await collectionsForUser(req.user.id));
+}));
+app.post('/api/collections/:id/claim', auth, wrap(async (req: any, res: any) => {
+  const { collections } = await collectionsForUser(req.user.id);
+  const col = collections.find(c => c.id === req.params.id);
+  if (!col) return res.status(404).json({ error: 'האוסף לא נמצא' });
+  if (col.claimed) return res.status(409).json({ error: 'הפרס כבר נאסף' });
+  if (!col.complete) return res.status(400).json({ error: `האוסף עוד לא הושלם (${col.caughtCount}/${col.total})` });
+  // Insert the claim first: the PK makes double-claims impossible even
+  // under concurrent requests.
+  try {
+    await run('INSERT INTO collection_claims (user_id,collection_id,reward,claimed_at) VALUES (?,?,?,?)',
+      [req.user.id, col.id, col.reward, now()]);
+  } catch (e: any) {
+    if (/unique|duplicate|constraint/i.test(String(e?.message || e)))
+      return res.status(409).json({ error: 'הפרס כבר נאסף' });
+    throw e;
+  }
+  await addCurrency(req.user.id, 'gold', col.reward);
+  await notify(req.user.id, `📖 השלמת את האוסף "${col.title}" וקיבלת ${col.reward} זהב!`);
+  const user = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, reward: col.reward, gold: user.gold, collection: col.id });
 }));
 
 // ---------- team / pc / care ----------
@@ -1229,6 +1283,32 @@ app.get('/api/admin/overview', ...admin, wrap(async (_req: any, res: any) => {
     recentUsers: await q('SELECT id, username, trainer_name, level, created_at, last_seen, is_admin FROM users ORDER BY created_at DESC LIMIT 8'),
     recentLog: await q('SELECT * FROM admin_log ORDER BY created_at DESC LIMIT 8'),
   });
+}));
+
+// ----- collection book claims -----
+app.get('/api/admin/collections', ...admin, wrap(async (_req: any, res: any) => {
+  const claims = await q(
+    `SELECT c.user_id, c.collection_id, c.reward, c.claimed_at, u.username, u.trainer_name
+     FROM collection_claims c JOIN users u ON u.id=c.user_id ORDER BY c.claimed_at DESC LIMIT 300`);
+  const species = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
+  const titles = Object.fromEntries(buildCollections(species).map(c => [c.id, c.title]));
+  res.json({ claims: claims.map((c: any) => ({ ...c, title: titles[c.collection_id] || c.collection_id })) });
+}));
+app.post('/api/admin/collections/reset', ...admin, wrap(async (req: any, res: any) => {
+  const { userId, collectionId } = req.body || {};
+  let deleted = 0;
+  if (userId && collectionId) {
+    const r = await run('DELETE FROM collection_claims WHERE user_id=? AND collection_id=?', [userId, collectionId]);
+    deleted = Number(r[0]?.changes ?? 1);
+  } else if (userId) {
+    const r = await run('DELETE FROM collection_claims WHERE user_id=?', [userId]);
+    deleted = Number(r[0]?.changes ?? 0);
+  } else if (collectionId) {
+    const r = await run('DELETE FROM collection_claims WHERE collection_id=?', [collectionId]);
+    deleted = Number(r[0]?.changes ?? 0);
+  } else return res.status(400).json({ error: 'צריך userId ו/או collectionId' });
+  await adminLog(req, 'collections.reset', String(userId || collectionId), `deleted=${deleted}`);
+  res.json({ ok: true, deleted });
 }));
 
 // ----- items -----

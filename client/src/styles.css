@@ -1377,7 +1377,7 @@ input, textarea { unicode-bidi: plaintext; }
 .dex-card2-art img { width: 122px; height: 122px; object-fit: contain;
   filter: drop-shadow(0 12px 14px rgba(16,32,74,.35)); transition: transform .18s; }
 .dex-card2:hover .dex-card2-art img { transform: scale(1.09) rotate(-1.5deg); }
-.dex-card2.silhouette .dex-card2-art img { filter: brightness(0) opacity(.55); }
+.dex-card2.caught { border-color: rgba(47,191,113,.65); }
 .dex-num2 { position: absolute; top: 9px; inset-inline-start: 12px; color: rgba(255,255,255,.95);
   font-weight: 900; font-size: 13px; text-shadow: 0 1px 5px rgba(16,32,74,.55); }
 .dex-form-tag { position: absolute; top: 8px; inset-inline-end: 10px; font-size: 11.5px; font-weight: 900;
@@ -1907,4 +1907,71 @@ button:hover > .theme-icon img, .nav-item:hover .theme-icon img { transform: sca
   .stage-pills { width: 100%; justify-content: center; }
   .stage-pills .pill { padding: 7px 12px; font-size: 14px; }
   .stage-icons { justify-content: center; width: 100%; }
+}
+
+/* ============================================================
+   Collection Book — sticker album
+   ============================================================ */
+.collection-page .ready-chip { background: linear-gradient(135deg,#ffd75e,#ffb020); color:#5c3a00; }
+.collection-tabs { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+.collection-tab { position:relative; display:inline-flex; align-items:center; gap:7px;
+  padding:9px 15px; border-radius:999px; border:2px solid rgba(255,255,255,.55);
+  background:linear-gradient(160deg, rgba(255,255,255,.92), rgba(226,238,255,.85));
+  color:var(--ink); font-family:inherit; font-weight:900; font-size:14.5px; cursor:pointer;
+  box-shadow:var(--shadow-sm); transition:transform .14s, box-shadow .14s; }
+.collection-tab:hover { transform:translateY(-2px); }
+.collection-tab small { background:rgba(16,32,74,.1); border-radius:999px; padding:1px 8px; font-size:12px; }
+.collection-tab.active { background:linear-gradient(135deg,#ffb020,#f26430); color:#fff; border-color:#fff; }
+.collection-tab.active small { background:rgba(255,255,255,.28); }
+.collection-tab .ready-dot { width:10px; height:10px; border-radius:50%; background:#2fbf71;
+  border:2px solid #fff; box-shadow:0 0 0 2px rgba(47,191,113,.45); animation:readyPulse 1.2s infinite; }
+@keyframes readyPulse { 50% { transform:scale(1.35); } }
+.collection-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:16px; align-items:start; }
+.collection-card { position:relative; overflow:hidden; border-radius:20px; padding:16px 18px 16px 22px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--col) 26%, transparent), transparent 55%),
+    linear-gradient(165deg, #fffdf4, #fdf3d8 58%, #f7e7bd);
+  border:1px solid rgba(180,140,40,.35);
+  box-shadow:0 14px 30px rgba(90,64,10,.22), inset 0 0 0 1px rgba(255,255,255,.7); }
+.collection-card::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.5;
+  background:repeating-linear-gradient(0deg, transparent 0 26px, rgba(180,140,40,.07) 26px 27px); }
+.collection-card.ready { border:2px solid #ffb020; box-shadow:0 0 0 3px rgba(255,176,32,.35), 0 18px 38px rgba(242,100,48,.35); }
+.collection-card.claimed { filter:saturate(.82); }
+.collection-card-head { display:flex; align-items:flex-start; gap:10px; width:100%; padding:0;
+  background:none; border:none; cursor:pointer; font-family:inherit; text-align:start; position:relative; }
+.collection-spine { flex:0 0 12px; align-self:stretch; min-height:52px; border-radius:6px;
+  background:linear-gradient(180deg, var(--col), color-mix(in srgb, var(--col) 55%, #10204a));
+  box-shadow:inset -2px 0 4px rgba(0,0,0,.25), 0 4px 10px rgba(16,32,74,.25); }
+.collection-title { flex:1; display:grid; gap:2px; }
+.collection-title b { font-size:17.5px; color:#3a2a05; }
+.collection-title small { color:#7a6428; font-weight:700; font-size:12.5px; line-height:1.45; }
+.collection-kind { flex:0 0 auto; font-size:11.5px; font-weight:900; color:#fff;
+  background:var(--col); border-radius:999px; padding:3px 10px; box-shadow:0 3px 8px rgba(16,32,74,.25); }
+.collection-progress { display:flex; align-items:center; gap:10px; margin:13px 0 11px; position:relative; }
+.collection-progress .progress { flex:1; background:rgba(122,100,40,.18); }
+.collection-progress > span { font-weight:900; color:#5c4a12; font-size:13.5px; }
+.collection-reward { display:inline-flex; align-items:center; gap:4px; color:#8a5a00 !important; }
+.collection-claim { width:100%; position:relative; font-size:16px;
+  background:linear-gradient(135deg,#ffd75e,#f26430); color:#fff; border:none;
+  box-shadow:0 10px 24px rgba(242,100,48,.45); animation:readyPulse 1.6s infinite; }
+.collection-toggle { width:100%; position:relative; }
+.collection-stamp { position:absolute; top:52px; inset-inline-end:14px; transform:rotate(-12deg);
+  border:3px solid rgba(47,160,90,.75); color:rgba(34,140,78,.9); font-weight:900; font-size:15px;
+  border-radius:10px; padding:2px 12px; background:rgba(255,255,255,.55); pointer-events:none; }
+.sticker-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(78px,1fr)); gap:9px;
+  margin-top:14px; position:relative; max-height:460px; overflow:auto; padding:4px; }
+.sticker { display:grid; justify-items:center; gap:1px; padding:8px 4px 6px; border-radius:14px;
+  background:rgba(255,255,255,.75); border:2px dashed rgba(180,140,40,.4); text-align:center; }
+.sticker img { width:56px; height:56px; object-fit:contain; }
+.sticker small { font-weight:800; font-size:11px; color:#5c4a12; line-height:1.2; word-break:break-word; }
+.sticker em { font-style:normal; font-size:10px; font-weight:800; color:#a68a44; }
+.sticker.missing img { filter:brightness(0) opacity(.42); }
+.sticker.missing small { color:#b39b5e; letter-spacing:2px; }
+.sticker.caught { border:2px solid #fff; background:linear-gradient(165deg,#fff,#fff6da);
+  box-shadow:0 8px 16px rgba(90,64,10,.2); }
+.sticker.caught img { filter:drop-shadow(0 5px 6px rgba(16,32,74,.3)); }
+.collection-shiny-note { position:relative; margin-top:12px; font-weight:700; }
+@media (max-width:640px) {
+  .collection-grid { grid-template-columns:1fr; }
+  .sticker-grid { grid-template-columns:repeat(auto-fill,minmax(68px,1fr)); }
 }
