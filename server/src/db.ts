@@ -1,0 +1,158 @@
+// Database layer: PostgreSQL in production (DATABASE_URL), SQLite locally.
+// Queries are written once with `?` placeholders and translated for pg.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export const uid = () => crypto.randomUUID();
+export const now = () => Date.now();
+
+const DATABASE_URL = process.env.DATABASE_URL || '';
+export const usingPostgres = !!DATABASE_URL;
+
+let pool: any = null;
+let sqlite: any = null;
+
+async function init() {
+  if (pool || sqlite) return;
+  if (usingPostgres) {
+    const pg = await import('pg');
+    pool = new pg.default.Pool({ connectionString: DATABASE_URL, ssl: /sslmode=require/.test(DATABASE_URL) ? { rejectUnauthorized: false } : undefined });
+  } else {
+    const { DatabaseSync } = await import('node:sqlite' as any);
+    const file = process.env.SQLITE_PATH || './data/game.db';
+    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+    sqlite = new DatabaseSync(file);
+    sqlite.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  }
+}
+
+function toPg(sql: string) {
+  let i = 0;
+  return sql.replace(/\?/g, () => `$${++i}`);
+}
+
+export async function q(sql: string, params: any[] = []): Promise<any[]> {
+  await init();
+  if (pool) {
+    const r = await pool.query(toPg(sql), params);
+    return r.rows;
+  }
+  const stmt = sqlite.prepare(sql);
+  if (/^\s*(select|pragma)/i.test(sql)) return stmt.all(...params);
+  const info = stmt.run(...params);
+  return [{ changes: Number(info.changes) }];
+}
+export async function one(sql: string, params: any[] = []): Promise<any | null> {
+  const rows = await q(sql, params);
+  return rows[0] ?? null;
+}
+export async function run(sql: string, params: any[] = []) { return q(sql, params); }
+
+// Simple transaction helper (best-effort on both engines).
+export async function tx<T>(fn: () => Promise<T>): Promise<T> {
+  await init();
+  if (pool) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn();
+      await client.query('COMMIT');
+      return result;
+    } catch (e) { await client.query('ROLLBACK'); throw e; }
+    finally { client.release(); }
+  }
+  sqlite.exec('BEGIN');
+  try { const r = await fn(); sqlite.exec('COMMIT'); return r; }
+  catch (e) { sqlite.exec('ROLLBACK'); throw e; }
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+  trainer_name TEXT NOT NULL, level INTEGER DEFAULT 1, xp INTEGER DEFAULT 0,
+  silver INTEGER DEFAULT 3000, gold INTEGER DEFAULT 20, candies INTEGER DEFAULT 0,
+  region TEXT DEFAULT 'Kanto', badges TEXT DEFAULT '[]', stats TEXT DEFAULT '{}',
+  daily_last TEXT DEFAULT '', daily_streak INTEGER DEFAULT 0, wheel_last TEXT DEFAULT '',
+  winter_last TEXT DEFAULT '', created_at BIGINT NOT NULL, last_seen BIGINT DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS species_cache (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, hebrew_name TEXT DEFAULT '',
+  types TEXT DEFAULT '[]', base_stats TEXT DEFAULT '{}', abilities TEXT DEFAULT '[]',
+  learnset TEXT DEFAULT '[]', evolutions TEXT DEFAULT '[]', capture_rate INTEGER DEFAULT 45,
+  generation INTEGER DEFAULT 1, is_legendary INTEGER DEFAULT 0, is_mythical INTEGER DEFAULT 0,
+  height INTEGER DEFAULT 0, weight INTEGER DEFAULT 0, base_experience INTEGER DEFAULT 64,
+  flavor TEXT DEFAULT '', genus TEXT DEFAULT '', sprite TEXT DEFAULT '', sprite_shiny TEXT DEFAULT '',
+  artwork TEXT DEFAULT '', synced_at BIGINT DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS moves_cache (
+  name TEXT PRIMARY KEY, type TEXT DEFAULT 'normal', power INTEGER, accuracy INTEGER,
+  pp INTEGER DEFAULT 20, damage_class TEXT DEFAULT 'physical', ailment TEXT DEFAULT '',
+  drain INTEGER DEFAULT 0, healing INTEGER DEFAULT 0, synced_at BIGINT DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pokemon_instances (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, species_id INTEGER NOT NULL,
+  nickname TEXT DEFAULT '', level INTEGER DEFAULT 5, xp INTEGER DEFAULT 0,
+  hp INTEGER DEFAULT 20, ivs TEXT DEFAULT '{}', nature TEXT DEFAULT 'hardy',
+  happiness INTEGER DEFAULT 70, shiny INTEGER DEFAULT 0, location TEXT DEFAULT 'team',
+  slot INTEGER DEFAULT 0, moves TEXT DEFAULT '[]', caught_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_poke_user ON pokemon_instances(user_id, location);
+CREATE TABLE IF NOT EXISTS inventory (
+  user_id TEXT NOT NULL, item_id TEXT NOT NULL, qty INTEGER DEFAULT 0,
+  PRIMARY KEY (user_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS market_listings (
+  id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pokemon_id TEXT, item_id TEXT,
+  price INTEGER NOT NULL, currency TEXT DEFAULT 'silver', status TEXT DEFAULT 'open',
+  created_at BIGINT NOT NULL, sold_at BIGINT DEFAULT 0, buyer_id TEXT
+);
+CREATE TABLE IF NOT EXISTS trades (
+  id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL,
+  offer_pokemon TEXT, offer_silver INTEGER DEFAULT 0,
+  request_pokemon TEXT, request_silver INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'pending', created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id TEXT PRIMARY KEY, user_id TEXT, username TEXT NOT NULL, body TEXT NOT NULL,
+  kind TEXT DEFAULT 'chat', created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS forum_threads (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS forum_posts (
+  id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  username TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL,
+  body TEXT NOT NULL, read INTEGER DEFAULT 0, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS farm_plots (
+  user_id TEXT NOT NULL, plot INTEGER NOT NULL, crop TEXT DEFAULT '',
+  planted_at BIGINT DEFAULT 0, ready_at BIGINT DEFAULT 0, PRIMARY KEY (user_id, plot)
+);
+CREATE TABLE IF NOT EXISTS quests (
+  user_id TEXT NOT NULL, quest_id TEXT NOT NULL, progress INTEGER DEFAULT 0,
+  claimed INTEGER DEFAULT 0, day TEXT DEFAULT '', PRIMARY KEY (user_id, quest_id, day)
+);
+CREATE TABLE IF NOT EXISTS battle_history (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, opponent TEXT DEFAULT '',
+  result TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS news (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, body TEXT NOT NULL,
+  read INTEGER DEFAULT 0, created_at BIGINT NOT NULL
+);
+`;
+
+export async function migrate() {
+  await init();
+  for (const stmt of SCHEMA.split(';').map(s => s.trim()).filter(Boolean)) {
+    await q(stmt);
+  }
+}

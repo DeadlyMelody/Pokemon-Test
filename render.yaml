@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: pokemon-battle
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SYNC_ON_START
+        value: "true"
+      # Paste the Neon (or other Postgres) connection string in the Render dashboard.
+      # It must include ?sslmode=require for Neon.
+      - key: DATABASE_URL
+        sync: false

@@ -1,0 +1,167 @@
+// Core game math: stats (base + IV + nature), XP/levels, evolutions.
+import { q, one, run, uid, now } from './db.js';
+import { parse } from './pokeapi.js';
+import { NATURES } from './data.js';
+
+export const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+export const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
+export const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
+export const today = () => new Date().toISOString().slice(0, 10);
+
+export function computeStats(base: any, ivs: any, nature: string, level: number) {
+  const nat: any = NATURES[nature] || {};
+  const out: any = {};
+  for (const k of STAT_KEYS) {
+    const b = base[k] ?? 50, iv = ivs[k] ?? 15;
+    if (k === 'hp') out.hp = Math.floor(((2 * b + iv) * level) / 100) + level + 10;
+    else {
+      let v = Math.floor(((2 * b + iv) * level) / 100) + 5;
+      if (nat.up === k) v = Math.floor(v * 1.1);
+      if (nat.down === k) v = Math.floor(v * 0.9);
+      out[k] = v;
+    }
+  }
+  return out;
+}
+export const xpForLevel = (level: number) => level * level * 10;
+export const ivPercent = (ivs: any) => Math.round((STAT_KEYS.reduce((s, k) => s + (ivs[k] ?? 0), 0) / (31 * 6)) * 100);
+export const ivGrade = (pct: number) => pct >= 90 ? 'S' : pct >= 75 ? 'A' : pct >= 55 ? 'B' : pct >= 35 ? 'C' : 'D';
+
+export async function getSpecies(id: number) {
+  const row = await one('SELECT * FROM species_cache WHERE id=?', [id]);
+  return row ? serializeSpecies(row) : null;
+}
+export function serializeSpecies(r: any) {
+  const base = parse(r.base_stats, {});
+  const bst = STAT_KEYS.reduce((s, k) => s + (base[k] || 0), 0);
+  return {
+    id: r.id, name: r.name, hebrew: r.hebrew_name || '', types: parse(r.types, []), base, bst,
+    abilities: parse(r.abilities, []), learnset: parse(r.learnset, []), evolutions: parse(r.evolutions, []),
+    captureRate: r.capture_rate, generation: r.generation, legendary: !!r.is_legendary, mythical: !!r.is_mythical,
+    height: r.height, weight: r.weight, baseExperience: r.base_experience, flavor: r.flavor, genus: r.genus,
+    sprite: r.sprite, spriteShiny: r.sprite_shiny, artwork: r.artwork,
+  };
+}
+export function serializeInstance(r: any, species: any) {
+  const ivs = parse(r.ivs, {});
+  const stats = computeStats(species.base, ivs, r.nature, r.level);
+  const pct = ivPercent(ivs);
+  return {
+    id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
+    nickname: r.nickname, level: r.level, xp: r.xp, xpNext: xpForLevel(r.level + 1),
+    hp: Math.min(r.hp, stats.hp), maxHp: stats.hp, stats, ivs, ivPercent: pct, ivGrade: ivGrade(pct),
+    nature: r.nature, natureHe: NATURES[r.nature]?.he || r.nature, happiness: r.happiness,
+    shiny: !!r.shiny, location: r.location, slot: r.slot, moves: parse(r.moves, []),
+    sprite: r.shiny ? species.spriteShiny : species.sprite, artwork: species.artwork,
+    evolutions: species.evolutions, caughtAt: r.caught_at,
+  };
+}
+export async function loadInstance(id: string) {
+  const r = await one('SELECT * FROM pokemon_instances WHERE id=?', [id]);
+  if (!r) return null;
+  const sp = await getSpecies(r.species_id);
+  return sp ? { row: r, species: sp, pub: serializeInstance(r, sp) } : null;
+}
+export async function userPokemon(userId: string, location?: string) {
+  const rows = location
+    ? await q('SELECT * FROM pokemon_instances WHERE user_id=? AND location=? ORDER BY slot, caught_at', [userId, location])
+    : await q('SELECT * FROM pokemon_instances WHERE user_id=? ORDER BY location, slot, caught_at', [userId]);
+  const out = [];
+  for (const r of rows) {
+    const sp = await getSpecies(r.species_id);
+    if (sp) out.push(serializeInstance(r, sp));
+  }
+  return out;
+}
+
+export function movesAtLevel(species: any, level: number): string[] {
+  const learned = (species.learnset || []).filter((l: any) => l.level <= level).map((l: any) => l.move);
+  const unique: string[] = [...new Set(learned)] as string[];
+  return unique.slice(-4).length ? unique.slice(-4) : ['tackle'];
+}
+
+export async function createInstance(userId: string, speciesId: number, level: number, opts: any = {}) {
+  const sp = await getSpecies(speciesId);
+  if (!sp) throw new Error('species not found');
+  const ivs = opts.ivs || Object.fromEntries(STAT_KEYS.map(k => [k, rand(0, 31)]));
+  const nature = opts.nature || pick(Object.keys(NATURES));
+  const stats = computeStats(sp.base, ivs, nature, level);
+  const teamCount = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [userId]);
+  const location = opts.location || (Number(teamCount?.c || 0) < 6 ? 'team' : 'pc');
+  const id = uid();
+  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,nature,happiness,shiny,location,slot,moves,caught_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, userId, speciesId, opts.nickname || '', level, xpForLevel(level), stats.hp, JSON.stringify(ivs), nature,
+     opts.happiness ?? 70, opts.shiny ? 1 : 0, location, Number(teamCount?.c || 0), JSON.stringify(movesAtLevel(sp, level)), now()]);
+  return loadInstance(id);
+}
+
+// Grant XP, handle level-ups and level/happiness evolutions. Returns events.
+export async function grantXp(instanceId: string, amount: number): Promise<string[]> {
+  const events: string[] = [];
+  let loaded = await loadInstance(instanceId);
+  if (!loaded) return events;
+  let { row } = loaded;
+  let xp = row.xp + amount, level = row.level;
+  while (level < 100 && xp >= xpForLevel(level + 1)) { level++; events.push(`level:${level}`); }
+  await run('UPDATE pokemon_instances SET xp=?, level=? WHERE id=?', [xp, level, instanceId]);
+  if (level > row.level) {
+    // Refresh moves + heal the HP gained from leveling.
+    loaded = await loadInstance(instanceId);
+    const sp = loaded!.species;
+    const newMoves = movesAtLevel(sp, level);
+    const merged = [...new Set([...parse(row.moves, []), ...newMoves])].slice(-4);
+    await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), loaded!.pub.maxHp, instanceId]);
+    const evo = await checkEvolution(instanceId, 'level');
+    if (evo) events.push(`evolved:${evo}`);
+  }
+  return events;
+}
+
+export async function checkEvolution(instanceId: string, trigger: string, itemId?: string): Promise<number | null> {
+  const loaded = await loadInstance(instanceId);
+  if (!loaded) return null;
+  const { row, species } = loaded;
+  const hour = new Date().getHours();
+  const isDay = hour >= 6 && hour < 18;
+  for (const evo of species.evolutions || []) {
+    const method = evo.method;
+    let ok = false;
+    if (trigger === 'level' && (method === 'level-up' || method === 'level') && evo.level && row.level >= evo.level && !evo.happiness) ok = true;
+    if (trigger === 'level' && evo.happiness && row.happiness >= (evo.happiness || 160)) {
+      if (!evo.time || (evo.time === 'day') === isDay) ok = true;
+    }
+    if (trigger === 'stone' && (method === 'use-item' || method === 'stone') && evo.item === itemId) ok = true;
+    if (trigger === 'trade' && method === 'trade') ok = true;
+    if (ok) {
+      const target = await getSpecies(evo.to);
+      if (!target) continue;
+      await run('UPDATE pokemon_instances SET species_id=?, moves=? WHERE id=?',
+        [evo.to, JSON.stringify(movesAtLevel(target, row.level)), instanceId]);
+      const after = await loadInstance(instanceId);
+      await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [after!.pub.maxHp, instanceId]);
+      await bumpStat(row.user_id, 'evolutions', 1);
+      return evo.to;
+    }
+  }
+  return null;
+}
+
+export async function bumpStat(userId: string, key: string, by = 1) {
+  const u = await one('SELECT stats FROM users WHERE id=?', [userId]);
+  const stats = parse(u?.stats, {});
+  stats[key] = (stats[key] || 0) + by;
+  await run('UPDATE users SET stats=? WHERE id=?', [JSON.stringify(stats), userId]);
+  return stats;
+}
+export async function addCurrency(userId: string, currency: string, amount: number) {
+  const col = currency === 'gold' ? 'gold' : currency === 'candies' ? 'candies' : 'silver';
+  await run(`UPDATE users SET ${col} = ${col} + ? WHERE id=?`, [amount, userId]);
+}
+export async function notify(userId: string, body: string) {
+  await run('INSERT INTO notifications (id,user_id,body,created_at) VALUES (?,?,?,?)', [uid(), userId, body, now()]);
+}
+export async function systemChat(body: string) {
+  await run('INSERT INTO chat_messages (id,user_id,username,body,kind,created_at) VALUES (?,?,?,?,?,?)',
+    [uid(), null, 'מערכת', body, 'system', now()]);
+}
