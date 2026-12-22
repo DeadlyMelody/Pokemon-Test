@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf } from './lib';
+  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -270,7 +270,7 @@ export function PvpView({ ctx }: any) {
           <div key={h.id} className="history-row">
             <span>{h.result === 'won' ? '🏆' : h.result === 'caught' ? '🎯' : h.result === 'lost' ? '😵' : '🏃'}</span>
             <span style={{ flex: 1 }}>{h.opponent}</span>
-            <span className="chip">{h.kind === 'wild' ? 'פראי' : h.kind === 'gym' ? 'מכון' : h.kind === 'league' ? 'ליגה' : h.kind === 'trainer' ? 'מאמן' : 'PvP'}</span>
+            <span className="chip">{h.kind === 'wild' ? 'שדה' : h.kind === 'gym' ? 'מכון' : h.kind === 'league' ? 'ליגה' : h.kind === 'trainer' ? 'מאמן' : 'PvP'}</span>
             <small className="muted">{timeAgo(h.created_at)}</small>
           </div>
         ))}
@@ -552,6 +552,64 @@ export function MessagesView({ ctx }: any) {
 }
 
 // ---------------- Profile ----------------
+
+// ---------------- Notifications (full page) ----------------
+export function NotificationsView({ ctx }: any) {
+  const { say, refresh, go } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [page, setPage] = useState(1);
+  const load = (p: number) => api(`/api/notifications?per=15&page=${p}`)
+    .then(r => { setData(r); setPage(r.page); })
+    .catch((e: any) => say(e.message));
+  useEffect(() => { load(1); }, []);
+  const markAll = async () => {
+    try { await api('/api/notifications/read', { body: {} }); say('כל ההתראות סומנו כנקראו'); load(page); refresh(); }
+    catch (e: any) { say(e.message); }
+  };
+  const markOne = async (n: any) => {
+    if (n.read) return;
+    setData((d: any) => d && ({ ...d, unread: Math.max(0, d.unread - 1),
+      notifications: d.notifications.map((x: any) => x.id === n.id ? { ...x, read: 1 } : x) }));
+    try { await api('/api/notifications/read', { body: { ids: [n.id] } }); refresh(); } catch { /* optimistic */ }
+  };
+  return (
+    <div className="notif-page">
+      <div className="page-hero notif-hero">
+        <span className="page-hero-icon"><Icon name="bell" size={30} /></span>
+        <div>
+          <h2>התראות</h2>
+          <p>{data ? `${data.total} התראות${data.unread ? ` · ${data.unread} חדשות שלא נקראו` : ' · הכול נקרא'}` : 'טוען…'}</p>
+        </div>
+        <span className="spacer" />
+        {data?.unread > 0 && <button className="btn" onClick={markAll}>סמן הכול כנקרא</button>}
+        <button className="btn ghost" onClick={() => go('profile')}>לפרופיל שלי</button>
+      </div>
+      <section className="card notif-card">
+        {!data && <p className="muted center">טוען התראות…</p>}
+        {data && data.notifications.length === 0 && (
+          <div className="notif-empty"><Pokeball size={54} /><p>אין התראות עדיין. צא לקרבות שדה, סחר עם שחקנים — והעולם ידבר איתך כאן.</p>
+            <button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></div>
+        )}
+        {(data?.notifications || []).map((n: any) => (
+          <button key={n.id} className={`notif-item big ${n.read ? '' : 'unread'}`} onClick={() => markOne(n)}>
+            <span className="notif-dot" aria-hidden />
+            <span className="notif-body">{n.body}
+              <small>{timeAgo(n.created_at)} · {fmtDate(n.created_at)}{n.read ? '' : ' · חדש'}</small>
+            </span>
+          </button>
+        ))}
+        {data && data.pages > 1 && (
+          <div className="pager">
+            <button className="btn small" disabled={page <= 1} onClick={() => load(page - 1)}>← הקודם</button>
+            <span>עמוד {page} מתוך {data.pages}</span>
+            <button className="btn small" disabled={page >= data.pages} onClick={() => load(page + 1)}>הבא →</button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function ProfileView({ ctx }: any) {
   const { boot, refresh, say, go } = ctx;
   const u = boot.user;
@@ -606,7 +664,7 @@ export function ProfileView({ ctx }: any) {
         </SectionTitle>
         {(boot.notifications || []).map((n: any) => (
           <div key={n.id} className={`post notif ${n.read ? '' : 'unread'}`}>
-            <span>{n.read ? '📭' : '📬'}</span>
+            <span className="notif-dot" aria-hidden />
             <div style={{ flex: 1 }}>{n.body}<small className="muted"> · {timeAgo(n.created_at)}</small></div>
           </div>
         ))}

@@ -1103,18 +1103,45 @@ app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   const moveName = String(req.body.move || '');
   const learnable = loaded.species.learnset.some((l: any) => l.move === moveName);
   if (!learnable) return res.status(400).json({ error: 'הפוקימון לא יכול ללמוד את המהלך הזה' });
+  if (loaded.pub.moves.includes(moveName)) return res.status(400).json({ error: 'הפוקימון כבר יודע את המהלך הזה' });
   const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
   if (u.silver < 1000) return res.status(400).json({ error: 'לימוד עולה 1000 Silver' });
+  // Player may pick which move to forget; default keeps legacy behavior
+  // (drop the oldest) when the moveset is full.
+  let moves = [...loaded.pub.moves];
+  const replace = String(req.body.replaceMove || '');
+  if (moves.length >= 4) {
+    const idx = replace ? moves.indexOf(replace) : 0;
+    if (idx < 0) return res.status(400).json({ error: 'המהלך להחלפה לא נמצא' });
+    moves.splice(idx, 1);
+  }
+  moves = [...new Set([...moves, moveName])].slice(-4);
   await addCurrency(req.user.id, 'silver', -1000);
-  const moves = [...new Set([...loaded.pub.moves, moveName])].slice(-4);
   await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.body.pokemonId]);
   res.json({ ok: true, moves });
 }));
 app.get('/api/news', auth, wrap(async (_req: any, res: any) => {
   res.json({ news: (await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 20')).map((n: any) => ({ ...n, body: sanitizeRich(n.body) })) });
 }));
+app.get('/api/notifications', auth, wrap(async (req: any, res: any) => {
+  const per = Math.max(1, Math.min(50, Number(req.query.per) || 15));
+  const total = Number((await one('SELECT COUNT(*) AS c FROM notifications WHERE user_id=?', [req.user.id]))?.c || 0);
+  const pages = Math.max(1, Math.ceil(total / per));
+  const page = Math.max(1, Math.min(pages, Number(req.query.page) || 1));
+  const notifications = await q(
+    'SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+    [req.user.id, per, (page - 1) * per]);
+  const unread = Number((await one('SELECT COUNT(*) AS c FROM notifications WHERE user_id=? AND read=0', [req.user.id]))?.c || 0);
+  res.json({ notifications, total, page, pages, per, unread });
+}));
 app.post('/api/notifications/read', auth, wrap(async (req: any, res: any) => {
-  await run('UPDATE notifications SET read=1 WHERE user_id=?', [req.user.id]);
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 100) : [];
+  if (ids.length) {
+    for (const id of ids)
+      await run('UPDATE notifications SET read=1 WHERE user_id=? AND id=?', [req.user.id, id]);
+  } else {
+    await run('UPDATE notifications SET read=1 WHERE user_id=?', [req.user.id]);
+  }
   res.json({ ok: true });
 }));
 

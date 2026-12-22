@@ -662,11 +662,11 @@ function Rates({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="🎲">אחוזי הופעה במפגשים פראיים</SectionTitle>
+      <SectionTitle icon="🎲">אחוזי הופעה במפגשי שדה</SectionTitle>
       <p className="muted">
         הערכים הם משקלים יחסיים שמנורמלים ל־100% בין דרגות הנדירות — אפשר עשרוניות,
         למשל נפוץ 0.9 ונדיר 0.6. שייני הוא סיכוי ישיר באחוזים לכל מפגש, בנפרד.
-        השינוי נכנס לתוקף מיד בקרבות פראיים.
+        השינוי נכנס לתוקף מיד בקרבות שדה.
       </p>
       <div className="admin-table-wrap"><table className="admin-table">
         <thead><tr><th>דרגת נדירות</th><th>הגדרה</th><th>משקל / אחוז</th><th>אחוז אפקטיבי</th><th>ברירת מחדל</th></tr></thead>

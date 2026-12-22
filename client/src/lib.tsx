@@ -74,6 +74,69 @@ export const evoText = (e: any, items?: any) => {
   return parts.join(' · ');
 };
 
+// Hand-drawn stroke icons (no emoji-as-UI). One consistent visual language.
+const ICON_PATHS: any = {
+  home: <><path d="M4 11 12 4l8 7" /><path d="M6 10v9h12v-9" /><path d="M10 19v-5h4v5" /></>,
+  news: <><path d="M5 5h12v14H5z" /><path d="M17 9h2v8a2 2 0 0 1-2 2" /><path d="M8 9h6M8 13h6M8 17h4" /></>,
+  book: <><path d="M5 4h13a1 1 0 0 1 1 1v15H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1Z" /><path d="M4 18a2 2 0 0 1 2-2h13" /><path d="M9 8h6" /></>,
+  town: <><path d="M4 20h16M6 20V10M10 20V10M14 20V10M18 20V10" /><path d="M3 10 12 4l9 6Z" /></>,
+  snow: <><path d="M12 3v18M5 7l14 10M19 7 5 17" /><path d="M12 3l-2 2m2-2 2 2M12 21l-2-2m2 2 2-2" /></>,
+  gift: <><rect x="4" y="10" width="16" height="4" /><path d="M6 14v6h12v-6M12 10v10" /><path d="M12 10a3 3 0 1 1 3-3c0 2-3 3-3 3Zm0 0a3 3 0 1 0-3-3c0 2 3 3 3 3Z" /></>,
+  cookie: <><circle cx="12" cy="12" r="8.5" /><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" /><circle cx="14.5" cy="9" r="1" fill="currentColor" stroke="none" /><circle cx="13" cy="15" r="1" fill="currentColor" stroke="none" /><circle cx="8.5" cy="14.5" r=".8" fill="currentColor" stroke="none" /></>,
+  sword: <><path d="M5 19 16.5 7.5M14 4l6 6-3.5 1L15 7.5 14 4Z" /><path d="m13 11 3 3M4 16l4 4M6.5 14.5 9.5 17.5" /></>,
+  badge: <><circle cx="12" cy="10" r="6" /><path d="m8.5 15-2 6 5.5-3 5.5 3-2-6" /><path d="m12 6.5 1.2 2.4 2.6.4-1.9 1.8.5 2.6L12 12.4l-2.4 1.3.5-2.6-1.9-1.8 2.6-.4Z" fill="currentColor" stroke="none" /></>,
+  trainer: <><circle cx="12" cy="6" r="3.2" /><path d="M5 20c1.2-3.6 3.8-5.4 7-5.4s5.8 1.8 7 5.4" /><path d="M9.5 11.5 12 14l2.5-2.5" /></>,
+  team: <><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19.5c.8-3.2 2.8-4.8 5.5-4.8s4.7 1.6 5.5 4.8" /><circle cx="17" cy="9.5" r="2.6" /><path d="M16.5 14.8c2.2.2 3.6 1.7 4.2 4.2" /></>,
+  bag: <><path d="M6 8a6 6 0 0 1 12 0l1 11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z" /><path d="M9 10a3 3 0 0 1 6 0" /><rect x="9" y="14" width="6" height="4" rx="1" /></>,
+  cart: <><path d="M3 4h2.5l2.2 11h10.5l2-8H7" /><circle cx="9.5" cy="19.5" r="1.4" /><circle cx="17" cy="19.5" r="1.4" /></>,
+  star: <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z" />,
+  center: <><path d="M5 20V9l7-5 7 5v11" /><path d="M12 10v6M9 13h6" /><path d="M4 20h16" /></>,
+  cap: <><path d="m12 5 10 4.5L12 14 2 9.5Z" /><path d="M6.5 11.5V16c0 1.7 2.5 3 5.5 3s5.5-1.3 5.5-3v-4.5" /><path d="M22 9.5V15" /></>,
+  calc: <><rect x="6" y="3.5" width="12" height="17" rx="2" /><path d="M9 7.5h6" /><path d="M9 12h.01M12 12h.01M15 12h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01" strokeWidth={2.6} /></>,
+  hammer: <><path d="m13.5 5.5 5 5L21 8l-5-5Z" /><path d="m11 8 5 5-7.5 7.5a2.1 2.1 0 0 1-3-3Z" /></>,
+  sprout: <><path d="M12 21v-8" /><path d="M12 13c0-3.5-2.5-5.5-7-5.5 0 4.5 2 7 7 5.5Z" /><path d="M12 11c0-3.5 2.5-5.5 7-5.5 0 4.5-2 7-7 5.5Z" /></>,
+  trophy: <><path d="M7 4h10v5a5 5 0 0 1-10 0Z" /><path d="M7 5H4a3.5 3.5 0 0 0 3.6 3.5M17 5h3a3.5 3.5 0 0 1-3.6 3.5" /><path d="M12 14v3M8.5 20h7M10 17h4l.7 3H9.3Z" /></>,
+  vs: <><path d="m4 5 5 14 4-9" /><path d="M13.5 14.5c1-3 3-5.5 6.5-6-1 3.5-3 6-6.5 6Z" /><path d="M13 19c2.5.8 5.5-.5 7-3" /></>,
+  swap: <><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></>,
+  store: <><path d="M4.5 9 6 4h12l1.5 5a3.2 3.2 0 0 1-6.4 0 3.2 3.2 0 0 1-6.4 0 3.2 3.2 0 0 1-2.2-1Z" /><path d="M5.5 12.5V20h13v-7.5" /><path d="M9.5 20v-4.5h5V20" /></>,
+  mail: <><rect x="3.5" y="6" width="17" height="12" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+  chat: <><path d="M4 5h16v11H9l-5 4Z" /><path d="M8 9.5h8M8 12.5h5" /></>,
+  shield: <><path d="M12 3.5 5 6v6c0 4.5 3 7.3 7 8.5 4-1.2 7-4 7-8.5V6Z" /><path d="m9 11.5 2.2 2.2L15.5 9.5" /></>,
+  profile: <><circle cx="12" cy="8" r="3.6" /><path d="M4.5 20c1.4-3.8 4.1-5.7 7.5-5.7s6.1 1.9 7.5 5.7" /></>,
+  bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15Z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
+  gear: <><circle cx="12" cy="12" r="3.2" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2" /></>,
+  grass: <><path d="M5 20c0-6 1-11 5-15-.5 5-.5 10 1 15" /><path d="M12 20c0-7 2-12 7-16-.8 6-2 11-4 16" /><path d="M3 20h18" /></>,
+  heart: <path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7Z" />,
+  sparkle: <path d="M12 3l1.8 5.7L19.5 10l-5.7 1.8L12 17.5l-1.8-5.7L4.5 10l5.7-1.3Z" fill="currentColor" stroke="none" />,
+  lock: <><rect x="5.5" y="11" width="13" height="9" rx="2" /><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /><circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none" /></>,
+  check: <path d="m4.5 12.5 5 5L19.5 7" />,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
+  target: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /></>,
+  flame: <path d="M12 3.5c1 3.5 5 5.3 5 9.5a5 5 0 0 1-10 0c0-2 1-3.4 2-4.8.3 1.2 1 2 2 2.4C10.6 8 11 5.5 12 3.5Z" />,
+  bolt: <path d="M13 2.5 5 13.5h5L9.5 21.5 19 10h-5.5Z" />,
+  paw: <><circle cx="6" cy="9" r="1.9" /><circle cx="10" cy="5.8" r="2" /><circle cx="14.5" cy="5.8" r="2" /><circle cx="18.2" cy="9.2" r="1.9" /><path d="M12.2 11.5c3 0 5.3 2.2 5.3 4.7 0 1.9-1.5 3-3.4 2.6-1.2-.3-2.6-.3-3.8 0C8.4 19.2 6.9 18.1 6.9 16.2c0-2.5 2.3-4.7 5.3-4.7Z" /></>,
+  moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" />,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8" /></>,
+  compass: <><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5Z" /></>,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth={2.8} /></>,
+  egg: <path d="M12 3.5c3.2 0 6.5 6 6.5 10.5a6.5 6.5 0 0 1-13 0C5.5 9.5 8.8 3.5 12 3.5Z" />,
+  wave: <><path d="M2.5 9c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /><path d="M2.5 15c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /></>,
+};
+export function Icon({ name, size = 20, className = '' }: any) {
+  return (
+    <svg className={`svg-icon ${className}`} width={size} height={size} viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {ICON_PATHS[name] || ICON_PATHS.sparkle}
+    </svg>
+  );
+}
+// Real item sprites for currencies instead of emoji coins.
+export function CurrencyIcon({ kind, size = 20 }: any) {
+  const slug = kind === 'gold' ? 'star-piece' : kind === 'candy' ? 'rare-candy' : 'nugget';
+  return <img className="currency-sprite" src={itemSprite(slug)} alt="" width={size} height={size} loading="lazy"
+    onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />;
+}
+
 export function TypeBadges({ types }: any) {
   return <span className="types">{(types || []).map((t: string) =>
     <span key={t} className="type" style={{ background: TYPE_COLOR[t] || '#888' }}>{TYPE_HE[t] || t}</span>)}</span>;
@@ -99,7 +162,6 @@ export function GradeBadge({ grade, pct }: any) {
   return <span className={`grade g-${grade}`}>{grade}{pct != null ? ` · ${pct}%` : ''}</span>;
 }
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
-  const mood = moodOf(p);
   const mainType = (p.types || [])[0];
   const c = TYPE_COLOR[mainType] || '#4da3ff';
   return (
@@ -110,12 +172,12 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
           <span className="poke-lvl">Lv.{p.level}</span>
           <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
         </div>
-        <img src={p.artwork || artwork(p.speciesId || p.id)} alt={pname(p)} loading="lazy"
+        <img src={p.artwork || artwork(p.speciesId || p.id)} alt="" loading="lazy"
           onError={(e: any) => { e.target.src = p.sprite || sprite(p.speciesId || p.id, p.shiny); }} />
       </div>
       <div className="poke-name-strip">
-        <span className="poke-name">{pname(p)} {p.shiny ? '✨' : ''}</span>
-        <span title={mood.label}>{mood.icon}</span>
+        <span className="poke-name">{pname(p)}</span>
+        {p.shiny && <span className="shiny-tag" title="שייני"><Icon name="sparkle" size={13} /> שייני</span>}
       </div>
       <div className="poke-card-body">
         <TypeBadges types={p.types} />
@@ -166,10 +228,24 @@ export function BadgeIcon({ slug, owned, size = 40 }: any) {
     style={{ width: size, height: size, background: owned ? `radial-gradient(circle at 35% 30%, #fff8, transparent 45%), ${colors[slug] || '#888'}` : '#cbd5e1' }} />;
 }
 export function SectionTitle({ icon, children, action }: any) {
-  return <div className="section-title"><h3>{icon} {children}</h3>{action}</div>;
+  // `icon` may be an Icon name; legacy emoji strings are intentionally not
+  // rendered — a designed accent bar replaces them.
+  const named = typeof icon === 'string' && ICON_PATHS[icon];
+  return (
+    <div className="section-title">
+      <h3><span className="section-accent">{named ? <Icon name={icon} size={17} /> : null}</span>{children}</h3>
+      {action}
+    </div>
+  );
 }
-export function Empty({ icon = '🌫️', text, children }: any) {
-  return <div className="empty"><span>{icon}</span><p>{text}</p>{children}</div>;
+export function Empty({ icon, text, children }: any) {
+  const named = typeof icon === 'string' && ICON_PATHS[icon];
+  return (
+    <div className="empty">
+      <span className="empty-art">{named ? <Icon name={icon} size={34} /> : <Pokeball size={44} />}</span>
+      <p>{text}</p>{children}
+    </div>
+  );
 }
 export const avatarSrc = (boot: any, avatarId?: string) => {
   const chars = bootCharacters(boot);

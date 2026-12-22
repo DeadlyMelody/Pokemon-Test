@@ -1,28 +1,28 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, TypeBadges, Pokeball, trainerSrc } from './lib';
+import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon } from './lib';
 import { Home, BattleView, TeamView, CenterView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
   NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView,
 } from './views-world';
 import {
-  MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, ChatPanel,
+  MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, ChatPanel, NotificationsView,
 } from './views-community';
 import { AdminView } from './views-admin';
 
 const NAV: any[] = [
-  { group: '', items: [['home','🏠','ראשי'],['news','📰','חדשות'],['wiki','📖','פוקיפדיה'],['town','🏛️','עירייה']] },
-  { group: 'אירוע חורף 2026 ❄', items: [['winter','🎄','אירוע החורף'],['winter','🎁','מתנת שלג יומית'],['winter','🍪','עוגיות ג׳ינג׳ר']] },
-  { group: 'הרפתקה', items: [['battle','⚔️','קרב פראי'],['gyms','🏟️','מכונים וליגה'],['trainers','🥋','זירת מאמנים']] },
+  { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['news','news','חדשות'],['wiki','book','פוקיפדיה'],['town','town','עירייה']] },
+  { group: 'אירוע חורף 2026', items: [['winter','snow','אירוע החורף'],['winter','gift','מתנת שלג יומית'],['winter','cookie','עוגיות ג׳ינג׳ר']] },
+  { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
   { group: 'הפוקימונים שלי', items: [
-    ['team','👥','צוות ו-PC'],['bag','🎒','תיק'],['shop','🛒','פוקי־מארט'],['premium','⭐','חנות הפרמיום'],
-    ['center','🏥','פוקי־סנטר'],['pokedex','📕','פוקידקס'],['movemaster','🎓','מאסטר המהלכים'],
-    ['powercalc','🧮','מחשבון עוצמה'],['workshop','🔨','הסדנה'],['farm','🌾','החווה'],
+    ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],
+    ['center','center','פוקי־סנטר'],['pokedex','book','פוקידקס'],['movemaster','cap','מאסטר המהלכים'],
+    ['powercalc','calc','מחשבון עוצמה'],['workshop','hammer','הסדנה'],['farm','sprout','החווה'],
   ] },
   { group: 'קהילה', items: [
-    ['leaderboard','🏆','לוח מובילים'],['pvp','🆚','PvP'],['trade','🔄','מסחר'],
-    ['market','🏪','שוק'],['messages','✉️','הודעות'],['forum','💬','פורום'],
+    ['leaderboard','trophy','לוח מובילים'],['pvp','vs','PvP'],['trade','swap','מסחר'],
+    ['market','store','שוק'],['messages','mail','הודעות'],['forum','chat','פורום'],
   ] },
 ];
 
@@ -32,6 +32,7 @@ export default function App() {
   const [toasts, setToasts] = useState<any[]>([]);
   const [battle, setBattle] = useState<any>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<any>({});
   const [nowTick, setNowTick] = useState(Date.now());
@@ -78,7 +79,7 @@ export default function App() {
   const resetIn = Math.max(0, midnight.getTime() - nowTick);
   const resetTxt = `${Math.floor(resetIn / 3600000)}:${String(Math.floor(resetIn / 60000) % 60).padStart(2, '0')}`;
   const unread = (boot.notifications || []).filter((n: any) => !n.read).length;
-  const ctx = { boot, refresh, say, go, battle, setBattle, setView };
+  const ctx = { boot, refresh, say, go, battle, setBattle, setView, openNotifications: () => setNotifOpen(true) };
 
   const TOPNAV: any[] = [
     ['home', 'עמוד ראשי'], ['town', 'עיר'], ['team', 'שישיה שלי'], ['shop', 'חנות המשחק'],
@@ -101,41 +102,47 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
-        <span className="pill money hide-mobile" title="כסף">🪙 {fmt(u.silver)}</span>
-        <span className="pill money gold hide-mobile" title="זהב">⭐ {u.gold}</span>
+        <span className="pill money hide-mobile" title="כסף"><CurrencyIcon kind="silver" size={19} /> {fmt(u.silver)}</span>
+        <span className="pill money gold hide-mobile" title="זהב"><CurrencyIcon kind="gold" size={19} /> {u.gold}</span>
         <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
-          ✉️{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
+          <Icon name="mail" size={19} />{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
         </button>
-        <button className="pill icon-pill" title="התראות" onClick={() => go('profile')}>
-          🔔{unread > 0 && <em className="count-tag">{unread}</em>}
+        <button className={`pill icon-pill ${unread > 0 ? 'has-unread' : ''}`} title="התראות" aria-label="התראות"
+          onClick={() => setNotifOpen(!notifOpen)}>
+          <Icon name="bell" size={19} />{unread > 0 && <em className="count-tag">{unread}</em>}
         </button>
-        <button className="pill icon-pill" title="הפרופיל שלי" onClick={() => go('profile')}>⚙️</button>
-        <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="כל המדורים">☰</button>
+        <button className="pill icon-pill" title="הפרופיל שלי" onClick={() => go('profile')}><Icon name="profile" size={19} /></button>
+        <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="כל המדורים">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+        </button>
       </header>
       {(boot.dailyAvailable || boot.winterAvailable) && view !== 'town' && view !== 'winter' && (
         <div className="daily-banner" onClick={() => go(boot.dailyAvailable ? 'town' : 'winter')}>
-          {boot.dailyAvailable ? '🎁 פרס יומי ממתין לך בעירייה!' : '🎁 מתנת שלג יומית מחכה באירוע החורף!'} לחץ לאיסוף ←
+          <Icon name="gift" size={18} /> {boot.dailyAvailable ? 'פרס יומי ממתין לך בעירייה!' : 'מתנת שלג יומית מחכה באירוע החורף!'} לחץ לאיסוף ←
         </div>
       )}
       {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
       <aside className={`drawer ${sidebarOpen ? 'open' : ''}`}>
         <div className="drawer-head">
-          <img className="drawer-trainer" src={trainerSrc(boot)} alt="" />
-          <div>
-            <b>{u.trainerName}</b>
-            <small>דרגה {u.level} · {u.region} · 🏅 {u.badges.length}/8</small>
-            <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
-          </div>
+          <button className="drawer-profile" title="הפרופיל שלי" onClick={() => go('profile')}>
+            <img className="drawer-trainer" src={trainerSrc(boot)} alt="" />
+            <span className="drawer-profile-text">
+              <b>{u.trainerName}</b>
+              <small>דרגה {u.level} · {u.region} · תגים {u.badges.length}/8</small>
+              <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
+              <small className="drawer-profile-link">הפרופיל שלי ←</small>
+            </span>
+          </button>
           <button className="icon-btn" onClick={() => setSidebarOpen(false)} aria-label="סגור תפריט">✕</button>
         </div>
-        {(u.isAdmin ? [...NAV, { group: 'ניהול', items: [['admin','🛡️','אדמין']] }] : NAV).map(g => (
+        {(u.isAdmin ? [...NAV, { group: 'ניהול', items: [['admin','shield','אדמין']] }] : NAV).map(g => (
           <div key={g.group || 'top'} className="nav-group">
             {g.group && <div className="nav-group-title"><i />{g.group}</div>}
             <div className="drawer-grid">
               {g.items.map(([id, icon, label]: any) => (
                 <button key={label} className={`nav-item ${view === id ? 'active' : ''}`} onClick={() => go(id)}>
-                  <span className="nav-icon">{icon}</span>{label}
-                  {id === 'town' && boot.dailyAvailable && <em className="count-tag">🎁</em>}
+                  <span className="nav-icon"><Icon name={icon} size={18} /></span>{label}
+                  {id === 'town' && boot.dailyAvailable && <em className="count-tag">!</em>}
                   {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
                   {id === 'winter' && label === 'מתנת שלג יומית' && boot.winterAvailable && <em className="count-tag">!</em>}
                 </button>
@@ -144,9 +151,9 @@ export default function App() {
           </div>
         ))}
         <div className="sidebar-foot">
-          <div>📕 מאגר מינים: {boot.speciesSynced}/1025 מסונכרן</div>
+          <div>מאגר מינים: {boot.speciesSynced}/1025 מסונכרן</div>
           <div className="progress mini"><i style={{ width: (boot.speciesSynced / 1025 * 100) + '%' }} /></div>
-          <div className="muted">🟢 {boot.online} מחוברים · {isDay ? '☀️ יום' : '🌙 לילה'} · איפוס יומי בעוד {resetTxt}</div>
+          <div className="muted online-line"><span className="online-dot" /> {boot.online} מחוברים · <Icon name={isDay ? 'sun' : 'moon'} size={14} /> {isDay ? 'יום' : 'לילה'} · איפוס יומי בעוד {resetTxt}</div>
           <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI · <button className="link-btn" onClick={() => go('credits')}>קרדיטים לתמונות</button></small>
         </div>
       </aside>
@@ -154,15 +161,72 @@ export default function App() {
         <Views view={view} ctx={ctx} />
       </main>
       <nav className="dock">
-        {[['home','🏠','בית'],['battle','⚔️','קרב'],['team','👥','צוות'],['center','🏥','מרכז']].map(([id, icon, label]: any) => (
-          <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><span>{icon}</span>{label}</button>
+        {[['home','home','בית'],['battle','grass','שדה'],['team','team','צוות'],['center','center','מרכז']].map(([id, icon, label]: any) => (
+          <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><span><Icon name={icon} size={21} /></span>{label}</button>
         ))}
-        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><span>💬</span>צ׳אט</button>
+        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><span><Icon name="chat" size={21} /></span>צ׳אט</button>
       </nav>
-      <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים">💬</button>
+      <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים"><Icon name="chat" size={26} /></button>
       {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
+      {notifOpen && <NotificationsPop ctx={ctx} close={() => setNotifOpen(false)} />}
       {toastStack}
     </div>
+  );
+}
+
+// Bell popover: latest 10 notifications, mark-read, link to full page.
+function NotificationsPop({ ctx, close }: any) {
+  const { boot, refresh, say, go } = ctx;
+  const [items, setItems] = useState<any[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const load = () => api('/api/notifications?per=10&page=1')
+    .then(r => { setItems(r.notifications); setTotal(r.total); })
+    .catch(() => { setItems((boot.notifications || []).slice(0, 10)); setTotal((boot.notifications || []).length); });
+  useEffect(() => { load(); }, []);
+  const markAll = async () => {
+    try {
+      await api('/api/notifications/read', { body: {} });
+      setItems(list => (list || []).map(n => ({ ...n, read: 1 })));
+      refresh(); say('כל ההתראות סומנו כנקראו');
+    } catch (e: any) { say(e.message); }
+  };
+  const markOne = async (n: any) => {
+    if (n.read) return;
+    setItems(list => (list || []).map(x => x.id === n.id ? { ...x, read: 1 } : x));
+    try { await api('/api/notifications/read', { body: { ids: [n.id] } }); refresh(); } catch { /* keep optimistic */ }
+  };
+  const unread = (items || []).filter(n => !n.read).length;
+  return (
+    <>
+      <div className="notif-backdrop" onClick={close} />
+      <div className="notif-pop" role="dialog" aria-label="התראות">
+        <div className="notif-pop-head">
+          <span className="notif-pop-title"><Icon name="bell" size={19} /> התראות
+            {unread > 0 && <em className="count-tag">{unread} חדשות</em>}</span>
+          <span className="row tight" style={{ margin: 0 }}>
+            {unread > 0 && <button className="btn small ghost" onClick={markAll}>סמן הכול כנקרא</button>}
+            <button className="icon-btn" onClick={close} aria-label="סגור">✕</button>
+          </span>
+        </div>
+        <div className="notif-pop-list">
+          {items === null && <p className="muted center">טוען התראות…</p>}
+          {items !== null && items.length === 0 && (
+            <div className="notif-empty"><Pokeball size={46} /><p>אין התראות עדיין.<br />כשיקרה משהו בעולם — תראה את זה כאן.</p></div>
+          )}
+          {(items || []).map(n => (
+            <button key={n.id} className={`notif-item ${n.read ? '' : 'unread'}`} onClick={() => markOne(n)}>
+              <span className="notif-dot" aria-hidden />
+              <span className="notif-body">{n.body}
+                <small>{timeAgo(n.created_at)}{n.read ? '' : ' · חדש'}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+        <button className="notif-pop-foot" onClick={() => { close(); go('notifications'); }}>
+          צפה בכל ההתראות{total > 10 ? ` (${total})` : ''} ←
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -190,6 +254,7 @@ function Views({ view, ctx }: any) {
     case 'forum': return <ForumView ctx={ctx} />;
     case 'messages': return <MessagesView ctx={ctx} />;
     case 'profile': return <ProfileView ctx={ctx} />;
+    case 'notifications': return <NotificationsView ctx={ctx} />;
     case 'credits': return <CreditsView />;
     case 'admin': return ctx.boot.user.isAdmin ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;
     default: return <Home ctx={ctx} />;

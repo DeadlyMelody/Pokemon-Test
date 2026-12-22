@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, Icon, CurrencyIcon, Pokeball, itemSprite } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -863,38 +863,216 @@ export function MoveMasterView({ ctx }: any) {
   const { boot, say, refresh } = ctx;
   const [pokemonId, setPokemonId] = useState(boot.team[0]?.id || '');
   const [detail, setDetail] = useState<any>(null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('level');
+  const [confirmMove, setConfirmMove] = useState<any>(null);
+  const [replaceMove, setReplaceMove] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [justLearned, setJustLearned] = useState('');
   const selected = boot.team.find((p: any) => p.id === pokemonId) || boot.team[0];
-  useEffect(() => { if (selected) api('/api/species/' + selected.speciesId).then(setDetail).catch(() => {}); }, [pokemonId]);
+  const PRICE = 1000;
+  useEffect(() => {
+    setDetail(null); setJustLearned('');
+    if (selected) api('/api/species/' + selected.speciesId).then(setDetail).catch(() => {});
+  }, [pokemonId]);
+  if (!selected) return <Empty icon="cap" text="אין פוקימונים בשישייה עדיין" />;
+  const allMoves: any[] = detail?.moves || [];
+  const moveInfo = (name: string) => allMoves.find(m => m.move === name) || { move: name };
+  const mainType = (selected.types || [])[0] || 'normal';
+  const accent = TYPE_COLOR[mainType] || '#4da3ff';
+  const visible = allMoves
+    .filter(m => {
+      const known = selected.moves.includes(m.move);
+      if (search && !moveHe(m.move).toLowerCase().includes(search.toLowerCase()) && !m.move.includes(search.toLowerCase())) return false;
+      if (filter === 'damage' && !m.power) return false;
+      if (filter === 'status' && m.power) return false;
+      if (filter === 'stab' && !selected.types.includes(m.type)) return false;
+      if (filter === 'ready' && (known || m.level > selected.level)) return false;
+      if (filter === 'new' && known) return false;
+      return true;
+    })
+    .sort((a, b) => sort === 'power' ? (b.power || 0) - (a.power || 0)
+      : sort === 'name' ? moveHe(a.move).localeCompare(moveHe(b.move))
+      : a.level - b.level || (b.power || 0) - (a.power || 0));
+  const teach = async () => {
+    if (!confirmMove || busy) return;
+    setBusy(true);
+    try {
+      await api('/api/move-master/teach', { body: {
+        pokemonId: selected.id, move: confirmMove.move,
+        replaceMove: selected.moves.length >= 4 ? replaceMove : undefined,
+      } });
+      setJustLearned(confirmMove.move);
+      say(`${pname(selected)} למד את ${moveHe(confirmMove.move)}!`);
+      setConfirmMove(null);
+      refresh();
+    } catch (e: any) { say(e.message); }
+    setBusy(false);
+  };
+  const classHe = (m: any) => !m.power ? 'סטטוס' : m.cls === 'special' ? 'מיוחד' : 'פיזי';
+  const moveCard = (m: any) => {
+    const known = selected.moves.includes(m.move);
+    const c = TYPE_COLOR[m.type] || '#888';
+    const stab = selected.types.includes(m.type);
+    const locked = m.level > selected.level;
+    return (
+      <article key={m.move} className={`mm-move ${known ? 'known' : ''} ${justLearned === m.move ? 'just-learned' : ''}`}
+        style={{ ['--move' as any]: c }}>
+        <div className="mm-move-head">
+          <span className="mm-move-type"><Icon name={m.type === 'fire' ? 'flame' : m.type === 'electric' ? 'bolt' : m.type === 'water' ? 'wave' : m.type === 'grass' ? 'grass' : m.type === 'ice' ? 'snow' : m.type === 'ghost' || m.type === 'dark' ? 'moon' : 'sparkle'} size={17} /></span>
+          <div>
+            <b>{moveHe(m.move)}</b>
+            <small>{TYPE_HE[m.type] || m.type || ''} · {classHe(m)}{stab ? ' · STAB' : ''}</small>
+          </div>
+          <span className="mm-level">Lv.{m.level}</span>
+        </div>
+        <div className="mm-stats">
+          <span><small>עוצמה</small><b>{m.power || '—'}</b>
+            <i><em style={{ width: Math.min(100, (m.power || 0) / 1.5) + '%' }} /></i></span>
+          <span><small>דיוק</small><b>{m.accuracy ? m.accuracy + '%' : '—'}</b>
+            <i><em style={{ width: (m.accuracy || 0) + '%' }} /></i></span>
+          <span><small>PP</small><b>{m.pp || '—'}</b>
+            <i><em style={{ width: Math.min(100, (m.pp || 0) * 2.5) + '%' }} /></i></span>
+        </div>
+        {known
+          ? <span className="mm-known-tag"><Icon name="check" size={15} /> כבר ידוע</span>
+          : <button className="btn mm-teach" disabled={boot.user.silver < PRICE}
+              onClick={() => { setConfirmMove(m); setReplaceMove(selected.moves[0] || ''); }}>
+              {locked ? 'למד מוקדם' : 'למד מהלך'}
+              <span className="mm-price"><CurrencyIcon kind="silver" size={16} /> {fmt(PRICE)}</span>
+            </button>}
+      </article>
+    );
+  };
   return (
-    <div><h2>🎓 מאסטר המהלכים</h2>
-      <section className="card">
-        <p className="muted">לימוד מהלך מה־learnset האמיתי עולה 1,000🪙 (יש לך {fmt(boot.user.silver)}). המהלך החדש מחליף את הישן ביותר אם כבר יש 4.</p>
-        <div className="poke-grid small-grid">
+    <div className="mm-wrap">
+      <section className="mm-hero" style={{ background: `linear-gradient(110deg, #10204a 15%, ${accent}cc 75%, ${accent})` }}>
+        <div className="mm-hero-text">
+          <span className="field-kicker"><Icon name="cap" size={16} /> אקדמיית המהלכים</span>
+          <h2>מאסטר המהלכים</h2>
+          <p>בחר פוקימון מהשישייה, עיין בכל המהלכים שהוא יכול ללמוד מה־learnset האמיתי שלו, ולמד אותו מהלך חדש תמורת {fmt(PRICE)} כסף.</p>
+          <div className="field-hero-chips">
+            <span><CurrencyIcon kind="silver" size={16} /> יש לך {fmt(boot.user.silver)} כסף</span>
+            <span><Icon name="bolt" size={15} /> {allMoves.length} מהלכים זמינים ל{pname(selected)}</span>
+            <span><Icon name="check" size={15} /> יודע {selected.moves.length}/4</span>
+          </div>
+        </div>
+        <img className="mm-hero-mon" src={selected.artwork || artwork(selected.speciesId)} alt=""
+          onError={(e: any) => { e.currentTarget.src = selected.sprite; }} />
+        <img className="mm-hero-trainer" src={trainerSprite('sabrina')} alt="" loading="lazy"
+          onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+      </section>
+
+      <section className="card mm-team-card">
+        <SectionTitle icon="team">בחר פוקימון מהשישייה</SectionTitle>
+        <div className="mm-team-row">
           {boot.team.map((p: any) => (
-            <PokeCard key={p.id} p={p} selected={selected?.id === p.id} onClick={() => setPokemonId(p.id)} />
+            <button key={p.id} className={`mm-team-pick ${selected.id === p.id ? 'active' : ''}`}
+              style={{ ['--move' as any]: TYPE_COLOR[(p.types || [])[0]] || '#4da3ff' }}
+              onClick={() => setPokemonId(p.id)}>
+              <span className="mm-pick-art"><img src={p.artwork || p.sprite} alt="" loading="lazy"
+                onError={(e: any) => { e.currentTarget.src = p.sprite; }} /></span>
+              <b>{pname(p)}</b>
+              <small>Lv.{p.level} · {p.moves.length}/4 מהלכים</small>
+              <TypeBadges types={p.types} />
+              {selected.id === p.id && <span className="mm-pick-check"><Icon name="check" size={13} /></span>}
+            </button>
           ))}
         </div>
-        {selected && <p>מהלכים נוכחיים של {pname(selected)}: <b>{selected.moves.map(moveHe).join(', ')}</b></p>}
-        <div className="move-table">
-          {(detail?.moves || []).map((m: any, i: number) => {
-            const known = selected?.moves.includes(m.move);
+      </section>
+
+      <section className="card mm-current-card">
+        <SectionTitle icon="bolt">המהלכים הנוכחיים של {pname(selected)}</SectionTitle>
+        <div className="mm-current-grid">
+          {[0, 1, 2, 3].map(i => {
+            const name = selected.moves[i];
+            if (!name) return (
+              <div key={i} className="mm-slot empty"><Pokeball size={34} /><b>משבצת פנויה</b><small>למד מהלך חדש למטה</small></div>
+            );
+            const m = moveInfo(name);
+            const c = TYPE_COLOR[m.type] || '#888';
             return (
-              <div key={i} className="move-row">
-                <span className="poke-lvl">Lv.{m.level}</span>
-                <b>{moveHe(m.move)}</b>
-                {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
-                <span className="muted">{m.power ? `עוצמה ${m.power}` : 'סטטוס'}{m.accuracy ? ` · דיוק ${m.accuracy}%` : ''}</span>
-                <button className="btn small" disabled={known || boot.user.silver < 1000}
-                  onClick={async () => {
-                    try { await api('/api/move-master/teach', { body: { pokemonId: selected.id, move: m.move } }); say(`🎓 ${pname(selected)} למד ${moveHe(m.move)}!`); refresh(); }
-                    catch (e: any) { say(e.message); }
-                  }}>{known ? '✓ ידוע' : 'למד · 1,000🪙'}</button>
+              <div key={name} className={`mm-slot ${justLearned === name ? 'just-learned' : ''}`} style={{ ['--move' as any]: c }}>
+                <span className="mm-slot-num">{i + 1}</span>
+                <b>{moveHe(name)}</b>
+                <small>{m.type ? `${TYPE_HE[m.type] || m.type} · ${classHe(m)}` : 'מהלך מיוחד'}</small>
+                <span className="mm-slot-stats">
+                  {m.power ? <span>עוצמה {m.power}</span> : <span>סטטוס</span>}
+                  {m.accuracy ? <span>דיוק {m.accuracy}%</span> : null}
+                  {m.pp ? <span>PP {m.pp}</span> : null}
+                </span>
               </div>
             );
           })}
         </div>
-        {(detail?.moves || []).length === 0 && <p className="muted">טוען מהלכים…</p>}
       </section>
+
+      <section className="card mm-library">
+        <div className="mm-toolbar">
+          <div className="mm-search">
+            <Icon name="search" size={18} />
+            <input placeholder="חיפוש מהלך… (למשל Ember)" value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          <div className="chips">
+            {[['all','הכול'],['ready','מוכן ללימוד'],['damage','התקפה'],['status','סטטוס'],['stab','STAB'],['new','טרם נלמד']].map(([id, label]: any) => (
+              <button key={id} className={`chip btn-chip ${filter === id ? 'active' : ''}`} onClick={() => setFilter(id)}>{label}</button>
+            ))}
+          </div>
+          <select value={sort} onChange={e => setSort(e.target.value)} aria-label="מיון מהלכים">
+            <option value="level">מיון: רמת לימוד</option>
+            <option value="power">מיון: עוצמה</option>
+            <option value="name">מיון: שם</option>
+          </select>
+        </div>
+        {!detail && <p className="muted center">טוען את ספריית המהלכים…</p>}
+        {detail && visible.length === 0 && <Empty icon="search" text="אין מהלכים שמתאימים לחיפוש או לסינון הזה" />}
+        <div className="mm-grid">{visible.map(moveCard)}</div>
+        {boot.user.silver < PRICE && <p className="warn center">אין מספיק כסף ללימוד — צא לקרבות שדה וצבור {fmt(PRICE)} כסף.</p>}
+      </section>
+
+      {confirmMove && (
+        <Modal title={`ללמד את ${pname(selected)} את ${moveHe(confirmMove.move)}?`} onClose={() => setConfirmMove(null)}>
+          <div className="mm-confirm">
+            <div className="mm-confirm-head" style={{ ['--move' as any]: TYPE_COLOR[confirmMove.type] || '#888' }}>
+              <img src={selected.sprite} alt="" />
+              <div>
+                <b>{moveHe(confirmMove.move)}</b>
+                <small>{TYPE_HE[confirmMove.type] || confirmMove.type} · {classHe(confirmMove)}
+                  {confirmMove.power ? ` · עוצמה ${confirmMove.power}` : ''}
+                  {confirmMove.accuracy ? ` · דיוק ${confirmMove.accuracy}%` : ''}
+                  {confirmMove.pp ? ` · PP ${confirmMove.pp}` : ''} · נלמד ברמה {confirmMove.level}</small>
+              </div>
+              <span className="mm-price big"><CurrencyIcon kind="silver" size={19} /> {fmt(PRICE)}</span>
+            </div>
+            {selected.moves.length >= 4 ? (
+              <>
+                <p>{pname(selected)} כבר יודע 4 מהלכים. בחר איזה מהלך לשכוח כדי לפנות מקום:</p>
+                <div className="mm-replace-grid">
+                  {selected.moves.map((name: string) => {
+                    const m = moveInfo(name);
+                    return (
+                      <button key={name} className={`mm-replace ${replaceMove === name ? 'active' : ''}`}
+                        style={{ ['--move' as any]: TYPE_COLOR[m.type] || '#888' }}
+                        onClick={() => setReplaceMove(name)}>
+                        <b>{moveHe(name)}</b>
+                        <small>{m.type ? TYPE_HE[m.type] || m.type : ''}{m.power ? ` · עוצמה ${m.power}` : ' · סטטוס'}</small>
+                        {replaceMove === name && <span className="mm-replace-tag">יישכח</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : <p>יש משבצת פנויה — המהלך יתווסף בלי לשכוח כלום.</p>}
+            <div className="row wrap center">
+              <button className="btn primary big-btn" disabled={busy || (selected.moves.length >= 4 && !replaceMove)} onClick={teach}>
+                {busy ? 'מלמד…' : <>אישור לימוד · {fmt(PRICE)} כסף</>}
+              </button>
+              <button className="btn ghost" onClick={() => setConfirmMove(null)}>ביטול</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
