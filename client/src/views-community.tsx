@@ -1000,6 +1000,26 @@ export const nameHue = (name: string) => {
   return h;
 };
 export const nameColor = (name: string) => `hsl(${nameHue(name)} 90% 72%)`;
+// One chronological stream for user + system messages alike: sort by
+// created_at (numeric — BIGINT may arrive as a string), tie-break by id so
+// same-millisecond rows (e.g. a system announcement next to a user message)
+// keep a stable place across polls instead of jumping top/bottom, and drop
+// duplicate ids so a message never renders twice.
+export const orderedChatMessages = (list: any) => {
+  const seen = new Set<string>();
+  const ts = (m: any) => { const n = Number(m?.created_at); return Number.isFinite(n) && n > 0 ? n : 0; };
+  return (Array.isArray(list) ? list : [])
+    .filter((m: any) => {
+      if (!m) return false;
+      const id = String(m.id ?? '');
+      if (!id) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .slice()
+    .sort((a: any, b: any) => ts(a) - ts(b) || String(a.id ?? '').localeCompare(String(b.id ?? '')));
+};
 export function ChatPanel({ ctx, close }: any) {
   const { say, boot, go, openProfile } = ctx;
   const [data, setData] = useState<any>(null);
@@ -1015,7 +1035,8 @@ export function ChatPanel({ ctx, close }: any) {
   const countRef = useRef(0);
   const me = boot.user.trainerName;
   const load = () => api('/api/chat').then(r => {
-    const n = r.messages?.length || 0;
+    r.messages = orderedChatMessages(r.messages);
+    const n = r.messages.length;
     if (!stickRef.current && n > countRef.current) setNewBelow(x => x + (n - countRef.current));
     countRef.current = n;
     setData(r);
@@ -1051,8 +1072,22 @@ export function ChatPanel({ ctx, close }: any) {
       ? <b key={i} className={part === '@' + me ? 'mention-me' : 'mention'}>{part}</b>
       : <span key={i}>{part}</span>);
   const online = data?.online || [];
+  const messages = orderedChatMessages(data?.messages);
   return (
-    <div className={`chat-panel ${expanded ? 'expanded' : ''} ${minimized ? 'minimized' : ''}`}>
+    // Inline surface (styles.css is edited in parallel): fully opaque dark
+    // background + stronger border/ring/shadow so the floating panel clearly
+    // separates from the page content behind it, in the chat's dark language.
+    <div className={`chat-panel ${expanded ? 'expanded' : ''} ${minimized ? 'minimized' : ''}`}
+      style={{
+        background: 'radial-gradient(560px 300px at 85% -60px, rgba(242,100,48,.35), transparent 65%), '
+          + 'radial-gradient(520px 340px at 0% 110%, rgba(47,127,224,.38), transparent 65%), '
+          + 'linear-gradient(180deg, #141d42 0%, #0c1330 46%, #0a0f28 100%)',
+        border: '1.5px solid rgba(255,190,90,.7)',
+        boxShadow: '0 40px 90px rgba(4,8,32,.75), 0 0 0 5px rgba(10,16,48,.55), '
+          + '0 0 0 6.5px rgba(255,190,90,.35), inset 0 1px 0 rgba(255,255,255,.22)',
+        backdropFilter: 'blur(18px) saturate(1.2)',
+        WebkitBackdropFilter: 'blur(18px) saturate(1.2)',
+      }}>
       <div className="chat-head">
         <div className="chat-title">
           <span className="chat-ball" aria-hidden />
@@ -1114,7 +1149,7 @@ export function ChatPanel({ ctx, close }: any) {
             {online.length > 8 && <span className="online-chip more">+{online.length - 8}</span>}
           </div>
           <div className="chat-messages" ref={boxRef} onScroll={onScroll}>
-            {(data?.messages || []).map((m: any) => m.kind === 'system'
+            {messages.map((m: any) => m.kind === 'system'
               ? <div key={m.id} className="chat-system"><span>✨</span> {m.body} <span>✨</span></div>
               : (
                 <div key={m.id} style={{ '--hue': nameHue(m.username) } as React.CSSProperties}
@@ -1154,7 +1189,7 @@ export function ChatPanel({ ctx, close }: any) {
                   </div>
                 </div>
               ))}
-            {(data?.messages || []).length === 0 && (
+            {messages.length === 0 && (
               <div className="chat-empty">
                 <span className="chat-empty-ball" aria-hidden />
                 <b>הזירה שקטה… בינתיים</b>

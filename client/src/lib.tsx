@@ -44,6 +44,20 @@ export const artwork = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 export const moveHe = (m: string) => capName(m || '');
 export const fmt = (n: number) => (n ?? 0).toLocaleString('he-IL');
+// RTL-safe numeric display: signed values (+4, not 4+) and ranges (1–18, not
+// 18–1) must render left-to-right inside Hebrew text. Wrap them in <Ltr>,
+// or use <Signed>/<Range>; the .ltr-num class isolates bidi ordering.
+export function Ltr({ children, className = '' }: any) {
+  return <span dir="ltr" className={`ltr-num ${className}`}>{children}</span>;
+}
+export const fmtSigned = (n: number) => `${n > 0 ? '+' : ''}${fmt(n)}`;
+export function Signed({ value, suffix = '' }: any) {
+  return <Ltr>{fmtSigned(value)}{suffix}</Ltr>;
+}
+export const fmtRange = (from: number, to: number) => `${fmt(from)}–${fmt(to)}`;
+export function Range({ from, to }: any) {
+  return <Ltr>{fmtRange(from, to)}</Ltr>;
+}
 export const timeAgo = (ts: number) => {
   const n = parseTs(ts); if (!n) return '';
   const s = Math.max(0, Math.floor((Date.now() - n) / 1000));
@@ -66,7 +80,7 @@ export const evoText = (e: any, items?: any) => {
   const parts: string[] = [];
   if (e.level) parts.push(`רמה ${e.level}`);
   if (e.item) parts.push(items?.[e.item]?.he || e.item.replace(/-/g, ' '));
-  if (e.happiness) parts.push(`אושר ${e.happiness}+`);
+  if (e.happiness) parts.push(`אושר \u2066+${e.happiness}\u2069`);
   if (e.time) parts.push(e.time === 'day' ? 'ביום' : 'בלילה');
   if (e.method === 'trade') parts.push('החלפה עם שחקן');
   if (e.moveType) parts.push(`יודע מהלך ${TYPE_HE[e.moveType] || e.moveType}`);
@@ -179,6 +193,7 @@ export function PageHead({ theme = 'home', title, sub, action, children }: any) 
         {children}
       </div>
       {action && <div className="page-head-action">{action}</div>}
+      <span className="page-head-deco" aria-hidden><ThemeIcon name={theme} size={168} /></span>
     </div>
   );
 }
@@ -194,7 +209,7 @@ export function HpBar({ hp, max, big }: any) {
   return (
     <div className={`hpbar ${big ? 'big' : ''}`}>
       <div className="hpbar-fill" style={{ width: pct + '%', background: pct > 50 ? 'linear-gradient(90deg,#2fbf71,#3ddc84)' : pct > 20 ? 'linear-gradient(90deg,#e6a700,#ffb020)' : 'linear-gradient(90deg,#d63a2a,#ff4757)' }} />
-      <span dir="ltr">{safeHp} / {safeMax} HP</span>
+      <span dir="ltr" className="ltr-num">{safeHp} / {safeMax} HP</span>
     </div>
   );
 }
@@ -205,7 +220,7 @@ export function ExpBar({ p }: any) {
   return <div className="expbar" title={`EXP ${cur}/${next}`}><i style={{ width: pct + '%' }} /></div>;
 }
 export function GradeBadge({ grade, pct }: any) {
-  return <span className={`grade g-${grade}`}>{grade}{pct != null ? ` · ${pct}%` : ''}</span>;
+  return <span className={`grade g-${grade}`}>{grade}{pct != null ? <> · <Ltr>{pct}%</Ltr></> : ''}</span>;
 }
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
   const mainType = (p.types || [])[0];

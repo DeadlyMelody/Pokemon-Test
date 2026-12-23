@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc } from './lib';
+import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
@@ -110,8 +110,8 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
-        <span className="pill money hide-mobile" title="כסף"><CurrencyIcon kind="silver" size={19} /> {fmt(u.silver)}</span>
-        <span className="pill money gold hide-mobile" title="זהב"><CurrencyIcon kind="gold" size={19} /> {u.gold}</span>
+        <span className="pill money hide-mobile" title="כסף"><CurrencyIcon kind="silver" size={19} /> <Ltr>{fmt(u.silver)}</Ltr></span>
+        <span className="pill money gold hide-mobile" title="זהב"><CurrencyIcon kind="gold" size={19} /> <Ltr>{fmt(u.gold)}</Ltr></span>
         <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
           <Icon name="mail" size={19} />{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
         </button>
@@ -136,7 +136,7 @@ export default function App() {
             <img className="drawer-trainer" src={profilePicSrc(boot, u)} alt="" />
             <span className="drawer-profile-text">
               <b>{u.trainerName}</b>
-              <small>דרגה {u.level} · {u.region} · תגים {u.badges.length}/8</small>
+              <small>דרגה {u.level} · {u.region} · תגים <Ltr>{u.badges.length}/8</Ltr></small>
               <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
               <small className="drawer-profile-link">הפרופיל שלי ←</small>
             </span>
@@ -159,9 +159,9 @@ export default function App() {
           </div>
         ))}
         <div className="sidebar-foot">
-          <div>מאגר מינים: {boot.speciesSynced}/1025 מסונכרן</div>
+          <div>מאגר מינים: <Ltr>{fmt(boot.speciesSynced)}/{fmt(1025)}</Ltr> מסונכרן</div>
           <div className="progress mini"><i style={{ width: (boot.speciesSynced / 1025 * 100) + '%' }} /></div>
-          <div className="muted online-line"><span className="online-dot" /> {boot.online} מחוברים · <Icon name={isDay ? 'sun' : 'moon'} size={14} /> {isDay ? 'יום' : 'לילה'} · איפוס יומי בעוד {resetTxt}</div>
+          <div className="muted online-line"><span className="online-dot" /> {boot.online} מחוברים · <Icon name={isDay ? 'sun' : 'moon'} size={14} /> {isDay ? 'יום' : 'לילה'} · איפוס יומי בעוד <Ltr>{resetTxt}</Ltr></div>
           <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI · <button className="link-btn" onClick={() => go('credits')}>קרדיטים לתמונות</button></small>
         </div>
       </aside>
@@ -293,35 +293,34 @@ function AuthScreen({ onDone, say }: any) {
           <div className="logo big"><Pokeball size={54} /><span>Pokémon<b> Battle</b></span></div>
           <h1>עולם פוקימון שלם,<br />בעברית, בדפדפן.</h1>
           <div className="auth-features">
-            <span>⚔️ קרבות ותפיסה ב־8 אזורים</span>
-            <span>📕 כל 1,025 המינים עם IV וטבע</span>
-            <span>🏟️ מכונים, ליגה ו־PvP מול שחקנים</span>
-            <span>🏪 שוק, מסחר, צ׳אט ופורום אמיתיים</span>
+            <span><ThemeIcon name="battle" size={26} /> קרבות ותפיסה ב־8 אזורים</span>
+            <span><ThemeIcon name="pokedex" size={26} /> כל 1,025 המינים עם IV וטבע</span>
+            <span><ThemeIcon name="gyms" size={26} /> מכונים, ליגה ו־PvP מול שחקנים</span>
+            <span><ThemeIcon name="chat" size={26} /> שוק, מסחר, צ׳אט ופורום אמיתיים</span>
           </div>
           <div className="auth-sprites">
             {[25, 6, 133, 94, 448, 778].map(id => <img key={id} src={artwork(id)} alt="" />)}
           </div>
         </div>
         <div className="auth-card">
-          <div className="hero-lights"><i className="r" /><i className="y" /><i className="g" /></div>
           <h2>{mode === 'login' ? 'התחברות מאמן' : 'הרשמת מאמן חדש'}</h2>
           {mode === 'register' && (
             <input placeholder="שם מאמן (לתצוגה, עברית/אנגלית)" value={form.trainerName}
               onChange={e => setForm({ ...form, trainerName: e.target.value })} />
           )}
-          <input placeholder="שם משתמש (אנגלית, 3–20 תווים)" value={form.username} autoComplete="username"
+          <input placeholder="שם משתמש (אנגלית, 3 עד 20 תווים)" value={form.username} autoComplete="username"
             onChange={e => setForm({ ...form, username: e.target.value })} />
           <input type="password" placeholder="סיסמה (לפחות 6 תווים)" value={form.password}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             onChange={e => setForm({ ...form, password: e.target.value })}
             onKeyDown={e => e.key === 'Enter' && submit()} />
           <button className="btn primary big-btn" disabled={busy} onClick={submit}>
-            {busy ? 'רגע…' : mode === 'login' ? '🔴 היכנס לעולם' : '🎉 צור חשבון והתחל'}
+            {busy ? 'רגע…' : <><Pokeball size={22} /> {mode === 'login' ? 'היכנס לעולם' : 'צור חשבון והתחל'}</>}
           </button>
           <button className="link-btn" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
             {mode === 'login' ? 'אין לך חשבון? הירשם בחינם' : 'כבר יש חשבון? התחבר'}
           </button>
-          <p className="tiny muted">משחק מעריצים לא־מסחרי. Pokémon © Nintendo / Game Freak / Creatures Inc. נתוני מינים: PokeAPI.</p>
+          <p className="tiny muted auth-legal">משחק מעריצים לא־מסחרי.<br /><span dir="ltr">Pokémon © Nintendo / Game Freak / Creatures Inc.</span><br />נתוני מינים: <span dir="ltr">PokeAPI</span>.</p>
         </div>
       </div>
     </div>

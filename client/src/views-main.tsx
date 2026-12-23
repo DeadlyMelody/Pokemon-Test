@@ -6,6 +6,12 @@ import {
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon } from './lib';
 import { ASSETS } from './assets';
 
+// Displayed EXP never exceeds the cap for the level (level 100 = MAX).
+const cappedXp = (p: any) => {
+  const xpNext = Math.max(1, Number(p?.xpNext) || 1);
+  return { ...p, xp: Math.min(Math.max(0, Number(p?.xp) || 0), xpNext), xpNext };
+};
+
 export function Home({ ctx }: any) {
   const { boot, go, refresh, say } = ctx;
   const u = boot.user;
@@ -50,14 +56,15 @@ export function Home({ ctx }: any) {
       <section className="stage">
         <div className="stage-sun" aria-hidden />
         <div className="stage-glass" aria-hidden />
-        <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך" />
+        <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך"
+          style={{ height: 'min(364px, calc(100% - 40px))', bottom: 20, maxWidth: '40%', objectFit: 'contain', objectPosition: 'bottom center' }} />
         {ace && <img className="stage-buddy" src={ace.artwork || ace.sprite} alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
           <h3>{u.trainerName} <span className="vip-tag">VIP</span></h3>
           <small>{greet}, מאמן · {u.region} · דרגה {u.level} · תגים {u.badges.length}/8</small>
           <div className="xp-line">
-            <span>XP <bdi dir="ltr">{fmt(u.xp)} / {fmt(u.xpNext)}</bdi></span>
+            <span>XP <bdi dir="ltr">{fmt(Math.min(u.xp, u.xpNext))} / {fmt(u.xpNext)}</bdi></span>
             <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
             <small className="muted">עוד {fmt(Math.max(0, u.xpNext - u.xp))} XP לדרגה הבאה</small>
           </div>
@@ -107,7 +114,7 @@ export function Home({ ctx }: any) {
         <button className="link-btn" onClick={() => go('team')}>לניהול הצוות ←</button>
       </div>
       <div className="team-strip">
-        {boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => go('team')} />)}
+        {boot.team.map((p: any) => <PokeCard key={p.id} p={cappedXp(p)} onClick={() => go('team')} />)}
         {Array.from({ length: 6 - boot.team.length }).map((_, i) => (
           <EmptySlot key={i} onClick={() => go('battle')} label="צא לתפוס!" sub="מקום פנוי בשישייה" />
         ))}
@@ -131,10 +138,17 @@ export function Home({ ctx }: any) {
           <section className="card home-news">
             <SectionTitle icon="news" action={<button className="link-btn" onClick={() => go('news')}>כל החדשות ←</button>}>חדשות אחרונות</SectionTitle>
             {news.map((n, i) => (
-              <button key={n.id} className="home-news-item" onClick={() => go('news')}>
-                <span className="home-news-date">{i === 0 ? 'חדש · ' : ''}{fmtDate(n.created_at)}</span>
-                <b>{n.title}</b>
-                <small>{richTextOf(n.body).slice(0, 140)}</small>
+              <button key={n.id} className="home-news-item" onClick={() => go('news')}
+                style={{ display: 'flex', alignItems: 'center', gap: 14, textAlign: 'start' }}>
+                <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
+                  <span className="home-news-date">{i === 0 ? 'חדש · ' : ''}{fmtDate(n.created_at)}</span>
+                  <b>{n.title}</b>
+                  <small>{richTextOf(n.body).slice(0, 140) || 'לחץ לקריאת העדכון המלא ←'}</small>
+                </span>
+                <img src={artwork([151, 25, 133][i % 3])} alt="" loading="lazy" aria-hidden
+                  style={{ width: 84, height: 84, flexShrink: 0, objectFit: 'contain', borderRadius: 16, padding: 6, boxSizing: 'border-box',
+                    background: 'radial-gradient(circle at 35% 30%, #ffffff, rgba(77,163,255,.28))' }}
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
               </button>
             ))}
           </section>
@@ -533,11 +547,11 @@ export function BattleView({ ctx }: any) {
             <PageHead theme="battle" title="קרבות שדה" sub="בחר אזור, צא לשדה ותפוס פוקימונים פראיים" />
             <p>צא אל הטבע, פגוש פוקימונים פראיים באזורים חיים, הילחם, החלש ותפוס. כל אזור — עולם אחר, טיפוסים אחרים, הפתעות אחרות.</p>
             <div className="field-hero-chips">
-              <span><Icon name="paw" size={15} /> {boot.zones.length} אזורים</span>
-              <span><Icon name="sparkle" size={15} /> שייני 1/256</span>
-              {boot.weather && <span>{boot.weather.he} · {TYPE_HE[boot.weather.type]} +20%</span>}
-              <span><Icon name="heart" size={15} /> {healthy}/{boot.team.length} כשירים לקרב</span>
-              <span><img src={itemSprite('poke-ball')} alt="" width={17} height={17} /> {ballsQty} כדורים בתיק</span>
+              <span><Icon name="paw" size={15} /> <bdi dir="ltr">{boot.zones.length}</bdi> אזורים</span>
+              <span><Icon name="sparkle" size={15} /> שייני <bdi dir="ltr">1/256</bdi></span>
+              {boot.weather && <span>{boot.weather.he} · {TYPE_HE[boot.weather.type]} <bdi dir="ltr">+20%</bdi></span>}
+              <span><Icon name="heart" size={15} /> <bdi dir="ltr">{healthy}/{boot.team.length}</bdi> כשירים לקרב</span>
+              <span><img src={itemSprite('poke-ball')} alt="" width={17} height={17} /> <bdi dir="ltr">{ballsQty}</bdi> כדורים בתיק</span>
             </div>
           </div>
           <div className="field-hero-cta">
@@ -596,12 +610,20 @@ export function BattleView({ ctx }: any) {
             const diff = difficulty(z, i);
             return (
               <button key={z.id} className={`zone-card field-card ${z.premium ? 'premium-zone' : ''} ${zone === z.id ? 'selected' : ''} ${locked ? 'locked' : ''}`}
-                style={{ ...zoneBgStyle(z.id), ['--zone' as any]: accent }}
+                style={{ ...zoneBgStyle(z.id), ['--zone' as any]: accent,
+                  // Premium card carries extra tags/pills: give it room so the
+                  // peek sprites sit in their own band above the text block.
+                  ...(z.premium ? { minHeight: 312 } : null) }}
                 onClick={() => setZone(z.id)} aria-pressed={zone === z.id}>
                 <span className="field-card-shade" aria-hidden />
                 {(z.examples || []).slice(0, 3).map((ex: any, j: number) => (
                   <img key={ex.id} className={`field-peek peek-${j}`} src={ex.sprite}
-                    alt="" title={capName(ex.name)} loading="lazy" />
+                    alt="" title={capName(ex.name)} loading="lazy"
+                    style={z.premium ? [
+                      { width: 80, height: 80, top: 60, insetInlineEnd: 14 },
+                      { width: 58, height: 58, top: 84, insetInlineEnd: 92 },
+                      { width: 46, height: 46, top: 58, insetInlineEnd: 124 },
+                    ][j] : undefined} />
                 ))}
                 <span className="field-card-top">
                   <span className="zone-icon"><Icon name={locked ? 'lock' : icon} size={21} /></span>
@@ -611,19 +633,26 @@ export function BattleView({ ctx }: any) {
                   {z.premium && <span className="field-vip-tag"><Icon name="star" size={13} /> VIP</span>}
                   {zone === z.id && !locked && <span className="field-selected-tag"><Icon name="check" size={13} /> נבחר</span>}
                 </span>
-                <span className="field-card-body">
+                <span className="field-card-body"
+                  style={z.premium ? {
+                    gap: 7, padding: '26px 16px 16px', lineHeight: 1.45,
+                    background: 'linear-gradient(180deg, transparent, rgba(40,24,0,.58) 30%)',
+                    textShadow: '0 1px 6px rgba(0,0,0,.55)',
+                  } : undefined}>
                   <b>{z.he}</b>
-                  <small className="field-tagline">{tagline}</small>
-                  <span className="field-meta">
-                    <span>{z.premium ? (locked ? 'רק למאמני VIP' : 'כל מיני המחוז · פתוח לך') : locked ? `נפתח עם ${needBadges} תגים` : 'פתוח לקרב'}</span>
-                    <span>{z.premium ? 'כל הטיפוסים' : locked ? `נפתח עם ${needBadges} תגים` : `${TYPE_HE[z.weather]} +20%`}</span>
+                  <small className="field-tagline" style={{ lineHeight: 1.5 }}>{tagline}</small>
+                  <span className="field-meta" style={{ rowGap: 4, lineHeight: 1.45 }}>
+                    <span>{z.premium ? (locked ? 'רק למאמני VIP' : 'כל מיני המחוז · פתוח לך') : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : 'פתוח לקרב'}</span>
+                    <span>{z.premium ? 'כל הטיפוסים' : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : <>{TYPE_HE[z.weather]} <bdi dir="ltr">+20%</bdi></>}</span>
                   </span>
                   {z.premium
                     ? <span className="types"><span className="type premium-type">כל הטיפוסים · כל המחוז</span></span>
                     : <TypeBadges types={z.types} />}
                   {(z.examples || []).length > 0 && (
-                    <small className="field-examples-names">
-                      נמצאים כאן: {(z.examples || []).slice(0, 3).map((ex: any) => capName(ex.name)).join(' · ')}
+                    <small className="field-examples-names" style={{ fontSize: 13, lineHeight: 1.55 }}>
+                      נמצאים כאן: <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>
+                        {(z.examples || []).slice(0, 3).map((ex: any) => capName(ex.name)).join(' · ')}
+                      </span>
                     </small>
                   )}
                 </span>
@@ -634,14 +663,16 @@ export function BattleView({ ctx }: any) {
         </div>
 
         <section className="card field-brief">
-          <div className="field-brief-main">
-            <h3><span className="zone-icon big"><Icon name={ZONE_ART[sel.id]?.[0] || 'grass'} size={22} /></span> {sel.he} · {boot.user.region}</h3>
-            <p className="muted">{ZONE_ART[sel.id]?.[3]}. הורד HP וגרום לסטטוס כדי לתפוס בקלות, ושמור כדורים לרגע הנכון.</p>
+          <div className="field-brief-main" style={{ flex: '1 1 340px', minWidth: 0 }}>
+            <h3 style={{ flexWrap: 'wrap', lineHeight: 1.35 }}><span className="zone-icon big"><Icon name={ZONE_ART[sel.id]?.[0] || 'grass'} size={22} /></span> {sel.he} · {boot.user.region}</h3>
+            <p className="muted" style={{ fontSize: 15.5, lineHeight: 1.75, maxWidth: '64ch', margin: '8px 0 4px', overflowWrap: 'break-word' }}>
+              {ZONE_ART[sel.id]?.[3]}. הורד <bdi dir="ltr">HP</bdi> וגרום לסטטוס כדי לתפוס בקלות, ושמור כדורים לרגע הנכון.
+            </p>
             <div className="field-brief-stats">
               <span><small>טווח רמות נבחר</small><b><bdi dir="ltr">{levelLow}–{levelHigh}</bdi></b></span>
-              <span><small>קושי</small><b>{difficulty(sel, selIdx)}/5</b></span>
-              <span><small>{sel.premium ? 'מי נמצא כאן' : 'בונוס מזג אוויר'}</small><b>{sel.premium ? 'כל מיני המחוז' : `${TYPE_HE[sel.weather]} +20%`}</b></span>
-              <span><small>שייני</small><b>1/256</b></span>
+              <span><small>קושי</small><b><bdi dir="ltr">{difficulty(sel, selIdx)}/5</bdi></b></span>
+              <span><small>{sel.premium ? 'מי נמצא כאן' : 'בונוס מזג אוויר'}</small><b>{sel.premium ? 'כל מיני המחוז' : <>{TYPE_HE[sel.weather]} <bdi dir="ltr">+20%</bdi></>}</b></span>
+              <span><small>שייני</small><b><bdi dir="ltr">1/256</bdi></b></span>
               <span><small>אגדי</small><b>{sel.premium ? 'כל אגדיי המחוז' : 'סיכוי קטן'}</b></span>
             </div>
           </div>
@@ -649,22 +680,40 @@ export function BattleView({ ctx }: any) {
             <div className="zone-species-head">
               <b>מי אפשר לפגוש ב{sel.he} · {zoneSpecies?.region || boot.user.region}?</b>
               {zoneSpecies
-                ? <span>{zoneSpecies.caughtCount}/{zoneSpecies.species.length} נתפסו</span>
+                ? <span><bdi dir="ltr">{zoneSpecies.caughtCount}/{zoneSpecies.species.length}</bdi> נתפסו</span>
                 : <span>טוען רשימה…</span>}
               {zoneSpecies && zoneSpecies.species.length > 24 && (
                 <button type="button" className="btn small ghost" onClick={() => setShowAllSpecies(v => !v)}>
                   {showAllSpecies ? 'הצג פחות' : `הצג את כל ${zoneSpecies.species.length}`}
                 </button>)}
             </div>
-            {zoneSpecies && (
-              <div className={`zone-species-grid ${showAllSpecies ? 'all' : ''}`}>
+            {!zoneSpecies && (
+              <p className="muted" style={{ margin: '6px 0 2px', lineHeight: 1.6 }}>
+                טוען את רשימת הפוקימונים של האזור…
+              </p>)}
+            {zoneSpecies && zoneSpecies.species.length === 0 && (
+              <Empty icon="grass" text="עדיין אין רשימת מפגשים לאזור הזה. נסה אזור אחר, או חזור לכאן עוד מעט." />)}
+            {zoneSpecies && zoneSpecies.species.length > 0 && (
+              <div className={`zone-species-grid ${showAllSpecies ? 'all' : ''}`}
+                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(204px, 1fr))', gap: 10 }}>
                 {(showAllSpecies ? zoneSpecies.species : zoneSpecies.species.slice(0, 24)).map((sp: any) => (
                   <span key={sp.id} className={`zone-species-chip ${sp.caught ? 'caught' : ''} rarity-${sp.rarity}`}
+                    style={{ gap: 8, padding: '7px 10px', minHeight: 54 }}
                     title={`${capName(sp.name)} · ${sp.rarityHe}${sp.caught ? ' · נתפס' : ' · טרם נתפס'}`}>
-                    <img src={sp.sprite} alt="" loading="lazy" />
-                    <span className="zs-name">{capName(sp.name)}</span>
-                    <small>{sp.rarityHe}</small>
-                    <i>{sp.caught ? '✓' : '·'}</i>
+                    <img src={sp.sprite} alt="" loading="lazy"
+                      style={{ width: 40, height: 40, flex: 'none' }} />
+                    {/* dir=ltr + left align: English names ellipsis only at the end,
+                        never clipped from both sides inside the RTL chip. */}
+                    <span className="zs-name" dir="ltr" title={capName(sp.name)}
+                      style={{ flex: '1 1 auto', minWidth: 0, textAlign: 'left', fontSize: 13.5, lineHeight: 1.3 }}>
+                      {capName(sp.name)}
+                    </span>
+                    <small style={{
+                      flex: 'none', fontSize: 12.5, fontWeight: 800, lineHeight: 1.35,
+                      padding: '3px 9px', borderRadius: 999, whiteSpace: 'nowrap',
+                      color: '#3d4a68', background: 'rgba(16,32,74,.09)',
+                    }}>{sp.rarityHe}</small>
+                    <i style={{ flex: 'none', fontSize: 15 }}>{sp.caught ? '✓' : '·'}</i>
                   </span>
                 ))}
               </div>)}
@@ -678,8 +727,14 @@ export function BattleView({ ctx }: any) {
 
         <section className="card">
           <SectionTitle icon="team">הצוות שיוצא לשדה</SectionTitle>
-          <div className="poke-grid">{boot.team.map((p: any) => <PokeCard key={p.id} p={p} dim={p.hp <= 0} />)}</div>
-          {healthy === 0 && (
+          {boot.team.length === 0 ? (
+            <Empty icon="team" text="עוד אין לך צוות שיוצא לשדה. בחר פוקימונים לשישייה, ואז חזור לכאן לצאת לקרב.">
+              <button className="btn primary" onClick={() => go('team')}>לבחירת הצוות</button>
+            </Empty>
+          ) : (
+            <div className="poke-grid">{boot.team.map((p: any) => <PokeCard key={p.id} p={cappedXp(p)} dim={p.hp <= 0} />)}</div>
+          )}
+          {boot.team.length > 0 && healthy === 0 && (
             <div className="row"><span className="warn">כל הצוות מעולף!</span>
               <button className="btn" onClick={() => go('center')}>רפא בפוקי־סנטר</button></div>
           )}
@@ -838,7 +893,7 @@ export function BattleView({ ctx }: any) {
         {tab === 'switch' && (
           <div className="poke-grid small-grid">
             {boot.team.map((p: any) => (
-              <PokeCard key={p.id} p={p} dim={p.hp <= 0 || p.id === active.id}
+              <PokeCard key={p.id} p={cappedXp(p)} dim={p.hp <= 0 || p.id === active.id}
                 onClick={p.hp > 0 && p.id !== active.id && !busy ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
             ))}
           </div>
@@ -912,7 +967,7 @@ export function TeamView({ ctx }: any) {
         <p className="team-hint"><Icon name="target" size={15} /> לחץ על פוקימון לפרטים מלאים — IV, EV, טבע, מהלכים והתפתחות</p>
         <div className="poke-grid team-grid">
           {data.team.map((p: any, i: number) => (
-            <PokeCard key={p.id} p={p} onClick={() => setSelected(p.id)}>
+            <PokeCard key={p.id} p={cappedXp(p)} onClick={() => setSelected(p.id)}>
               {i === 0 && <span className="lead-tag"><Icon name="crown" size={12} /> מוביל</span>}
               <button className="btn small poke-move-btn" onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'pc' } }), 'הועבר ל-PC'); }}>
                 <Icon name="swap" size={14} /> ל־PC</button>
@@ -962,7 +1017,7 @@ export function TeamView({ ctx }: any) {
                 <input type="checkbox" checked={checked.has(p.id)} onChange={() => toggleCheck(p.id)} />
                 <span className="pc-check-box"><Icon name="check" size={13} /></span>
               </label>
-              <PokeCard p={p} selected={checked.has(p.id)} onClick={() => setSelected(p.id)}>
+              <PokeCard p={cappedXp(p)} selected={checked.has(p.id)} onClick={() => setSelected(p.id)}>
                 <button className="btn small poke-move-btn" disabled={data.team.length >= 6}
                   onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
                   <Icon name="swap" size={14} /> {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
@@ -1026,8 +1081,10 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           </div>
           <div className="pd-hero-bars">
             <HpBar hp={p.hp} max={p.maxHp} big />
-            <ExpBar p={p} />
-            <small>EXP <bdi dir="ltr">{fmt(p.xp)} / {fmt(p.xpNext)}</bdi></small>
+            <ExpBar p={cappedXp(p)} />
+            <small>EXP {p.level >= 100
+              ? <bdi dir="ltr">{fmt(Math.min(p.xp, p.xpNext))} · MAX</bdi>
+              : <bdi dir="ltr">{fmt(Math.min(p.xp, p.xpNext))} / {fmt(p.xpNext)}</bdi>}</small>
           </div>
           <div className="pd-nickname">
             <input placeholder="כינוי…" value={nickname} maxLength={24} onChange={e => setNickname(e.target.value)} />
@@ -1185,7 +1242,7 @@ export function EvBars({ p, compact = false }: any) {
           <div className="progress ev-bar"><i style={{ width: Math.min(100, (evs[k] || 0) / 252 * 100) + '%',
             background: `linear-gradient(90deg, ${EV_COLORS[k]}, ${EV_COLORS[k]}cc)` }} /></div>
           <b dir="ltr">{evs[k] || 0}/252</b>
-          {!compact && <span className="muted">+{Math.floor((evs[k] || 0) / 4)} לסטט · עכשיו {p.stats?.[k]}</span>}
+          {!compact && <span className="muted"><bdi dir="ltr">+{Math.floor((evs[k] || 0) / 4)}</bdi> לסטט · עכשיו <bdi dir="ltr">{p.stats?.[k]}</bdi></span>}
         </div>
       ))}
     </div>
@@ -1218,10 +1275,10 @@ export function EvTrainingView({ ctx }: any) {
   };
   const train = (stat: string, sessions: number) => act(stat + sessions,
     () => api(`/api/pokemon/${p.id}/ev-train`, { body: { stat, sessions } }),
-    r => `${pname(p)} צבר +${r.evGained[stat]} EV ב${STAT_HE[stat]}! (${r.cost} כסף)`);
+    r => `${pname(p)} צבר \u2066+${r.evGained[stat]} EV\u2069 ב${STAT_HE[stat]}! (\u2066${fmt(r.cost)}\u2069 כסף)`);
   const vitamin = (stat: string) => act('vit' + stat,
     () => api(`/api/pokemon/${p.id}/use-item`, { body: { itemId: VITAMIN_OF[stat] } }),
-    r => `${pname(p)} צבר +${r.evGained[stat]} EV ב${STAT_HE[stat]} מהוויטמין!`);
+    r => `${pname(p)} צבר \u2066+${r.evGained[stat]} EV\u2069 ב${STAT_HE[stat]} מהוויטמין!`);
   const reset = (stat?: string) => {
     if (!confirm(stat ? `לאפס את EV ה${STAT_HE[stat]} של ${pname(p)} תמורת 5 זהב?`
       : `לאפס את כל ה-EV של ${pname(p)} תמורת 15 זהב?`)) return;
@@ -1230,7 +1287,7 @@ export function EvTrainingView({ ctx }: any) {
   };
   return (
     <div>
-      <PageHead theme="evtraining" title="אימון EV" sub="חזק את הסטטים: עד 252 לסטט ו-510 בסך הכול · כל 4 EV = +1 לסטט" />
+      <PageHead theme="evtraining" title="אימון EV" sub="חזק את הסטטים: עד 252 לסטט ו-510 בסך הכול · כל 4 EV מוסיפים נקודה אחת לסטט" />
       {!p ? <section className="card"><Empty icon="team" text="אין פוקימונים לאמן עדיין.">
         <button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></Empty></section> : <>
       <section className="card ev-picker-card">
@@ -1239,7 +1296,7 @@ export function EvTrainingView({ ctx }: any) {
           {all.map((x: any) => (
             <button key={x.id} className={`ev-pick ${x.id === p.id ? 'active' : ''}`} onClick={() => setSelected(x.id)}>
               <img src={x.sprite} alt="" />
-              <b>{pname(x)}</b><small>Lv.{x.level} · EV {x.evTotal || 0}/510</small>
+              <b>{pname(x)}</b><small><bdi dir="ltr">Lv.{x.level} · EV {x.evTotal || 0}/510</bdi></small>
             </button>
           ))}
         </div>
@@ -1250,8 +1307,8 @@ export function EvTrainingView({ ctx }: any) {
           <div>
             <h3>{pname(p)} · רמה {p.level}</h3>
             <TypeBadges types={p.types} />
-            <p className="muted">טבע {p.natureHe} · IV {p.ivPercent}% ({p.ivGrade}) · אימון עולה 160 כסף ל-+4 EV</p>
-            <p className="muted">יתרה: <b>{fmt(boot.user.silver)}</b> כסף · <b>{fmt(boot.user.gold)}</b> זהב</p>
+            <p className="muted">טבע {p.natureHe} · <bdi dir="ltr">IV {p.ivPercent}% ({p.ivGrade})</bdi> · אימון עולה <bdi dir="ltr">160</bdi> כסף ל־<bdi dir="ltr">+4 EV</bdi></p>
+            <p className="muted">יתרה: <b><bdi dir="ltr">{fmt(boot.user.silver)}</bdi></b> כסף · <b><bdi dir="ltr">{fmt(boot.user.gold)}</bdi></b> זהב</p>
             {flash && <p className="ev-flash">{flash}</p>}
           </div>
         </div>
@@ -1266,20 +1323,20 @@ export function EvTrainingView({ ctx }: any) {
                 <b>{STAT_HE[k]}</b>
                 <small className="muted" dir="ltr">{cur}/252 · +{Math.floor(cur / 4)}</small>
                 <div className="row wrap">
-                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 1)}>אמן +4</button>
-                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 5)}>+20</button>
-                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 10)}>+40</button>
+                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 1)}>אמן <bdi dir="ltr">+4</bdi></button>
+                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 5)}><bdi dir="ltr">+20</bdi></button>
+                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 10)}><bdi dir="ltr">+40</bdi></button>
                 </div>
                 <button className="btn small ghost" disabled={full || !!busy || vit < 1} onClick={() => vitamin(k)}
                   title={vit ? 'ויטמין מהתיק: +10 EV' : 'אין ויטמין כזה בתיק — קנה בחנות'}>
-                  <img className="ev-vit-icon" src={itemSprite(VITAMIN_OF[k])} alt="" /> ויטמין +10 ({vit})</button>
-                {cur > 0 && <button className="btn small ghost danger" disabled={!!busy} onClick={() => reset(k)}>אפס סטט · 5 זהב</button>}
+                  <img className="ev-vit-icon" src={itemSprite(VITAMIN_OF[k])} alt="" /> ויטמין <bdi dir="ltr">+10</bdi> (<bdi dir="ltr">{vit}</bdi>)</button>
+                {cur > 0 && <button className="btn small ghost danger" disabled={!!busy} onClick={() => reset(k)}>אפס סטט · <bdi dir="ltr">5</bdi> זהב</button>}
               </div>
             );
           })}
         </div>
         <div className="row wrap ev-foot">
-          <button className="btn ghost danger" disabled={!!busy || !(p.evTotal > 0)} onClick={() => reset()}>אפס את כל ה-EV · 15 זהב</button>
+          <button className="btn ghost danger" disabled={!!busy || !(p.evTotal > 0)} onClick={() => reset()}>אפס את כל ה-EV · <bdi dir="ltr">15</bdi> זהב</button>
           <button className="btn" onClick={() => go('shop')}>קנה ויטמינים בחנות</button>
           <span className="muted">טיפ: ניצחונות בקרבות שדה מעניקים EV לפי הפוקימון שהובס — בדוק בפוקיפדיה מה כל מין נותן.</span>
         </div>

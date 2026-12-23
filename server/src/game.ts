@@ -58,6 +58,8 @@ export function computeStats(base: any, ivs: any, nature: string, level: number,
   return out;
 }
 export const xpForLevel = (level: number) => level * level * 10;
+// EXP cap for a level: the next level's threshold, but never past level 100.
+export const xpCapForLevel = (level: number) => xpForLevel(Math.min(100, level + 1));
 export const ivPercent = (ivs: any) => Math.round((STAT_KEYS.reduce((s, k) => s + (ivs[k] ?? 0), 0) / (31 * 6)) * 100);
 export const ivGrade = (pct: number) => pct >= 90 ? 'S' : pct >= 75 ? 'A' : pct >= 55 ? 'B' : pct >= 35 ? 'C' : 'D';
 
@@ -146,7 +148,7 @@ export function serializeInstance(r: any, species: any) {
   const pct = ivPercent(ivs);
   return {
     id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
-    nickname: r.nickname, level: r.level, xp: r.xp, xpNext: xpForLevel(r.level + 1),
+    nickname: r.nickname, level: r.level, xp: Math.min(r.xp, xpCapForLevel(r.level)), xpNext: xpCapForLevel(r.level),
     hp: Math.min(r.hp, stats.hp), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
     nature: r.nature, natureHe: NATURES[r.nature]?.he || r.nature,
     natureUp: NATURES[r.nature]?.up || null, natureDown: NATURES[r.nature]?.down || null, happiness: r.happiness,
@@ -202,8 +204,9 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
   let loaded = await loadInstance(instanceId);
   if (!loaded) return events;
   let { row } = loaded;
-  let xp = row.xp + amount, level = row.level;
+  let xp = row.xp + amount, level = Math.min(100, row.level);
   while (level < 100 && xp >= xpForLevel(level + 1)) { level++; events.push(`level:${level}`); }
+  if (level >= 100) xp = Math.min(xp, xpForLevel(100));
   await run('UPDATE pokemon_instances SET xp=?, level=? WHERE id=?', [xp, level, instanceId]);
   if (level > row.level) {
     // Refresh moves + heal the HP gained from leveling.

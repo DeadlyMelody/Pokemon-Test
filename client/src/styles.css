@@ -672,18 +672,19 @@ button.empty-slot:hover { background: rgba(16,32,74,.85); color: #cfe4ff; }
 .auth-hero h1 { font-size: clamp(32px, 5vw, 50px); text-shadow: 0 2px 0 rgba(255,255,255,.75), 0 10px 34px rgba(255,255,255,.6); }
 .auth-features { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 18px 0; }
 .auth-features span { background: rgba(255,255,255,.85); border: 1px solid var(--border); border-radius: 999px;
-  padding: 8px 15px; font-weight: 800; box-shadow: var(--shadow-sm); }
-.auth-sprites { display: flex; justify-content: center; gap: 4px; }
-.auth-sprites img { width: clamp(74px, 12vw, 128px); height: clamp(74px, 12vw, 128px); object-fit: contain;
+  padding: 6px 14px 6px 10px; font-weight: 800; box-shadow: var(--shadow-sm);
+  display: inline-flex; align-items: center; gap: 8px; }
+.auth-sprites { display: flex; justify-content: center; gap: 4px; max-width: 100%; }
+.auth-sprites img { flex: 1 1 0; min-width: 0; width: auto; max-width: 104px; aspect-ratio: 1; object-fit: contain;
   filter: drop-shadow(0 16px 16px rgba(16,52,110,.35)); animation: bob 3s ease-in-out infinite; }
 .auth-sprites img:nth-child(2n) { animation-delay: .6s; }
 .auth-card { background: var(--glass2); backdrop-filter: blur(14px); border: 1px solid var(--border);
   border-radius: 26px; padding: 28px; box-shadow: var(--shadow); display: grid; gap: 13px; }
 .auth-card h2 { text-shadow: none; margin-bottom: 2px; }
 .auth-card input { padding: 14px; font-size: 16px; border-radius: 14px; }
-.hero-lights { display: flex; gap: 7px; align-items: center; }
-.hero-lights i { width: 15px; height: 15px; border-radius: 50%; box-shadow: inset 0 -3px 5px rgba(0,0,0,.25); }
-.hero-lights .r { background: #ff4757; } .hero-lights .y { background: #ffd75e; } .hero-lights .g { background: #2fbf71; }
+.auth-card input::placeholder { color: #54657c; opacity: 1; }
+.auth-card .big-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; }
+.auth-legal { line-height: 1.7; }
 .starter-head { width: min(1080px,100%); margin: 0 auto 18px; display: flex; gap: 16px; align-items: center;
   background: var(--glass); border: 1px solid var(--border); border-radius: 22px; padding: 18px 22px; box-shadow: var(--shadow); }
 .professor { font-size: 58px; }
@@ -2930,3 +2931,103 @@ select { font-weight: 750; }
   background: linear-gradient(180deg, var(--blue), var(--accent2)); }
 ::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, var(--accent), var(--gold)); }
 * { scrollbar-width: thin; scrollbar-color: #2f7fe0 rgba(16,32,74,.1); }
+
+/* ============================================================
+   Live-check fixes (2026-12-23, global shell):
+   chat FAB clearance, filled page-head banners, RTL numbers,
+   drawer foot never clipped.
+   ============================================================ */
+
+/* ---- 3. RTL-safe numbers (+4 / 1–18 render LTR inside Hebrew) ---- */
+.ltr-num { direction: ltr; unicode-bidi: isolate; display: inline-block;
+  font-variant-numeric: tabular-nums; }
+
+/* ---- 1. chat FAB: corner with clearance, content ends above it ---- */
+/* Mobile/tablet: dock sits bottom-center (~78px tall incl. offset);
+   the FAB floats above it in the inline-end corner, never on it. */
+.chat-fab { bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  inset-inline-end: max(14px, env(safe-area-inset-left, 0px));
+  width: 54px; height: 54px; }
+.chat-panel { bottom: calc(166px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 196px); }
+/* Room for dock + FAB so the page end is never hidden behind them. */
+.content { padding-bottom: calc(186px + env(safe-area-inset-bottom, 0px)); }
+html { scroll-padding-bottom: 190px; }
+@media (min-width: 901px) {
+  /* No dock here: FAB rests in the corner, content clears it. */
+  .chat-fab { bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    inset-inline-end: 22px; width: 58px; height: 58px; }
+  .chat-panel { bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 122px); }
+  .content { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+  html { scroll-padding-bottom: 120px; }
+}
+
+/* ---- 2. page-head banners: fill the empty inline-end half ---- */
+/* Theme glow + ring/dot pattern now spans the whole banner, and a large
+   ghost of the section artwork anchors the inline-end side (left in RTL),
+   behind the text/action so nothing sits on bare sky. */
+.page-head { min-height: 104px; }
+.page-head::before {
+  background:
+    radial-gradient(52% 150% at 6% 10%, color-mix(in srgb, var(--theme) 58%, transparent), transparent 68%),
+    radial-gradient(46% 130% at 88% 0%, color-mix(in srgb, var(--theme) 42%, transparent), transparent 65%),
+    repeating-radial-gradient(circle at 2% 135%, transparent 0 38px, rgba(255,255,255,.13) 38px 40px),
+    radial-gradient(rgba(255,255,255,.16) 1.6px, transparent 1.7px);
+  background-size: auto, auto, auto, 26px 26px;
+  background-position: 0 0, 0 0, 0 0, 12px 8px; }
+.page-head-text { flex: 1 1 auto; }
+.page-head-deco { position: absolute; z-index: 0; pointer-events: none;
+  inset-inline-end: -26px; top: 50%; transform: translateY(-50%) rotate(-8deg);
+  opacity: .30; filter: saturate(1.15); }
+.page-head-deco .theme-icon { border-radius: 38px;
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.7), 0 18px 38px rgba(6,14,40,.45); }
+.page-head-icon, .page-head-text, .page-head-action { position: relative; z-index: 1; }
+/* Legacy .page-hero banners get the same filled treatment. */
+.page-hero { position: relative; overflow: hidden; }
+.page-hero::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(52% 150% at 6% 10%, rgba(87,182,255,.40), transparent 68%),
+    repeating-radial-gradient(circle at 2% 135%, transparent 0 38px, rgba(255,255,255,.12) 38px 40px),
+    radial-gradient(rgba(255,255,255,.15) 1.6px, transparent 1.7px);
+  background-size: auto, auto, 26px 26px; background-position: 0 0, 0 0, 12px 8px; }
+.page-hero > * { position: relative; z-index: 1; }
+@media (max-width: 640px) {
+  .page-head { min-height: 92px; }
+  .page-head-deco { opacity: .20; inset-inline-end: -52px; }
+}
+
+/* ---- 4. drawer: full-height flex column, foot always reachable ---- */
+/* Decorative layers move into the background itself: an absolutely
+   positioned ::before scrolls away and can cover/clip the foot. */
+.drawer { display: flex; flex-direction: column;
+  height: 100dvh; max-height: 100dvh; overflow-y: auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  background:
+    radial-gradient(70% 34% at 85% 0%, rgba(255,138,60,.34), transparent 65%),
+    radial-gradient(60% 30% at 10% 96%, rgba(87,182,255,.30), transparent 65%),
+    linear-gradient(175deg, #0d1c46 0%, #14306e 42%, #1b4a8a 78%, #2f7fe0 130%);
+  background-attachment: local, local, local; }
+.drawer::before { display: none; }
+.drawer > * { flex-shrink: 0; }
+/* Foot pins to the bottom when the menu is short and scrolls fully
+   into view (with breathing room) when it is long, narrow or full. */
+.sidebar-foot { margin-top: auto; flex-shrink: 0;
+  padding: 14px 4px calc(10px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 640px) {
+  .drawer { padding-inline: 13px; }
+  .sidebar-foot { font-size: 12.5px; }
+}
+
+/* Live-check fixes: grade badge stays on one line in poke cards;
+   pokedex sprites are larger and never clipped at the top edge. */
+.poke-card .grade, .poke-card .poke-lvl { white-space: nowrap; flex-shrink: 0; }
+.poke-card .poke-card-top { flex-wrap: nowrap; gap: 6px; }
+.dex-page .dex-card2-art { padding: 24px 12px 12px; min-height: 188px; overflow: visible; }
+.dex-page .dex-card2-art img { width: min(152px, 90%); height: 152px; object-fit: contain; object-position: center; }
+.dex-page .dex-card2:hover .dex-card2-art img { transform: scale(1.05); }
+@media (max-width: 640px) {
+  .dex-page .dex-card2-art { padding: 20px 8px 10px; min-height: 152px; }
+  .dex-page .dex-card2-art img { width: min(120px, 92%); height: 120px; }
+}

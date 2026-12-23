@@ -14,17 +14,39 @@ const KIND_HE: any = {
   candy: 'סוכרייה (רמה)', stone: 'אבן התפתחות', seed: 'זרע/חווה', food: 'מזון/אושר', egg: 'ביצה', tm: 'TM/HM (לימוד מהלך)',
 };
 const dt = (ts: any) => fmtDateTime(ts);
+// Inline layout fixes (styles.css owned in parallel — do not rely on it here):
+// .admin-form label{display:grid} outranks .check-label{display:inline-flex},
+// which stacked checkbox and text on separate rows; force a single row.
+const CHECK_LABEL: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8,
+  cursor: 'pointer', minHeight: 24, lineHeight: 1.35 };
+const CHECK_INPUT: React.CSSProperties = { width: 18, height: 18, flexShrink: 0, margin: 0 };
+const TIME_CELL: React.CSSProperties = { whiteSpace: 'nowrap', flexShrink: 0 };
+const ROW_TEXT: React.CSSProperties = { flex: 1, minWidth: 0, overflowWrap: 'anywhere' };
+const EXPLAIN: React.CSSProperties = { maxWidth: '100%', height: 'auto', overflow: 'visible',
+  whiteSpace: 'normal', overflowWrap: 'break-word', lineHeight: 1.6, boxSizing: 'border-box' };
+// Opaque sticky save/cancel bar: fields scroll under it without showing through,
+// and its top margin keeps the last fields clear of it at the end of the scroll.
+const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIndex: 2,
+  background: '#f2f8ff', padding: '12px 20px', margin: '18px -20px 0',
+  borderTop: '1px solid rgba(16,32,74,.14)', boxShadow: '0 -10px 20px rgba(16,32,74,.10)' };
 
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   return (
     <div>
       <PageHead theme="admin" title="פאנל אדמין" sub="שליטה מלאה באתר ובמשחק" />
-      <p className="muted">ניהול המשחק דרך המשתמש שלך. כל פעולה נרשמת בלוג האדמין.</p>
+      <p className="muted" style={EXPLAIN}>ניהול המשחק דרך המשתמש שלך. כל פעולה נרשמת בלוג האדמין.</p>
       <div className="tabs admin-tabs">
-        {TABS.map(([id, label]) => (
-          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
-        ))}
+        {TABS.map(([id, label]) => {
+          const sp = label.indexOf(' ');
+          return (
+            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, lineHeight: 1.25 }}>
+              <span aria-hidden style={{ flexShrink: 0, lineHeight: 1 }}>{label.slice(0, sp)}</span>
+              <span>{label.slice(sp + 1)}</span>
+            </button>
+          );
+        })}
       </div>
       {tab === 'overview' && <Overview ctx={ctx} go={setTab} />}
       {tab === 'species' && <SpeciesAdmin ctx={ctx} />}
@@ -80,8 +102,8 @@ function Overview({ ctx, go }: any) {
           <SectionTitle icon="🆕">משתמשים חדשים</SectionTitle>
           {data.recentUsers.map((u: any) => (
             <div key={u.id} className="admin-row">
-              <span><b>{u.trainer_name}</b> <small className="muted">@{u.username} · דרגה {u.level}{u.is_admin ? ' · 🛡️' : ''}</small></span>
-              <small className="muted">{timeAgo(u.created_at)}</small>
+              <span style={ROW_TEXT}><b>{u.trainer_name}</b> <small className="muted">@{u.username} · דרגה {u.level}{u.is_admin ? ' · 🛡️' : ''}</small></span>
+              <small className="muted" style={TIME_CELL}>{timeAgo(u.created_at)}</small>
             </div>
           ))}
         </section>
@@ -90,8 +112,8 @@ function Overview({ ctx, go }: any) {
           {data.recentLog.length === 0 && <Empty icon="📜" text="עוד לא בוצעו פעולות אדמין." />}
           {data.recentLog.map((l: any) => (
             <div key={l.id} className="admin-row">
-              <span><b>{l.action}</b> <small className="muted">{l.target} · {l.details}</small></span>
-              <small className="muted">{timeAgo(l.created_at)}</small>
+              <span style={ROW_TEXT}><b>{l.action}</b> <small className="muted">{l.target} · {l.details}</small></span>
+              <small className="muted" style={TIME_CELL}>{timeAgo(l.created_at)}</small>
             </div>
           ))}
         </section>
@@ -201,18 +223,18 @@ function Items({ ctx }: any) {
               <input value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} placeholder="ball / heal / stone / food / seed" /></label>
             <label>מהלך ללימוד (TM/HM בלבד)
               <input dir="ltr" value={form.move || ''} onChange={e => setForm({ ...form, move: e.target.value.toLowerCase() })} placeholder="flamethrower" /></label>
-            <label className="check-label">
-              <input type="checkbox" checked={!!form.reusable} onChange={e => setForm({ ...form, reusable: e.target.checked })} />
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={!!form.reusable} onChange={e => setForm({ ...form, reusable: e.target.checked })} />
               רב־פעמי (HM)</label>
             <label className="span2">תיאור
               <input value={form.desc} onChange={e => setForm({ ...form, desc: e.target.value })} /></label>
             <label>סדר תצוגה
               <input type="number" value={form.sort} onChange={e => setForm({ ...form, sort: Number(e.target.value) })} /></label>
-            <label className="check-label">
-              <input type="checkbox" checked={!!form.active} onChange={e => setForm({ ...form, active: e.target.checked })} />
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={!!form.active} onChange={e => setForm({ ...form, active: e.target.checked })} />
               מוצג בחנות</label>
           </div>
-          <div className="admin-form-actions">
+          <div className="admin-form-actions" style={STICKY_ACTIONS}>
             <button className="btn primary" onClick={save}>💾 שמור פריט</button>
             <button className="btn ghost" onClick={() => setForm(null)}>ביטול</button>
           </div>
@@ -276,11 +298,11 @@ function Characters({ ctx }: any) {
             {form.imageUrl && <img className="admin-char-preview" src={characterSrc(form)} alt="" />}
             <label>סדר תצוגה
               <input type="number" value={form.sort} onChange={e => setForm({ ...form, sort: Number(e.target.value) })} /></label>
-            <label className="check-label">
-              <input type="checkbox" checked={!!form.active} onChange={e => setForm({ ...form, active: e.target.checked })} />
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={!!form.active} onChange={e => setForm({ ...form, active: e.target.checked })} />
               פעילה לבחירה</label>
           </div>
-          <div className="admin-form-actions">
+          <div className="admin-form-actions" style={STICKY_ACTIONS}>
             <button className="btn primary" onClick={save}>💾 שמור דמות</button>
             <button className="btn ghost" onClick={() => setForm(null)}>ביטול</button>
           </div>
@@ -368,7 +390,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
         <label>⭐ זהב<input type="number" min="0" value={edit.gold} onChange={e => setEdit({ ...edit, gold: Number(e.target.value) })} /></label>
         <label>🍬 ממתקים<input type="number" min="0" value={edit.candies} onChange={e => setEdit({ ...edit, candies: Number(e.target.value) })} /></label>
       </div>
-      <div className="admin-form-actions">
+      <div className="admin-form-actions" style={STICKY_ACTIONS}>
         <button className="btn primary" onClick={save}>💾 שמור שינויים</button>
         {!isSelf && <button className="btn" onClick={() => act(() =>
           api('/api/admin/users/' + u.id, { method: 'PUT', body: { isAdmin: !u.isAdmin } }),
@@ -395,7 +417,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
           onChange={e => setGrant({ ...grant, speciesId: Number(e.target.value) })} /></label>
         <label>רמה<input type="number" min="1" max="100" value={grant.level}
           onChange={e => setGrant({ ...grant, level: Number(e.target.value) })} /></label>
-        <label className="check-label"><input type="checkbox" checked={grant.shiny}
+        <label className="check-label" style={CHECK_LABEL}><input type="checkbox" style={CHECK_INPUT} checked={grant.shiny}
           onChange={e => setGrant({ ...grant, shiny: e.target.checked })} /> שייני ✨</label>
         <button className="btn primary" onClick={() => act(() =>
           api(`/api/admin/users/${u.id}/grant-pokemon`, { body: grant }), 'הפוקימון הוענק 🎁')}>
@@ -449,7 +471,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
       {!!data.chat.length && <>
         <h4>💬 הודעות צ׳אט אחרונות</h4>
         {data.chat.map((m: any) => (
-          <div key={m.id} className="admin-row"><span>{m.body}</span><small className="muted">{dt(m.created_at)}</small></div>
+          <div key={m.id} className="admin-row"><span style={ROW_TEXT}>{m.body}</span><small className="muted" dir="ltr" style={TIME_CELL}>{dt(m.created_at)}</small></div>
         ))}
       </>}
     </Modal>
@@ -528,10 +550,10 @@ function Logs({ ctx }: any) {
       {error ? <Empty icon="⛔" text={error} /> : !data ? 'טוען…' : data.rows.length === 0
         ? <Empty icon="📜" text="אין רשומות." />
         : data.rows.map((r: any) => (
-          <div key={r.id} className="admin-row">
-            <span>{line(r)}</span>
-            <span className="admin-actions">
-              <small className="muted">{dt(r.created_at)}</small>
+          <div key={r.id} className="admin-row" style={{ alignItems: 'flex-start' }}>
+            <span style={ROW_TEXT}>{line(r)}</span>
+            <span className="admin-actions" style={{ flexShrink: 0, flexWrap: 'nowrap' }}>
+              <small className="muted" dir="ltr" style={TIME_CELL}>{dt(r.created_at)}</small>
               {type === 'forum' && <button className="btn small ghost danger" onClick={() => delThread(r)}>🗑️</button>}
             </span>
           </div>
@@ -629,7 +651,7 @@ function SpeciesAdmin({ ctx }: any) {
       <SectionTitle icon="🔴" action={
         <button className="btn small primary" onClick={() => setForm({ ...EMPTY_SPECIES })}>＋ פוקימון חדש משלי</button>
       }>ניהול פוקימונים ({fmt(data.total)})</SectionTitle>
-      <p className="muted">עריכת מיקום, נדירות, סטטים וכל השאר — נשמר כשכבה מעל נתוני PokeAPI ולא נדרס בסנכרון. מין חדש שתיצור יופיע בפוקיפדיה ובקרבות השדה לפי המיקום שתקבע.</p>
+      <p className="muted" style={EXPLAIN}>עריכת מיקום, נדירות, סטטים וכל השאר — נשמר כשכבה מעל נתוני PokeAPI ולא נדרס בסנכרון. מין חדש שתיצור יופיע בפוקיפדיה ובקרבות השדה לפי המיקום שתקבע.</p>
       <div className="admin-filter-row">
         <input className="admin-search" placeholder="חיפוש שם / מספר…" value={search}
           onChange={e => { setSearch(e.target.value); setPage(1); }} />
@@ -682,11 +704,13 @@ function SpeciesAdmin({ ctx }: any) {
       {form && (
         <Modal title={form.isNew ? '➕ פוקימון חדש משלי' : `✏️ עריכת ${pname(form)} #${form.id}`}
           onClose={() => setForm(null)} wide>
-          <div className="species-form-head">
+          <div className="species-form-head"
+            style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
             {(form.artwork || form.sprite) &&
-              <img className="species-form-art" src={form.artwork || form.sprite} alt="" />}
-            <div>
-              <b dir="ltr">{form.name || 'new-pokemon'}</b>
+              <img className="species-form-art" src={form.artwork || form.sprite} alt=""
+                style={{ flexShrink: 0 }} />}
+            <div style={{ display: 'grid', gap: 6, flex: '1 1 200px', minWidth: 0, justifyItems: 'start' }}>
+              <b dir="ltr" style={{ lineHeight: 1.25, overflowWrap: 'anywhere' }}>{form.name || 'new-pokemon'}</b>
               <TypeBadges types={form.types} />
               <small className="muted block">
                 {form.isNew ? 'מין מותאם אישית — יקבל מזהה 10001 ומעלה'
@@ -728,28 +752,28 @@ function SpeciesAdmin({ ctx }: any) {
               </select></label>
             {form.zoneMode === 'custom' && (
               <div className="span2">
-                <small className="muted">האזורים שבהם יופיע בקרבות שדה (במחוז שלו). אזור הפרימיום תמיד כולל את כל מיני המחוז ל־VIP.</small>
+                <small className="muted" style={{ ...EXPLAIN, display: 'block' }}>האזורים שבהם יופיע בקרבות שדה (במחוז שלו). אזור הפרימיום תמיד כולל את כל מיני המחוז ל־VIP.</small>
                 <div className="zone-checks">
                   {meta.zones.map((z: any) => (
-                    <label key={z.id} className="check-label">
-                      <input type="checkbox" checked={form.zoneIds.includes(z.id)}
+                    <label key={z.id} className="check-label" style={CHECK_LABEL}>
+                      <input type="checkbox" style={CHECK_INPUT} checked={form.zoneIds.includes(z.id)}
                         onChange={() => toggleZone(z.id)} /> {z.he}
                     </label>
                   ))}
                 </div>
               </div>
             )}
-            <label className="check-label">
-              <input type="checkbox" checked={form.wild !== false}
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={form.wild !== false}
                 onChange={e => set({ wild: e.target.checked })} /> זמין למציאה בטבע</label>
-            <label className="check-label">
-              <input type="checkbox" checked={form.active !== false}
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={form.active !== false}
                 onChange={e => set({ active: e.target.checked })} /> פעיל (מוצג בפוקיפדיה)</label>
-            <label className="check-label">
-              <input type="checkbox" checked={!!form.legendary}
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={!!form.legendary}
                 onChange={e => set({ legendary: e.target.checked })} /> אגדי</label>
-            <label className="check-label">
-              <input type="checkbox" checked={!!form.mythical}
+            <label className="check-label" style={CHECK_LABEL}>
+              <input type="checkbox" style={CHECK_INPUT} checked={!!form.mythical}
                 onChange={e => set({ mythical: e.target.checked })} /> מיוחד (מיתולוגי)</label>
           </div>
           <h4>סטטי בסיס</h4>
@@ -825,7 +849,7 @@ function SpeciesAdmin({ ctx }: any) {
           ))}
           <button className="btn small" onClick={() => set({ evolutions: [...(form.evolutions || []), { to: 1, method: 'level', level: 16 }] })}>
             ＋ התפתחות</button>
-          <div className="admin-form-actions">
+          <div className="admin-form-actions" style={STICKY_ACTIONS}>
             <button className="btn primary" onClick={save}>💾 {form.isNew ? 'צור פוקימון' : 'שמור שינויים'}</button>
             <button className="btn ghost" onClick={() => setForm(null)}>ביטול</button>
           </div>
@@ -865,7 +889,7 @@ function Grant({ ctx }: any) {
   return (
     <section className="card">
       <SectionTitle icon="🎁">הענקת משאבים</SectionTitle>
-      <p className="muted">הענק לעצמך או לכל שחקן: מטבעות, פריטים (כולל TM/HM), פוקימון וביצה. המקבל מקבל התראה והכול נרשם בלוג.</p>
+      <p className="muted" style={EXPLAIN}>הענק לעצמך או לכל שחקן: מטבעות, פריטים (כולל TM/HM), פוקימון וביצה. המקבל מקבל התראה והכול נרשם בלוג.</p>
       <div className="admin-form">
         <label>מקבל
           <select value={userId} onChange={e => setUserId(e.target.value)}>
@@ -895,7 +919,7 @@ function Grant({ ctx }: any) {
       </div>
       <h4>🔴 פוקימון וביצה</h4>
       <div className="admin-form">
-        <label className="check-label"><input type="checkbox" checked={poke.enabled}
+        <label className="check-label" style={CHECK_LABEL}><input type="checkbox" style={CHECK_INPUT} checked={poke.enabled}
           onChange={e => setPoke({ ...poke, enabled: e.target.checked })} /> הענק פוקימון</label>
         <label>מספר מין<input type="number" min="1" max="1025" value={poke.speciesId}
           onChange={e => setPoke({ ...poke, speciesId: Number(e.target.value) })} /></label>
@@ -903,10 +927,10 @@ function Grant({ ctx }: any) {
           onChange={e => setPoke({ ...poke, level: Number(e.target.value) })} /></label>
         <label>IV באחוזים<input type="number" min="0" max="100" value={poke.ivPercent}
           onChange={e => setPoke({ ...poke, ivPercent: Number(e.target.value) })} /></label>
-        <label className="check-label"><input type="checkbox" checked={poke.shiny}
+        <label className="check-label" style={CHECK_LABEL}><input type="checkbox" style={CHECK_INPUT} checked={poke.shiny}
           onChange={e => setPoke({ ...poke, shiny: e.target.checked })} /> שייני ✨</label>
         <button className="btn" disabled={busy} onClick={() => submit('pokemon')}>הענק פוקימון</button>
-        <label className="check-label"><input type="checkbox" checked={egg.enabled}
+        <label className="check-label" style={CHECK_LABEL}><input type="checkbox" style={CHECK_INPUT} checked={egg.enabled}
           onChange={e => setEgg({ ...egg, enabled: e.target.checked })} /> הענק ביצה למדגרה</label>
         <label>מין הביצה (0 = אקראי)<input type="number" min="0" max="1025" value={egg.speciesId}
           onChange={e => setEgg({ ...egg, speciesId: Number(e.target.value) })} /></label>
@@ -948,7 +972,7 @@ function Rates({ ctx }: any) {
   return (
     <section className="card">
       <SectionTitle icon="🎲">אחוזי הופעה במפגשי שדה</SectionTitle>
-      <p className="muted">
+      <p className="muted" style={EXPLAIN}>
         הערכים הם משקלים יחסיים שמנורמלים ל־100% בין דרגות הנדירות — אפשר עשרוניות,
         למשל נפוץ 0.9 ונדיר 0.6. שייני הוא סיכוי ישיר באחוזים לכל מפגש, בנפרד.
         השינוי נכנס לתוקף מיד בקרבות שדה.
@@ -1039,7 +1063,7 @@ function GameSettings({ ctx }: any) {
       </section>
       <section className="card">
         <SectionTitle icon="🌿">רמות בקרבות שדה</SectionTitle>
-        <p className="muted">השחקן בוחר טווח רמות בכל האזורים. הרמה המקסימלית הפתוחה = רמת מאמן × מכפיל
+        <p className="muted" style={EXPLAIN}>השחקן בוחר טווח רמות בכל האזורים. הרמה המקסימלית הפתוחה = רמת מאמן × מכפיל
           (למשל מאמן רמה 5 עם מכפיל 2 פותח עד רמה 10, מאמן רמה 10 עד 20).</p>
         <div className="row wrap" style={{ gap: 18 }}>
           <label>מכפיל רמת מאמן{' '}
@@ -1067,7 +1091,7 @@ function GameSettings({ ctx }: any) {
           <label>ניצחון בליגה 🪙 {num('leagueReward')}</label>
           <label>ניצחון על מאמן 🪙 {num('trainerReward')}</label>
         </div>
-        <p className="muted">מחירי חנות נערכים בלשונית פריטים; אחוזי הופעה בלשונית אחוזי הופעה.</p>
+        <p className="muted" style={EXPLAIN}>מחירי חנות נערכים בלשונית פריטים; אחוזי הופעה בלשונית אחוזי הופעה.</p>
         <button className="btn primary big-btn" onClick={save}>💾 שמור הגדרות</button>
       </section>
     </div>
@@ -1099,7 +1123,7 @@ function Moderation({ ctx }: any) {
     <div className="grid" style={{ gap: 16 }}>
       <section className="card">
         <SectionTitle icon="🛡️">תור מודרציה אוטומטית</SectionTitle>
-        <p className="muted">הודעות עם שפה לא נאותה, קישורים או ספאם מצונזרות אוטומטית בצ׳אט, בפורום ובהודעות פרטיות.
+        <p className="muted" style={EXPLAIN}>הודעות עם שפה לא נאותה, קישורים או ספאם מצונזרות אוטומטית בצ׳אט, בפורום ובהודעות פרטיות.
           3 הפרות ביום = השתקה לשעה, 5 = השתקה ליממה.</p>
         {events.length === 0 && <Empty icon="🌤️" text="אין אירועי מודרציה — הכול נקי" />}
         {events.map(ev => (
@@ -1205,7 +1229,7 @@ function CollectionsAdmin({ ctx }: any) {
   return (
     <section className="card">
       <SectionTitle icon="📖">השלמות אוספים ({claims.length})</SectionTitle>
-      <p className="muted">פרסי ספר האוספים שנאספו. איפוס מוחק את רישום ההשלמה ומאפשר איסוף חוזר.</p>
+      <p className="muted" style={EXPLAIN}>פרסי ספר האוספים שנאספו. איפוס מוחק את רישום ההשלמה ומאפשר איסוף חוזר.</p>
       {claims.map((c: any) => (
         <div key={c.user_id + c.collection_id} className="quest-row">
           <div style={{ flex: 1 }}>
