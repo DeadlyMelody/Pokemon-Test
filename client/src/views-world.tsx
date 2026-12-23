@@ -8,6 +8,10 @@ import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
 // ---------------- Shop / Bag / Premium ----------------
+const SHOP_CAT_COLOR: any = {
+  ball: '#e63946', heal: '#ff6eb4', stone: '#7b5ea7', tm: '#1b9aaa',
+  food: '#f4841c', seed: '#4cbb17', candy: '#e6a700', premium: '#e6a700',
+};
 export function ShopView({ ctx, tab }: any) {
   const { boot, say, refresh, go } = ctx;
   const [mode, setMode] = useState(tab === 'bag' ? 'bag' : 'buy');
@@ -18,8 +22,14 @@ export function ShopView({ ctx, tab }: any) {
   const [search, setSearch] = useState('');
   const [allPokemon, setAllPokemon] = useState<any[] | null>(null);
   const [teachState, setTeachState] = useState<any>(null);
+  const [receipt, setReceipt] = useState<any>(null);
   useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
   useEffect(() => { setPage(1); }, [mode, cat, search]);
+  useEffect(() => {
+    if (!receipt) return;
+    const t = setTimeout(() => setReceipt(null), 5200);
+    return () => clearTimeout(t);
+  }, [receipt]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false);
   const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM / HM', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
   const catOf = (i: any) => i.category || (i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind);
@@ -37,16 +47,32 @@ export function ShopView({ ctx, tab }: any) {
   const bagPage = Math.min(page, bagPages);
   const bagPageItems = boot.inventory.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
-  const seedIdOf = (id: string) => id === 'oran-berry' ? 'berry-seed' : id.replace('-berry', '-seed');
-  const plantable = (id: string) => owned(seedIdOf(id)) + owned(id) + (id === 'oran-berry' ? owned('berry') : 0);
   const sellable = boot.inventory.filter((i: any) => (cat === 'all' || catOf(i) === cat));
-  const doBuy = async (id: string) => {
-    try { await api('/api/shop/buy', { body: { itemId: id, qty: qty[id] || 1 } }); say('נקנה! 🎒'); refresh(); }
-    catch (e: any) { say(e.message); }
+  const doBuy = async (i: any) => {
+    const q = qty[i.id] || 1;
+    const unit = premium ? i.gold : i.price;
+    try {
+      await api('/api/shop/buy', { body: { itemId: i.id, qty: q } });
+      setReceipt({
+        kind: 'buy', item: i, qty: q, total: unit * q,
+        currency: premium ? 'gold' : 'silver',
+        balance: (premium ? boot.user.gold : boot.user.silver) - unit * q,
+        ownedAfter: owned(i.id) + q,
+      });
+      refresh();
+    } catch (e: any) { say(e.message); }
   };
-  const doSell = async (id: string) => {
-    try { await api('/api/shop/sell', { body: { itemId: id, qty: qty[id] || 1 } }); say('נמכר! 🪙'); refresh(); }
-    catch (e: any) { say(e.message); }
+  const doSell = async (i: any) => {
+    const q = Math.min(qty[i.id] || 1, owned(i.id));
+    const unit = Math.max(1, Math.floor((i.price || 100) / 2));
+    try {
+      await api('/api/shop/sell', { body: { itemId: i.id, qty: q } });
+      setReceipt({
+        kind: 'sell', item: i, qty: q, total: unit * q, currency: 'silver',
+        balance: boot.user.silver + unit * q, ownedAfter: owned(i.id) - q,
+      });
+      refresh();
+    } catch (e: any) { say(e.message); }
   };
   const openUse = async (i: any) => {
     setUseItem(i); setTeachState(null);
@@ -61,7 +87,6 @@ export function ShopView({ ctx, tab }: any) {
       say(r.learned ? `🎓 הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`);
       setUseItem(null); setTeachState(null); refresh();
     } catch (e: any) {
-      // Server asks for a move to replace or an incompatibility confirmation.
       try {
         const raw = await fetch(`/api/pokemon/${pokemonId}/use-item`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
@@ -77,89 +102,178 @@ export function ShopView({ ctx, tab }: any) {
   const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure', 'tm'].includes(i.kind);
   const totalQty = boot.inventory.reduce((s: number, i: any) => s + i.qty, 0);
   const card = (i: any, sell = false) => {
-    const price = i.gold > 0 && premium ? i.gold : i.price;
+    const q = qty[i.id] || 1;
+    const price = premium ? i.gold : i.price;
     const sellPrice = Math.max(1, Math.floor((i.price || 100) / 2));
-    const afford = premium ? boot.user.gold >= price * (qty[i.id] || 1) : boot.user.silver >= price * (qty[i.id] || 1);
+    const afford = premium ? boot.user.gold >= price * q : boot.user.silver >= price * q;
+    const color = premium ? SHOP_CAT_COLOR.premium : (SHOP_CAT_COLOR[catOf(i)] || '#2f7fe0');
+    const maxQty = sell ? Math.max(1, owned(i.id)) : 99;
     return (
-      <div key={i.id} className={`item-card ${premium ? 'premium' : ''}`}>
-        <span className="item-icon big-sprite"><ItemIcon item={i} size={56} /></span>
-        <b>{i.he}</b>
-        {i.en && <small className="item-en" dir="ltr">{i.en}</small>}
-        {owned(i.id) > 0 && <span className="qty-tag">בתיק <span dir="ltr">×{owned(i.id)}</span></span>}
-        <small>{i.desc}</small>
-        <span className="price">{sell ? `🪙 ${sellPrice} כסף ליחידה` : premium ? `⭐ ${i.gold} זהב` : `🪙 ${fmt(i.price)} כסף`}</span>
-        <div className="qty-row">
-          <button className="qty-btn" aria-label="פחות" onClick={() => setQty({ ...qty, [i.id]: Math.max(1, (qty[i.id] || 1) - 1) })}>−</button>
-          <span dir="ltr">{qty[i.id] || 1}</span>
-          <button className="qty-btn" aria-label="עוד" onClick={() => setQty({ ...qty, [i.id]: Math.min(99, (qty[i.id] || 1) + 1) })}>+</button>
-          <button className="btn small primary" disabled={!sell && !afford}
-            onClick={() => sell ? doSell(i.id) : doBuy(i.id)}>
-            {sell ? 'מכור' : afford ? 'קנה' : 'אין מספיק'}
-          </button>
+      <div key={i.id} className={`shop-card ${premium ? 'premium' : ''} ${!sell && !afford ? 'cant-afford' : ''}`}
+        style={{ ['--cat' as any]: color }}>
+        <div className="shop-card-art">
+          <span className="shop-cat-tag">{cats[catOf(i)] || 'פריט'}</span>
+          {owned(i.id) > 0 && <span className="shop-owned-tag">בתיק <b dir="ltr">×{owned(i.id)}</b></span>}
+          <span className="shop-sprite-halo" aria-hidden />
+          <span className="shop-sprite"><ItemIcon item={i} size={82} /></span>
+        </div>
+        <div className="shop-card-body">
+          <div className="shop-name-row">
+            <b>{i.he}</b>
+            {i.en && <small className="item-en" dir="ltr">{i.en}</small>}
+          </div>
+          <small className="shop-desc">{i.desc}</small>
+          <div className="shop-price-row">
+            <span className="shop-price">
+              <CurrencyIcon kind={premium && !sell ? 'gold' : 'silver'} size={24} />
+              <b dir="ltr">{fmt((sell ? sellPrice : price) * q)}</b>
+              <small>{sell ? 'כסף יתקבל' : premium ? 'זהב' : 'כסף'}{q > 1 ? ` · ${fmt(sell ? sellPrice : price)} ליחידה` : ''}</small>
+            </span>
+          </div>
+          <div className="shop-buy-row">
+            <div className="qty-stepper" dir="ltr">
+              <button aria-label="פחות" disabled={q <= 1}
+                onClick={() => setQty({ ...qty, [i.id]: Math.max(1, q - 1) })}>−</button>
+              <span>{q}</span>
+              <button aria-label="עוד" disabled={q >= maxQty}
+                onClick={() => setQty({ ...qty, [i.id]: Math.min(maxQty, q + 1) })}>+</button>
+            </div>
+            <button className={`shop-buy-btn ${sell ? 'sell' : ''}`} disabled={!sell && !afford}
+              onClick={() => sell ? doSell(i) : doBuy(i)}>
+              {sell ? 'מכור' : afford ? 'קנה עכשיו' : 'אין מספיק'}
+            </button>
+          </div>
         </div>
       </div>
     );
   };
+  const heroTitle = premium ? 'חנות הפרמיום' : tab === 'bag' ? 'התיק שלי' : 'פוקי־מארט';
+  const heroSub = premium ? 'פריטים מיוחדים תמורת זהב, רק למאמנים רציניים'
+    : tab === 'bag' ? `${boot.inventory.length} סוגי פריטים · ${totalQty} פריטים בתיק`
+    : 'כדורים, שיקויים, TM/HM וכל מה שמאמן צריך לדרך';
   return (
-    <div>
-      <PageHead theme={premium ? 'premium' : tab === 'bag' ? 'bag' : 'shop'} title={premium ? 'חנות הפרמיום' : tab === 'bag' ? 'התיק שלי' : 'פוקי־מארט'} sub={premium ? 'פריטים מיוחדים תמורת זהב' : tab === 'bag' ? 'כל הפריטים שאספת במסע' : 'כדורים, שיקויים, TM/HM ועוד'} />
-      <div className="wallet-row">
-        <span className="pill money"><CurrencyIcon kind="silver" size={19} /> {fmt(boot.user.silver)} כסף</span>
-        <span className="pill money gold"><CurrencyIcon kind="gold" size={19} /> {boot.user.gold} זהב</span>
-        <span className="pill money candy"><CurrencyIcon kind="candy" size={19} /> {boot.user.candies} ממתקי אירוע</span>
-      </div>
-      {!premium && <div className="tabs">
-        {[['buy','קנייה'],['sell','מכירה'],['bag','תיק']].map(([id, label]: any) => (
-          <button key={id} className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>
-        ))}
-      </div>}
-      {mode === 'buy' && (
-        <input className="admin-search" placeholder="חיפוש פריט / מהלך (למשל Surf)…" value={search}
-          onChange={e => setSearch(e.target.value)} />
-      )}
-      {mode !== 'bag' && (
-        <div className="chips">
-          {Object.entries(cats).filter(([id]) => id === 'all' || items.some(i => catOf(i) === id && (premium ? i.gold > 0 : true)))
-            .map(([id, label]: any) => (
-            <button key={id} className={`chip btn-chip ${cat === id ? 'active' : ''}`} onClick={() => setCat(id)}>{label}</button>
-          ))}
+    <div className="shop-page">
+      <div className={`shop-hero ${premium ? 'premium' : ''}`}
+        style={{ backgroundImage: `linear-gradient(100deg, rgba(10,22,64,.93) 30%, rgba(27,74,138,.78) 62%, rgba(242,100,48,.55)), url(${ASSETS.bgCity})` }}>
+        <div className="shop-hero-text">
+          <span className="shop-hero-kicker">{premium ? 'אזור VIP' : tab === 'bag' ? 'ציוד המסע שלך' : 'ברוך הבא לחנות'}</span>
+          <h2>{heroTitle}</h2>
+          <p>{heroSub}</p>
+          <div className="shop-wallet">
+            <span className="shop-balance"><CurrencyIcon kind="silver" size={24} /><span><b dir="ltr">{fmt(boot.user.silver)}</b><small>כסף</small></span></span>
+            <span className="shop-balance gold"><CurrencyIcon kind="gold" size={24} /><span><b dir="ltr">{fmt(boot.user.gold)}</b><small>זהב</small></span></span>
+            <span className="shop-balance candy"><CurrencyIcon kind="candy" size={24} /><span><b dir="ltr">{fmt(boot.user.candies)}</b><small>ממתקי אירוע</small></span></span>
+          </div>
         </div>
-      )}
-      {mode === 'bag' && !premium ? (
-        <section className="card">
-          <SectionTitle icon="🎒">מה יש בתיק ({boot.inventory.length} סוגים · {totalQty} פריטים)</SectionTitle>
-          <div className="item-grid">
-            {bagPageItems.map((i: any) => (
-              <div key={i.itemId} className="item-card">
-                <span className="item-icon big-sprite"><ItemIcon item={i} size={56} /></span>
-                <b>{i.he}</b>
-                {i.en && <small className="item-en" dir="ltr">{i.en}</small>}
-                <span className="qty-tag" dir="ltr">×{i.qty}</span>
-                <small>{i.desc}</small>
-                {usable(i)
-                  ? <button className="btn small primary" onClick={() => openUse(i)}>{i.kind === 'tm' ? '🎓 למד מהלך' : 'השתמש'}</button>
-                  : i.kind === 'ball' ? <button className="btn small" onClick={() => go('battle')}>לקרב תפיסה</button>
-                  : i.kind === 'stone' ? <button className="btn small" onClick={() => go('team')}>לצוות</button>
-                  : i.kind === 'seed' || i.kind === 'egg' || i.itemId?.endsWith('-berry') ? <button className="btn small" onClick={() => go('farm')}>לחווה</button>
-                  : null}
-              </div>
+        <div className="shop-hero-art" aria-hidden>
+          <img className="shop-hero-poke" src={artwork(premium ? 52 : 52)} alt=""
+            onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+          <span className="shop-hero-ball"><ItemIcon id={premium ? 'master-ball' : 'ultra-ball'} size={54} /></span>
+          <span className="shop-hero-bubble">{premium ? 'משהו נוצץ?' : tab === 'bag' ? 'מוכן להרפתקה!' : 'מה נארוז היום?'}</span>
+        </div>
+      </div>
+
+      <div className="shop-controls">
+        {!premium && (
+          <div className="shop-tabs" role="tablist">
+            {[['buy', 'קנייה'], ['sell', 'מכירה'], ['bag', 'התיק שלי']].map(([id, label]: any) => (
+              <button key={id} role="tab" aria-selected={mode === id}
+                className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>
             ))}
           </div>
-          {boot.inventory.length === 0 && <Empty icon="🎒" text="התיק ריק." />}
+        )}
+        <div className="shop-controls-row">
+          {mode === 'buy' && (
+            <label className="shop-search">
+              <Icon name="search" size={19} />
+              <input placeholder="חיפוש פריט / מהלך (למשל Surf)…" value={search}
+                onChange={e => setSearch(e.target.value)} />
+              {search && <button aria-label="נקה חיפוש" onClick={() => setSearch('')}>✕</button>}
+            </label>
+          )}
+          {mode !== 'bag' && (
+            <div className="shop-cats">
+              {Object.entries(cats).filter(([id]) => id === 'all' || items.some(i => catOf(i) === id && (premium ? i.gold > 0 : true)))
+                .map(([id, label]: any) => (
+                <button key={id} className={`shop-cat-chip ${cat === id ? 'active' : ''}`}
+                  style={{ ['--cat' as any]: SHOP_CAT_COLOR[id] || '#2f7fe0' }}
+                  onClick={() => setCat(id)}>
+                  <i aria-hidden />{label}
+                </button>
+              ))}
+            </div>
+          )}
+          {mode === 'bag' && !premium && (
+            <p className="shop-controls-note">בחר פריט כדי להשתמש בו, ללמד מהלך או לקפוץ למדור המתאים.</p>
+          )}
+        </div>
+      </div>
+
+      {mode === 'bag' && !premium ? (
+        <section className="shop-shelf">
+          <div className="shop-grid">
+            {bagPageItems.map((i: any) => {
+              const color = SHOP_CAT_COLOR[catOf(i)] || '#2f7fe0';
+              return (
+                <div key={i.itemId} className="shop-card" style={{ ['--cat' as any]: color }}>
+                  <div className="shop-card-art">
+                    <span className="shop-cat-tag">{cats[catOf(i)] || 'פריט'}</span>
+                    <span className="shop-owned-tag">בתיק <b dir="ltr">×{i.qty}</b></span>
+                    <span className="shop-sprite-halo" aria-hidden />
+                    <span className="shop-sprite"><ItemIcon item={i} size={82} /></span>
+                  </div>
+                  <div className="shop-card-body">
+                    <div className="shop-name-row">
+                      <b>{i.he}</b>
+                      {i.en && <small className="item-en" dir="ltr">{i.en}</small>}
+                    </div>
+                    <small className="shop-desc">{i.desc}</small>
+                    {usable(i)
+                      ? <button className="shop-buy-btn wide" onClick={() => openUse(i)}>{i.kind === 'tm' ? 'למד מהלך' : 'השתמש'}</button>
+                      : i.kind === 'ball' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('battle')}>לקרב תפיסה</button>
+                      : i.kind === 'stone' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('team')}>לצוות</button>
+                      : i.kind === 'seed' || i.kind === 'egg' || i.itemId?.endsWith('-berry') ? <button className="shop-buy-btn wide ghosty" onClick={() => go('farm')}>לחווה</button>
+                      : <span className="shop-desc">פריט לאיסוף</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {boot.inventory.length === 0 && <Empty icon="bag" text="התיק ריק. קפוץ לקנייה ומלא אותו." />}
           <Pager page={bagPage} pages={bagPages} total={boot.inventory.length} perPage={PER_PAGE} setPage={setPage} />
         </section>
       ) : (
-        <section className="card">
-          <div className="item-grid">
+        <section className="shop-shelf">
+          <div className="shop-grid">
             {mode === 'sell' && !premium
               ? sellable.map((i: any) => card({ id: i.itemId, ...i }, true))
               : visiblePage.map((i: any) => card(i))}
           </div>
-          {mode === 'sell' && sellable.length === 0 && <Empty icon="💰" text="אין פריטים למכירה בקטגוריה הזו." />}
-          {mode !== 'sell' && visible.length === 0 && <Empty icon="🛒" text="אין פריטים בקטגוריה הזו." />}
+          {mode === 'sell' && sellable.length === 0 && <Empty icon="cart" text="אין פריטים למכירה בקטגוריה הזו." />}
+          {mode !== 'sell' && visible.length === 0 && <Empty icon="store" text="אין פריטים בקטגוריה הזו." />}
           {mode === 'buy' && <Pager page={shopPage} pages={shopPages} total={visible.length} perPage={PER_PAGE} setPage={setPage} />}
         </section>
       )}
+
+      {receipt && (
+        <div className={`purchase-pop ${receipt.kind}`} role="status">
+          <span className="purchase-confetti" aria-hidden><i /><i /><i /><i /><i /><i /></span>
+          <span className="purchase-art">
+            <ItemIcon item={receipt.item} size={64} />
+            <span className="purchase-check">{receipt.kind === 'buy' ? '✓' : '₪'}</span>
+          </span>
+          <div className="purchase-text">
+            <b>{receipt.kind === 'buy' ? 'נקנה בהצלחה!' : 'נמכר בהצלחה!'}</b>
+            <span>{receipt.item.he} <b dir="ltr">×{receipt.qty}</b> · {receipt.kind === 'buy' ? 'שולם' : 'התקבל'}{' '}
+              <b dir="ltr">{fmt(receipt.total)}</b> {receipt.currency === 'gold' ? 'זהב' : 'כסף'}</span>
+            <small>יתרה חדשה: <b dir="ltr">{fmt(receipt.balance)}</b> {receipt.currency === 'gold' ? 'זהב' : 'כסף'}
+              {' · '}בתיק עכשיו <b dir="ltr">×{receipt.ownedAfter}</b></small>
+          </div>
+          <button className="purchase-close" aria-label="סגור" onClick={() => setReceipt(null)}>✕</button>
+          <span className="purchase-timer" aria-hidden />
+        </div>
+      )}
+
       {useItem && (
         <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => { setUseItem(null); setTeachState(null); }} wide={useItem.kind === 'tm'}>
           {teachState?.warning && (
@@ -1070,7 +1184,7 @@ export function WinterView({ ctx }: any) {
   const stalls = [
     { sprite: artwork(225), label: 'קופסת Delibird', sub: 'דליברד מחלק ממתקי אירוע כל יום', view: 'winter' },
     { sprite: artwork(143), label: 'הדוכן של סנורלקס', sub: 'האכילו אותו בפירות יער מהחווה', view: 'farm' },
-    { sprite: artwork(471), label: 'גלייסיאון על הקרח', sub: 'קרבות קרח בפסגה המושלגת', view: 'battle' },
+    { sprite: artwork(471), label: 'גלייסיאון על הקרח', sub: 'פוקימוני קרח במים ובאזור הפרימיום', view: 'battle' },
     { sprite: artwork(361), label: 'סנורנט ואיש השלג', sub: 'תפיסות חורף נדירות באזורים', view: 'battle' },
     { item: 'winter-cookie', label: 'עוגיות חורף', sub: 'מעדן שמעלה אושר +30 מהתיק', view: 'bag' },
     { item: 'lum-berry', label: 'פרי לאם חורפי', sub: 'גדל לאט בחווה, מרפא כל סטטוס', view: 'farm' },

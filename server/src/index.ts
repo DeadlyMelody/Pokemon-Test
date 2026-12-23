@@ -73,12 +73,15 @@ async function adminLog(req: any, action: string, target = '', details = '') {
   await run('INSERT INTO admin_log (id,admin_id,admin_name,action,target,details,created_at) VALUES (?,?,?,?,?,?,?)',
     [uid(), req.user.id, req.user.username, action, String(target), String(details).slice(0, 500), now()]);
 }
+// VIP = admin (e.g. Melody) or a veteran trainer (level 10+, same bar as
+// the VIP chat tag). Gates the premium field zone.
+export const isVipUser = (u: any) => !!Number(u?.is_admin) || Number(u?.level || 0) >= 10;
 const publicUser = (u: any) => ({
   id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level, xp: u.xp,
   xpNext: xpForLevel(u.level + 1), silver: u.silver, gold: u.gold, candies: u.candies,
   region: u.region, badges: parse(u.badges, []), stats: parse(u.stats, {}),
   dailyStreak: u.daily_streak, createdAt: u.created_at,
-  isAdmin: !!Number(u.is_admin), avatar: u.trainer_avatar || '',
+  isAdmin: !!Number(u.is_admin), isVip: isVipUser(u), avatar: u.trainer_avatar || '',
   mutedUntil: Number(u.muted_until || 0),
   profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
   profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
@@ -158,7 +161,7 @@ export function dailyWeather(zoneId?: string) {
     meadow: ['sun','rain','bloom','storm'], lake: ['sun','rain','storm'],
     beach: ['sun','rain','storm'], cave: ['sand','fog','storm'],
     haunted: ['fog','rain','storm'], volcano: ['sun','sand','storm'],
-    dojo: ['sun','rain','storm'], snow: ['snow','sun','storm'],
+    dojo: ['sun','rain','storm'], premium: ['sun','rain','storm','bloom','snow'],
   };
   const pool = zoneId && allowed[zoneId] ? WEATHERS.filter(w => allowed[zoneId].includes(w.id)) : WEATHERS.filter(w => w.id !== 'sand');
   return pool[seed % pool.length];
@@ -232,7 +235,9 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     online: Math.max(1, Number(online?.c || 1)),
     starters: STARTERS, zones: await (async () => {
       const allSp = (await q('SELECT * FROM species_cache')).map(serializeSpecies).sort((a: any, b: any) => a.bst - b.bst);
-      return ZONES.map(z => ({ ...z, examples: allSp.filter((sp: any) => speciesInRegion(sp, u.region) && speciesInZone(sp, z))
+      return ZONES.map(z => ({ ...z, vipOnly: !!z.premium, examples: (z.premium
+        ? allSp.filter((sp: any) => speciesInRegion(sp, u.region)).sort((a: any, b: any) => b.bst - a.bst)
+        : allSp.filter((sp: any) => speciesInRegion(sp, u.region) && speciesInZone(sp, z)))
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) }));
     })(), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
@@ -345,7 +350,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const fl = fieldLevelInfo(await gameConfig(), req.user.level);
   const badges = parse(req.user.badges, []).length;
   const obtain = buildObtain(sp, all, rates,
-    { region: req.user.region || 'Kanto', level: req.user.level, badges }, fl, sp.form || '');
+    { region: req.user.region || 'Kanto', level: req.user.level, badges, vip: isVipUser(req.user) }, fl, sp.form || '');
   const items = await getItems();
   const balls = Object.values(items).filter((i: any) => i.kind === 'ball' && i.active !== false)
     .sort((a: any, b: any) => (a.power || 1) - (b.power || 1));
@@ -575,17 +580,21 @@ app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
   const all = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id]))
     .map((r: any) => r.species_id));
-  const pool = all.filter((sp: any) => speciesInRegion(sp, req.user.region) && (speciesInZone(sp, zone)
+  const pool = all.filter((sp: any) => speciesInRegion(sp, req.user.region) && (zone.premium
+    || speciesInZone(sp, zone)
     || ((sp.legendary || sp.mythical) && sp.types.some((t: string) => zone.types.includes(t)))));
   const species = pool.map((sp: any) => ({ id: sp.id, name: sp.name, sprite: sp.sprite, types: sp.types,
     rarity: rarityKey(sp), rarityHe: rarityLabel(sp), caught: owned.has(sp.id) }));
-  res.json({ zone: { id: zone.id, he: zone.he }, region: req.user.region || 'Kanto', species,
+  res.json({ zone: { id: zone.id, he: zone.he, premium: !!zone.premium }, vipOnly: !!zone.premium,
+    isVip: isVipUser(req.user), region: req.user.region || 'Kanto', species,
     caughtCount: species.filter((x: any) => x.caught).length });
 }));
 app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const zone = ZONES.find(z => z.id === req.body.zone) || ZONES[0];
+  if (zone.premium && !isVipUser(req.user))
+    return res.status(403).json({ error: 'אזור הפרימיום פתוח רק למאמני VIP' });
   const zoneIdx = ZONES.findIndex(z => z.id === zone.id);
-  const needBadges = Math.max(0, zoneIdx - 2);
+  const needBadges = zone.premium ? 0 : Math.max(0, zoneIdx - 2);
   if (parse(req.user.badges, []).length < needBadges)
     return res.status(403).json({ error: `האזור נעול — צריך ${needBadges} תגי מכון` });
   // Wild level comes from the player's chosen range, unlocked by trainer

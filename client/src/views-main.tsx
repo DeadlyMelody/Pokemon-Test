@@ -229,7 +229,7 @@ const ZONE_ART: any = {
   haunted: ['moon', ASSETS.bgNight, '#735797', 'הירח מלא והקירות לוחשים — אל תביט אחורה'],
   volcano: ['flame', ASSETS.bgDesert, '#ee8130', 'אדמה רועדת ולבה זורמת — רק החזקים שורדים'],
   dojo: ['trainer', ASSETS.bgCity, '#c22e28', 'זירת אימונים קשוחה ללוחמים אמיתיים'],
-  snow: ['snow', ASSETS.bgSnow, '#96d9d6', 'פסגות קפואות ורוח שחותכת כמו קרח'],
+  premium: ['star', ASSETS.bgNight, '#ffb020', 'כל פוקימוני המחוז במקום אחד — האזור היחיד שמרכז את כולם, רק ל־VIP'],
 };
 const zoneBgStyle = (id: string) => {
   const img = ZONE_ART[id]?.[1] || ASSETS.bgField;
@@ -300,10 +300,12 @@ export function BattleView({ ctx }: any) {
     const badges = boot.user.badges.length;
     const sel = boot.zones.find((z: any) => z.id === zone) || boot.zones[0];
     const selIdx = boot.zones.findIndex((z: any) => z.id === sel.id);
-    const selLocked = badges < Math.max(0, selIdx - 2);
+    const isVip = !!(boot.user.isVip || boot.user.isAdmin || boot.user.level >= 10);
+    const zoneLocked = (z: any, i: number) => z.premium ? !isVip : badges < Math.max(0, i - 2);
+    const selLocked = zoneLocked(sel, selIdx);
     const healthy = boot.team.filter((p: any) => p.hp > 0).length;
     const ballsQty = boot.inventory.filter((i: any) => i.kind === 'ball').reduce((s: number, i: any) => s + i.qty, 0);
-    const difficulty = (_z: any, i = 0) => Math.max(1, Math.min(5, 1 + Math.floor(i / 2)));
+    const difficulty = (z: any, i = 0) => z?.premium ? 5 : Math.max(1, Math.min(5, 1 + Math.floor(i / 2)));
     return (
       <div className="field-wrap">
         <section className="field-hero" style={{ backgroundImage: `linear-gradient(100deg, rgba(10,22,64,.82) 20%, rgba(10,22,64,.35) 60%, rgba(10,22,64,.08)), url("${ZONE_ART[sel.id]?.[1] || ASSETS.bgField}")` }}>
@@ -343,7 +345,7 @@ export function BattleView({ ctx }: any) {
             </div>
             <button className="btn field-enter" disabled={busy || selLocked || healthy === 0}
               onClick={() => start('/api/battle/wild', { zone, levelLow })}>
-              {busy ? 'מחפש מפגש…' : selLocked ? 'האזור נעול' : healthy === 0 ? 'הצוות מעולף' : <>היכנס לשדה <Icon name="grass" size={18} /></>}
+              {busy ? 'מחפש מפגש…' : selLocked ? (sel.premium ? 'נעול — רק ל־VIP' : 'האזור נעול') : healthy === 0 ? 'הצוות מעולף' : <>היכנס לשדה <Icon name="grass" size={18} /></>}
             </button>
           </div>
           {(sel.examples || []).slice(0, 3).map((ex: any, i: number) => (
@@ -372,11 +374,11 @@ export function BattleView({ ctx }: any) {
         <div className="zone-grid field-grid">
           {boot.zones.map((z: any, i: number) => {
             const needBadges = Math.max(0, i - 2);
-            const locked = badges < needBadges;
+            const locked = zoneLocked(z, i);
             const [icon, , accent, tagline] = ZONE_ART[z.id] || ['grass', '', '#3ddc84', ''];
             const diff = difficulty(z, i);
             return (
-              <button key={z.id} className={`zone-card field-card ${zone === z.id ? 'selected' : ''} ${locked ? 'locked' : ''}`}
+              <button key={z.id} className={`zone-card field-card ${z.premium ? 'premium-zone' : ''} ${zone === z.id ? 'selected' : ''} ${locked ? 'locked' : ''}`}
                 style={{ ...zoneBgStyle(z.id), ['--zone' as any]: accent }}
                 onClick={() => setZone(z.id)} aria-pressed={zone === z.id}>
                 <span className="field-card-shade" aria-hidden />
@@ -389,23 +391,26 @@ export function BattleView({ ctx }: any) {
                   <span className="field-diff" title={`קושי ${diff}/5`}>
                     {Array.from({ length: 5 }).map((_, d) => <i key={d} className={d < diff ? 'on' : ''} />)}
                   </span>
+                  {z.premium && <span className="field-vip-tag"><Icon name="star" size={13} /> VIP</span>}
                   {zone === z.id && !locked && <span className="field-selected-tag"><Icon name="check" size={13} /> נבחר</span>}
                 </span>
                 <span className="field-card-body">
                   <b>{z.he}</b>
                   <small className="field-tagline">{tagline}</small>
                   <span className="field-meta">
-                    <span>{locked ? `נפתח עם ${needBadges} תגים` : 'פתוח לקרב'}</span>
-                    <span>{locked ? `נפתח עם ${needBadges} תגים` : `${TYPE_HE[z.weather]} +20%`}</span>
+                    <span>{z.premium ? (locked ? 'רק למאמני VIP' : 'כל מיני המחוז · פתוח לך') : locked ? `נפתח עם ${needBadges} תגים` : 'פתוח לקרב'}</span>
+                    <span>{z.premium ? 'כל הטיפוסים' : locked ? `נפתח עם ${needBadges} תגים` : `${TYPE_HE[z.weather]} +20%`}</span>
                   </span>
-                  <TypeBadges types={z.types} />
+                  {z.premium
+                    ? <span className="types"><span className="type premium-type">כל הטיפוסים · כל המחוז</span></span>
+                    : <TypeBadges types={z.types} />}
                   {(z.examples || []).length > 0 && (
                     <small className="field-examples-names">
                       נמצאים כאן: {(z.examples || []).slice(0, 3).map((ex: any) => capName(ex.name)).join(' · ')}
                     </small>
                   )}
                 </span>
-                {locked && <span className="field-lock"><Icon name="lock" size={26} /><small>צריך {needBadges} תגי מכון</small></span>}
+                {locked && <span className="field-lock"><Icon name="lock" size={26} /><small>{z.premium ? 'אזור פרימיום — רק ל־VIP' : `צריך ${needBadges} תגי מכון`}</small></span>}
               </button>
             );
           })}
@@ -418,9 +423,9 @@ export function BattleView({ ctx }: any) {
             <div className="field-brief-stats">
               <span><small>טווח רמות נבחר</small><b><bdi dir="ltr">{levelLow}–{levelHigh}</bdi></b></span>
               <span><small>קושי</small><b>{difficulty(sel, selIdx)}/5</b></span>
-              <span><small>בונוס מזג אוויר</small><b>{TYPE_HE[sel.weather]} +20%</b></span>
+              <span><small>{sel.premium ? 'מי נמצא כאן' : 'בונוס מזג אוויר'}</small><b>{sel.premium ? 'כל מיני המחוז' : `${TYPE_HE[sel.weather]} +20%`}</b></span>
               <span><small>שייני</small><b>1/256</b></span>
-              <span><small>אגדי</small><b>סיכוי קטן</b></span>
+              <span><small>אגדי</small><b>{sel.premium ? 'כל אגדיי המחוז' : 'סיכוי קטן'}</b></span>
             </div>
           </div>
           <div className="zone-species">
@@ -449,7 +454,8 @@ export function BattleView({ ctx }: any) {
           </div>
           <button className="btn primary big-btn field-enter-2" disabled={busy || selLocked || healthy === 0}
             onClick={() => start('/api/battle/wild', { zone, levelLow })}>
-            {busy ? 'מחפש מפגש…' : <>צא לקרב שדה ב{sel.he} · {boot.user.region}</>}
+            {busy ? 'מחפש מפגש…' : selLocked && sel.premium ? 'אזור פרימיום — פתוח רק ל־VIP'
+              : <>צא לקרב שדה ב{sel.he} · {boot.user.region}</>}
           </button>
         </section>
 

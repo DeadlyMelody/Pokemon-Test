@@ -202,15 +202,15 @@ export const TM_ITEMS: Record<string, ItemDef> = {
 Object.assign(ITEMS, TM_ITEMS);
 export const BERRIES = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];
 
-export const ZONES = [
+export const ZONES: any[] = [
   { id: 'meadow', he: 'דשא', types: ['grass','normal','bug','electric','fairy'], min: 2, max: 8, weather: 'grass' },
-  { id: 'lake', he: 'מים', types: ['water'], min: 5, max: 14, weather: 'water' },
-  { id: 'beach', he: 'חוף ים', types: ['water','flying'], min: 8, max: 18, weather: 'water' },
+  { id: 'lake', he: 'מים', types: ['water','ice'], min: 5, max: 14, weather: 'water' },
+  { id: 'beach', he: 'חוף ים', types: ['water','flying','ice'], min: 8, max: 18, weather: 'water' },
   { id: 'cave', he: 'מערה', types: ['rock','ground','poison'], min: 10, max: 22, weather: 'rock' },
   { id: 'haunted', he: 'בית רוחות', types: ['ghost','dark','psychic'], min: 14, max: 28, weather: 'ghost' },
   { id: 'volcano', he: 'הר געש', types: ['fire','dragon'], min: 18, max: 34, weather: 'fire' },
   { id: 'dojo', he: 'בית לחימה', types: ['fighting','steel'], min: 16, max: 30, weather: 'fighting' },
-  { id: 'snow', he: 'שלג / קרח', types: ['ice','flying'], min: 20, max: 38, weather: 'ice' },
+  { id: 'premium', he: 'אזור פרימיום', types: Object.keys(TYPE_CHART), min: 20, max: 38, weather: 'ice', premium: true },
 ];
 
 export const REGIONS: Record<number, string> = {
@@ -223,8 +223,11 @@ export function speciesInZone(sp: any, zone: any): boolean {
   // Guide alignment: location is by type/habitat (Pikachu lives in the
   // grass, Venusaur too) — scarcity comes from the rarity weights, zone
   // access from badges, and level from the player's chosen range.
-  return !sp.legendary && !sp.mythical
-    && sp.types.some((t: string) => zone.types.includes(t));
+  if (sp.legendary || sp.mythical) return false;
+  // Premium zone: every regular species of the region lives here — the one
+  // place that gathers them all (VIP access enforced by the server).
+  if (zone.premium) return true;
+  return sp.types.some((t: string) => zone.types.includes(t));
 }
 export function speciesZones(sp: any): string[] {
   return ZONES.filter(z => speciesInZone(sp, z)).map(z => z.id);

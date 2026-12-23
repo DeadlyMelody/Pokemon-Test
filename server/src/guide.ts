@@ -17,8 +17,11 @@ export const rarityLabel = (sp: any) => RARITY_HE[rarityKey(sp)];
 // Legendary/mythical field encounters unlock at this trainer level.
 export const LEGENDARY_MIN_TRAINER = 6;
 
-export const zoneNeedBadges = (zoneId: string) =>
-  Math.max(0, ZONES.findIndex(z => z.id === zoneId) - 2);
+export const zoneNeedBadges = (zoneId: string) => {
+  const zone = ZONES.find(z => z.id === zoneId);
+  if ((zone as any)?.premium) return 0; // premium is VIP-gated, not badge-gated
+  return Math.max(0, ZONES.findIndex(z => z.id === zoneId) - 2);
+};
 
 // Exactly the wild-encounter pool for a zone in a region (mirrors
 // POST /api/battle/wild): regular species by the zone rule, legendary /
@@ -70,7 +73,7 @@ const fmtPct = (pct: number) => pct >= 1 ? Math.round(pct * 100) / 100
   : pct >= 0.01 ? Math.round(pct * 1000) / 1000 : Math.round(pct * 10000) / 10000;
 
 export function buildObtain(sp: any, all: any[], rates: EncounterRates,
-  player: { region: string; level: number; badges: number },
+  player: { region: string; level: number; badges: number; vip?: boolean },
   fieldLevels: { startLevel: number; unlockedMax: number; maxLevel: number }, form = '') {
   const region = REGIONS[sp.generation] || 'Kanto';
   const methods = obtainMethods(sp, all, form);
@@ -78,11 +81,13 @@ export function buildObtain(sp: any, all: any[], rates: EncounterRates,
     const c = encounterChance(sp, zone, all, region, rates);
     if (!c) return null;
     const needBadges = zoneNeedBadges(zone.id);
-    return { id: zone.id, he: zone.he, region, primary: zone.types.includes(sp.types[0]), chancePct: fmtPct(c.pct),
+    const vip = !!(zone as any).premium;
+    return { id: zone.id, he: zone.he, region, vip,
+      primary: !vip && zone.types.includes(sp.types[0]), chancePct: fmtPct(c.pct),
       oneIn: c.oneIn, tierCount: c.tierCount, poolSize: c.poolSize,
-      needBadges, locked: player.badges < needBadges };
+      needBadges, locked: vip ? !player.vip : player.badges < needBadges };
   }).filter(Boolean).sort((a: any, b: any) =>
-    Number(b.primary) - Number(a.primary) || b.chancePct - a.chancePct);
+    Number(a.vip) - Number(b.vip) || Number(b.primary) - Number(a.primary) || b.chancePct - a.chancePct);
   const best: any = zones[0] || null;
   const minTrainerLevel = (sp.legendary || sp.mythical) ? LEGENDARY_MIN_TRAINER : 1;
   const name = sp.name[0].toUpperCase() + sp.name.slice(1);
@@ -97,6 +102,7 @@ export function buildObtain(sp: any, all: any[], rates: EncounterRates,
       + (minTrainerLevel > 1 ? `, ורק מדרגת מאמן ${minTrainerLevel}` : '')
       + (best.needBadges ? `; האזור נפתח עם ${best.needBadges} תגי מכון` : '')
       + (region !== player.region ? `. שים לב: אתה כרגע ב${player.region}, אז תפגוש אותו רק כשתהיה ב${region}` : '')
+      + (zones.some((z: any) => z.vip) ? `. אפשר למצוא אותו גם באזור הפרימיום של ${region} — האזור שמרכז את כל מיני המחוז, פתוח ל־VIP בלבד` : '')
       + '.';
   } else {
     const ways = [methods.includes('egg') ? 'מביצה במדגרה' : '',
