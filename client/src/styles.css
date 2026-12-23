@@ -3823,3 +3823,163 @@ html { scroll-padding-bottom: 190px; }
   .battle-ui-v5 .eff-tag.good, .battle-ui-v5 .log-line.last { animation: none !important; }
   .battle-ui-v5 .battle-log { scroll-behavior: auto; }
 }
+
+/* ============================================================
+   Battle compact: arena + command deck + log in one screen.
+   Desktop budget @768px viewport height:
+   topbar ~57 + content-top 18 + battle (100dvh-91) + bottom 16.
+   Inside battle: head 34 + arena (flex, ~345) + gap 8 + deck ~290.
+   ============================================================ */
+.battle-v3 { display: flex; flex-direction: column;
+  height: calc(100dvh - 91px); min-height: 560px; margin-bottom: -94px; }
+.battle-v3 .battle-head { flex: none; align-items: center; margin-bottom: 6px; }
+.battle-v3 .battle-head h2 { font-size: clamp(19px, 2.4vw, 26px); margin: 0; line-height: 1.15; }
+.battle-v3 .battle-head .chip { padding: 3px 11px; font-size: 12.5px; }
+.battle-v3 .opp-preview { flex: none; margin-bottom: 6px; }
+.battle-v3 .opp-slot { width: 38px; height: 38px; border-radius: 11px; }
+.battle-v3 .opp-slot img { width: 32px; height: 32px; }
+
+/* Arena flexes to whatever height remains */
+.battle-v3 .battle-arena { flex: 1 1 auto; min-height: 248px; margin-bottom: 8px; border-radius: 26px; }
+.battle-v3 .battle-log-pill { top: 9px; font-size: 13.5px; padding: 6px 18px; }
+.battle-v3 .battle-speed-btn.in-arena { top: 9px; left: 9px; padding: 6px 13px; font-size: 13.5px; }
+.battle-v3 .fighter { width: min(308px, 44%); }
+.battle-v3 .fighter.player { left: 3.5%; bottom: 10px; }
+.battle-v3 .fighter.opponent { right: 3.5%; bottom: clamp(44px, 8.5vh, 96px); }
+.battle-v3 .fighter-info { padding: 8px 12px 9px; border-radius: 17px; }
+.battle-v3 .fighter-info b { font-size: 16.5px; }
+.battle-v3 .fighter .poke-lvl { padding: 1px 9px; font-size: 12.5px; }
+.battle-v3 .fighter-info .row.tight { gap: 5px; margin: 3px 0 5px; }
+.battle-v3 .fighter-info .type { padding: 1.5px 9px; font-size: 11.5px; }
+.battle-v3 .fighter-info .hpbar { height: 14px; }
+.battle-v3 .fighter-info .expbar { height: 5px; margin-top: 4px; }
+.battle-v3 .catch-hint { font-size: 12px; }
+.battle-v3 .ailment-btn { padding: 2.5px 9px 2.5px 6px; font-size: 11.5px; }
+.battle-v3 .ailment-icon { width: 18px; height: 18px; }
+.battle-v3 .battle-sprite { width: clamp(150px, 24vh, 246px); height: clamp(150px, 24vh, 246px); }
+.battle-v3 .fighter.opponent .battle-sprite { width: clamp(128px, 20.5vh, 212px); height: clamp(128px, 20.5vh, 212px); }
+.battle-v3 .platform { width: clamp(168px, 25vh, 252px); height: 46px; margin-top: -24px; }
+.battle-v3 .platform.foe { width: clamp(146px, 22vh, 220px); height: 40px; }
+
+/* Command deck: tabs full width, moves/panel beside the log */
+.battle-v3 .battle-controls.battle-ui-v5 { flex: none; margin-bottom: 0; padding: 11px 13px 12px;
+  border-radius: 22px; display: grid; grid-template-columns: minmax(0, 1.58fr) minmax(270px, 1fr);
+  column-gap: 12px; align-items: stretch; }
+.battle-v3 .battle-tabs { grid-column: 1 / -1; gap: 8px; margin-bottom: 10px; flex-wrap: nowrap; }
+.battle-v3 .battle-tabs button { flex: 1 1 0; min-width: 0; gap: 8px; padding: 7px 11px; border-radius: 15px; }
+.battle-v3 .battle-tabs .run-btn { flex: 0 1 132px; }
+.battle-v3 .battle-tabs .tab-ico { width: 32px; height: 32px; }
+.battle-v3 .battle-tabs .tab-ico img { width: 24px; height: 24px; }
+.battle-v3 .battle-tabs .tab-txt b { font-size: 14.5px; white-space: nowrap; }
+.battle-v3 .battle-tabs .tab-txt small { font-size: 10.5px; white-space: nowrap; }
+.battle-v3 .battle-tabs .tab-count { padding: 1px 8px; font-size: 11.5px; }
+.battle-v3 .battle-controls > :nth-child(2) { grid-column: 1; min-width: 0; align-self: start; }
+.battle-v3 .battle-log-wrap { grid-column: 2; margin-top: 0; display: flex; flex-direction: column;
+  min-height: 0; border-radius: 17px; }
+.battle-v3 .battle-log-head { flex: none; padding: 7px 13px; font-size: 13.5px; }
+.battle-v3 .battle-ui-v5 .battle-log { flex: 1 1 auto; min-height: 0; max-height: none; padding: 7px 9px 9px; }
+.battle-v3 .battle-ui-v5 .log-line { padding: 4px 8px; margin: 2px 0; font-size: 13px; gap: 8px; border-radius: 10px; }
+.battle-v3 .battle-ui-v5 .log-ico { width: 24px; height: 24px; }
+.battle-v3 .battle-ui-v5 .log-empty { padding: 10px; }
+
+/* Compact move cards: ~98px each, two rows + gap = ~204px */
+.battle-v3 .battle-ui-v5 .move-grid { gap: 8px; }
+.battle-v3 .battle-ui-v5 .move-btn { gap: 7px; padding: 9px 13px 10px; border-radius: 17px; }
+.battle-v3 .battle-ui-v5 .move-top { gap: 9px; }
+.battle-v3 .battle-ui-v5 .move-orb { width: 35px; height: 35px; }
+.battle-v3 .battle-ui-v5 .move-name { font-size: 16.5px; }
+.battle-v3 .battle-ui-v5 .move-title { gap: 3px; }
+.battle-v3 .battle-ui-v5 .move-sub { gap: 5px; }
+.battle-v3 .battle-ui-v5 .move-sub .type { padding: 1px 8px; font-size: 11px; }
+.battle-v3 .battle-ui-v5 .move-cls { font-size: 11px; }
+.battle-v3 .battle-ui-v5 .stab { padding: 1px 7px; font-size: 10.5px; }
+.battle-v3 .battle-ui-v5 .eff-tag { padding: 3px 9px; font-size: 12.5px; }
+.battle-v3 .battle-ui-v5 .move-stats { gap: 10px; padding: 6px 10px; border-radius: 12px; }
+.battle-v3 .battle-ui-v5 .move-stat { gap: 2px; }
+.battle-v3 .battle-ui-v5 .move-stat small { font-size: 10px; }
+.battle-v3 .battle-ui-v5 .move-stat b { font-size: 14.5px; }
+.battle-v3 .battle-ui-v5 .move-meter { height: 5px; }
+.battle-v3 .battle-ui-v5 .move-info { top: 8px; inset-inline-end: 8px; width: 24px; height: 24px; }
+
+/* Balls / items / switch: same footprint as the move grid, scroll inside */
+.battle-v3 .battle-panel-hint { margin-bottom: 8px; padding: 7px 11px; font-size: 12.5px; border-radius: 12px; }
+.battle-v3 .battle-item-grid, .battle-v3 .battle-switch-grid {
+  max-height: 156px; overflow-y: auto; padding: 9px 2px 2px; gap: 9px;
+  scrollbar-width: thin; scrollbar-color: rgba(255,203,5,.55) transparent; }
+.battle-v3 .battle-item-card { padding: 9px 12px; border-radius: 16px; gap: 10px; }
+.battle-v3 .battle-item-disc { width: 46px; height: 46px; }
+.battle-v3 .battle-item-txt b { font-size: 14.5px; }
+.battle-v3 .battle-item-txt small { font-size: 11.5px; }
+.battle-v3 .battle-item-power { font-size: 15.5px; }
+
+/* Tall screens: breathe a little, still one screen */
+@media (min-height: 940px) and (min-width: 861px) {
+  .battle-v3 .battle-ui-v5 .move-btn { padding: 12px 15px; gap: 9px; }
+  .battle-v3 .battle-ui-v5 .move-orb { width: 42px; height: 42px; }
+  .battle-v3 .battle-ui-v5 .move-name { font-size: 18.5px; }
+  .battle-v3 .battle-ui-v5 .move-stats { padding: 8px 12px; }
+  .battle-v3 .battle-tabs button { padding: 9px 13px; }
+  .battle-v3 .battle-tabs .tab-ico { width: 37px; height: 37px; }
+  .battle-v3 .battle-item-grid, .battle-v3 .battle-switch-grid { max-height: 238px; }
+  .battle-v3 .fighter-info { padding: 10px 14px 11px; }
+  .battle-v3 .fighter-info b { font-size: 18px; }
+}
+
+/* Short desktop windows: squeeze further before giving up */
+@media (max-height: 700px) and (min-width: 861px) {
+  .battle-v3 { min-height: 0; }
+  .battle-v3 .battle-head h2 { font-size: 18px; }
+  .battle-v3 .battle-arena { min-height: 205px; }
+  .battle-v3 .battle-sprite { width: clamp(118px, 21vh, 170px); height: clamp(118px, 21vh, 170px); }
+  .battle-v3 .fighter.opponent .battle-sprite { width: clamp(102px, 18vh, 148px); height: clamp(102px, 18vh, 148px); }
+  .battle-v3 .battle-tabs .tab-txt small { display: none; }
+  .battle-v3 .battle-ui-v5 .move-stats { display: none; }
+  .battle-v3 .battle-item-grid, .battle-v3 .battle-switch-grid { max-height: 150px; }
+}
+
+/* Mobile: stacked, compact, as close to one screen as possible */
+@media (max-width: 860px) {
+  .battle-v3 { height: auto; min-height: 0; margin-bottom: -78px; }
+  .battle-v3 .battle-head h2 { font-size: 18px; }
+  .battle-v3 .battle-head .chip { font-size: 11.5px; padding: 2px 9px; }
+  .battle-v3 .battle-arena { flex: none; height: clamp(238px, 32dvh, 320px); min-height: 0; border-radius: 22px; }
+  .battle-v3 .fighter { width: 52%; }
+  .battle-v3 .fighter.player { left: 2%; bottom: 8px; }
+  .battle-v3 .fighter.opponent { right: 2%; bottom: clamp(58px, 10dvh, 88px); }
+  .battle-v3 .fighter-info { padding: 7px 9px 8px; border-radius: 15px; }
+  .battle-v3 .fighter-info b { font-size: 14px; }
+  .battle-v3 .fighter-info .hpbar { height: 12px; }
+  .battle-v3 .battle-sprite { width: clamp(104px, 15dvh, 142px); height: clamp(104px, 15dvh, 142px); }
+  .battle-v3 .fighter.opponent .battle-sprite { width: clamp(90px, 13dvh, 122px); height: clamp(90px, 13dvh, 122px); }
+  .battle-v3 .platform { width: 138px; height: 36px; margin-top: -18px; }
+  .battle-v3 .platform.foe { width: 120px; height: 32px; }
+  .battle-v3 .battle-log-pill { display: none; }
+  .battle-v3 .battle-controls.battle-ui-v5 { display: block; padding: 10px; border-radius: 20px; }
+  .battle-v3 .battle-tabs { gap: 6px; margin-bottom: 8px; }
+  .battle-v3 .battle-tabs button { flex: 1 1 0; padding: 6px 7px; border-radius: 13px; gap: 6px; justify-content: center; }
+  .battle-v3 .battle-tabs .run-btn { flex: 1 1 0; }
+  .battle-v3 .battle-tabs .tab-ico { width: 27px; height: 27px; }
+  .battle-v3 .battle-tabs .tab-ico img { width: 20px; height: 20px; }
+  .battle-v3 .battle-tabs .tab-txt b { font-size: 12.5px; }
+  .battle-v3 .battle-tabs .tab-txt small { display: none; }
+  .battle-v3 .battle-tabs .tab-count { display: none; }
+  .battle-v3 .battle-ui-v5 .move-grid { grid-template-columns: 1fr 1fr; gap: 7px; }
+  .battle-v3 .battle-ui-v5 .move-btn { padding: 8px 10px; gap: 6px; border-radius: 15px; }
+  .battle-v3 .battle-ui-v5 .move-orb { width: 29px; height: 29px; }
+  .battle-v3 .battle-ui-v5 .move-name { font-size: 13.5px; }
+  .battle-v3 .battle-ui-v5 .move-sub .type { font-size: 10px; padding: 1px 7px; }
+  .battle-v3 .battle-ui-v5 .move-cls, .battle-v3 .battle-ui-v5 .stab { display: none; }
+  .battle-v3 .battle-ui-v5 .move-stats { gap: 7px; padding: 5px 8px; }
+  .battle-v3 .battle-ui-v5 .move-stat b { font-size: 12.5px; }
+  .battle-v3 .battle-ui-v5 .move-stat small { font-size: 9px; }
+  .battle-v3 .battle-item-grid, .battle-v3 .battle-switch-grid { max-height: 168px; }
+  .battle-v3 .battle-log-wrap { margin-top: 8px; }
+  .battle-v3 .battle-log-head { padding: 6px 12px; font-size: 12.5px; }
+  .battle-v3 .battle-ui-v5 .battle-log { flex: none; height: 64px; padding: 6px 8px 8px; }
+  .battle-v3 .battle-ui-v5 .log-line { font-size: 12.5px; padding: 3.5px 7px; }
+  .battle-v3 .battle-ui-v5 .log-ico { width: 21px; height: 21px; }
+}
+@media (max-width: 520px) {
+  .battle-v3 .battle-ui-v5 .move-grid { grid-template-columns: 1fr 1fr; }
+  .battle-v3 .battle-tabs button { flex: 1 1 0; }
+}
