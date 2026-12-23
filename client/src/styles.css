@@ -1082,8 +1082,6 @@ input, textarea { unicode-bidi: plaintext; }
   background: linear-gradient(180deg,#e3350d 0 46%,#10204a 46% 54%,#fff 54% 100%);
   box-shadow: 0 10px 24px rgba(10,22,64,.45); display: grid; place-items: center; }
 .wheel-hub span { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 5px solid #10204a; }
-.wheel-won { text-align: center; font-size: 18px; background: linear-gradient(135deg,#fff3d6,#ffe3ae);
-  border: 2px solid #ffb020; border-radius: 16px; padding: 11px; animation: fadeUp .3s ease; }
 .quest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .quest-card { display: flex; gap: 13px; align-items: center; background: #fff; border: 1.5px solid var(--line);
   border-radius: 19px; padding: 14px 16px; box-shadow: var(--shadow-sm); }
@@ -2323,59 +2321,10 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   .shop-sprite, .shop-hero-poke, .shop-hero-ball { animation: none; }
 }
-
-/* ---- festive purchase receipt: same unified prompt style as toasts ---- */
-.purchase-pop { position: fixed; z-index: 150; bottom: 104px; inset-inline: 0; margin-inline: auto;
-  width: min(520px, calc(100vw - 24px)); display: flex; align-items: center; gap: 15px;
-  color: #fff; border-radius: 22px; padding: 15px 18px;
-  background: linear-gradient(145deg, rgba(16,32,74,.96), rgba(10,22,64,.92) 55%, rgba(24,44,102,.94));
-  border: 2px solid rgba(255,176,32,.8);
-  box-shadow: 0 24px 54px rgba(6,14,40,.5), inset 0 1px 0 rgba(255,255,255,.22);
-  backdrop-filter: blur(10px);
-  animation: promptIn .42s cubic-bezier(.2,1.45,.4,1); overflow: hidden; }
-.purchase-pop::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px;
-  background: linear-gradient(90deg, var(--accent, #f26430), var(--gold, #ffb020), #3ca9ff); }
-.purchase-pop.sell { border-color: rgba(61,220,132,.85); }
 @keyframes purchaseIn { from { opacity: 0; transform: translateY(34px) scale(.92); } }
-.purchase-art { position: relative; flex-shrink: 0; width: 86px; height: 86px; display: grid;
-  place-items: center; border-radius: 22px;
-  background: radial-gradient(80% 80% at 50% 18%, #fff, #ffe3ba 62%, #ffc98a);
-  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.9), 0 14px 26px rgba(255,150,40,.4); }
-.purchase-pop.sell .purchase-art { background: radial-gradient(80% 80% at 50% 18%, #fff, #c9f5da 62%, #93e3b4);
-  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.9), 0 14px 26px rgba(47,191,113,.4); }
-.purchase-art img { image-rendering: pixelated; filter: drop-shadow(0 10px 10px rgba(6,14,40,.35));
-  animation: shopFloat 2.2s ease-in-out infinite; }
-.purchase-check { position: absolute; bottom: -7px; inset-inline-end: -7px; width: 32px; height: 32px;
-  display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 900; font-size: 17px;
-  background: linear-gradient(135deg, #1e9e5a, var(--green)); border: 3px solid #fff;
-  box-shadow: 0 10px 20px rgba(47,191,113,.55); animation: purchaseCheck .5s .15s cubic-bezier(.2,1.6,.4,1) backwards; }
 @keyframes purchaseCheck { from { transform: scale(0) rotate(-40deg); } }
-.purchase-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
-.purchase-text > b { font-size: 20px; color: #fff; }
-.purchase-text span { font-weight: 800; color: rgba(255,255,255,.92); }
-.purchase-text small { color: rgba(255,255,255,.72); font-weight: 800; }
-.purchase-close { align-self: flex-start; flex-shrink: 0; border: none; width: 32px; height: 32px;
-  border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-weight: 900; }
-.purchase-close:hover { background: rgba(255,255,255,.28); }
-.purchase-timer { position: absolute; inset: auto 0 0; height: 5px; transform-origin: right;
-  background: linear-gradient(90deg, var(--accent), var(--gold));
-  animation: purchaseTimer 5.2s linear forwards; }
-.purchase-pop.sell .purchase-timer { background: linear-gradient(90deg, #1e9e5a, #7be495); }
 @keyframes purchaseTimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-.purchase-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.purchase-confetti i { position: absolute; top: -10px; width: 8px; height: 13px; border-radius: 3px;
-  animation: confettiFall 1.5s ease-in forwards; }
-.purchase-confetti i:nth-child(1) { inset-inline-start: 12%; background: #f26430; animation-delay: .05s; }
-.purchase-confetti i:nth-child(2) { inset-inline-start: 30%; background: #ffb020; animation-delay: .18s; }
-.purchase-confetti i:nth-child(3) { inset-inline-start: 48%; background: #2fbf71; animation-delay: 0s; }
-.purchase-confetti i:nth-child(4) { inset-inline-start: 64%; background: #2f7fe0; animation-delay: .24s; }
-.purchase-confetti i:nth-child(5) { inset-inline-start: 80%; background: #ff6eb4; animation-delay: .12s; }
-.purchase-confetti i:nth-child(6) { inset-inline-start: 92%; background: #7b5ea7; animation-delay: .3s; }
 @keyframes confettiFall { to { transform: translateY(150px) rotate(560deg); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .purchase-pop, .purchase-check, .purchase-confetti i, .purchase-art img { animation: none; }
-  .purchase-confetti { display: none; }
-}
 
 /* ---- shop responsive ---- */
 @media (max-width: 860px) {
@@ -2405,9 +2354,6 @@ button.chat-avatar { cursor: pointer; padding: 0; }
   .shop-buy-btn { width: 100%; padding: 8px; font-size: 13.5px; }
   .qty-stepper button { width: 28px; height: 28px; }
   .shop-tabs button { font-size: 14.5px; padding: 10px 6px; }
-  .purchase-pop { bottom: 92px; padding: 13px 14px; gap: 12px; }
-  .purchase-art { width: 70px; height: 70px; border-radius: 18px; }
-  .purchase-text > b { font-size: 17.5px; }
 }
 
 /* ---- premium field zone: gold VIP card ---- */
@@ -2639,20 +2585,6 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 .chain-summary span, .chain-summary b { background: rgba(245,158,11,.16); border: 1.5px solid rgba(245,158,11,.55);
   border-radius: 999px; padding: 4px 11px; font-size: 13.5px; font-weight: 800; }
 @media (max-width: 720px) { .chain-chip { top: 50px; right: 8px; font-size: 12px; } }
-/* Compact floating chain summary — replaces the big result panel while the
-   next fast battle is queued, so it never blocks the roll-over. */
-.chain-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 60;
-  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center;
-  max-width: min(92vw, 760px); padding: 12px 18px; border-radius: 999px;
-  background: rgba(10,22,64,.94); color: #fff; border: 2px solid #ffe9ad;
-  box-shadow: 0 18px 44px rgba(10,22,64,.45); font-size: 14.5px; font-weight: 800;
-  animation: chain-toast-in .25s ease both; }
-.chain-toast b { font-size: 17px; color: #ffd166; }
-.chain-toast-next { color: #9be7c4; }
-.chain-toast button { border: 0; border-radius: 999px; background: #f26430; color: #fff;
-  font: inherit; font-size: 13.5px; font-weight: 900; padding: 6px 14px; cursor: pointer; }
-@keyframes chain-toast-in { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
-@media (max-width: 720px) { .chain-toast { bottom: 86px; border-radius: 22px; font-size: 13px; padding: 10px 14px; } }
 
 /* ---------- EV training ---------- */
 .ev-bars { display: grid; gap: 7px; margin: 10px 0; }
@@ -2671,10 +2603,6 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 .ev-hero-img { width: 150px; height: 150px; object-fit: contain; filter: drop-shadow(0 14px 18px rgba(16,32,74,.28));
   animation: evFloat 3.2s ease-in-out infinite; }
 @keyframes evFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-.ev-flash { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; color: #fff;
-  background: linear-gradient(145deg, rgba(16,32,74,.96), rgba(10,22,64,.92));
-  border: 2px solid rgba(61,220,132,.85); border-radius: 16px; padding: 9px 15px;
-  box-shadow: 0 16px 34px rgba(6,14,40,.4); animation: promptIn .42s cubic-bezier(.2,1.45,.4,1); }
 .ev-train-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 12px; margin-top: 14px; }
 .ev-train-cell { border: 2px solid color-mix(in srgb, var(--ev) 45%, transparent); border-top: 6px solid var(--ev);
   border-radius: 16px; padding: 12px; display: grid; gap: 8px; background: linear-gradient(180deg,#fff, color-mix(in srgb, var(--ev) 8%, #fff)); }
@@ -3286,4 +3214,85 @@ html { scroll-padding-bottom: 190px; }
 @media (prefers-reduced-motion: reduce) {
   .battle-speed-btn.fast-on, .battle-speed-btn.zap,
   .battle-speed-btn .battle-speed-bolt { animation: none !important; }
+}
+
+/* ============================================================
+   Client sync fixes (2026-12-23): news opening, one toast,
+   winter contrast, badge case, battle card clipping, status tags
+   ============================================================ */
+
+/* News: the whole card is the click target. Children never intercept
+   the click (except the explicit open button); card sits above the
+   background scene and below fixed chrome. */
+.news-post-clickable { position: relative; z-index: 1; pointer-events: auto; }
+.news-post-clickable > *:not(.news-post-foot) { pointer-events: none; }
+.news-post-foot { pointer-events: none; }
+.news-open-btn { pointer-events: auto; background: none; border: none;
+  font: inherit; cursor: pointer; padding: 4px 2px; }
+.news-open-btn:hover { text-decoration: underline; }
+
+/* Unified toast action (e.g. stop chain) inside PromptHost. */
+.prompt-action { flex-shrink: 0; border: none; border-radius: 999px;
+  background: linear-gradient(135deg, #f26430, #ff8a3c); color: #fff;
+  font: inherit; font-weight: 900; font-size: 13.5px; padding: 7px 14px;
+  cursor: pointer; box-shadow: 0 8px 18px rgba(242,100,48,.45); }
+.prompt-action:hover { filter: brightness(1.08); }
+
+/* EXP cap label + status tags (paralysis/confusion/sleep/burn/curse…). */
+.exp-max-tag { display: inline-block; margin-top: 3px; font-size: 10.5px;
+  font-weight: 900; letter-spacing: .6px; color: #7a4d00;
+  background: linear-gradient(135deg, #ffd75e, #ffb020);
+  border-radius: 999px; padding: 1px 8px; }
+.status-tag { display: inline-flex; align-items: center; gap: 4px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 3px 8px rgba(10,22,64,.25); }
+.status-tag.st-paralysis { background: #e6a700; color: #3d2a00; }
+.status-tag.st-confusion { background: #f95587; }
+.status-tag.st-sleep { background: #54709e; }
+.status-tag.st-burn { background: #ee8130; }
+.status-tag.st-poison { background: #a33ea1; }
+.status-tag.st-freeze { background: #57b6ff; color: #0b2a4a; }
+.status-tag.st-curse { background: #3b2a5d; }
+.status-tag.st-leech-seed { background: #2fbf71; }
+.status-tag.st-trapped { background: #8b5a2b; }
+
+/* Badge case: owned badge is coloured and glowing, never grey.
+   (JSX uses .owned; the old .earned rule never matched.) */
+.badge-slot { width: auto; height: auto; min-width: 76px; padding: 10px 8px;
+  border-radius: 18px; display: grid; justify-items: center; gap: 5px;
+  font-size: 13px; font-weight: 850; }
+.badge-slot.owned { background: radial-gradient(circle at 35% 30%, #fff8dc, #ffe9ad 65%, #ffd75e);
+  border: 2px solid #ffb020; filter: none; opacity: 1; color: #6b4500;
+  box-shadow: 0 12px 26px rgba(255,176,32,.5), inset 0 1px 0 #fff; }
+.badge-slot:not(.owned) { color: var(--muted); }
+.css-badge.owned { filter: drop-shadow(0 0 7px rgba(255,176,32,.9)) drop-shadow(0 4px 6px rgba(16,32,74,.3)); }
+.css-badge.not-owned { opacity: .45; filter: grayscale(.85); }
+.badge-wall-item { display: grid; justify-items: center; gap: 2px; padding: 8px;
+  border-radius: 16px; }
+.badge-wall-item.owned { background: radial-gradient(circle at 50% 35%, #fff8dc, #ffe9ad);
+  box-shadow: 0 10px 24px rgba(255,176,32,.45), inset 0 0 0 2px rgba(255,176,32,.65); }
+.badge-wall-item small { font-weight: 900; color: #b25e00; }
+
+/* Winter event: white text only on a dark panel. .card's light panel
+   background used to override .winter-banner (same specificity, later
+   rule) leaving white text on near-white. */
+.card.winter-banner { color: #fff;
+  background: linear-gradient(140deg, rgba(10,24,64,.96), rgba(23,58,120,.94) 55%, rgba(47,127,224,.88)),
+    var(--asset-bg-snow) center / cover;
+  border: 1.5px solid rgba(255,255,255,.65); }
+.winter-banner h3 { color: #fff; text-shadow: 0 2px 12px rgba(6,14,40,.75); }
+.winter-banner p { color: #eaf4ff; font-weight: 750; line-height: 1.65;
+  text-shadow: 0 1px 8px rgba(6,14,40,.8); }
+.winter-stall { color: var(--ink); }
+.winter-stall small.muted { color: #3d5a86; font-weight: 750; }
+
+/* Battle arena: opponent card (info + sprite + platform) fits fully
+   inside the arena — no clipping at the top. */
+.battle-arena { min-height: clamp(520px, 64vh, 580px); }
+.fighter.opponent { bottom: 104px; }
+.fighter.opponent .battle-sprite { width: 178px; height: 178px; }
+@media (max-width: 860px) {
+  .battle-arena { min-height: 472px; }
+  .fighter.opponent { bottom: 112px; }
+  .fighter.opponent .battle-sprite { width: 122px; height: 122px; }
+  .fighter.player .battle-sprite { width: 142px; height: 142px; }
 }

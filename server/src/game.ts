@@ -144,15 +144,23 @@ export function serializeSpecies(r: any) {
 export function serializeInstance(r: any, species: any) {
   const ivs = parse(r.ivs, {});
   const evs = normalizeEvs(parse(r.evs, {}));
-  const stats = computeStats(species.base, ivs, r.nature, r.level, evs);
+  // Clamp on every read: legacy/admin-edited rows can carry level/xp/hp past
+  // their caps (e.g. EXP above the level maximum) and must never surface
+  // that way. A fainted pokemon (hp 0) stays fainted — never rounded up.
+  const level = Math.max(1, Math.min(100, Math.floor(Number(r.level) || 1)));
+  const stats = computeStats(species.base, ivs, r.nature, level, evs);
   const pct = ivPercent(ivs);
+  const xpNext = xpCapForLevel(level);
   return {
     id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
-    nickname: r.nickname, level: r.level, xp: Math.min(r.xp, xpCapForLevel(r.level)), xpNext: xpCapForLevel(r.level),
-    hp: Math.min(r.hp, stats.hp), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
+    nickname: r.nickname, level, xp: Math.max(0, Math.min(Number(r.xp) || 0, xpNext)), xpNext,
+    hp: Math.max(0, Math.min(Number(r.hp) || 0, stats.hp)), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
     nature: r.nature, natureHe: NATURES[r.nature]?.he || r.nature,
     natureUp: NATURES[r.nature]?.up || null, natureDown: NATURES[r.nature]?.down || null, happiness: r.happiness,
     shiny: !!r.shiny, location: r.location, slot: r.slot, moves: parse(r.moves, []),
+    // Remaining PP per move (battle engine persists it in move_pp; a move
+    // absent from the map is at full PP). Exposed so clients can show it.
+    movePp: parse(r.move_pp, {}),
     sprite: r.shiny ? species.spriteShiny : species.sprite, artwork: species.artwork,
     evolutions: species.evolutions, caughtAt: r.caught_at,
   };
@@ -161,7 +169,22 @@ export async function loadInstance(id: string) {
   const r = await one('SELECT * FROM pokemon_instances WHERE id=?', [id]);
   if (!r) return null;
   const sp = await getSpecies(r.species_id);
-  return sp ? { row: r, species: sp, pub: serializeInstance(r, sp) } : null;
+  if (!sp) return null;
+  const pub = serializeInstance(r, sp);
+  // Persist unambiguous corrections on read so state and DB agree: HP out
+  // of [0, maxHp], negative XP, and XP past the level-100 ceiling. XP past
+  // a lower level's threshold is left for grantXp to level up properly
+  // (capping it here would silently delete earned EXP); serializeInstance
+  // already caps what clients see.
+  const fixes: string[] = []; const params: any[] = [];
+  if (Number(r.hp) !== pub.hp) { fixes.push('hp=?'); params.push(pub.hp); }
+  if (Number(r.xp) < 0 || (pub.level >= 100 && Number(r.xp) > pub.xpNext)) { fixes.push('xp=?'); params.push(pub.xp); }
+  if (fixes.length) {
+    await run(`UPDATE pokemon_instances SET ${fixes.join(', ')} WHERE id=?`, [...params, id]).catch(() => {});
+    if (fixes.some(f => f.startsWith('hp'))) r.hp = pub.hp;
+    if (fixes.some(f => f.startsWith('xp'))) r.xp = pub.xp;
+  }
+  return { row: r, species: sp, pub };
 }
 export async function userPokemon(userId: string, location?: string) {
   const rows = location
@@ -182,6 +205,7 @@ export function movesAtLevel(species: any, level: number): string[] {
 }
 
 export async function createInstance(userId: string, speciesId: number, level: number, opts: any = {}) {
+  level = Math.max(1, Math.min(100, Math.floor(Number(level) || 1)));
   const sp = await getSpecies(speciesId);
   if (!sp) throw new Error('species not found');
   const ivs = opts.ivs || Object.fromEntries(STAT_KEYS.map(k => [k, rand(0, 31)]));
@@ -204,17 +228,23 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
   let loaded = await loadInstance(instanceId);
   if (!loaded) return events;
   let { row } = loaded;
-  let xp = row.xp + amount, level = Math.min(100, row.level);
+  const oldHp = loaded.pub.hp, oldMaxHp = loaded.pub.maxHp;
+  let xp = Math.max(0, Number(row.xp) || 0) + Math.max(0, Math.floor(Number(amount) || 0));
+  let level = Math.max(1, Math.min(100, Math.floor(Number(row.level) || 1)));
   while (level < 100 && xp >= xpForLevel(level + 1)) { level++; events.push(`level:${level}`); }
-  if (level >= 100) xp = Math.min(xp, xpForLevel(100));
+  // Hard EXP ceiling for the resulting level on every grant path.
+  xp = Math.min(xp, xpCapForLevel(level));
   await run('UPDATE pokemon_instances SET xp=?, level=? WHERE id=?', [xp, level, instanceId]);
   if (level > row.level) {
-    // Refresh moves + heal the HP gained from leveling.
+    // Refresh moves + add only the HP gained from leveling. A fainted
+    // pokemon stays fainted (hp 0) — leveling must never revive it or
+    // silently full-heal a damaged one.
     loaded = await loadInstance(instanceId);
     const sp = loaded!.species;
     const newMoves = movesAtLevel(sp, level);
     const merged = [...new Set([...parse(row.moves, []), ...newMoves])].slice(-4);
-    await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), loaded!.pub.maxHp, instanceId]);
+    const hp = oldHp <= 0 ? 0 : Math.min(loaded!.pub.maxHp, oldHp + Math.max(0, loaded!.pub.maxHp - oldMaxHp));
+    await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), hp, instanceId]);
     const evo = await checkEvolution(instanceId, 'level');
     if (evo) events.push(`evolved:${evo}`);
   }
@@ -242,7 +272,10 @@ export async function checkEvolution(instanceId: string, trigger: string, itemId
       await run('UPDATE pokemon_instances SET species_id=?, moves=? WHERE id=?',
         [evo.to, JSON.stringify(movesAtLevel(target, row.level)), instanceId]);
       const after = await loadInstance(instanceId);
-      await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [after!.pub.maxHp, instanceId]);
+      // Keep the same HP (plus any max-HP gain); fainted stays fainted.
+      const hp = loaded.pub.hp <= 0 ? 0
+        : Math.min(after!.pub.maxHp, loaded.pub.hp + Math.max(0, after!.pub.maxHp - loaded.pub.maxHp));
+      await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, instanceId]);
       await bumpStat(row.user_id, 'evolutions', 1);
       return evo.to;
     }

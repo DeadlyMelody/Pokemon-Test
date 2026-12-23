@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon, confirmDialog } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon, confirmDialog, badgeOwned } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -22,14 +22,8 @@ export function ShopView({ ctx, tab }: any) {
   const [search, setSearch] = useState('');
   const [allPokemon, setAllPokemon] = useState<any[] | null>(null);
   const [teachState, setTeachState] = useState<any>(null);
-  const [receipt, setReceipt] = useState<any>(null);
   useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
   useEffect(() => { setPage(1); }, [mode, cat, search]);
-  useEffect(() => {
-    if (!receipt) return;
-    const t = setTimeout(() => setReceipt(null), 5200);
-    return () => clearTimeout(t);
-  }, [receipt]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false);
   const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM / HM', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
   const catOf = (i: any) => i.category || (i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind);
@@ -53,13 +47,11 @@ export function ShopView({ ctx, tab }: any) {
     const unit = premium ? i.gold : i.price;
     try {
       await api('/api/shop/buy', { body: { itemId: i.id, qty: q } });
-      setReceipt({
-        kind: 'buy', item: i, qty: q, total: unit * q,
-        currency: premium ? 'gold' : 'silver',
-        balance: (premium ? boot.user.gold : boot.user.silver) - unit * q,
-        ownedAfter: owned(i.id) + q,
-      });
-      refresh();
+      const fresh = await refresh();
+      const balance = premium ? fresh?.user?.gold : fresh?.user?.silver;
+      say(`נקנה בהצלחה! ${i.he} ×${q} · שולם ${fmt(unit * q)} ${premium ? 'זהב' : 'כסף'}`
+        + (balance != null ? ` · יתרה ${fmt(balance)}` : ''),
+        'success', { key: 'purchase' });
     } catch (e: any) { say(e.message, 'error'); }
   };
   const doSell = async (i: any) => {
@@ -67,11 +59,10 @@ export function ShopView({ ctx, tab }: any) {
     const unit = Math.max(1, Math.floor((i.price || 100) / 2));
     try {
       await api('/api/shop/sell', { body: { itemId: i.id, qty: q } });
-      setReceipt({
-        kind: 'sell', item: i, qty: q, total: unit * q, currency: 'silver',
-        balance: boot.user.silver + unit * q, ownedAfter: owned(i.id) - q,
-      });
-      refresh();
+      const fresh = await refresh();
+      say(`נמכר בהצלחה! ${i.he} ×${q} · התקבל ${fmt(unit * q)} כסף`
+        + (fresh?.user?.silver != null ? ` · יתרה ${fmt(fresh.user.silver)}` : ''),
+        'success', { key: 'purchase' });
     } catch (e: any) { say(e.message, 'error'); }
   };
   const openUse = async (i: any) => {
@@ -85,7 +76,7 @@ export function ShopView({ ctx, tab }: any) {
     try {
       const r = await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId, ...extra } });
       say(r.learned ? `🎓 הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`);
-      setUseItem(null); setTeachState(null); refresh();
+      setUseItem(null); setTeachState(null); await refresh();
     } catch (e: any) {
       try {
         const raw = await fetch(`/api/pokemon/${pokemonId}/use-item`, {
@@ -255,25 +246,6 @@ export function ShopView({ ctx, tab }: any) {
         </section>
       )}
 
-      {receipt && (
-        <div className={`purchase-pop ${receipt.kind}`} role="status">
-          <span className="purchase-confetti" aria-hidden><i /><i /><i /><i /><i /><i /></span>
-          <span className="purchase-art">
-            <ItemIcon item={receipt.item} size={64} />
-            <span className="purchase-check">{receipt.kind === 'buy' ? '✓' : '₪'}</span>
-          </span>
-          <div className="purchase-text">
-            <b>{receipt.kind === 'buy' ? 'נקנה בהצלחה!' : 'נמכר בהצלחה!'}</b>
-            <span>{receipt.item.he} <b dir="ltr">×{receipt.qty}</b> · {receipt.kind === 'buy' ? 'שולם' : 'התקבל'}{' '}
-              <b dir="ltr">{fmt(receipt.total)}</b> {receipt.currency === 'gold' ? 'זהב' : 'כסף'}</span>
-            <small>יתרה חדשה: <b dir="ltr">{fmt(receipt.balance)}</b> {receipt.currency === 'gold' ? 'זהב' : 'כסף'}
-              {' · '}בתיק עכשיו <b dir="ltr">×{receipt.ownedAfter}</b></small>
-          </div>
-          <button className="purchase-close" aria-label="סגור" onClick={() => setReceipt(null)}>✕</button>
-          <span className="purchase-timer" aria-hidden />
-        </div>
-      )}
-
       {useItem && (
         <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => { setUseItem(null); setTeachState(null); }} wide={useItem.kind === 'tm'}>
           {teachState?.warning && (
@@ -340,8 +312,8 @@ export function GymsView({ ctx }: any) {
         <SectionTitle icon="🏅">תיק התגים ({badges.length}/8)</SectionTitle>
         <div className="badge-row">
           {boot.gyms.map((g: any) => (
-            <span key={g.id} className={`badge-slot ${badges.includes(g.id) ? 'owned' : ''}`} title={g.badge}>
-              <BadgeIcon slug={g.badgeSlug} owned={badges.includes(g.id)} size={42} />
+            <span key={g.id} className={`badge-slot ${badgeOwned(badges, g.id, g.badgeSlug) ? 'owned' : ''}`} title={g.badge}>
+              <BadgeIcon slug={g.badgeSlug} owned={badgeOwned(badges, g.id, g.badgeSlug)} size={42} />
               <small>{g.badge.replace('תג ', '')}</small>
             </span>
           ))}
@@ -349,8 +321,8 @@ export function GymsView({ ctx }: any) {
       </section>
       <div className="tiles gym-tiles">
         {boot.gyms.map((g: any, i: number) => {
-          const owned = badges.includes(g.id);
-          const locked = i > 0 && !badges.includes(boot.gyms[i - 1].id) && !owned;
+          const owned = badgeOwned(badges, g.id, g.badgeSlug);
+          const locked = i > 0 && !badgeOwned(badges, boot.gyms[i - 1].id, boot.gyms[i - 1].badgeSlug) && !owned;
           return (
             <section key={g.id} className={`card gym-card ${owned ? 'owned' : ''} ${locked ? 'locked' : ''}`}
               style={{ borderTopColor: TYPE_COLOR[g.type] }}>
@@ -579,6 +551,7 @@ export function PokedexView({ ctx, wiki }: any) {
   );
   if (!data) return <p className="muted">טוען פוקידקס…</p>;
   const g = data.global;
+  const caughtCount = boot.caughtCount ?? g.caughtCount;
   const maxType = Math.max(1, ...Object.values(g.typeCounts) as number[]);
   return (
     <div className="dex-page">
@@ -601,12 +574,12 @@ export function PokedexView({ ctx, wiki }: any) {
           </div>
         )}>
         <div className="dex-head-stats">
-          <span className="page-head-chip">נתפסו <b dir="ltr">{g.caughtCount}/{g.count}</b></span>
+          <span className="page-head-chip">נתפסו <b dir="ltr">{caughtCount}/{g.count}</b></span>
           <span className="page-head-chip">✨ {g.megaCount || 0} מגות</span>
           <span className="page-head-chip">🌋 {g.primalCount || 0} פרימלים</span>
         </div>
-        <div className="progress dex-progress" title={`נתפסו ${g.caughtCount} מתוך ${g.count}`}>
-          <i style={{ width: (g.caughtCount / Math.max(1, g.count) * 100) + '%' }} /></div>
+        <div className="progress dex-progress" title={`נתפסו ${caughtCount} מתוך ${g.count}`}>
+          <i style={{ width: (caughtCount / Math.max(1, g.count) * 100) + '%' }} /></div>
       </PageHead>
 
       {filtersOpen && (
@@ -843,7 +816,7 @@ export function CollectionBookView({ ctx }: any) {
     try {
       const r = await api(`/api/collections/${c.id}/claim`, { body: {} });
       say(`📖 אספת ${r.reward} זהב על "${c.title}"!`);
-      await load(); refresh();
+      await load(); await refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
@@ -957,7 +930,7 @@ export function FarmView({ ctx }: any) {
       const r = await api(path, { body });
       say(r.hatched ? `🐣 בקע ${pname(r.hatched)} רמה ${r.hatched.level}!`
         : r.itemId ? `קצרת ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId}!` : msg);
-      load(); refresh();
+      await load(); await refresh();
     } catch (e: any) { say(e.message, 'error'); }
   };
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
@@ -1049,26 +1022,25 @@ export function TownView({ ctx }: any) {
     wheel: ['200 כסף', '5 פוקדורים', '1,000 כסף', 'שיקוי־על', '5 זהב', 'כדור מעולה'] });
   const [spinDeg, setSpinDeg] = useState(0);
   const [spinning, setSpinning] = useState(false);
-  const [won, setWon] = useState('');
-  const load = () => {
-    api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
-    api('/api/town/config').then(setCfg).catch(() => {});
-  };
+  const load = () => Promise.all([
+    api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {}),
+    api('/api/town/config').then(setCfg).catch(() => {}),
+  ]);
   useEffect(() => { load(); }, []);
   const act = async (path: string, msg?: (r: any) => string) => {
-    try { const r = await api(path, { body: {} }); say(msg ? msg(r) : 'בוצע!'); refresh(); load(); return r; }
+    try { const r = await api(path, { body: {} }); await refresh(); await load(); say(msg ? msg(r) : 'בוצע!'); return r; }
     catch (e: any) { say(e.message, 'error'); }
   };
   const prizes: string[] = cfg.wheel?.length ? cfg.wheel : ['פרס'];
   const seg = 360 / prizes.length;
   const spin = async () => {
     if (spinning) return;
-    setSpinning(true); setWon('');
+    setSpinning(true);
     try {
       const r = await api('/api/town/wheel', { body: {} });
       const idx = r.prizeIndex ?? 0;
       setSpinDeg(prev => prev + 1800 + ((360 - (idx * seg + seg / 2)) - (prev % 360) + 360) % 360);
-      setTimeout(() => { setWon(r.prize); say(`🎉 זכית: ${r.prize}`); refresh(); setSpinning(false); }, 3400);
+      setTimeout(async () => { await refresh(); load(); say(`🎉 זכית: ${r.prize}`, 'success', { key: 'wheel' }); setSpinning(false); }, 3400);
     } catch (e: any) { say(e.message, 'error'); setSpinning(false); }
   };
   const streak = boot.user.dailyStreak || 0;
@@ -1130,7 +1102,6 @@ export function TownView({ ctx }: any) {
             </div>
             <div className="wheel-hub"><span /></div>
           </div>
-          {won && <div className="wheel-won">🎉 זכית ב־<b>{won}</b>!</div>}
           <button className="btn primary big-btn town-cta" disabled={!boot.wheelAvailable || spinning} onClick={spin}>
             {spinning ? '🎡 מסתובב…' : boot.wheelAvailable ? '🎡 סובב את הגלגל!' : '✓ סובבת היום — חזור מחר'}</button>
         </section>
@@ -1163,31 +1134,56 @@ export function TownView({ ctx }: any) {
 }
 
 // ---------------- News / Winter / MoveMaster / PowerCalc / Workshop ----------------
-export function NewsView({ ctx }: any) {
+export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
   const { boot, say, openProfile } = ctx;
   const isAdmin = !!boot?.user?.isAdmin;
   const [news, setNews] = useState<any[] | null>(null);
   const [newsError, setNewsError] = useState('');
   const [openPost, setOpenPost] = useState<any>(null);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState('');
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   // Never swallow a load failure as "אין חדשות עדיין" — that hid a real
   // server error while admin showed 4 existing posts.
   const load = () => api('/api/news')
-    .then(r => { setNews(r.news); setNewsError(''); })
-    .catch((e: any) => { setNews([]); setNewsError(e.message || 'שגיאה בטעינת החדשות'); });
+    .then(r => { setNews(r.news); setNewsError(''); return r.news; })
+    .catch((e: any) => { setNews([]); setNewsError(e.message || 'שגיאה בטעינת החדשות'); return []; });
   useEffect(() => { load(); }, []);
-  const open = async (id: string) => {
-    try { setOpenPost(await api('/api/news/' + id)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-    catch (e: any) { say(e.message, 'error'); }
+  // Opening a post must never depend on the detail request succeeding:
+  // the card already carries title/body, so show it immediately and load
+  // comments on top. Response shapes are normalized ({post,comments} or
+  // {news,comments}) so a shape drift cannot blank the screen.
+  const open = async (postOrId: any) => {
+    const known = typeof postOrId === 'object' && postOrId ? postOrId : null;
+    const id = known ? known.id : postOrId;
+    if (id == null) return;
+    if (known) setOpenPost({ post: known, comments: [] });
+    setCommentsLoading(true); setCommentsError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    try {
+      const r = await api('/api/news/' + id);
+      const post = r.post || r.news || known || r;
+      const comments = r.comments || post?.comments || [];
+      setOpenPost({ post: { ...known, ...post }, comments });
+    } catch (e: any) {
+      if (known) setCommentsError(e.message || 'שגיאה בטעינת התגובות');
+      else { setOpenPost(null); say(e.message, 'error'); }
+    }
+    setCommentsLoading(false);
   };
-  const refreshPost = () => openPost && open(openPost.post.id);
+  useEffect(() => {
+    if (initialPostId != null) { open(initialPostId); onInitialConsumed?.(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPostId]);
+  const refreshPost = () => openPost && open(openPost.post);
   const sendReply = async () => {
     if (busy) return;
     setBusy(true);
     try {
       await api(`/api/news/${openPost.post.id}/comments`, { body: { body: reply } });
-      setReply(''); say('💬 התגובה פורסמה'); refreshPost(); load();
+      setReply(''); say('💬 התגובה פורסמה', 'success', { key: 'news-comment' });
+      await refreshPost(); load();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
@@ -1195,11 +1191,12 @@ export function NewsView({ ctx }: any) {
     if (!await confirmDialog('למחוק את התגובה?', { confirmText: 'מחק' })) return;
     try {
       await api(`/api/news/comments/${c.id}`, { method: 'DELETE' });
-      say('התגובה נמחקה'); refreshPost(); load();
+      say('התגובה נמחקה'); await refreshPost(); load();
     } catch (e: any) { say(e.message, 'error'); }
   };
   if (openPost) {
     const n = openPost.post;
+    const comments = openPost.comments || [];
     return (
       <div>
         <section className="card news-full">
@@ -1211,11 +1208,15 @@ export function NewsView({ ctx }: any) {
           <h2 className="news-full-title">{n.title}</h2>
           <RichBody html={n.body} className="news-full-body" />
           <div className="news-comments-head">
-            <h3>💬 תגובות ({openPost.comments.length})</h3>
+            <h3>💬 תגובות ({comments.length})</h3>
           </div>
-          {openPost.comments.length === 0 &&
+          {commentsLoading && <p className="muted news-no-comments">טוען תגובות…</p>}
+          {commentsError && (
+            <p className="muted news-no-comments">לא הצלחנו לטעון תגובות: {commentsError}{' '}
+              <button className="btn small" onClick={refreshPost}>נסה שוב</button></p>)}
+          {!commentsLoading && !commentsError && comments.length === 0 &&
             <p className="muted news-no-comments">עדיין אין תגובות — היה הראשון להגיב!</p>}
-          {openPost.comments.map((c: any) => (
+          {comments.map((c: any) => (
             <div key={c.id} className="post news-comment">
               <button className="profile-link" title="לפרופיל" onClick={() => c.account && openProfile(c.account)}>
                 <ProfileAvatar boot={boot} user={c} size={38} /></button>
@@ -1255,8 +1256,9 @@ export function NewsView({ ctx }: any) {
       <div className="news-grid">
         {(news || []).map((n, i) => (
           <article key={n.id} className={`card news-post news-post-clickable ${i === 0 ? 'latest' : ''}`}
-            role="button" tabIndex={0} onClick={() => open(n.id)}
-            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n.id); } }}>
+            role="button" tabIndex={0} aria-label={`פתח פוסט: ${n.title}`}
+            onClick={() => open(n)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n); } }}>
             <div className="news-post-head">
               <span className="news-tag">{i === 0 ? '🆕 הכי חדש' : '📰 עדכון'}{n.pinned ? ' · 📌' : ''}</span>
               <time>{fmtDate(n.created_at)}</time>
@@ -1265,7 +1267,8 @@ export function NewsView({ ctx }: any) {
             <p className="news-excerpt">{n.preview || richTextOf(n.body).slice(0, 220)}</p>
             <div className="news-post-foot">
               <span className="news-comments-count">💬 {n.comments || 0} תגובות</span>
-              <span className="news-open-link">פתח פוסט ←</span>
+              <button type="button" className="news-open-link news-open-btn"
+                onClick={e => { e.stopPropagation(); open(n); }}>פתח פוסט ←</button>
             </div>
           </article>
         ))}
@@ -1295,7 +1298,7 @@ export function WinterView({ ctx }: any) {
           <h3>השלג יורד על העולם!</h3>
           <p>אספו מתנת שלג יומית, צברו ממתקי אירוע 🍬 (יש לך {boot.user.candies}) ופנקו את הצוות בעוגיות חורף.</p>
           <button className="btn primary big-btn" disabled={!boot.winterAvailable} onClick={async () => {
-            try { const r = await api('/api/winter/claim', { body: {} }); say(`🎁 +${r.candies} ממתקים ו־${r.cookies} עוגיות חורף!`); refresh(); }
+            try { const r = await api('/api/winter/claim', { body: {} }); await refresh(); say(`🎁 +${r.candies} ממתקים ו־${r.cookies} עוגיות חורף!`, 'success', { key: 'winter' }); }
             catch (e: any) { say(e.message, 'error'); }
           }}>{boot.winterAvailable ? '🎁 אסוף מתנת שלג' : '✓ נאסף היום, חזור מחר'}</button>
         </div>
@@ -1328,18 +1331,34 @@ export function MoveMasterView({ ctx }: any) {
   const [justLearned, setJustLearned] = useState('');
   const selected = boot.team.find((p: any) => p.id === pokemonId) || boot.team[0];
   const PRICE = 1000;
+  // Banner, library and current slots must agree: detail is tagged with
+  // the species it belongs to, refreshed after learning, and bootstrap
+  // (money + known moves) is refreshed on entry and after teaching.
+  const loadDetail = async (spId: number) => {
+    try { const d = await api('/api/species/' + spId); setDetail({ ...d, forSpecies: spId }); return d; }
+    catch { setDetail(null); return null; }
+  };
+  useEffect(() => { refresh(); }, []);
   useEffect(() => {
     setDetail(null); setJustLearned('');
-    if (selected) api('/api/species/' + selected.speciesId).then(setDetail).catch(() => {});
+    const sp = boot.team.find((p: any) => p.id === pokemonId) || boot.team[0];
+    if (sp) loadDetail(sp.speciesId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pokemonId]);
   if (!selected) return <Empty icon="cap" text="אין פוקימונים בשישייה עדיין" />;
-  const allMoves: any[] = detail?.moves || [];
+  const detailReady = detail && detail.forSpecies === selected.speciesId;
+  const allMoves: any[] = detailReady ? (detail.moves || []) : [];
+  const displayMoves: string[] = justLearned && !selected.moves.includes(justLearned)
+    ? (selected.moves.length >= 4
+        ? selected.moves.map((m: string) => m === replaceMove ? justLearned : m)
+        : [...selected.moves, justLearned])
+    : selected.moves;
   const moveInfo = (name: string) => allMoves.find(m => m.move === name) || { move: name };
   const mainType = (selected.types || [])[0] || 'normal';
   const accent = TYPE_COLOR[mainType] || '#4da3ff';
   const visible = allMoves
     .filter(m => {
-      const known = selected.moves.includes(m.move);
+      const known = displayMoves.includes(m.move);
       if (search && !moveHe(m.move).toLowerCase().includes(search.toLowerCase()) && !m.move.includes(search.toLowerCase())) return false;
       if (filter === 'damage' && !m.power) return false;
       if (filter === 'status' && m.power) return false;
@@ -1360,15 +1379,16 @@ export function MoveMasterView({ ctx }: any) {
         replaceMove: selected.moves.length >= 4 ? replaceMove : undefined,
       } });
       setJustLearned(confirmMove.move);
-      say(`${pname(selected)} למד את ${moveHe(confirmMove.move)}!`);
       setConfirmMove(null);
-      refresh();
+      await Promise.all([refresh(), loadDetail(selected.speciesId)]);
+      say(`${pname(selected)} למד את ${moveHe(confirmMove.move)}!`,
+        'success', { key: 'move-learned' });
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   const classHe = (m: any) => !m.power ? 'סטטוס' : m.cls === 'special' ? 'מיוחד' : 'פיזי';
   const moveCard = (m: any) => {
-    const known = selected.moves.includes(m.move);
+    const known = displayMoves.includes(m.move);
     const c = TYPE_COLOR[m.type] || '#888';
     const stab = selected.types.includes(m.type);
     const locked = m.level > selected.level;
@@ -1410,8 +1430,8 @@ export function MoveMasterView({ ctx }: any) {
           <p>בחר פוקימון מהשישייה, עיין בכל המהלכים שהוא יכול ללמוד מה־learnset האמיתי שלו, ולמד אותו מהלך חדש תמורת {fmt(PRICE)} כסף.</p>
           <div className="field-hero-chips">
             <span><CurrencyIcon kind="silver" size={16} /> יש לך {fmt(boot.user.silver)} כסף</span>
-            <span><Icon name="bolt" size={15} /> {allMoves.length} מהלכים זמינים ל{pname(selected)}</span>
-            <span><Icon name="check" size={15} /> יודע {selected.moves.length}/4</span>
+            <span><Icon name="bolt" size={15} /> {detailReady ? allMoves.length : '…'} מהלכים זמינים ל{pname(selected)}</span>
+            <span><Icon name="check" size={15} /> יודע {displayMoves.length}/4</span>
           </div>
         </div>
         <img className="mm-hero-mon" src={selected.artwork || artwork(selected.speciesId)} alt=""
@@ -1442,7 +1462,7 @@ export function MoveMasterView({ ctx }: any) {
         <SectionTitle icon="bolt">המהלכים הנוכחיים של {pname(selected)}</SectionTitle>
         <div className="mm-current-grid">
           {[0, 1, 2, 3].map(i => {
-            const name = selected.moves[i];
+            const name = displayMoves[i];
             if (!name) return (
               <div key={i} className="mm-slot empty"><Pokeball size={34} /><b>משבצת פנויה</b><small>למד מהלך חדש למטה</small></div>
             );
@@ -1481,8 +1501,8 @@ export function MoveMasterView({ ctx }: any) {
             <option value="name">מיון: שם</option>
           </select>
         </div>
-        {!detail && <p className="muted center">טוען את ספריית המהלכים…</p>}
-        {detail && visible.length === 0 && <Empty icon="search" text="אין מהלכים שמתאימים לחיפוש או לסינון הזה" />}
+        {!detailReady && <p className="muted center">טוען את ספריית המהלכים…</p>}
+        {detailReady && visible.length === 0 && <Empty icon="search" text="אין מהלכים שמתאימים לחיפוש או לסינון הזה" />}
         <div className="mm-grid">{visible.map(moveCard)}</div>
         {boot.user.silver < PRICE && <p className="warn center">אין מספיק כסף ללימוד — צא לקרבות שדה וצבור {fmt(PRICE)} כסף.</p>}
       </section>
@@ -1618,7 +1638,7 @@ export function WorkshopView({ ctx }: any) {
                 {r.silver > 0 && <span className={boot.user.silver >= r.silver ? 'ok' : 'missing'}>🪙 {r.silver}</span>}
               </div>
               <button className="btn primary" disabled={!can} onClick={async () => {
-                try { await api('/api/workshop/craft', { body: { itemId: r.id } }); say(`🔨 ייצרת ${item?.he}!`); refresh(); }
+                try { await api('/api/workshop/craft', { body: { itemId: r.id } }); await refresh(); say(`🔨 ייצרת ${item?.he}!`); }
                 catch (e: any) { say(e.message, 'error'); }
               }}>{can ? 'ייצר' : 'חסרים חומרים'}</button>
             </section>

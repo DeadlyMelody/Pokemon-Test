@@ -7,6 +7,13 @@ export interface ChainState {
   pending: boolean; stoppedReason: string;
 }
 
+// Battle-to-battle transition: the next encounter is requested immediately
+// and the compact result summary overlays the arena for at most this long
+// (measured from the moment the previous battle ended, load time included).
+export const CHAIN_SUMMARY_MS = 500;
+export const summaryRemainingMs = (since: number, now: number): number =>
+  Math.max(0, CHAIN_SUMMARY_MS - Math.max(0, now - since));
+
 export const freshChain = (zone: string, levelLow: number): ChainState => ({
   zone, levelLow, count: 0, wins: 0, caught: 0, silver: 0, xp: 0,
   pending: false, stoppedReason: '',

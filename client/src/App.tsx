@@ -1,5 +1,5 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
@@ -36,22 +36,50 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<any>({});
   const [nowTick, setNowTick] = useState(Date.now());
+  const [battleOrigin, setBattleOrigin] = useState('');
+  const [newsPostId, setNewsPostId] = useState<any>(null);
+  const bootRef = useRef<any>(undefined);
 
   // Every popup in the game goes through the unified prompt style (lib).
-  const say = (msg: string, kind?: any) => toast(msg, kind);
+  const say = (msg: string, kind?: any, opts?: any) => toast(msg, kind, opts);
+  // Bootstrap is the single source for level/money/team: topbar, drawer,
+  // profile and dialogs all read it, so it is refreshed after actions and
+  // on navigation. A transient failure must not log the player out — only
+  // a real 401 does.
   const refresh = async () => {
-    try { setBoot(await api('/api/bootstrap')); }
-    catch { setBoot(null); }
+    try {
+      const data = await api('/api/bootstrap');
+      bootRef.current = data; setBoot(data);
+      return data;
+    } catch (e: any) {
+      if (e?.status === 401 || bootRef.current === undefined) {
+        bootRef.current = null; setBoot(null);
+      }
+      return bootRef.current;
+    }
   };
   useEffect(() => {
     const target = new URLSearchParams(location.search).get('profile');
     if (target) { setProfileTarget(target); setView('public-profile'); }
     refresh();
     const t = setInterval(() => setNowTick(Date.now()), 20000);
-    const t2 = setInterval(() => { if (boot) refresh(); }, 90000);
+    const t2 = setInterval(() => { if (bootRef.current) refresh(); }, 90000);
     return () => { clearInterval(t); clearInterval(t2); };
   }, []);
-  const go = (v: string) => { setView(v); setSidebarOpen(false); window.scrollTo(0, 0); };
+  const go = (v: string) => {
+    setView(v); setSidebarOpen(false); window.scrollTo(0, 0);
+    if (bootRef.current) refresh(); // keep level/money in sync everywhere
+  };
+  const openNews = (id: any) => { setNewsPostId(id); go('news'); };
+  // Remember where a battle was started (trainers arena / gyms / PvP) so
+  // the sidebar highlights that section during the battle, not field battles.
+  const setBattleTracked = (b: any) => {
+    if (b && view !== 'battle') setBattleOrigin(view);
+    else if (b?.kind === 'trainer') setBattleOrigin('trainers');
+    else if (b?.kind === 'gym' || b?.kind === 'league') setBattleOrigin('gyms');
+    else if (b?.kind === 'pvp') setBattleOrigin('pvp');
+    setBattle(b);
+  };
 
 
   if (boot === undefined) {
@@ -79,15 +107,16 @@ export default function App() {
     if (username.toLowerCase() === u.username.toLowerCase()) { go('profile'); return; }
     setProfileTarget(username); setChatOpen(false); setView('public-profile'); setSidebarOpen(false); window.scrollTo(0, 0);
   };
-  const ctx = { boot, refresh, say, go, battle, setBattle, setView, openProfile, openNotifications: () => setNotifOpen(true) };
+  const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openNews, openNotifications: () => setNotifOpen(true) };
 
   const TOPNAV: any[] = [
     ['home', 'עמוד ראשי'], ['town', 'עיר'], ['team', 'שישיה שלי'], ['shop', 'חנות המשחק'],
   ];
+  const effectiveView = view === 'battle' && battleOrigin ? battleOrigin : view;
   const topActive = (id: string) =>
-    view === id || (id === 'town' && ['gyms','trainers','farm','winter','news'].includes(view)) ||
-    (id === 'team' && ['bag','pokedex','collections','wiki','movemaster','powercalc','workshop','center'].includes(view)) ||
-    (id === 'shop' && ['premium','market','trade'].includes(view));
+    effectiveView === id || (id === 'town' && ['gyms','trainers','farm','winter','news'].includes(effectiveView)) ||
+    (id === 'team' && ['bag','pokedex','collections','wiki','movemaster','powercalc','workshop','center'].includes(effectiveView)) ||
+    (id === 'shop' && ['premium','market','trade'].includes(effectiveView));
   return (
     <div className="shell">
       <div className="bg-scene" aria-hidden />
@@ -140,7 +169,7 @@ export default function App() {
             {g.group && <div className="nav-group-title"><i />{g.group}</div>}
             <div className="drawer-grid">
               {g.items.map(([id, icon, label]: any) => (
-                <button key={label} className={`nav-item ${view === id ? 'active' : ''}`} onClick={() => go(id)}>
+                <button key={label} className={`nav-item ${effectiveView === id ? 'active' : ''}`} onClick={() => go(id)}>
                   <ThemeIcon name={id} size={36} className="nav-theme" /><span className="nav-label">{label}</span>
                   {id === 'town' && boot.dailyAvailable && <em className="count-tag">!</em>}
                   {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
@@ -158,7 +187,7 @@ export default function App() {
         </div>
       </aside>
       <main className="content">
-        <Views view={view} ctx={ctx} profileTarget={profileTarget} />
+        <Views view={view} ctx={ctx} profileTarget={profileTarget} newsPostId={newsPostId} clearNewsPost={() => setNewsPostId(null)} />
       </main>
       <nav className="dock">
         {[['home','בית'],['battle','שדה'],['team','צוות'],['center','מרכז']].map(([id, label]: any) => (
@@ -230,7 +259,7 @@ function NotificationsPop({ ctx, close }: any) {
   );
 }
 
-function Views({ view, ctx, profileTarget }: any) {
+function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
   switch (view) {
     case 'home': return <Home ctx={ctx} />;
     case 'battle': return <BattleView ctx={ctx} />;
@@ -243,7 +272,7 @@ function Views({ view, ctx, profileTarget }: any) {
     case 'collections': return <CollectionBookView ctx={ctx} />;
     case 'farm': return <FarmView ctx={ctx} />;
     case 'town': return <TownView ctx={ctx} />;
-    case 'news': return <NewsView ctx={ctx} />;
+    case 'news': return <NewsView ctx={ctx} initialPostId={newsPostId} onInitialConsumed={clearNewsPost} />;
     case 'winter': return <WinterView ctx={ctx} />;
     case 'movemaster': return <MoveMasterView ctx={ctx} />;
     case 'evtraining': return <EvTrainingView ctx={ctx} />;

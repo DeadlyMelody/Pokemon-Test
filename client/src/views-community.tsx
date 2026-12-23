@@ -4,7 +4,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
   trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon,
-  itemSprite, artwork, sprite, BadgeIcon, confirmDialog, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
+  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -24,7 +24,7 @@ export function MarketView({ ctx }: any) {
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען שוק…</p>;
   const act = async (path: string, body: any, msg: string) => {
-    try { await api(path, { body }); say(msg); load(); refresh(); } catch (e: any) { say(e.message, 'error'); }
+    try { await api(path, { body }); await load(); await refresh(); say(msg, undefined, { key: 'market-trade' }); } catch (e: any) { say(e.message, 'error'); }
   };
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
   let listings = data.listings.filter((l: any) =>
@@ -124,7 +124,7 @@ export function TradeView({ ctx }: any) {
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען מסחר…</p>;
   const act = async (path: string, body: any, msg: string) => {
-    try { await api(path, { body }); say(msg); load(); refresh(); } catch (e: any) { say(e.message, 'error'); }
+    try { await api(path, { body }); await load(); await refresh(); say(msg, undefined, { key: 'market-trade' }); } catch (e: any) { say(e.message, 'error'); }
   };
   const partner = players.find(p => p.id === toUser);
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
@@ -634,7 +634,12 @@ const ACHIEVEMENTS = (u: any, caughtCount: any) => [
 const GYM_BADGES = ['boulder-badge','cascade-badge','thunder-badge','rainbow-badge','soul-badge','marsh-badge','volcano-badge','earth-badge'];
 
 function ProfileHero({ ctx, data }: any) {
-  const u = data.user;
+  const u = data.self && ctx.boot?.user
+    ? { ...data.user, level: ctx.boot.user.level, xp: ctx.boot.user.xp,
+        xpNext: ctx.boot.user.xpNext, silver: ctx.boot.user.silver,
+        gold: ctx.boot.user.gold, candies: ctx.boot.user.candies,
+        badges: ctx.boot.user.badges }
+    : data.user;
   return (
     <section className={`card profile-hero-v2 frame-${u.profileFrame || 'classic'}`} style={profileBgStyle(u.profileBg)}>
       <div className="profile-hero-shade" />
@@ -650,7 +655,8 @@ function ProfileHero({ ctx, data }: any) {
             {' · '}דרגה {u.level} · {u.region} · מאמן מאז {fmtDate(u.createdAt)}
           </p>
           {u.bio && <p className="profile-bio">{u.bio}</p>}
-          <div className="xp-line light"><span>XP {fmt(u.xp)}/{fmt(u.xpNext)}</span>
+          <div className="xp-line light"><span>XP {u.xp >= u.xpNext
+              ? `${fmt(u.xpNext)} · MAX` : `${fmt(u.xp)}/${fmt(u.xpNext)}`}</span>
             <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div></div>
           <div className="profile-follow-counts">
             <span><b>{data.followers.length}</b> עוקבים</span>
@@ -667,8 +673,13 @@ function ProfileHero({ ctx, data }: any) {
   );
 }
 
-function ProfileStats({ data }: any) {
-  const u = data.user;
+function ProfileStats({ ctx, data }: any) {
+  const bootUser = data.self ? ctx?.boot?.user : null;
+  const u = bootUser
+    ? { ...data.user, level: bootUser.level, silver: bootUser.silver,
+        gold: bootUser.gold, candies: bootUser.candies, badges: bootUser.badges }
+    : data.user;
+  const caughtCount = data.self ? (ctx?.boot?.caughtCount ?? data.caughtCount) : data.caughtCount;
   if (data.statsHidden) return (
     <section className="card center"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
       <p><b>הסטטיסטיקות פרטיות</b></p><p className="muted">המאמן בחר להסתיר את הנתונים שלו.</p></section>);
@@ -682,14 +693,14 @@ function ProfileStats({ data }: any) {
     [<img className="stat-sprite" src={itemSprite('gold-bottle-cap')} alt="" />, u.stats?.wins || 0, 'ניצחונות'],
     [<img className="stat-sprite" src={itemSprite('poke-ball')} alt="" />, u.stats?.catches || 0, 'תפיסות'],
     [<img className="stat-sprite" src={artwork(448)} alt="" />, u.stats?.pvpWins || 0, 'PvP'],
-    [<img className="stat-sprite" src={itemSprite('town-map')} alt="" />, `${data.caughtCount ?? '—'}/1025`, 'פוקידקס'],
+    [<img className="stat-sprite" src={itemSprite('town-map')} alt="" />, `${caughtCount ?? '—'}/1025`, 'פוקידקס'],
     [<img className="stat-sprite" src={itemSprite('shiny-stone')} alt="" />, data.shinyCount ?? 0, 'שייני'],
     [<img className="stat-sprite" src={itemSprite('great-ball')} alt="" />, data.totalPokemon ?? '—', 'פוקימונים'],
     [<img className="stat-sprite" src={itemSprite('exp-share')} alt="" />, data.fieldBattles?.total ?? '—', 'קרבות שדה'],
     [<img className="stat-sprite" src={itemSprite('macho-brace')} alt="" />,
       data.fieldBattles ? `${data.fieldBattles.wins}/${data.fieldBattles.caught}` : '—', 'ניצחונות/תפיסות בשדה'],
   ];
-  const achievements = ACHIEVEMENTS(u, data.caughtCount);
+  const achievements = ACHIEVEMENTS(u, caughtCount);
   return (<>
     <section className="card">
       <div className="stat-pills profile-stats">
@@ -697,7 +708,16 @@ function ProfileStats({ data }: any) {
           <span key={i}>{icon}<b>{val}</b><small>{label}</small></span>))}
       </div>
       <div className="badge-wall" title="תגי מכון">
-        {GYM_BADGES.map(b => <BadgeIcon key={b} slug={b} owned={u.badges.includes(b)} size={44} />)}
+        {GYM_BADGES.map(b => {
+          const gym = (ctx?.boot?.gyms || []).find((g: any) => g.badgeSlug === b);
+          const owned = badgeOwned(u.badges, b, gym?.id);
+          return (
+            <span key={b} className={`badge-wall-item ${owned ? 'owned' : ''}`}
+              title={gym ? `${gym.badge}${owned ? ' · נרכש ✓' : ''}` : b}>
+              <BadgeIcon slug={b} owned={owned} size={44} />
+              {owned && <small>✓</small>}
+            </span>);
+        })}
       </div>
     </section>
     <section className="card">
@@ -759,7 +779,7 @@ export function PublicProfileView({ ctx, username }: any) {
   if (!data) return <p className="muted center">טוען פרופיל…</p>;
   const u = data.user;
   const act = async (fn: () => Promise<any>, msg?: string) => {
-    try { const r = await fn(); if (r?.user) setData(r); if (msg) say(msg); refresh(); }
+    try { const r = await fn(); if (r?.user) setData(r); await refresh(); if (msg) say(msg); }
     catch (e: any) { say(e.message, 'error'); }
   };
   const share = async () => {
@@ -795,14 +815,14 @@ export function PublicProfileView({ ctx, username }: any) {
                 maxLength={140} style={{ flex: 1, minWidth: 160 }}
                 onChange={e => setGift({ ...gift, message: e.target.value })} />
               <button className="btn primary" onClick={() => act(async () => {
-                await api(`/api/profile/${u.id}/gift`, { body: gift }); load();
+                await api(`/api/profile/${u.id}/gift`, { body: gift }); await load();
               }, `המתנה נשלחה ל${u.trainerName}`)}>שלח מתנה</button>
             </div>
             <small className="muted">היתרה שלך: {fmt(ctx.boot.user.silver)} כסף · {ctx.boot.user.gold} זהב</small>
           </div>
         </section>
       )}
-      <ProfileStats data={data} />
+      <ProfileStats ctx={ctx} data={data} />
       <TeamSection ctx={ctx} data={data} title={`השישייה של ${u.trainerName}`} />
       <FollowLists ctx={ctx} data={data} />
     </div>
@@ -817,7 +837,7 @@ export function ProfileView({ ctx }: any) {
   const fileRef = useRef<HTMLInputElement>(null);
   const load = () => api(`/api/profile/${encodeURIComponent(boot.user.username)}`)
     .then((d: any) => { setData(d); }).catch((e: any) => say(e.message, 'error'));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); refresh(); }, []);
   const u = data?.user || boot.user;
   const startEdit = () => {
     setForm({
@@ -831,14 +851,14 @@ export function ProfileView({ ctx }: any) {
   const save = async () => {
     try {
       const d = await api('/api/profile', { method: 'PUT', body: form });
-      setData(d); setEditing(false); refresh(); say('הפרופיל עודכן');
+      setData(d); setEditing(false); await refresh(); say('הפרופיל עודכן');
     } catch (e: any) { say(e.message, 'error'); }
   };
   const buyFrame = async (f: any) => {
     try {
       await api('/api/profile/frame/buy', { body: { frameId: f.id } });
       setForm((x: any) => ({ ...x, frame: f.id }));
-      await load(); refresh(); say(`מסגרת ${f.label} נרכשה ונבחרה`);
+      await load(); await refresh(); say(`מסגרת ${f.label} נרכשה ונבחרה`);
     } catch (e: any) { say(e.message, 'error'); }
   };
   const upload = (file: File) => {
@@ -892,7 +912,7 @@ export function ProfileView({ ctx }: any) {
                 className={`picker-item ${!form.picture && boot.user.avatar === c.id ? 'selected' : ''}`}
                 onClick={async () => {
                   try { await api('/api/profile/avatar', { body: { characterId: c.id } });
-                    setForm({ ...form, picture: '' }); refresh(); say('הדמות עודכנה'); }
+                    setForm({ ...form, picture: '' }); await load(); await refresh(); say('הדמות עודכנה'); }
                   catch (e: any) { say(e.message, 'error'); }
                 }}>
                 <img src={characterSrc(c)} alt={c.label} /><small>{c.label}</small>
@@ -969,12 +989,12 @@ export function ProfileView({ ctx }: any) {
           </div>
         </section>
       )}
-      <ProfileStats data={data} />
+      <ProfileStats ctx={ctx} data={data} />
       <TeamSection ctx={ctx} data={data} title="השישייה שלי" />
       <FollowLists ctx={ctx} data={data} />
       <section className="card">
         <SectionTitle icon="bell" action={
-          <button className="btn small ghost" onClick={async () => { await api('/api/notifications/read', { body: {} }); refresh(); say('סומן כנקרא'); }}>
+          <button className="btn small ghost" onClick={async () => { await api('/api/notifications/read', { body: {} }); await refresh(); say('סומן כנקרא'); }}>
             סמן הכול כנקרא</button>}>
           התראות
         </SectionTitle>

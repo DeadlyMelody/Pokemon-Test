@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TypeBadges, confirmDialog, promptDialog } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TypeBadges, confirmDialog, promptDialog } from './lib';
 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
@@ -185,7 +185,7 @@ function Items({ ctx }: any) {
                 <small className="muted block" dir="ltr">{i.en || i.id}</small></td>
               <td>{KIND_HE[i.kind] || i.kind}</td>
               <td>{i.gold ? `⭐ ${i.gold}` : `🪙 ${fmt(i.price)}`}</td>
-              <td dir="ltr">{i.power || '—'}</td>
+              <td dir="ltr">{i.power ? fmtDecimal(i.power) : '—'}</td>
               <td>{i.active ? '✅ בחנות' : '🙈 מוסתר'}</td>
               <td className="admin-actions">
                 <button className="btn small" onClick={() => setForm({ ...i })}>✏️ ערוך</button>
@@ -214,7 +214,7 @@ function Items({ ctx }: any) {
             <label>מחיר זהב (0 = לא בפרמיום)
               <input type="number" min="0" value={form.gold} onChange={e => setForm({ ...form, gold: Number(e.target.value) })} /></label>
             <label>עוצמה (כדור: מכפיל תפיסה · ריפוי/מזון: כמות)
-              <input type="number" step="0.1" min="0" value={form.power} onChange={e => setForm({ ...form, power: Number(e.target.value) })} /></label>
+              <input type="number" step="0.1" min="0" value={fmtDecimal(form.power)} onChange={e => setForm({ ...form, power: Number(e.target.value) })} /></label>
             <label>שם באנגלית
               <input dir="ltr" value={form.en || ''} onChange={e => setForm({ ...form, en: e.target.value })} placeholder="Poké Ball" /></label>
             <label>ספרייט (כתובת תמונה)
@@ -439,7 +439,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
         {[...data.team, ...data.pc].map((p: any) => (
           <div key={p.id} className="admin-row">
             <span><img className="admin-mini-sprite" src={p.sprite} alt="" /> <b>{pname(p)}</b>
-              <small className="muted"> Lv.{p.level} · {p.location === 'team' ? 'צוות' : 'PC'} · IV {p.ivPercent}%{p.shiny ? ' ✨' : ''} · HP {p.hp}/{p.maxHp}</small></span>
+              <small className="muted"> Lv.{p.level} · {p.location === 'team' ? 'צוות' : 'PC'} · IV {fmtPercent(p.ivPercent, 0)}{p.shiny ? ' ✨' : ''} · HP {p.hp}/{p.maxHp}</small></span>
             <span className="admin-actions">
               <button className="btn small ghost" onClick={async () => {
                 const lvl = await promptDialog(`רמה חדשה ל${pname(p)} (1–100):`,
@@ -787,7 +787,7 @@ function SpeciesAdmin({ ctx }: any) {
                   onChange={e => set({ base: { ...form.base, [k]: Number(e.target.value) } })} /></label>
             ))}
           </div>
-          <p className="muted">סך הכול (BST): <b dir="ltr">{String(Object.values(form.base).reduce((a: any, n: any) => a + (Number(n) || 0), 0))}</b></p>
+          <p className="muted">סך הכול (BST): <b dir="ltr">{fmtDecimal(Object.values(form.base).reduce<number>((a, n) => a + (Number(n) || 0), 0))}</b></p>
           <div className="admin-form">
             <label>ספרייט (כתובת תמונה)
               <input dir="ltr" value={form.sprite || ''} placeholder="https://…/sprite.png"
@@ -991,11 +991,11 @@ function Rates({ ctx }: any) {
             <tr key={t.id}>
               <td><b>{t.he}</b></td>
               <td className="muted">{t.hint}</td>
-              <td><input className="rate-input" type="number" min="0" step="0.1" dir="ltr" value={rates[t.id]}
+              <td><input className="rate-input" type="number" min="0" step="0.1" dir="ltr" value={fmtDecimal(rates[t.id])}
                 onChange={e => setRates({ ...rates, [t.id]: Number(e.target.value) })} /></td>
-              <td><b dir="ltr">{eff(t.id)}%</b>
+              <td><b dir="ltr">{fmtPercent(eff(t.id))}</b>
                 <span className="rate-bar"><i style={{ width: Math.min(100, eff(t.id)) + '%' }} /></span></td>
-              <td dir="ltr" className="muted">{data.defaults[t.id]}</td>
+              <td dir="ltr" className="muted">{fmtDecimal(data.defaults[t.id])}</td>
             </tr>
           ))}
         </tbody>
@@ -1030,7 +1030,7 @@ function Rates({ ctx }: any) {
               <td><input className="rate-input" type="number" min="1" dir="ltr" value={t.upTo}
                 onChange={e => { const tiers = [...luck.tiers];
                   tiers[i] = { ...tiers[i], upTo: Number(e.target.value) }; setLuck({ ...luck, tiers }); }} /></td>
-              <td><input className="rate-input" type="number" min="1" step="0.05" dir="ltr" value={t.mult}
+              <td><input className="rate-input" type="number" min="1" step="0.05" dir="ltr" value={fmtDecimal(t.mult)}
                 onChange={e => { const tiers = [...luck.tiers];
                   tiers[i] = { ...tiers[i], mult: Number(e.target.value) }; setLuck({ ...luck, tiers }); }} /></td>
             </tr>
@@ -1122,7 +1122,7 @@ function GameSettings({ ctx }: any) {
         <div className="row wrap" style={{ gap: 18 }}>
           <label>מכפיל רמת מאמן{' '}
             <input type="number" min={0.5} max={10} step={0.5} style={{ width: 100 }}
-              value={cfg.fieldLevels?.multiplier ?? 2}
+              value={fmtDecimal(cfg.fieldLevels?.multiplier ?? 2)}
               onChange={e => setCfg({ ...cfg, fieldLevels: { ...cfg.fieldLevels, multiplier: Number(e.target.value) } })} /></label>
           <label>רוחב טווח{' '}
             <input type="number" min={1} max={20} style={{ width: 100 }}

@@ -23,7 +23,55 @@ export const TYPE_HE: any = { normal:'רגיל',fire:'אש',water:'מים',elect
 export const TYPE_COLOR: any = { normal:'#a8a77a',fire:'#ee8130',water:'#6390f0',electric:'#f7d02c',grass:'#7ac74c',ice:'#96d9d6',fighting:'#c22e28',poison:'#a33ea1',ground:'#e2bf65',flying:'#a98ff3',psychic:'#f95587',bug:'#a6b91a',rock:'#b6a136',ghost:'#735797',dragon:'#6f35fc',dark:'#705746',steel:'#b7b7ce',fairy:'#d685ad' };
 export const STAT_HE: any = { hp:'HP', atk:'התקפה', def:'הגנה', spa:'התקפה מיוחדת', spd:'הגנה מיוחדת', spe:'מהירות' };
 export const STAT_SHORT: any = { hp:'HP', atk:'ATK', def:'DEF', spa:'SP.ATK', spd:'SP.DEF', spe:'SPD' };
-export const STATUS_HE: any = { poison:'מורעל', burn:'נשרף', paralysis:'משותק', sleep:'ישן', freeze:'קפוא' };
+export const STATUS_HE: any = {
+  poison:'מורעל', burn:'נשרף', paralysis:'משותק', sleep:'ישן', freeze:'קפוא',
+  confusion:'מבולבל', curse:'מקולל', 'leech-seed':'זרעי יניקה', trapped:'לכוד',
+  flinch:'נרתע', infatuation:'מאוהב', nightmare:'סיוט', perish:'שיר כיליון',
+};
+// Server battle state may expose status under several names/shapes while it
+// is being fixed in parallel: status / volatileStatus / confused / cursed…,
+// as a string, an array, a boolean flag, or {type|name}. Normalize all of
+// them into one deduped list of canonical keys for display.
+const STATUS_ALIAS: any = {
+  paralyzed:'paralysis', paralyze:'paralysis', burned:'burn', asleep:'sleep',
+  sleeping:'sleep', poisoned:'poison', frozen:'freeze', confused:'confusion',
+  cursed:'curse', leechseed:'leech-seed', 'leech_seed':'leech-seed',
+};
+const normStatus = (s: any) => {
+  const k = String(s || '').trim().toLowerCase().replace(/\s+/g, '-');
+  return STATUS_ALIAS[k] || k;
+};
+export function statusTagsOf(...sources: any[]): string[] {
+  const out: string[] = [];
+  const push = (s: any) => { const k = normStatus(s); if (k && !out.includes(k)) out.push(k); };
+  const walk = (v: any) => {
+    if (!v) return;
+    if (typeof v === 'string') { v.split(/[,|/]/).forEach(push); return; }
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (typeof v === 'object') {
+      for (const k of ['status', 'volatileStatus', 'volatile', 'ailment', 'condition']) walk(v[k]);
+      for (const k of ['confused', 'confusion', 'cursed', 'curse', 'paralyzed', 'burned',
+        'asleep', 'poisoned', 'frozen', 'trapped', 'flinch'])
+        if (v[k] === true || Number(v[k]) > 0) push(k);
+      if (!v.status && !v.volatileStatus && Object.keys(v).length <= 3) walk(v.type || v.name);
+    }
+  };
+  sources.forEach(walk);
+  return out;
+}
+export function StatusTags({ sources }: any) {
+  const tags = statusTagsOf(...(Array.isArray(sources) ? sources : [sources]));
+  if (!tags.length) return null;
+  return <>{tags.map(t => (
+    <span key={t} className={`status-tag st-${t}`}>{STATUS_HE[t] || t}</span>))}</>;
+}
+// A badge may be stored as the gym id or as its badge slug (boulder-badge);
+// either form counts as owned, in every badge case in the game.
+export const badgeOwned = (badges: any, ...ids: any[]) => {
+  const norm = (s: any) => String(s || '').toLowerCase().replace(/-badge$/, '');
+  const owned = new Set((badges || []).map(norm));
+  return ids.some(id => id && owned.has(norm(id)));
+};
 export const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
 export const ITEM_SPRITE: any = Object.fromEntries(
   ['poke-ball','great-ball','ultra-ball','master-ball','potion','super-potion','hyper-potion','max-potion','revive','max-revive',
@@ -48,6 +96,14 @@ export const artwork = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 export const moveHe = (m: string) => capName(m || '');
 export const fmt = (n: number) => (n ?? 0).toLocaleString('he-IL');
+// Decimal display without float artifacts (0.010000000000000009 -> "0.01"):
+// round to at most `digits` fraction digits and trim trailing zeros, so
+// integers stay clean ("60", not "60.000"). No grouping — safe for inputs.
+export const fmtDecimal = (n: number, digits = 3) => {
+  const v = Number(n);
+  return Number.isFinite(v) ? String(Number(v.toFixed(digits))) : '0';
+};
+export const fmtPercent = (n: number, digits = 3) => `${fmtDecimal(n, digits)}%`;
 // RTL-safe numeric display: signed values (+4, not 4+) and ranges (1–18, not
 // 18–1) must render left-to-right inside Hebrew text. Wrap them in <Ltr>,
 // or use <Signed>/<Range>; the .ltr-num class isolates bidi ordering.
@@ -220,10 +276,22 @@ export function HpBar({ hp, max, big }: any) {
   );
 }
 export function ExpBar({ p }: any) {
-  const cur = p.xp ?? 0, next = p.xpNext ?? 1;
-  const prev = Math.pow(p.level, 2) * 10;
-  const pct = Math.max(0, Math.min(100, ((cur - prev) / Math.max(1, next - prev)) * 100));
-  return <div className="expbar" title={`EXP ${cur}/${next}`}><i style={{ width: pct + '%' }} /></div>;
+  // Displayed EXP is capped at the level maximum — never above it. At the
+  // cap (or level 100) the bar is full and labelled MAX.
+  const next = Math.max(1, Number(p?.xpNext) || 1);
+  const raw = Math.max(0, Number(p?.xp) || 0);
+  const cur = Math.min(raw, next);
+  const isMax = (p?.level ?? 0) >= 100 || raw >= next;
+  const prev = Math.pow(p?.level || 1, 2) * 10;
+  const pct = isMax ? 100
+    : Math.max(0, Math.min(100, ((cur - prev) / Math.max(1, next - prev)) * 100));
+  return (<>
+    <div className={`expbar ${isMax ? 'max' : ''}`}
+      title={isMax ? `EXP ${fmt(cur)} · MAX` : `EXP ${fmt(cur)}/${fmt(next)}`}
+      aria-label={isMax ? 'EXP מקסימלי' : `EXP ${cur} מתוך ${next}`}>
+      <i style={{ width: pct + '%' }} /></div>
+    {isMax && <span className="exp-max-tag">MAX</span>}
+  </>);
 }
 export function GradeBadge({ grade, pct }: any) {
   return <span className={`grade g-${grade}`}>{grade}{pct != null ? <> · <Ltr>{pct}%</Ltr></> : ''}</span>;
@@ -253,7 +321,10 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
         {p.shiny && <span className="shiny-tag" title="שייני"><Icon name="sparkle" size={13} /> שייני</span>}
       </div>
       <div className="poke-card-body">
-        <TypeBadges types={p.types} />
+        <span className="row wrap tight" style={{ margin: 0 }}>
+          <TypeBadges types={p.types} />
+          <StatusTags sources={[p]} />
+        </span>
         <HpBar hp={p.hp} max={p.maxHp} />
         <ExpBar p={p} />
         {children}
@@ -309,7 +380,8 @@ export const trainerSprite = (slug: string) => `https://play.pokemonshowdown.com
 export function BadgeIcon({ slug, owned, size = 40 }: any) {
   const colors: any = { 'boulder-badge':'#b08968','cascade-badge':'#4da3ff','thunder-badge':'#f7d02c','rainbow-badge':'#7ac74c',
     'soul-badge':'#a33ea1','marsh-badge':'#f95587','volcano-badge':'#ee8130','earth-badge':'#a8a77a' };
-  return <span className={`css-badge ${owned ? 'owned' : ''}`} title={slug}
+  return <span className={`css-badge ${owned ? 'owned' : 'not-owned'}`} title={slug}
+    aria-label={owned ? 'תג שנרכש' : 'תג טרם נרכש'}
     style={{ width: size, height: size, background: owned ? `radial-gradient(circle at 35% 30%, #fff8, transparent 45%), ${colors[slug] || '#888'}` : '#cbd5e1' }} />;
 }
 export function SectionTitle({ icon, children, action }: any) {
@@ -362,7 +434,9 @@ function inferToastKind(msg: string): ToastKind {
   if (/אין |לא ניתן|אי אפשר|שגיאה|חסר|חייב|אסור|נדחה|בוטלה|לא תאם|מעולף|מלא|גדול מדי|לא תקין|לא מוכר|לא ידוע|נכשל|חסום|מושתק/.test(m)) return 'error';
   return 'info';
 }
-type PromptItem = { id: number; msg: string; kind: ToastKind };
+export type ToastOpts = { key?: string; actionLabel?: string;
+  onAction?: () => void; duration?: number };
+type PromptItem = { id: number; msg: string; kind: ToastKind } & ToastOpts;
 type DialogItem = { id: number; type: 'confirm' | 'prompt'; msg: string; title: string;
   confirmText: string; danger: boolean; defaultValue: string; placeholder: string;
   resolve: (v: any) => void };
@@ -370,13 +444,19 @@ let promptSeq = 0;
 const toastListeners = new Set<(t: PromptItem) => void>();
 const dialogListeners = new Set<(d: DialogItem) => void>();
 const recentToasts = new Map<string, number>();
-export function toast(msg: string, kind?: ToastKind) {
+export function toast(msg: string, kind?: ToastKind, opts: ToastOpts = {}) {
   const text = String(msg || '').trim();
   if (!text) return;
   const now = Date.now();
-  if (now - (recentToasts.get(text) || 0) < 1600) return; // de-dupe double fires
-  recentToasts.set(text, now);
-  const item = { id: ++promptSeq, msg: text, kind: kind || inferToastKind(text) };
+  // De-dupe double fires of the same event (same text, emoji aside) for a
+  // few seconds. Keyed toasts replace their predecessor instead of stacking.
+  const dedupeKey = text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+  if (!opts.key && now - (recentToasts.get(dedupeKey) || 0) < 4000) return;
+  recentToasts.set(dedupeKey, now);
+  if (recentToasts.size > 80)
+    for (const [k, t] of recentToasts) if (now - t > 10000) recentToasts.delete(k);
+  const item: PromptItem = { id: ++promptSeq, msg: text,
+    kind: kind || inferToastKind(text), ...opts };
   toastListeners.forEach(fn => fn(item));
 }
 function openDialog(type: 'confirm' | 'prompt', msg: string, opts: any = {}) {
@@ -400,10 +480,20 @@ export function PromptHost() {
   const [toasts, setToasts] = React.useState<PromptItem[]>([]);
   const [dialogs, setDialogs] = React.useState<DialogItem[]>([]);
   const [value, setValue] = React.useState('');
+  const timers = React.useRef(new Map<string, any>());
+  const dismiss = (t: PromptItem) => {
+    const key = t.key || String(t.id);
+    if (timers.current.has(key)) { clearTimeout(timers.current.get(key)); timers.current.delete(key); }
+    setToasts(list => list.filter(x => x.id !== t.id));
+  };
   React.useEffect(() => {
     const onToast = (t: PromptItem) => {
-      setToasts(list => [...list.slice(-3), t]);
-      setTimeout(() => setToasts(list => list.filter(x => x.id !== t.id)), 4200);
+      const key = t.key || String(t.id);
+      if (timers.current.has(key)) clearTimeout(timers.current.get(key));
+      // One stack, one place, at most 3 — a keyed toast replaces its twin.
+      setToasts(list => [...list.filter(x => !t.key || x.key !== t.key).slice(-2), t]);
+      timers.current.set(key,
+        setTimeout(() => dismiss(t), t.duration || 4200));
     };
     const onDialog = (d: DialogItem) => setDialogs(list => [...list, d]);
     toastListeners.add(onToast); dialogListeners.add(onDialog);
@@ -423,8 +513,11 @@ export function PromptHost() {
           <div key={t.id} className={`toast prompt-card kind-${t.kind}`} role="status">
             <span className="prompt-icon"><Icon name={TOAST_ICON[t.kind]} size={19} /></span>
             <span className="prompt-text">{t.msg}</span>
+            {t.actionLabel && (
+              <button type="button" className="prompt-action"
+                onClick={() => { t.onAction?.(); dismiss(t); }}>{t.actionLabel}</button>)}
             <button type="button" className="prompt-close" aria-label="סגור"
-              onClick={() => setToasts(list => list.filter(x => x.id !== t.id))}>✕</button>
+              onClick={() => dismiss(t)}>✕</button>
           </div>
         ))}
       </div>
