@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS } from './lib';
 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
@@ -443,6 +443,11 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
             <span><img className="admin-mini-sprite" src={p.sprite} alt="" /> <b>{pname(p)}</b>
               <small className="muted"> Lv.{p.level} · {p.location === 'team' ? 'צוות' : 'PC'} · IV {fmtPercent(p.ivPercent, 0)}{p.shiny ? ' ✨' : ''} · HP {p.hp}/{p.maxHp}</small></span>
             <span className="admin-actions">
+              <OriginBadge p={p} className="admin-origin-badge" />
+              <FancySelect label="מקור לכידה" icon="target" value={p.origin || ''}
+                options={ORIGIN_OPTIONS}
+                onChange={(origin: string) => act(() =>
+                  api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { origin } }), 'מקור הלכידה עודכן 🔴')} />
               <button className="btn small ghost" onClick={async () => {
                 const lvl = await promptDialog(`רמה חדשה ל${pname(p)} (1–100):`,
                   { title: 'עריכת רמה', defaultValue: String(p.level) });

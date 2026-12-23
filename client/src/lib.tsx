@@ -97,6 +97,18 @@ export const ORIGIN_INFO: any = {
   // ball was thrown was never recorded back then.
   wild: ['poke-ball', 'נתפס בקרב שדה (סוג הכדור לא נשמר)'],
 };
+// Admin-editable origin values (ball item ids + special sources).
+export const ORIGIN_OPTIONS = [
+  { value: 'poke-ball', label: '🔴 Poké Ball' },
+  { value: 'great-ball', label: '🔵 Great Ball' },
+  { value: 'ultra-ball', label: '🟡 Ultra Ball' },
+  { value: 'master-ball', label: '🟣 Master Ball' },
+  { value: 'egg', label: '🥚 ביצה' },
+  { value: 'starter', label: '⭐ התחלתי' },
+  { value: 'admin', label: '🎁 הענקת מנהל' },
+  { value: 'wild', label: '🌿 קרב שדה (כדור לא ידוע)' },
+  { value: '', label: '❔ לא נשמר' },
+];
 export function OriginBadge({ p, className = '' }: any) {
   const origin = String(p?.origin || '');
   const info = ORIGIN_INFO[origin]

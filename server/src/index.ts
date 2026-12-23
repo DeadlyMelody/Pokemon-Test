@@ -2636,6 +2636,15 @@ app.put('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) => {
   if (b.shiny != null) set('shiny', b.shiny ? 1 : 0, 'shiny');
   if (b.nickname != null) set('nickname', String(b.nickname).slice(0, 24), 'nickname');
   if (b.evs != null) set('evs', JSON.stringify(normalizeEvs(b.evs)), 'evs');
+  if (b.origin != null) {
+    // Manual catch-origin marking (legacy rows whose ball was never
+    // recorded): a known ball item id, or egg/starter/admin/wild/''.
+    const origin = String(b.origin);
+    const ball = origin.endsWith('-ball') ? await getItem(origin) : null;
+    if (!['', 'egg', 'starter', 'admin', 'wild'].includes(origin) && ball?.kind !== 'ball')
+      return res.status(400).json({ error: 'מקור לכידה לא מוכר' });
+    set('origin', origin, 'origin');
+  }
   if (!fields.length && !b.heal) return res.status(400).json({ error: 'אין שינויים' });
   if (fields.length) await run(`UPDATE pokemon_instances SET ${fields.join(', ')} WHERE id=?`, [...params, req.params.id]);
   const after = await loadInstance(req.params.id);
