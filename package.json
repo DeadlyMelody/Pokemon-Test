@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit",
     "db:migrate": "tsx server/src/migrate.ts",
     "db:seed": "tsx server/src/seed.ts",
-    "db:sync": "tsx server/src/sync.ts"
+    "db:sync": "tsx server/src/sync.ts",
+    "test": "tsx --test server/src/ailments.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
@@ -31,5 +32,7 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.3"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS species_cache (
 CREATE TABLE IF NOT EXISTS moves_cache (
   name TEXT PRIMARY KEY, type TEXT DEFAULT 'normal', power INTEGER, accuracy INTEGER,
   pp INTEGER DEFAULT 20, damage_class TEXT DEFAULT 'physical', ailment TEXT DEFAULT '',
+  ailment_chance INTEGER, flinch_chance INTEGER, stat_chance INTEGER,
+  stat_changes TEXT DEFAULT '[]', target TEXT DEFAULT '', priority INTEGER DEFAULT 0,
   drain INTEGER DEFAULT 0, healing INTEGER DEFAULT 0, synced_at BIGINT DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS pokemon_instances (
@@ -254,6 +256,15 @@ export async function migrate() {
     ['news', 'edited_at', 'BIGINT DEFAULT 0'],
     ['species_cache', 'ev_yield', "TEXT DEFAULT '{}'"],
     ['pokemon_instances', 'evs', "TEXT DEFAULT '{}'"],
+    // Move meta from PokeAPI (ailment/flinch/stat chances, stat changes,
+    // target, priority) — older caches only had the ailment name, which
+    // forced a flat 35% secondary chance for every damaging move.
+    ['moves_cache', 'ailment_chance', 'INTEGER'],
+    ['moves_cache', 'flinch_chance', 'INTEGER'],
+    ['moves_cache', 'stat_chance', 'INTEGER'],
+    ['moves_cache', 'stat_changes', "TEXT DEFAULT '[]'"],
+    ['moves_cache', 'target', "TEXT DEFAULT ''"],
+    ['moves_cache', 'priority', 'INTEGER DEFAULT 0'],
   ];
   for (const [col, def] of USER_COLUMNS) {
     try { await q(`ALTER TABLE users ADD COLUMN ${col} ${def}`); }

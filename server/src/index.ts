@@ -24,6 +24,9 @@ import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRA
   buildObtain, obtainMethods, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
 import { getSpeciesIndex, warmSpeciesIndex, invalidateSpeciesIndex } from './species-index.js';
+import { Volatile, Combatant, defaultVolatile, ensureVolatile, tryApplyAilment, applyNamedVolatile,
+  applyStatChanges, preMoveCheck, endTurnResiduals, flinchChance, statusImmune, stageMult,
+  accuracyMult, effectiveSpeed as combatantSpeed, ailmentsDetail, statusTagsOf, STATUS_HE } from './ailments.js';
 import zlib from 'node:zlib';
 
 const app = express();
@@ -706,65 +709,46 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 // ---------- battle engine (server-authoritative) ----------
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
   hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number;
-  sleepTurns?: number; confusionTurns?: number; cursed?: boolean; stages?: Record<string, number>; pp?: Record<string, number> }
+  abilities?: string[]; sleepTurns?: number; toxicCounter?: number; volatile?: Volatile;
+  stages?: Record<string, number>; pp?: Record<string, number> }
 interface Battle { id: string; kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
   playerStatus: string; zone?: string; levelLow?: number; levelHigh?: number; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[];
   // Major status is kept per team member (switching out and back does not
   // cure sleep/paralysis/...); confusion/curse/stat stages are volatile
   // and belong to whoever is currently active.
-  playerStates?: Record<string, { status: string; sleepTurns: number }>;
-  playerConfusionTurns?: number; playerCursed?: boolean; playerStages?: Record<string, number>;
+  playerStates?: Record<string, { status: string; sleepTurns: number; toxicCounter?: number }>;
+  playerVolatile?: Volatile; playerStages?: Record<string, number>;
   evGained?: Record<string, number> }
 const battles = new Map<string, Battle>();
 
-const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0 });
+const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
 function ensureFighter(f: Fighter): Fighter {
   f.status = f.status || '';
   f.sleepTurns = f.sleepTurns || 0;
-  f.confusionTurns = f.confusionTurns || 0;
-  f.cursed = !!f.cursed;
+  f.toxicCounter = f.toxicCounter || 0;
+  f.abilities = f.abilities || [];
+  f.volatile = ensureVolatile(f.volatile);
   f.stages = { ...defaultStages(), ...(f.stages || {}) };
   f.pp = f.pp || {};
   f.hp = Math.max(0, Math.min(f.maxHp, f.hp));
   return f;
 }
-const stageMult = (stage = 0) => {
-  const s = Math.max(-6, Math.min(6, stage || 0));
-  return s >= 0 ? (2 + s) / 2 : 2 / (2 - s);
-};
-// Turn order speed: stat stages apply, paralysis halves speed.
-const effectiveSpeed = (stats: any, status: string, stages?: Record<string, number>) =>
-  Math.max(1, Math.floor((stats?.spe || 1) * stageMult(stages?.spe) * (status === 'paralysis' ? 0.5 : 1)));
-const statusTags = (status: string, confusionTurns = 0, cursed = false) =>
-  [...(status ? [status] : []), ...(confusionTurns > 0 ? ['confusion'] : []), ...(cursed ? ['cursed'] : [])];
-// Rich ailment detail for the living battle UI: how long each effect
-// lasts and what it does every turn. Sleep/confusion count down in
-// turns; major statuses persist until cured; curse ends on switch.
-const ailmentsOf = (status: string, sleepTurns = 0, confusionTurns = 0, cursed = false, maxHp = 0) => {
-  const out: any[] = [];
-  const residual = (frac: number) => maxHp > 0 ? Math.max(1, Math.floor(maxHp / frac)) : null;
-  if (status === 'sleep') out.push({ type: 'sleep', turnsRemaining: Math.max(1, sleepTurns || 1), until: 'turns' });
-  else if (status === 'poison') out.push({ type: 'poison', turnsRemaining: null, until: 'cured', perTurnDamage: residual(8) });
-  else if (status === 'burn') out.push({ type: 'burn', turnsRemaining: null, until: 'cured', perTurnDamage: residual(8), attackHalved: true });
-  else if (status === 'paralysis') out.push({ type: 'paralysis', turnsRemaining: null, until: 'cured', speedHalved: true, immobileChance: 25 });
-  else if (status === 'freeze') out.push({ type: 'freeze', turnsRemaining: null, until: 'thaw', thawChance: 20 });
-  else if (status) out.push({ type: status, turnsRemaining: null, until: 'cured' });
-  if (confusionTurns > 0) out.push({ type: 'confusion', turnsRemaining: confusionTurns, until: 'turns', selfHitChance: 33 });
-  if (cursed) out.push({ type: 'curse', turnsRemaining: null, until: 'switch', perTurnDamage: residual(4) });
-  return out;
-};
 function playerStateOf(b: Battle) {
   b.playerStates = b.playerStates || {};
   if (!b.playerStates[b.activeId])
-    b.playerStates[b.activeId] = { status: b.playerStatus || '', sleepTurns: 0 };
+    b.playerStates[b.activeId] = { status: b.playerStatus || '', sleepTurns: 0, toxicCounter: 0 };
   b.playerStatus = b.playerStates[b.activeId].status;
-  b.playerConfusionTurns = b.playerConfusionTurns || 0;
-  b.playerCursed = !!b.playerCursed;
+  b.playerVolatile = ensureVolatile(b.playerVolatile);
   b.playerStages = { ...defaultStages(), ...(b.playerStages || {}) };
   return b.playerStates[b.activeId];
 }
 function clearPlayerVolatile(b: Battle) {
-  b.playerConfusionTurns = 0; b.playerCursed = false; b.playerStages = defaultStages();
+  // Switching out clears every volatile (confusion, curse, leech seed,
+  // trap, infatuation, taunt…) and stat stages; major status stays with
+  // the member, but the badly-poisoned counter resets.
+  b.playerVolatile = defaultVolatile(); b.playerStages = defaultStages();
+  const st = b.playerStates?.[b.activeId];
+  if (st) st.toxicCounter = 0;
 }
 // Moves whose real definition the local catalog/PokeAPI fallback can get
 // wrong (confuse-ray/curse are not in the static MOVES table, so an
@@ -780,7 +764,25 @@ const MOVE_OVERRIDES: Record<string, any> = {
   'dark-void': { type: 'dark', power: null, accuracy: 50, pp: 10, cls: 'status', ailment: 'sleep' },
   'poison-gas': { type: 'poison', power: null, accuracy: 90, pp: 40, cls: 'status', ailment: 'poison' },
   'glare': { type: 'normal', power: null, accuracy: 100, pp: 30, cls: 'status', ailment: 'paralysis' },
-  'nuzzle': { type: 'electric', power: 20, accuracy: 100, pp: 20, cls: 'physical', ailment: 'paralysis' },
+  'nuzzle': { type: 'electric', power: 20, accuracy: 100, pp: 20, cls: 'physical', ailment: 'paralysis', ailmentChance: 100 },
+  'leech-seed': { type: 'grass', power: null, accuracy: 90, pp: 10, cls: 'status', ailment: 'leech-seed' },
+  'attract': { type: 'normal', power: null, accuracy: 100, pp: 15, cls: 'status', ailment: 'infatuation' },
+  'taunt': { type: 'dark', power: null, accuracy: 100, pp: 20, cls: 'status', ailment: '' },
+  'encore': { type: 'normal', power: null, accuracy: 100, pp: 5, cls: 'status', ailment: '' },
+  'disable': { type: 'normal', power: null, accuracy: 100, pp: 20, cls: 'status', ailment: 'disable' },
+  'torment': { type: 'dark', power: null, accuracy: 100, pp: 15, cls: 'status', ailment: 'torment' },
+  'yawn': { type: 'normal', power: null, accuracy: null, pp: 10, cls: 'status', ailment: 'yawn' },
+  'nightmare': { type: 'ghost', power: null, accuracy: 100, pp: 15, cls: 'status', ailment: 'nightmare' },
+  'perish-song': { type: 'normal', power: null, accuracy: null, pp: 5, cls: 'status', ailment: 'perish-song' },
+  'ingrain': { type: 'grass', power: null, accuracy: null, pp: 20, cls: 'status', ailment: 'ingrain', target: 'user' },
+  'embargo': { type: 'dark', power: null, accuracy: 100, pp: 15, cls: 'status', ailment: 'embargo' },
+  'heal-block': { type: 'psychic', power: null, accuracy: 100, pp: 15, cls: 'status', ailment: 'heal-block' },
+  'foresight': { type: 'normal', power: null, accuracy: null, pp: 40, cls: 'status', ailment: 'no-type-immunity' },
+  'rest': { type: 'psychic', power: null, accuracy: null, pp: 5, cls: 'status', ailment: '', target: 'user' },
+  'sleep-talk': { type: 'normal', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user' },
+  'snore': { type: 'normal', power: 50, accuracy: 100, pp: 15, cls: 'special', ailment: '', flinchChance: 30 },
+  'fake-out': { type: 'normal', power: 40, accuracy: 100, pp: 10, cls: 'physical', ailment: '', flinchChance: 100, priority: 3 },
+  'toxic': { type: 'poison', power: null, accuracy: 90, pp: 10, cls: 'status', ailment: 'poison' },
 };
 async function moveDef(name: string) {
   const base = await getMove(name);
@@ -793,7 +795,7 @@ async function makeFighter(speciesId: number, level: number, shiny = false): Pro
   const stats = computeStats(sp.base, ivs, pick(Object.keys(NATURES)), level);
   const pct = Math.round((STAT_KEYS.reduce((s, k) => s + ivs[k], 0) / 186) * 100);
   return ensureFighter({ speciesId, name: sp.name, hebrew: sp.hebrew, types: sp.types, level, hp: stats.hp, maxHp: stats.hp,
-    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct });
+    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, abilities: sp.abilities || [] });
 }
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
@@ -812,30 +814,41 @@ async function battleView(userId: string, b: Battle) {
     moveDetails.push(md);
   }
   const zone = ZONES.find(z => z.id === b.zone) || null;
+  const pVol = ensureVolatile(b.playerVolatile);
+  const playerCombatant: Combatant = { name: active?.pub.name || '', types: active?.pub.types || [],
+    abilities: active?.pub.abilities || [], level: active?.pub.level || 1, stats: active?.pub.stats || {},
+    hp: active?.pub.hp || 0, maxHp: active?.pub.maxHp || 0, status: pState.status,
+    sleepTurns: pState.sleepTurns, toxicCounter: pState.toxicCounter || 0, volatile: pVol,
+    stages: { ...defaultStages(), ...(b.playerStages || {}) } };
+  const oppCombatant: Combatant | null = opp ? { name: opp.name, types: opp.types,
+    abilities: opp.abilities || [], level: opp.level, stats: opp.stats, hp: opp.hp, maxHp: opp.maxHp,
+    status: opp.status || '', sleepTurns: opp.sleepTurns || 0, toxicCounter: opp.toxicCounter || 0,
+    volatile: ensureVolatile(opp.volatile), stages: { ...defaultStages(), ...(opp.stages || {}) } } : null;
   const activeOut = active ? { ...active.pub,
     status: pState.status, sleepTurns: pState.sleepTurns,
-    confusion: (b.playerConfusionTurns || 0) > 0, confusionTurns: b.playerConfusionTurns || 0,
-    cursed: !!b.playerCursed, statStages: b.playerStages,
-    statusTags: statusTags(pState.status, b.playerConfusionTurns, b.playerCursed),
-    ailments: ailmentsOf(pState.status, pState.sleepTurns, b.playerConfusionTurns, b.playerCursed, active.pub.maxHp),
+    confusion: pVol.confusionTurns > 0, confusionTurns: pVol.confusionTurns,
+    cursed: pVol.cursed, volatile: pVol, statStages: b.playerStages,
+    statusTags: statusTagsOf(playerCombatant), ailments: ailmentsDetail(playerCombatant),
     movePp: Object.fromEntries(moveDetails.map((m: any) => [m.name, m.currentPp])) } : active?.pub;
-  const opponentOut = opp ? { ...opp,
-    status: opp.status || '', confusion: (opp.confusionTurns || 0) > 0,
-    confusionTurns: opp.confusionTurns || 0, cursed: !!opp.cursed, statStages: opp.stages,
-    statusTags: statusTags(opp.status, opp.confusionTurns, opp.cursed),
-    ailments: ailmentsOf(opp.status, opp.sleepTurns, opp.confusionTurns, opp.cursed, opp.maxHp) } : opp;
+  const opponentOut = opp && oppCombatant ? { ...opp,
+    status: opp.status || '', confusion: oppCombatant.volatile.confusionTurns > 0,
+    confusionTurns: oppCombatant.volatile.confusionTurns, cursed: oppCombatant.volatile.cursed,
+    volatile: oppCombatant.volatile, statStages: opp.stages,
+    statusTags: statusTagsOf(oppCombatant), ailments: ailmentsDetail(oppCombatant) } : opp;
   return { id: b.id, kind: b.kind, label: b.label, opponent: opponentOut, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
     active: activeOut, moveDetails,
     playerStatus: pState.status, status: pState.status,
-    playerConfusion: (b.playerConfusionTurns || 0) > 0, playerConfusionTurns: b.playerConfusionTurns || 0,
-    playerCursed: !!b.playerCursed, playerStatStages: b.playerStages,
-    playerStatusTags: statusTags(pState.status, b.playerConfusionTurns, b.playerCursed),
+    playerConfusion: pVol.confusionTurns > 0, playerConfusionTurns: pVol.confusionTurns,
+    playerCursed: pVol.cursed, playerVolatile: pVol, playerStatStages: b.playerStages,
+    playerStatusTags: statusTagsOf(playerCombatant),
     opponentStatus: opp?.status || '',
-    opponentConfusion: (opp?.confusionTurns || 0) > 0, opponentCursed: !!opp?.cursed,
-    playerAilments: ailmentsOf(pState.status, pState.sleepTurns, b.playerConfusionTurns, b.playerCursed, active?.pub.maxHp || 0),
-    opponentAilments: opp ? ailmentsOf(opp.status, opp.sleepTurns, opp.confusionTurns, opp.cursed, opp.maxHp) : [],
+    opponentConfusion: (oppCombatant?.volatile.confusionTurns || 0) > 0,
+    opponentCursed: !!oppCombatant?.volatile.cursed,
+    opponentVolatile: oppCombatant?.volatile || null,
+    playerAilments: ailmentsDetail(playerCombatant),
+    opponentAilments: oppCombatant ? ailmentsDetail(oppCombatant) : [],
     inventory: await inventory(userId),
     log: b.log.slice(-12), canCatch: b.kind === 'wild',
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
@@ -847,7 +860,7 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   const active = team.find(p => p.hp > 0);
   if (!active) return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
   const b: Battle = { id: uid(), kind, label, opponents: opponents.map(ensureFighter), idx: 0, activeId: active.id,
-    playerStatus: '', playerStates: {}, playerConfusionTurns: 0, playerCursed: false,
+    playerStatus: '', playerStates: {}, playerVolatile: defaultVolatile(),
     playerStages: defaultStages(), rewardSilver, log: [`קרב התחיל: ${label}`], ...extra };
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
@@ -939,14 +952,16 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(opponent.id, 'team');
   const fighters: Fighter[] = team.map(p => ({ speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, types: p.types,
     level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite, artwork: p.artwork,
-    shiny: p.shiny, status: '', ivPercent: p.ivPercent }));
+    shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [] }));
   await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, 1000, { opponentUserId: opponent.id });
 }));
 
 async function damageCalc(attacker: any, defender: any, moveName: string, weatherType?: string) {
   const move = await moveDef(moveName);
-  if (move.accuracy && Math.random() * 100 > move.accuracy) return { dmg: 0, move, missed: true, eff: 1, crit: false };
-  const eff = typeEffectiveness(move.type, defender.types);
+  const acc = move.accuracy ? move.accuracy * accuracyMult(attacker.stages?.acc, defender.stages?.eva) : null;
+  if (acc && Math.random() * 100 > acc) return { dmg: 0, move, missed: true, eff: 1, crit: false };
+  let eff = typeEffectiveness(move.type, defender.types);
+  if (eff === 0 && defender.volatile?.identified && ['normal', 'fighting'].includes(move.type)) eff = 1;
   if (!move.power) return { dmg: 0, move, missed: false, eff, crit: false };
   const atkKey = move.cls === 'special' ? 'spa' : 'atk';
   const defKey = move.cls === 'special' ? 'spd' : 'def';
@@ -963,28 +978,11 @@ async function damageCalc(attacker: any, defender: any, moveName: string, weathe
   return { dmg, move, missed: false, eff, crit };
 }
 const displayName = (f: any) => f.name;
-const STATUS_HE: any = { poison: 'הרעלה', burn: 'כוויה', paralysis: 'שיתוק', sleep: 'שינה', freeze: 'קיפאון', confusion: 'בלבול', cursed: 'קללה' };
-const STATUS_LOG: any = { poison: 'הורעל', burn: 'נכווה', paralysis: 'שותק ואינו יכול לזוז בחופשיות', sleep: 'נרדם', freeze: 'קפא' };
-// Secondary-effect chances that differ from the house 35% for damaging moves.
-const AILMENT_CHANCE: Record<string, number> = { nuzzle: 1 };
-const POWDER_MOVES = ['sleep-powder', 'stun-spore', 'poison-powder', 'spore'];
-function statusImmune(defender: any, ailment: string, moveName: string): boolean {
-  const t: string[] = defender.types || [];
-  if (ailment === 'paralysis' && (t.includes('electric') || (moveName === 'thunder-wave' && t.includes('ground')))) return true;
-  if (ailment === 'burn' && t.includes('fire')) return true;
-  if (ailment === 'freeze' && t.includes('ice')) return true;
-  if (ailment === 'poison' && (t.includes('poison') || t.includes('steel'))) return true;
-  if (POWDER_MOVES.includes(moveName) && t.includes('grass')) return true;
-  return false;
-}
-
 // One side of a battle, abstracting the player's DB-backed pokemon and the
-// in-memory opponent so every effect (sleep, paralysis, confusion, curse,
-// burn...) behaves identically whichever side uses it.
-interface Side {
-  isPlayer: boolean; name: string; types: string[]; level: number; stats: any;
-  hp: number; maxHp: number; status: string; sleepTurns: number;
-  confusionTurns: number; cursed: boolean; stages: Record<string, number>;
+// in-memory opponent so every ailment behaves identically whichever side
+// uses it. All ailment rules live in ailments.ts (pure + unit-tested).
+interface Side extends Combatant {
+  isPlayer: boolean; moves: string[];
   setHp: (hp: number) => Promise<void>; sync: () => void;
 }
 
@@ -996,19 +994,22 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   if (!b) return res.status(409).json({ error: 'אין קרב פעיל', code: 'NO_BATTLE' });
   if (req.body?.battleId && req.body.battleId !== b.id)
     return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
-  const { action, move, itemId, switchTo } = req.body || {};
+  const { action, itemId, switchTo } = req.body || {};
+  let move = req.body?.move;
   const opp = ensureFighter(b.opponents[b.idx]);
   const zone = ZONES.find(z => z.id === b.zone);
   const weatherType = zone?.weather || dailyWeather(zone?.id).type;
+  const logEvents = (events: { text: string }[]) => { for (const e of events) b.log.push(e.text); };
 
   const makePlayerSide = async (): Promise<Side> => {
     const loaded = (await loadInstance(b.activeId))!;
     const pub = loaded.pub;
     const st = playerStateOf(b);
     const side: Side = {
-      isPlayer: true, name: pub.name, types: pub.types, level: pub.level, stats: pub.stats,
+      isPlayer: true, name: pub.name, types: pub.types, abilities: pub.abilities || [],
+      level: pub.level, stats: pub.stats, moves: pub.moves,
       hp: pub.hp, maxHp: pub.maxHp, status: st.status, sleepTurns: st.sleepTurns,
-      confusionTurns: b.playerConfusionTurns || 0, cursed: !!b.playerCursed,
+      toxicCounter: st.toxicCounter || 0, volatile: ensureVolatile(b.playerVolatile),
       stages: { ...defaultStages(), ...(b.playerStages || {}) },
       setHp: async (hp: number) => {
         side.hp = Math.max(0, Math.min(side.maxHp, Math.floor(hp)));
@@ -1016,107 +1017,79 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       },
       sync: () => {
         const s = playerStateOf(b);
-        s.status = side.status; s.sleepTurns = side.sleepTurns; b.playerStatus = side.status;
-        b.playerConfusionTurns = side.confusionTurns; b.playerCursed = side.cursed;
-        b.playerStages = side.stages;
+        s.status = side.status; s.sleepTurns = side.sleepTurns;
+        s.toxicCounter = side.toxicCounter; b.playerStatus = side.status;
+        b.playerVolatile = side.volatile; b.playerStages = side.stages;
       },
     };
     return side;
   };
   const makeOppSide = (): Side => {
     const side: Side = {
-      isPlayer: false, name: opp.name, types: opp.types, level: opp.level, stats: opp.stats,
+      isPlayer: false, name: opp.name, types: opp.types, abilities: opp.abilities || [],
+      level: opp.level, stats: opp.stats, moves: opp.moves,
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status, sleepTurns: opp.sleepTurns || 0,
-      confusionTurns: opp.confusionTurns || 0, cursed: !!opp.cursed,
+      toxicCounter: opp.toxicCounter || 0, volatile: ensureVolatile(opp.volatile),
       stages: { ...defaultStages(), ...(opp.stages || {}) },
       setHp: async (hp: number) => { side.hp = Math.max(0, Math.min(side.maxHp, Math.floor(hp))); opp.hp = side.hp; },
       sync: () => {
         opp.status = side.status; opp.sleepTurns = side.sleepTurns;
-        opp.confusionTurns = side.confusionTurns; opp.cursed = side.cursed;
+        opp.toxicCounter = side.toxicCounter; opp.volatile = side.volatile;
         opp.stages = side.stages; opp.hp = side.hp;
       },
     };
     return side;
   };
 
-  const applyAilment = (attacker: Side, defender: Side, moveName: string, move: any, ailment: string) => {
-    const isStatusMove = !move.power || move.cls === 'status';
-    if (ailment === 'confusion') {
-      if (defender.confusionTurns > 0) {
-        if (isStatusMove) b.log.push(`${defender.name} כבר מבולבל!`);
-        return;
-      }
-      defender.confusionTurns = rand(2, 5);
-      b.log.push(`${defender.name} התבלבל!`);
-      defender.sync();
-      return;
-    }
-    if (!STATUS_LOG[ailment]) return;
-    if (defender.status) {
-      if (isStatusMove) b.log.push(`${defender.name} כבר סובל מ${STATUS_HE[defender.status] || defender.status} — המהלך נכשל.`);
-      return;
-    }
-    if (statusImmune(defender, ailment, moveName)) {
-      if (isStatusMove) b.log.push(`אין השפעה על ${defender.name}!`);
-      return;
-    }
-    defender.status = ailment;
-    // At least 2 missed actions: a pokemon put to sleep before its turn
-    // never acts that same turn, and the sleep tag is still on in state.
-    if (ailment === 'sleep') defender.sleepTurns = rand(2, 3);
-    b.log.push(`${defender.name} ${STATUS_LOG[ailment]}!`);
-    defender.sync();
-  };
-
-  // Execute one move. deductPp runs only once the pokemon actually gets
-  // to move (not while asleep/paralyzed/confused-self-hit) and before the
-  // accuracy roll, so a miss still costs PP but a blocked turn does not.
+  // Execute one move. PP is deducted only once the pokemon actually gets
+  // to move (not while asleep/paralyzed/flinched/confused-self-hit) and
+  // before the accuracy roll, so a miss still costs PP.
   const executeMove = async (attacker: Side, defender: Side, moveName: string,
-    deductPp: (md: any) => Promise<boolean>) => {
+    deductPp: (md: any) => Promise<boolean>,
+    opts: { defenderMoved?: boolean; bypassPrecheck?: boolean } = {}): Promise<void> => {
     if (attacker.hp <= 0) return;
-    if (attacker.status === 'sleep') {
-      if (attacker.sleepTurns <= 0) attacker.sleepTurns = 2;
-      b.log.push(`${attacker.name} ישן…`);
-      attacker.sleepTurns--;
-      if (attacker.sleepTurns <= 0) { attacker.status = ''; b.log.push(`${attacker.name} התעורר!`); }
+    // Encore forces a repeat of the encored move.
+    if (!opts.bypassPrecheck && attacker.volatile.encoreTurns > 0 && attacker.volatile.encoreMove
+      && moveName !== attacker.volatile.encoreMove) {
+      moveName = attacker.volatile.encoreMove;
+      b.log.push(`${attacker.name} חייב לחזור על ${moveName} בגלל ההדרן!`);
+    }
+    let md = await moveDef(moveName);
+    if (!opts.bypassPrecheck) {
+      const pre = preMoveCheck(attacker, moveName, md);
+      logEvents(pre.events);
+      if (pre.selfDamage) await attacker.setHp(attacker.hp - pre.selfDamage);
+      attacker.sync();
+      if (!pre.canMove) return;
+    }
+    if (!(await deductPp(md))) { b.log.push(`ל${attacker.name} אין PP למהלך ${moveName}!`); return; }
+    attacker.volatile.lastMove = moveName;
+
+    if (moveName === 'sleep-talk') {
+      const choices = attacker.moves.filter(m => m !== 'sleep-talk');
+      if (!choices.length) { b.log.push(`${attacker.name} השתמש ב־sleep-talk — אבל אין מהלך אחר!`); return; }
+      const called = pick(choices);
+      b.log.push(`${attacker.name} השתמש ב־sleep-talk וקרא ל־${called}!`);
+      await executeMove(attacker, defender, called, async () => true,
+        { defenderMoved: opts.defenderMoved, bypassPrecheck: true });
+      return;
+    }
+    if (moveName === 'rest') {
+      if (attacker.hp >= attacker.maxHp) { b.log.push(`${attacker.name} כבר ב־HP מלא — rest נכשל.`); return; }
+      await attacker.setHp(attacker.maxHp);
+      attacker.status = 'sleep'; attacker.sleepTurns = 2; attacker.toxicCounter = 0;
+      attacker.volatile.nightmare = false;
+      b.log.push(`${attacker.name} נרדם והתאושש לגמרי!`);
       attacker.sync();
       return;
     }
-    if (attacker.status === 'freeze') {
-      if (Math.random() < 0.2) { attacker.status = ''; b.log.push(`${attacker.name} הפשיר!`); attacker.sync(); }
-      else { b.log.push(`${attacker.name} קפוא ולא יכול לזוז!`); return; }
-    }
-    if (attacker.status === 'paralysis' && Math.random() < 0.25) {
-      b.log.push(`${attacker.name} משותק ולא יכול לזוז!`);
-      return;
-    }
-    if (attacker.confusionTurns > 0) {
-      b.log.push(`${attacker.name} מבולבל…`);
-      attacker.confusionTurns--;
-      if (attacker.confusionTurns <= 0) {
-        b.log.push(`${attacker.name} יצא מהבלבול!`);
-        attacker.sync();
-      } else if (Math.random() < 1 / 3) {
-        const atk = (attacker.stats.atk || 1) * stageMult(attacker.stages.atk);
-        const def = Math.max(1, (attacker.stats.def || 1) * stageMult(attacker.stages.def));
-        const dmg = Math.max(1, Math.floor((((2 * attacker.level / 5 + 2) * 40 * atk / def) / 50 + 2)
-          * (0.85 + Math.random() * 0.15)));
-        await attacker.setHp(attacker.hp - dmg);
-        b.log.push(`${attacker.name} פגע בעצמו בבלבול ועשה לעצמו ${dmg} נזק!`);
-        attacker.sync();
-        return;
-      } else attacker.sync();
-    }
-    const md = await moveDef(moveName);
-    if (!(await deductPp(md))) { b.log.push(`ל${attacker.name} אין PP למהלך ${moveName}!`); return; }
-
     if (moveName === 'curse') {
       b.log.push(`${attacker.name} השתמש ב־curse.`);
       if (attacker.types.includes('ghost')) {
-        if (defender.cursed) { b.log.push(`${defender.name} כבר מקולל — המהלך נכשל.`); return; }
+        if (defender.volatile.cursed) { b.log.push(`${defender.name} כבר מקולל — המהלך נכשל.`); return; }
         const cost = Math.floor(attacker.maxHp / 2);
         await attacker.setHp(attacker.hp - cost);
-        defender.cursed = true;
+        defender.volatile.cursed = true;
         b.log.push(`${attacker.name} הקריב ${cost} HP והטיל קללה על ${defender.name}!`);
         attacker.sync(); defender.sync();
       } else {
@@ -1129,38 +1102,59 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       return;
     }
 
-    const r = await damageCalc(
-      { ...attacker, status: attacker.status, stages: attacker.stages },
-      { ...defender, stages: defender.stages }, moveName, weatherType);
+    const r = await damageCalc(attacker, defender, moveName, weatherType);
+    md = r.move;
     if (r.missed) {
       // A miss applies nothing: no ailment, no healing, no drain.
       b.log.push(`${attacker.name} החטיא עם ${moveName}!`);
+      attacker.sync();
+      return;
+    }
+    const selfTarget = md.target === 'user' || md.target === 'user-and-allies';
+    // Type immunity blocks status moves too (confuse-ray vs normal,
+    // thunder-wave vs ground, toxic vs steel…), with the canonical
+    // exceptions that are meant to hit through it.
+    const effExempt = ['foresight', 'odor-sleuth', 'miracle-eye', 'perish-song', 'ingrain'];
+    if (r.eff === 0 && !selfTarget && !effExempt.includes(moveName)) {
+      b.log.push(`${attacker.name} השתמש ב־${moveName} — אין השפעה על ${defender.name}!`);
+      attacker.sync();
       return;
     }
     if (r.dmg > 0) {
       await defender.setHp(defender.hp - r.dmg);
       b.log.push(`${attacker.name} השתמש ב־${moveName} ועשה ${r.dmg} נזק${r.crit ? ' (קריטי!)' : ''}${r.eff > 1 ? ' — סופר אפקטיבי!' : r.eff < 1 ? ' — לא ממש אפקטיבי…' : ''}`);
-      if (r.move.drain && attacker.hp > 0) {
-        const healed = Math.min(attacker.maxHp - attacker.hp, Math.floor(r.dmg * r.move.drain / 100));
+      // A damaging fire move thaws a frozen defender.
+      if (md.type === 'fire' && defender.status === 'freeze' && defender.hp > 0) {
+        defender.status = '';
+        b.log.push(`${defender.name} הפשיר מהאש!`);
+      }
+      if (md.drain && attacker.hp > 0) {
+        const healed = Math.min(attacker.maxHp - attacker.hp, Math.floor(r.dmg * md.drain / 100));
         if (healed > 0) { await attacker.setHp(attacker.hp + healed); b.log.push(`${attacker.name} שאב ${healed} HP.`); }
       }
-    } else if (r.move.power && r.eff === 0) {
-      b.log.push(`${attacker.name} השתמש ב־${moveName} — אין השפעה על ${defender.name}!`);
-      return;
+      // Flinch only matters if the defender has not moved yet this turn.
+      if (defender.hp > 0 && !opts.defenderMoved && Math.random() < flinchChance(md)
+        && !statusImmune(defender, 'flinch', moveName)) {
+        defender.volatile.flinch = true;
+      }
     } else {
       b.log.push(`${attacker.name} השתמש ב־${moveName}.`);
     }
-    if (r.move.healing && attacker.hp > 0) {
-      const healed = Math.min(attacker.maxHp - attacker.hp, Math.floor(attacker.maxHp * r.move.healing / 100));
+    if (md.healing && attacker.hp > 0 && moveName !== 'rest') {
+      const healed = Math.min(attacker.maxHp - attacker.hp, Math.floor(attacker.maxHp * md.healing / 100));
       if (healed > 0) { await attacker.setHp(attacker.hp + healed); b.log.push(`${attacker.name} ריפא ${healed} HP.`); }
     }
-    if (r.move.ailment && defender.hp > 0) {
-      // Status moves that hit always apply their ailment (Thunder Wave,
-      // Will-O-Wisp, Hypnosis, Confuse Ray...); damaging moves keep the
-      // secondary-effect chance.
-      const isStatusMove = !r.move.power || r.move.cls === 'status';
-      const chance = isStatusMove ? 1 : (AILMENT_CHANCE[moveName] ?? 0.35);
-      if (Math.random() < chance) applyAilment(attacker, defender, moveName, r.move, r.move.ailment);
+    if (defender.hp > 0 && !selfTarget) {
+      // Secondary ailment at its canonical chance (data-driven); status
+      // moves always apply on hit. See ailments.ts ailmentChance().
+      logEvents(tryApplyAilment(attacker, defender, md).events);
+      logEvents(applyNamedVolatile(attacker, defender, moveName).events);
+    } else if (selfTarget) {
+      logEvents(applyNamedVolatile(attacker, defender, moveName).events);
+    }
+    if (md.statChanges?.length) {
+      const target = selfTarget ? attacker : defender;
+      if (target.hp > 0) logEvents(applyStatChanges(target, md).events);
     }
     attacker.sync(); defender.sync();
   };
@@ -1176,43 +1170,60 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   };
   const deductOppPp = async (moveName: string, md: any) => {
     const maxPp = Math.max(1, Number(md.pp) || 20);
-    const current = Math.max(0, Math.min(maxPp, opp.pp![moveName] ?? maxPp));
+    opp.pp = opp.pp || {};
+    const current = Math.max(0, Math.min(maxPp, opp.pp[moveName] ?? maxPp));
     if (current <= 0) return false;
-    opp.pp![moveName] = current - 1;
+    opp.pp[moveName] = current - 1;
     return true;
   };
-  const opponentTurn = async () => {
-    if (opp.hp <= 0) return;
-    const player = await makePlayerSide();
-    if (player.hp <= 0) return;
+  // Opponent AI respects its own restrictions (encore/disable/taunt/…).
+  const chooseOpponentMove = async (): Promise<string> => {
+    const foe = makeOppSide();
+    const v = foe.volatile;
+    if (v.encoreTurns > 0 && v.encoreMove && opp.moves.includes(v.encoreMove)) return v.encoreMove;
     const usable: string[] = [];
     for (const m of opp.moves) {
       const md = await moveDef(m);
-      if ((opp.pp![m] ?? Math.max(1, Number(md.pp) || 20)) > 0) usable.push(m);
+      if (((opp.pp || {})[m] ?? Math.max(1, Number(md.pp) || 20)) <= 0) continue;
+      if (v.disableTurns > 0 && v.disableMove === m) continue;
+      if (v.tauntTurns > 0 && (!md.power || md.cls === 'status')) continue;
+      if (v.torment && v.lastMove === m) continue;
+      if (v.silenceTurns > 0 && ['growl', 'sing', 'supersonic', 'hyper-voice', 'bug-buzz', 'snore', 'perish-song'].includes(m)) continue;
+      if ((m === 'snore' || m === 'sleep-talk') && foe.status !== 'sleep') continue;
+      if (m === 'fake-out' && v.activeTurns > 0) continue;
+      usable.push(m);
     }
-    const oppMove = pick(usable.length ? usable : opp.moves);
-    await executeMove(makeOppSide(), player, oppMove, (md) => deductOppPp(oppMove, md));
+    if (foe.status === 'sleep') {
+      const sleepMove = usable.find(m => m === 'sleep-talk' || m === 'snore');
+      if (sleepMove) return sleepMove;
+    }
+    return pick(usable.length ? usable : opp.moves);
   };
-  // End-of-turn residuals, faster side first: poison/burn 1/8 max HP,
-  // curse 1/4 max HP. Fainted pokemon take no residual damage.
+  const opponentTurn = async (chosenMove?: string, defenderMoved = true) => {
+    if (opp.hp <= 0) return;
+    const player = await makePlayerSide();
+    if (player.hp <= 0) return;
+    const oppMove = chosenMove || await chooseOpponentMove();
+    await executeMove(makeOppSide(), player, oppMove, (md) => deductOppPp(oppMove, md),
+      { defenderMoved });
+  };
+  // End-of-turn residuals, faster side first: poison 1/8, badly-poisoned
+  // escalating n/16, burn 1/16, curse/nightmare 1/4, leech/trap 1/8,
+  // ingrain heal, perish countdown, yawn -> sleep, volatile countdowns.
   const endOfTurn = async () => {
     const player = await makePlayerSide();
     const foe = makeOppSide();
-    const order = [player, foe].sort((x, y) =>
-      effectiveSpeed(y.stats, y.status, y.stages) - effectiveSpeed(x.stats, x.status, x.stages));
-    for (const side of order) {
-      if (side.hp <= 0) continue;
-      if (side.status === 'poison' || side.status === 'burn') {
-        const dmg = Math.max(1, Math.floor(side.maxHp / 8));
-        await side.setHp(side.hp - dmg);
-        b.log.push(`${side.name} סובל מ${side.status === 'poison' ? 'ההרעלה' : 'הכוויה'} ואיבד ${dmg} HP.`);
+    const sides = [player, foe].sort((x, y) => combatantSpeed(y) - combatantSpeed(x));
+    for (const side of sides) {
+      const other = side === player ? foe : player;
+      const events = endTurnResiduals(side, other.hp > 0);
+      for (const e of events) {
+        if (e.damage && side.hp > 0) await side.setHp(side.hp - e.damage);
+        if (e.heal && side.hp > 0) await side.setHp(side.hp + e.heal);
+        if (e.healOpponent && other.hp > 0) await other.setHp(other.hp + e.healOpponent);
+        b.log.push(e.text);
       }
-      if (side.cursed && side.hp > 0) {
-        const dmg = Math.max(1, Math.floor(side.maxHp / 4));
-        await side.setHp(side.hp - dmg);
-        b.log.push(`הקללה על ${side.name} פעלה — איבד ${dmg} HP.`);
-      }
-      side.sync();
+      side.sync(); other.sync();
     }
   };
 
@@ -1223,9 +1234,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const opponent = { speciesId: opp.speciesId, name: opp.name, hebrew: opp.hebrew, types: opp.types,
       level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent,
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status || '',
-      confusion: (opp.confusionTurns || 0) > 0, cursed: !!opp.cursed,
-      statusTags: statusTags(opp.status, opp.confusionTurns, opp.cursed),
-      ailments: ailmentsOf(opp.status, opp.sleepTurns, opp.confusionTurns, opp.cursed, opp.maxHp) };
+      confusion: ensureVolatile(opp.volatile).confusionTurns > 0,
+      cursed: ensureVolatile(opp.volatile).cursed, volatile: ensureVolatile(opp.volatile),
+      statusTags: statusTagsOf(makeOppSide()), ailments: ailmentsDetail(makeOppSide()) };
     // HP in the response comes straight from the DB: a fainted pokemon
     // stays fainted after fleeing/losing — never shown back at full HP.
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
@@ -1241,6 +1252,10 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
 
   if (action === 'run') {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
+    const runVol = ensureVolatile(b.playerVolatile);
+    if (runVol.trapTurns > 0 || runVol.ingrain)
+      return res.status(400).json({ error: runVol.ingrain ? 'הפוקימון מושרש ולא יכול לברוח' : 'הפוקימון לכוד ולא יכול לברוח',
+        battle: await battleView(req.user.id, b) });
     b.log.push('ברחת מהקרב.');
     return finish('fled');
   }
@@ -1249,6 +1264,10 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const target = await loadInstance(switchTo);
     if (!target || target.row.user_id !== req.user.id || target.row.location !== 'team' || target.pub.hp <= 0)
       return res.status(400).json({ error: 'החלפה לא תקינה' });
+    const switchVol = ensureVolatile(b.playerVolatile);
+    if (switchVol.trapTurns > 0 || switchVol.ingrain)
+      return res.status(400).json({ error: switchVol.ingrain ? 'הפוקימון מושרש ולא יכול להתחלף' : 'הפוקימון לכוד ולא יכול להתחלף',
+        battle: await battleView(req.user.id, b) });
     clearPlayerVolatile(b); // confusion/curse/stages end on switch-out
     b.activeId = switchTo;
     playerStateOf(b); // restore this member's major status, if any
@@ -1289,6 +1308,12 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const t = target.pub;
     const tState = (b.playerStates || {})[targetId] || { status: targetId === b.activeId ? b.playerStatus : '', sleepTurns: 0 };
     const cure = (item as any).cure || (item.kind === 'cure' ? 'all' : '');
+    const activeVol = ensureVolatile(b.playerVolatile);
+    if (activeVol.embargoTurns > 0) return blockedItem('חל אמברגו — אי אפשר להשתמש בפריטים בקרב');
+    if (activeVol.healBlockTurns > 0 && targetId === b.activeId && (item.kind === 'heal' || item.kind === 'food'))
+      return blockedItem('הפוקימון חסום מריפוי');
+    const cureMatches = cure === 'all' || tState.status === cure
+      || (cure === 'poison' && tState.status === 'badly-poisoned');
     if (item.kind === 'heal') {
       if (t.hp <= 0) return blockedItem('הפוקימון מעולף — שיקוי לא יעיר אותו, צריך החייאה');
       if (healWouldWaste(t.hp, t.maxHp)) return blockedItem('ה־HP כמעט מלא — השיקוי לא נוצל');
@@ -1296,12 +1321,12 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (item.kind === 'revive' && t.hp > 0) return blockedItem('הפוקימון לא מעולף');
     if (item.kind === 'food' && t.hp <= 0) return blockedItem('הפוקימון מעולף — צריך החייאה קודם');
     if (item.kind === 'cure' || (item.kind === 'food' && cure)) {
-      const confused = targetId === b.activeId && (b.playerConfusionTurns || 0) > 0;
+      const confused = targetId === b.activeId && activeVol.confusionTurns > 0;
       if (item.kind === 'cure') {
         if (!tState.status && !(cure === 'all' && confused)) return blockedItem('אין סטטוס לרפא — הפריט לא נוצל');
-        if (cure !== 'all' && tState.status !== cure)
+        if (!cureMatches)
           return blockedItem(`${item.he} מרפא רק ${STATUS_HE[cure] || cure}`);
-      } else if (healWouldWaste(t.hp, t.maxHp) && cure !== 'all' && tState.status !== cure && !(cure === 'all' && confused)) {
+      } else if (healWouldWaste(t.hp, t.maxHp) && !cureMatches && !(cure === 'all' && confused)) {
         return blockedItem('ה־HP כמעט מלא ואין סטטוס לרפא — הפריט לא נוצל');
       }
     }
@@ -1313,7 +1338,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     } else if (item.kind === 'revive') {
       const hp = Math.max(1, Math.floor(t.maxHp * (item.power || 50) / 100));
       await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, targetId]);
-      if (b.playerStates?.[targetId]) b.playerStates[targetId] = { status: '', sleepTurns: 0 };
+      if (b.playerStates?.[targetId]) b.playerStates[targetId] = { status: '', sleepTurns: 0, toxicCounter: 0 };
       b.log.push(`השתמשת ב${item.he} — ${displayName(t)} חזר לקרב עם ${hp} HP!`);
     } else {
       // cure / food (berry): heal part first, then status cure.
@@ -1323,11 +1348,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
         await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, targetId]);
         if (hp > t.hp) b.log.push(`${displayName(t)} אכל ${item.he} וריפא ${hp - t.hp} HP.`);
       }
-      if (cure && (cure === 'all' || tState.status === cure)) {
-        if (b.playerStates?.[targetId]) b.playerStates[targetId] = { status: '', sleepTurns: 0 };
+      if (cure && cureMatches) {
+        if (b.playerStates?.[targetId]) b.playerStates[targetId] = { status: '', sleepTurns: 0, toxicCounter: 0 };
         if (targetId === b.activeId) {
           b.playerStatus = '';
-          if (cure === 'all') b.playerConfusionTurns = 0;
+          const vol = ensureVolatile(b.playerVolatile);
+          vol.nightmare = false;
+          if (cure === 'all') { vol.confusionTurns = 0; vol.infatuation = false; }
+          b.playerVolatile = vol;
         }
         b.log.push(`השתמשת ב${item.he} — הסטטוס של ${displayName(t)} נרפא.`);
       } else if (item.kind === 'cure') {
@@ -1340,24 +1368,42 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     await endOfTurn();
   } else if (action === 'move') {
     const activeLoaded = await loadInstance(b.activeId);
+    const vol = ensureVolatile(b.playerVolatile);
+    if (vol.encoreTurns > 0 && vol.encoreMove && activeLoaded!.pub.moves.includes(vol.encoreMove))
+      move = vol.encoreMove;
     if (!activeLoaded!.pub.moves.includes(move)) return res.status(400).json({ error: 'מהלך לא ידוע לפוקימון' });
     const md = await moveDef(move);
+    // Restrictions the player cannot select through in the games: reject
+    // without consuming the turn instead of giving the foe a free hit.
+    const restriction =
+      vol.disableTurns > 0 && vol.disableMove === move ? `המהלך ${move} מנוטרל` :
+      vol.tauntTurns > 0 && (!md.power || md.cls === 'status') ? 'מושמץ — רק מהלכי תקיפה' :
+      vol.torment && vol.lastMove === move ? 'מיוסר — אי אפשר לחזור על אותו מהלך' :
+      vol.silenceTurns > 0 && ['growl','sing','supersonic','hyper-voice','bug-buzz','snore','perish-song'].includes(move) ? 'מושתק — מהלכי קול חסומים' :
+      vol.healBlockTurns > 0 && md.healing ? 'חסום מריפוי' :
+      (move === 'snore' || move === 'sleep-talk') && playerStateOf(b).status !== 'sleep' ? 'המהלך עובד רק בשינה' :
+      move === 'fake-out' && vol.activeTurns > 0 ? 'fake-out עובד רק בתור הראשון' : '';
+    if (restriction) return res.status(400).json({ error: restriction, battle: await battleView(req.user.id, b) });
     const maxPp = Math.max(1, Number(md.pp) || 20);
     const ppNow = (await readMovePp(b.activeId))[move] ?? maxPp;
     if (ppNow <= 0) return res.status(400).json({ error: `אין PP למהלך ${move} — רפא בפוקי־סנטר`, code: 'NO_PP',
       battle: await battleView(req.user.id, b) });
     const player = await makePlayerSide();
     const foe = makeOppSide();
-    // Order by effective speed (paralysis halves it, stages apply): a
-    // faster sleep/paralysis/confusion move lands before the foe acts.
-    const playerFirst = effectiveSpeed(player.stats, player.status, player.stages)
-      >= effectiveSpeed(foe.stats, foe.status, foe.stages);
-    const doPlayer = async () => {
+    const oppMove = await chooseOpponentMove();
+    const oppMd = await moveDef(oppMove);
+    // Priority bracket first, then effective speed (paralysis halves it):
+    // a faster sleep/paralysis/confusion/flinch move lands before the foe.
+    const prioDiff = (md.priority || 0) - (oppMd.priority || 0);
+    const playerFirst = prioDiff !== 0 ? prioDiff > 0
+      : combatantSpeed(player) >= combatantSpeed(foe);
+    const doPlayer = async (defenderMoved: boolean) => {
       const p = await makePlayerSide();
-      if (p.hp > 0) await executeMove(p, makeOppSide(), move, (m) => deductPlayerPp(move, m));
+      if (p.hp > 0) await executeMove(p, makeOppSide(), move, (m) => deductPlayerPp(move, m),
+        { defenderMoved });
     };
-    if (playerFirst) { await doPlayer(); await opponentTurn(); }
-    else { await opponentTurn(); await doPlayer(); }
+    if (playerFirst) { await doPlayer(false); await opponentTurn(oppMove, true); }
+    else { await opponentTurn(oppMove, false); await doPlayer(true); }
     await endOfTurn();
   } else {
     return res.status(400).json({ error: 'פעולה לא מוכרת' });

@@ -3253,6 +3253,12 @@ html { scroll-padding-bottom: 190px; }
 .status-tag.st-freeze { background: #57b6ff; color: #0b2a4a; }
 .status-tag.st-curse { background: #3b2a5d; }
 .status-tag.st-leech-seed { background: #2fbf71; }
+.status-tag.st-badly-poisoned { background: #a11fc4; }
+.status-tag.st-trap { background: #e08a3c; }
+.status-tag.st-infatuation { background: #ff6b9d; }
+.status-tag.st-taunt { background: #ff5340; }
+.status-tag.st-nightmare { background: #5a4bd8; }
+.status-tag.st-perish-song { background: #c44bd8; }
 .status-tag.st-trapped { background: #8b5a2b; }
 
 /* Badge case: owned badge is coloured and glowing, never grey.
@@ -3656,7 +3662,7 @@ html { scroll-padding-bottom: 190px; }
     inset 0 1px 0 #fff; }
 .battle-ui-v5 .move-btn:active:not(:disabled) { transform: translateY(-1px) scale(.982); }
 .battle-ui-v5 .move-btn:focus-visible { outline: 3px solid #ffcb05; outline-offset: 2px; }
-.battle-ui-v5 .move-top { position: relative; display: flex; align-items: center; gap: 12px; }
+.battle-ui-v5 .move-top { position: relative; display: flex; align-items: center; gap: 12px; padding-inline-end: 40px; }
 .battle-ui-v5 .move-orb { flex: none; width: 46px; height: 46px; display: grid; place-items: center;
   border-radius: 50%; color: #fff;
   background: radial-gradient(circle at 32% 26%, rgba(255,255,255,.75), transparent 52%),
@@ -3894,7 +3900,7 @@ html { scroll-padding-bottom: 190px; }
 /* Compact move cards: ~98px each, two rows + gap = ~204px */
 .battle-v3 .battle-ui-v5 .move-grid { gap: 8px; }
 .battle-v3 .battle-ui-v5 .move-btn { gap: 7px; padding: 9px 13px 10px; border-radius: 17px; }
-.battle-v3 .battle-ui-v5 .move-top { gap: 9px; }
+.battle-v3 .battle-ui-v5 .move-top { gap: 9px; padding-inline-end: 34px; }
 .battle-v3 .battle-ui-v5 .move-orb { width: 35px; height: 35px; }
 .battle-v3 .battle-ui-v5 .move-name { font-size: 16.5px; }
 .battle-v3 .battle-ui-v5 .move-title { gap: 3px; }

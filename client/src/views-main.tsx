@@ -269,6 +269,13 @@ function logKindOf(l: string) {
   if (/קפא|הפשיר|קפוא/.test(l)) return 'freeze';
   if (/מבולבל|התבלבל|בלבול|פגע בעצמו/.test(l)) return 'confusion';
   if (/קללה|מקולל/.test(l)) return 'curse';
+  if (/זרעי יניקה|יניקה/.test(l)) return 'leech-seed';
+  if (/לכוד|לכידה|השתחרר/.test(l)) return 'trap';
+  if (/מאוהב|התאהב/.test(l)) return 'infatuation';
+  if (/נרתע/.test(l)) return 'flinch';
+  if (/מושמץ|הושמץ/.test(l)) return 'taunt';
+  if (/סיוט/.test(l)) return 'nightmare';
+  if (/שיר הכיליון|כיליון/.test(l)) return 'perish-song';
   if (/נתפס|לכד|תפס/.test(l)) return 'catch';
   if (/ריפא|החלים|שיקוי|התאושש/.test(l)) return 'heal';
   if (/התעלף|נפל|הובס|ניצח/.test(l)) return 'faint';
@@ -281,7 +288,9 @@ function logKindOf(l: string) {
   return 'info';
 }
 const LOG_ICON: any = { poison: 'drop', burn: 'flame', paralysis: 'bolt', sleep: 'moon',
-  freeze: 'snow', confusion: 'sparkle', curse: 'moon', catch: 'target', heal: 'heart',
+  freeze: 'snow', confusion: 'sparkle', curse: 'moon', 'leech-seed': 'drop', trap: 'target',
+  infatuation: 'heart', flinch: 'bolt', taunt: 'flame', nightmare: 'moon', 'perish-song': 'moon',
+  catch: 'target', heal: 'heart',
   faint: 'trophy', level: 'star', switch: 'swap', run: 'compass', miss: 'shield',
   crit: 'bolt', hit: 'sword', info: 'info' };
 function LogText({ text, names }: any) {
@@ -293,10 +302,21 @@ function LogText({ text, names }: any) {
     (uniq.some((n: string) => n.toLowerCase() === p.toLowerCase()) || /^[a-z][a-z]+(-[a-z]+)+$/i.test(p))
       ? <b key={i} className="log-name" dir="ltr">{p}</b> : <span key={i}>{p}</span>)}</>;
 }
-const AILMENT_HE: any = { burn: 'לשרוף', paralysis: 'לשתק', poison: 'להרעיל', sleep: 'להרדים', freeze: 'להקפיא', confusion: 'לבלבל' };
+const AILMENT_HE: any = { burn: 'לשרוף', paralysis: 'לשתק', poison: 'להרעיל', sleep: 'להרדים', freeze: 'להקפיא', confusion: 'לבלבל',
+  'leech-seed': 'לזרוע זרעי יניקה ב', trap: 'ללכוד את', infatuation: 'להאהיב את', nightmare: 'להכניס לסיוט את',
+  yawn: 'להרדים בפיהוק את', torment: 'לייסר את', disable: 'לנטרל מהלך של', embargo: 'להטיל אמברגו על',
+  'heal-block': 'לחסום ריפוי של', 'perish-song': 'להשמיע שיר כיליון ל', ingrain: 'להשריש שורשים' };
 function moveEffectText(m: any) {
   const parts: string[] = [];
-  if (m.ailment) parts.push(`${m.cls === 'status' ? 'גורם' : 'סיכוי ~35%'} ${AILMENT_HE[m.ailment] || m.ailment} את היריב`);
+  if (m.name === 'toxic') parts.push('מרעיל קשות את היריב — הנזק גדל בכל תור');
+  else if (m.ailment) {
+    const chance = m.cls === 'status' || !m.power ? null
+      : (m.ailmentChance != null && m.ailmentChance > 0 ? m.ailmentChance : null);
+    parts.push(chance != null
+      ? `סיכוי ${chance}% ${AILMENT_HE[m.ailment] || m.ailment} את היריב`
+      : `גורם ${AILMENT_HE[m.ailment] || m.ailment} את היריב`);
+  }
+  if (m.flinchChance) parts.push(`סיכוי ${m.flinchChance}% לגרום ליריב להירתע`);
   if (m.drain) parts.push(`שואב ${m.drain}% מהנזק כ-HP`);
   if (m.healing) parts.push(`מרפא ${m.healing}% מה-HP המקסימלי`);
   if (!parts.length) parts.push(m.power ? 'מתקפת נזק ישירה' : 'מהלך תמיכה שמשנה את מהלך הקרב');
@@ -485,6 +505,21 @@ const AILMENT_META: any = {
   freeze:    { he: 'קפוא',   color: '#6fd3ff', deep: '#0b4a6e' },
   confusion: { he: 'מבולבל', color: '#ff5c8a', deep: '#7c1d3d' },
   curse:     { he: 'מקולל',  color: '#9b7bff', deep: '#2c1a5e' },
+  'badly-poisoned': { he: 'מורעל קשות', color: '#a11fc4', deep: '#4a0a5e' },
+  'leech-seed': { he: 'זרעי יניקה', color: '#2fbf71', deep: '#0d5c33' },
+  trap:      { he: 'לכוד',   color: '#e08a3c', deep: '#6e3a08' },
+  infatuation: { he: 'מאוהב', color: '#ff6b9d', deep: '#7c1d3d' },
+  nightmare: { he: 'סיוט',   color: '#5a4bd8', deep: '#1d145e' },
+  taunt:     { he: 'מושמץ',  color: '#ff5340', deep: '#6e1408' },
+  encore:    { he: 'הדרן',   color: '#ffb020', deep: '#6e4a00' },
+  disable:   { he: 'מנוטרל', color: '#8a93a8', deep: '#2c3247' },
+  yawn:      { he: 'מפהק',   color: '#7fa8e0', deep: '#274a7c' },
+  'perish-song': { he: 'שיר כיליון', color: '#c44bd8', deep: '#4a0a5e' },
+  ingrain:   { he: 'מושרש',  color: '#4caf50', deep: '#14532d' },
+  embargo:   { he: 'אמברגו', color: '#b3261e', deep: '#4a0d0a' },
+  'heal-block': { he: 'חסום ריפוי', color: '#e05299', deep: '#5e1038' },
+  torment:   { he: 'מיוסר',  color: '#7a5af8', deep: '#2c1a5e' },
+  silence:   { he: 'מושתק',  color: '#607d8b', deep: '#263238' },
 };
 function AilmentIcon({ type, size = 15 }: any) {
   const paths: any = {
@@ -519,6 +554,23 @@ const ailmentDetail = (a: any, name: string) => {
       `${turns} של בלבול — החלפת פוקימון מסיימת אותו מיד.`];
     case 'curse': return [`הקללה גובה ${a.perTurnDamage ?? '¼'} HP בסוף כל תור.`,
       'נמשכת עד החלפת פוקימון או סוף הקרב.'];
+    case 'badly-poisoned': return [`${name} מאבד ${a.perTurnDamage ?? '⅟₁₆'} HP בסוף התור, והנזק גדל בכל תור.`,
+      'נמשך עד ריפוי — החלפה מאפסת את מונה הנזק.'];
+    case 'leech-seed': return [`זרעי היניקה שואבים ${a.perTurnDamage ?? '⅛'} HP בכל תור ומרפאים את היריב.`,
+      'נמשך עד החלפת פוקימון.'];
+    case 'trap': return [`${name} לכוד, מאבד ${a.perTurnDamage ?? '⅛'} HP בכל תור ולא יכול להתחלף או לברוח.`, turns];
+    case 'infatuation': return ['בכל תור 50% סיכוי שלא יוכל לתקוף מרוב אהבה.', 'החלפת פוקימון מסיימת זאת מיד.'];
+    case 'nightmare': return [`הסיוט גובה ${a.perTurnDamage ?? '¼'} HP בכל תור שינה.`, 'נגמר כשהפוקימון מתעורר.'];
+    case 'taunt': return ['יכול להשתמש רק במהלכי תקיפה.', turns];
+    case 'encore': return [`חייב לחזור על המהלך ${a.move || ''}.`, turns];
+    case 'disable': return [`המהלך ${a.move || ''} מנוטרל.`, turns];
+    case 'yawn': return [`${name} יירדם בסוף התור.`, 'החלפה לפני כן תמנע את השינה.'];
+    case 'perish-song': return ['כשספירת הכיליון מגיעה לאפס, הפוקימון מתעלף.', 'החלפת פוקימון מבטלת את הספירה.'];
+    case 'ingrain': return [`מתרפא ${a.perTurnHeal ?? '⅟₁₆'} HP בכל תור, אבל לא יכול להתחלף או לברוח.`, ''];
+    case 'embargo': return ['אי אפשר להשתמש בפריטים בקרב.', turns];
+    case 'heal-block': return ['אי אפשר להתרפא ממהלכים או פריטים.', turns];
+    case 'torment': return ['לא יכול להשתמש באותו מהלך פעמיים ברצף.', 'החלפת פוקימון מסיימת זאת.'];
+    case 'silence': return ['מהלכי קול חסומים.', turns];
     default: return ['אפקט סטטוס פעיל.'];
   }
 };

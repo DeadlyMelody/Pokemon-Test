@@ -162,6 +162,7 @@ export function serializeInstance(r: any, species: any) {
     // absent from the map is at full PP). Exposed so clients can show it.
     movePp: parse(r.move_pp, {}),
     sprite: r.shiny ? species.spriteShiny : species.sprite, artwork: species.artwork,
+    abilities: species.abilities || [], ability: (species.abilities || [])[0] || '',
     evolutions: species.evolutions, caughtAt: r.caught_at,
   };
 }

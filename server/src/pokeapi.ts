@@ -20,8 +20,10 @@ export async function seedLocalSpecies() {
     n++;
   }
   for (const m of Object.values(MOVES)) {
-    await run('INSERT INTO moves_cache (name,type,power,accuracy,pp,damage_class,ailment,drain,healing,synced_at) VALUES (?,?,?,?,?,?,?,?,?,0) ON CONFLICT(name) DO NOTHING',
-      [m.name, m.type, m.power, m.accuracy, m.pp, m.cls, m.ailment || '', m.drain || 0, m.healing || 0]);
+    await run('INSERT INTO moves_cache (name,type,power,accuracy,pp,damage_class,ailment,ailment_chance,flinch_chance,stat_chance,stat_changes,target,priority,drain,healing,synced_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(name) DO NOTHING',
+      [m.name, m.type, m.power, m.accuracy, m.pp, m.cls, m.ailment || '', m.ailmentChance ?? null,
+       m.flinchChance ?? null, m.statChance ?? null, JSON.stringify(m.statChanges || []),
+       m.target || '', m.priority || 0, m.drain || 0, m.healing || 0]);
   }
   return n;
 }
@@ -123,21 +125,38 @@ const moveMemCache = new Map<string, any>();
 export async function getMove(name: string) {
   if (moveMemCache.has(name)) return moveMemCache.get(name);
   const cached = await one('SELECT * FROM moves_cache WHERE name=?', [name]);
-  if (cached && (cached.synced_at > 0 || MOVES[name])) {
-    const m = normalizeMove(cached); moveMemCache.set(name, m); return m;
+  // Rows synced before meta columns existed have ailment_chance NULL and
+  // would lose their real secondary chance — refetch those once. Static
+  // catalog rows merge their canonical chances over the cached row.
+  if (cached && (cached.ailment_chance != null || MOVES[name])) {
+    const m = { ...(MOVES[name] || {}), ...normalizeMove(cached) };
+    if (cached.ailment_chance == null && MOVES[name]) {
+      m.ailmentChance = MOVES[name].ailmentChance; m.flinchChance = MOVES[name].flinchChance;
+      m.statChance = MOVES[name].statChance; m.statChanges = MOVES[name].statChanges;
+      m.target = MOVES[name].target; m.priority = MOVES[name].priority;
+    }
+    moveMemCache.set(name, m); return m;
   }
   try {
     const m = await fetchJson(`${API}/move/${name}`);
     const row = {
       name: m.name, type: m.type.name, power: m.power, accuracy: m.accuracy, pp: m.pp,
       damage_class: m.damage_class.name, ailment: m.meta?.ailment?.name === 'none' ? '' : (m.meta?.ailment?.name || ''),
+      ailment_chance: m.meta?.ailment_chance ?? 0, flinch_chance: m.meta?.flinch_chance ?? 0,
+      stat_chance: m.meta?.stat_chance ?? 0,
+      stat_changes: JSON.stringify((m.stat_changes || []).map((c: any) => ({ stat: c.stat.name, change: c.change }))),
+      target: m.target?.name || '', priority: m.priority || 0,
       drain: m.meta?.drain || 0, healing: m.meta?.healing || 0,
     };
-    await run(`INSERT INTO moves_cache (name,type,power,accuracy,pp,damage_class,ailment,drain,healing,synced_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET type=excluded.type,power=excluded.power,
+    await run(`INSERT INTO moves_cache (name,type,power,accuracy,pp,damage_class,ailment,ailment_chance,flinch_chance,stat_chance,stat_changes,target,priority,drain,healing,synced_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET type=excluded.type,power=excluded.power,
       accuracy=excluded.accuracy,pp=excluded.pp,damage_class=excluded.damage_class,ailment=excluded.ailment,
+      ailment_chance=excluded.ailment_chance,flinch_chance=excluded.flinch_chance,stat_chance=excluded.stat_chance,
+      stat_changes=excluded.stat_changes,target=excluded.target,priority=excluded.priority,
       drain=excluded.drain,healing=excluded.healing,synced_at=excluded.synced_at`,
-      [row.name, row.type, row.power, row.accuracy, row.pp, row.damage_class, row.ailment, row.drain, row.healing, now()]);
+      [row.name, row.type, row.power, row.accuracy, row.pp, row.damage_class, row.ailment,
+       row.ailment_chance, row.flinch_chance, row.stat_chance, row.stat_changes, row.target,
+       row.priority, row.drain, row.healing, now()]);
     const m2 = normalizeMove(row); moveMemCache.set(name, m2); return m2;
   } catch {
     if (MOVES[name]) return MOVES[name];
@@ -145,5 +164,9 @@ export async function getMove(name: string) {
   }
 }
 function normalizeMove(r: any) {
-  return { name: r.name, type: r.type, power: r.power, accuracy: r.accuracy, pp: r.pp, cls: r.damage_class, ailment: r.ailment || undefined, drain: r.drain || 0, healing: r.healing || 0 };
+  return { name: r.name, type: r.type, power: r.power, accuracy: r.accuracy, pp: r.pp, cls: r.damage_class,
+    ailment: r.ailment || undefined, ailmentChance: r.ailment_chance ?? undefined,
+    flinchChance: r.flinch_chance ?? undefined, statChance: r.stat_chance ?? undefined,
+    statChanges: parse(r.stat_changes, []), target: r.target || undefined, priority: r.priority || 0,
+    drain: r.drain || 0, healing: r.healing || 0 };
 }

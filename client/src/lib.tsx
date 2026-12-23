@@ -24,9 +24,11 @@ export const TYPE_COLOR: any = { normal:'#a8a77a',fire:'#ee8130',water:'#6390f0'
 export const STAT_HE: any = { hp:'HP', atk:'התקפה', def:'הגנה', spa:'התקפה מיוחדת', spd:'הגנה מיוחדת', spe:'מהירות' };
 export const STAT_SHORT: any = { hp:'HP', atk:'ATK', def:'DEF', spa:'SP.ATK', spd:'SP.DEF', spe:'SPD' };
 export const STATUS_HE: any = {
-  poison:'מורעל', burn:'נשרף', paralysis:'משותק', sleep:'ישן', freeze:'קפוא',
-  confusion:'מבולבל', curse:'מקולל', 'leech-seed':'זרעי יניקה', trapped:'לכוד',
-  flinch:'נרתע', infatuation:'מאוהב', nightmare:'סיוט', perish:'שיר כיליון',
+  poison:'מורעל', 'badly-poisoned':'מורעל קשות', burn:'נשרף', paralysis:'משותק', sleep:'ישן', freeze:'קפוא',
+  confusion:'מבולבל', curse:'מקולל', 'leech-seed':'זרעי יניקה', trap:'לכוד', trapped:'לכוד',
+  flinch:'נרתע', infatuation:'מאוהב', nightmare:'סיוט', perish:'שיר כיליון', 'perish-song':'שיר כיליון',
+  taunt:'מושמץ', encore:'הדרן', disable:'מנוטרל', yawn:'מפהק', ingrain:'מושרש',
+  embargo:'אמברגו', 'heal-block':'חסום ריפוי', torment:'מיוסר', silence:'מושתק',
 };
 // Server battle state may expose status under several names/shapes while it
 // is being fixed in parallel: status / volatileStatus / confused / cursed…,
