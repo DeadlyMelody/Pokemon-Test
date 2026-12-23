@@ -3992,3 +3992,38 @@ html { scroll-padding-bottom: 190px; }
   .battle-v3 .battle-ui-v5 .move-grid { grid-template-columns: 1fr 1fr; }
   .battle-v3 .battle-tabs button { flex: 1 1 0; }
 }
+
+/* ============================================================
+   Battle log containment: a long log must never resize the page.
+   The deck row is a fixed height; the log scrolls inside it.
+   (Previously the auto grid row grew with the log's content,
+   crushing the arena and clipping the HP cards.)
+   ============================================================ */
+.battle-v3 { --battle-deck-row: 208px; }
+.battle-v3 .battle-controls.battle-ui-v5 {
+  grid-template-rows: auto minmax(0, var(--battle-deck-row)); }
+.battle-v3 .battle-controls > :nth-child(2) {
+  height: 100%; min-height: 0; overflow: hidden; align-self: stretch; }
+.battle-v3 .battle-ui-v5 .move-grid { height: 100%; min-height: 0;
+  grid-auto-rows: minmax(0, 1fr); align-content: stretch; }
+.battle-v3 .battle-ui-v5 .move-wrap { min-height: 0; }
+.battle-v3 .battle-ui-v5 .move-btn { height: 100%; min-height: 0; }
+.battle-v3 .battle-log-wrap { height: 100%; min-height: 0; overflow: hidden; }
+.battle-v3 .battle-ui-v5 .battle-log { flex: 1 1 0; min-height: 0; height: auto;
+  max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+.battle-v3 .battle-item-grid, .battle-v3 .battle-switch-grid {
+  max-height: calc(var(--battle-deck-row) - 52px); }
+@media (min-height: 940px) and (min-width: 861px) {
+  .battle-v3 { --battle-deck-row: 236px; }
+}
+@media (max-height: 700px) and (min-width: 861px) {
+  .battle-v3 { --battle-deck-row: 160px; }
+}
+@media (max-width: 860px) {
+  .battle-v3 .battle-log-wrap { height: auto; }
+  .battle-v3 .battle-ui-v5 .battle-log { flex: none; height: 64px; max-height: 64px;
+    overflow-y: auto; overscroll-behavior: contain; }
+  .battle-v3 .battle-controls > :nth-child(2) { height: auto; overflow: visible; }
+  .battle-v3 .battle-ui-v5 .move-grid { height: auto; grid-auto-rows: auto; }
+  .battle-v3 .battle-ui-v5 .move-btn { height: auto; }
+}

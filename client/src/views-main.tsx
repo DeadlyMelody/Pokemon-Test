@@ -813,7 +813,11 @@ export function BattleView({ ctx }: any) {
     setTip({ m, x, y: above ? rect.top - 10 : rect.bottom + 10, above, pinned });
   };
   const logRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { logRef.current?.scrollTo({ top: 99999, behavior: fast ? 'auto' : 'smooth' }); }, [battle?.log?.length, battleSpeed]);
+  useEffect(() => {
+    const el = logRef.current; if (!el) return;
+    const raf = requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: fast ? 'auto' : 'smooth' }));
+    return () => cancelAnimationFrame(raf);
+  }, [battle?.log?.length, battle?.log?.[battle.log.length - 1], battleSpeed, tab]);
   useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
   // Safety net: with מהיר on, a won/caught wild battle must NEVER sit on
   // the result panel waiting for a "קרב שדה נוסף" click — whatever path
