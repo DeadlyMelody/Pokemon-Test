@@ -2527,3 +2527,51 @@ button.chat-avatar { cursor: pointer; padding: 0; }
   .battle-result-hero::before { animation: none !important; }
   .battle-confetti { display: none; }
 }
+
+/* ---- battle speed (רגיל / מהיר ×2 / מהיר מאוד ×3) ---- */
+.battle-speed-btn { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid rgba(255,255,255,.55);
+  background: linear-gradient(135deg, rgba(10,22,64,.88), rgba(27,52,128,.88)); color: #fff;
+  border-radius: 999px; padding: 7px 14px; font-weight: 900; font-size: 14px; cursor: pointer;
+  box-shadow: 0 10px 24px rgba(10,22,64,.4); transition: transform .13s, box-shadow .13s, background .13s; }
+.battle-speed-btn:hover { transform: translateY(-2px); }
+.battle-speed-btn:active { transform: scale(.96); }
+.battle-speed-btn .battle-speed-bolt { color: #ffd166; filter: drop-shadow(0 0 6px rgba(255,209,102,.9)); }
+.battle-speed-btn.speed-2 { background: linear-gradient(135deg, #b45309, #f59e0b); border-color: #ffe9ad; }
+.battle-speed-btn.speed-3 { background: linear-gradient(135deg, #c2410c, #f26430 55%, #ffb020); border-color: #fff3cf;
+  box-shadow: 0 12px 30px rgba(242,100,48,.55), 0 0 0 3px rgba(255,176,32,.35); }
+.battle-speed-pips { display: inline-flex; gap: 3px; }
+.battle-speed-pips i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.35); }
+.battle-speed-pips i.on { background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.9); }
+.battle-speed-btn.in-arena { position: absolute; top: 12px; right: 12px; z-index: 8; }
+.battle-speed-btn.in-field { margin-bottom: 10px; }
+@media (max-width: 640px) {
+  .battle-speed-btn.in-arena { top: 8px; right: 8px; padding: 6px 11px; font-size: 13px; }
+}
+/* scale every battle animation/transition by the chosen speed */
+.battle-speed-scope .battle-sprite { animation-duration: calc(2.7s / var(--battle-speed, 1)); }
+.battle-speed-scope .sprite-wrap.lunge .battle-sprite,
+.battle-speed-scope .sprite-wrap.lunge-opp .battle-sprite { animation-duration: calc(.55s / var(--battle-speed, 1)); }
+.battle-speed-scope .sprite-wrap.hurt .battle-sprite { animation-duration: calc(.5s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-sprite.sucked { animation-duration: calc(1.05s / var(--battle-speed, 1)); }
+.battle-speed-scope .throw-ball { animation-duration: calc(1.05s / var(--battle-speed, 1)); }
+.battle-speed-scope .impact-burst { animation-duration: calc(.5s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-intro-flash,
+.battle-speed-scope .battle-intro b,
+.battle-speed-scope .battle-intro .pokeball { animation-duration: calc(.95s / var(--battle-speed, 1)); }
+.battle-speed-scope .move-tip { animation-duration: calc(.16s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-searching { animation-duration: calc(.3s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-result { animation-duration: calc(.5s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-result-hero::before { animation-duration: calc(2.2s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-result-art { animation-duration: calc(2.6s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-result-ace { animation-duration: calc(2.2s / var(--battle-speed, 1)); animation-delay: calc(.3s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-result-ball,
+.battle-speed-scope .battle-result-badge { animation-duration: calc(.55s / var(--battle-speed, 1)); animation-delay: calc(.2s / var(--battle-speed, 1)); }
+.battle-speed-scope .reward-chip { animation-duration: calc(.45s / var(--battle-speed, 1)); }
+.battle-speed-scope .reward-chip:nth-child(2) { animation-delay: calc(.08s / var(--battle-speed, 1)); }
+.battle-speed-scope .reward-chip:nth-child(3) { animation-delay: calc(.16s / var(--battle-speed, 1)); }
+.battle-speed-scope .reward-chip:nth-child(4) { animation-delay: calc(.24s / var(--battle-speed, 1)); }
+.battle-speed-scope .reward-chip:nth-child(5) { animation-delay: calc(.32s / var(--battle-speed, 1)); }
+.battle-speed-scope .hpbar-fill { transition-duration: calc(.7s / var(--battle-speed, 1)); }
+.battle-speed-scope .expbar i { transition-duration: calc(.6s / var(--battle-speed, 1)); }
+.battle-speed-scope .battle-log .last { animation: logIn calc(.35s / var(--battle-speed, 1)) ease; }
+@keyframes logIn { from { opacity: 0; transform: translateY(6px); } }

@@ -283,7 +283,7 @@ function Confetti({ count = 22 }: any) {
   return <div className="battle-confetti" aria-hidden>
     {Array.from({ length: count }).map((_, i) => (
       <i key={i} style={{ insetInlineStart: `${(i * 47) % 100}%`, background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-        animationDelay: `${(i % 7) * 0.12}s`, animationDuration: `${1.5 + (i % 5) * 0.25}s` }} />
+        animationDelay: `calc(${(i % 7) * 0.12}s / var(--battle-speed, 1))`, animationDuration: `calc(${1.5 + (i % 5) * 0.25}s / var(--battle-speed, 1))` }} />
     ))}
   </div>;
 }
@@ -357,6 +357,22 @@ export function BattleView({ ctx }: any) {
   useEffect(() => { setLevelLow(v => clampLow(v)); }, [fl.maxLow, fl.startLevel]);
   useEffect(() => { localStorage.setItem(`fieldLevelLow:${boot.user.username}`, String(levelLow)); }, [levelLow]);
   const levelHigh = levelLow + fl.rangeWidth - 1;
+  const [battleSpeed, setBattleSpeed] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(`battleSpeed:${boot.user.username}`));
+    return [1, 2, 3].includes(saved) ? saved : 1;
+  });
+  useEffect(() => { localStorage.setItem(`battleSpeed:${boot.user.username}`, String(battleSpeed)); }, [battleSpeed]);
+  const speedLabel = battleSpeed === 1 ? 'רגיל' : battleSpeed === 2 ? 'מהיר ×2' : 'מהיר מאוד ×3';
+  const cycleSpeed = () => setBattleSpeed(v => (v >= 3 ? 1 : v + 1));
+  const speedButton = (className = '') => (
+    <button type="button" className={`battle-speed-btn speed-${battleSpeed} ${className}`} onClick={cycleSpeed}
+      aria-label={`מהירות קרב: ${speedLabel}. לחיצה משנה מהירות`}
+      title={`מהירות קרב: ${speedLabel} — לחיצה לזירוז`}>
+      <span className="battle-speed-bolt" aria-hidden>⚡</span>
+      <span>{battleSpeed === 1 ? 'מהיר' : speedLabel}</span>
+      <span className="battle-speed-pips" aria-hidden><i className="on" /><i className={battleSpeed >= 2 ? 'on' : ''} /><i className={battleSpeed >= 3 ? 'on' : ''} /></span>
+    </button>
+  );
   const [zoneSpecies, setZoneSpecies] = useState<any>(null);
   const [showAllSpecies, setShowAllSpecies] = useState(false);
   useEffect(() => {
@@ -380,9 +396,9 @@ export function BattleView({ ctx }: any) {
     if (introKey.current === key) return;
     introKey.current = key;
     setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.label);
-    const t = setTimeout(() => setIntro(''), 1050);
+    const t = setTimeout(() => setIntro(''), 1050 / battleSpeed);
     return () => clearTimeout(t);
-  }, [battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft]);
+  }, [battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
   const showTip = (e: any, m: any, pinned = false) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const w = Math.min(310, window.innerWidth - 16);
@@ -391,7 +407,7 @@ export function BattleView({ ctx }: any) {
     setTip({ m, x, y: above ? rect.top - 10 : rect.bottom + 10, above, pinned });
   };
   const logRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { logRef.current?.scrollTo(0, 99999); }, [battle?.log?.length]);
+  useEffect(() => { logRef.current?.scrollTo({ top: 99999, behavior: battleSpeed >= 3 ? 'auto' : 'smooth' }); }, [battle?.log?.length, battleSpeed]);
   useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
 
   const start = async (path: string, body: any = {}) => {
@@ -408,7 +424,7 @@ export function BattleView({ ctx }: any) {
     if (body.action === 'catch') setAnim('catching');
     try {
       const r = await api('/api/battle/action', { body });
-      if (body.action === 'catch') await new Promise(res => setTimeout(res, 1100));
+      if (body.action === 'catch') await new Promise(res => setTimeout(res, 1100 / battleSpeed));
       if (r.battle) {
         setBattle(r.battle);
         if (r.battle.opponent.hp < prevOppHp && r.battle.opponent.speciesId === prevOppId) setAnim('hurt-opp');
@@ -421,7 +437,7 @@ export function BattleView({ ctx }: any) {
         refresh(); window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (e: any) { say(e.message); setAnim(''); }
-    setTimeout(() => setAnim(''), 650);
+    setTimeout(() => setAnim(''), 650 / battleSpeed);
     setBusy(false);
   };
 
@@ -436,7 +452,7 @@ export function BattleView({ ctx }: any) {
     const ballsQty = boot.inventory.filter((i: any) => i.kind === 'ball').reduce((s: number, i: any) => s + i.qty, 0);
     const difficulty = (z: any, i = 0) => z?.premium ? 5 : Math.max(1, Math.min(5, 1 + Math.floor(i / 2)));
     return (
-      <div className="field-wrap">
+      <div className="field-wrap battle-speed-scope" style={{ ['--battle-speed' as any]: battleSpeed }}>
         <section className="field-hero" style={{ backgroundImage: `linear-gradient(100deg, rgba(10,22,64,.82) 20%, rgba(10,22,64,.35) 60%, rgba(10,22,64,.08)), url("${ZONE_ART[sel.id]?.[1] || ASSETS.bgField}")` }}>
           <div className="field-hero-text">
             <span className="field-kicker"><Icon name="grass" size={16} /> מפת ההרפתקה</span>
@@ -453,7 +469,8 @@ export function BattleView({ ctx }: any) {
           <div className="field-hero-cta">
             <small>האזור הנבחר</small>
             <b>{sel.he} · {boot.user.region}</b>
-            <div className="field-level-picker">
+            {speedButton('in-field')}
+              <div className="field-level-picker">
               <small>רמת הפוקימונים בשדה</small>
               <div className="field-level-row" dir="ltr">
                 <button type="button" aria-label="הורד טווח רמות" disabled={levelLow <= fl.startLevel}
@@ -603,7 +620,7 @@ export function BattleView({ ctx }: any) {
   const catchChance = battle.canCatch
     ? Math.min(100, Math.round(((3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp)) * 100)) : 0;
   return (
-    <div>
+    <div className="battle-speed-scope" style={{ ['--battle-speed' as any]: battleSpeed }}>
       <div className="row-between wrap">
         <h2>{battle.label}</h2>
         <div className="chips">
@@ -631,6 +648,7 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
+        {speedButton('in-arena')}
         <div className="fighter player" dir="rtl">
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)}{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
@@ -688,7 +706,7 @@ export function BattleView({ ctx }: any) {
                   onBlur={() => { if (!tip?.pinned) setTip(null); }}
                   onTouchStart={(e: any) => {
                     const el = e.currentTarget;
-                    pressTimer.current = setTimeout(() => { suppressClick.current = true; showTip({ currentTarget: el }, m, true); }, 450);
+                    pressTimer.current = setTimeout(() => { suppressClick.current = true; showTip({ currentTarget: el }, m, true); }, Math.max(180, 450 / battleSpeed));
                   }}
                   onTouchEnd={() => clearTimeout(pressTimer.current)}
                   onTouchMove={() => clearTimeout(pressTimer.current)}
