@@ -5,7 +5,7 @@
 // request: every keystroke, filter and page change. Now the heavy work
 // happens once per data change; requests filter a precomputed slim list.
 import { q, one } from './db.js';
-import { serializeSpecies, STAT_KEYS } from './game.js';
+import { loadAllSpecies, STAT_KEYS } from './game.js';
 import { REGIONS, speciesZones } from './data.js';
 import { rarityKey, rarityLabel, obtainMethods } from './guide.js';
 import { SPECIAL_FORMS } from './forms.js';
@@ -25,7 +25,7 @@ function slim(s: any, extra: any = {}) {
     sprite: s.sprite, artwork: s.artwork,
     zones: extra.zones ?? speciesZones(s), region: REGIONS[s.generation] || '',
     rarity: rarityKey(s), rarityHe: rarityLabel(s),
-    obtain: extra.obtain, form: extra.form || '',
+    obtain: extra.obtain, form: extra.form || '', isCustom: !!s.isCustom,
   };
 }
 
@@ -43,8 +43,8 @@ let checkedAt = 0;
 let building: Promise<SpeciesIndex> | null = null;
 
 async function build(): Promise<SpeciesIndex> {
-  const rows = await q('SELECT * FROM species_cache ORDER BY id');
-  const all = rows.map(serializeSpecies);
+  // Cache + admin override layer + custom species (hidden excluded).
+  const all = await loadAllSpecies();
   const byId = new Map(all.map((s: any) => [s.id, s]));
   // Obtain-methods precomputed once here (the expensive part).
   const baseList = all.map((s: any) => slim(s, { obtain: obtainMethods(s, all) }));
@@ -91,7 +91,9 @@ export async function getSpeciesIndex(): Promise<SpeciesIndex> {
   if (cache && Date.now() - checkedAt < 15_000) return cache;
   const row = await one(
     'SELECT COUNT(*) AS c, COALESCE(MAX(synced_at),0) AS m FROM species_cache');
-  const fp = `${row?.c || 0}:${row?.m || 0}`;
+  const ov = await one(
+    'SELECT COUNT(*) AS c, COALESCE(MAX(updated_at),0) AS m FROM species_overrides').catch(() => null);
+  const fp = `${row?.c || 0}:${row?.m || 0}:${ov?.c || 0}:${ov?.m || 0}`;
   checkedAt = Date.now();
   if (cache && fp === fingerprint) return cache;
   if (!building) {
@@ -106,3 +108,6 @@ export async function getSpeciesIndex(): Promise<SpeciesIndex> {
 export function warmSpeciesIndex() {
   getSpeciesIndex().catch(e => console.error('[species-index] warm failed', e));
 }
+
+// Admin species edits take effect immediately, not after the 15s check.
+export function invalidateSpeciesIndex() { cache = null; fingerprint = ''; checkedAt = 0; }

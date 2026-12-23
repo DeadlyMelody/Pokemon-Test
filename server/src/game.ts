@@ -27,9 +27,72 @@ export const xpForLevel = (level: number) => level * level * 10;
 export const ivPercent = (ivs: any) => Math.round((STAT_KEYS.reduce((s, k) => s + (ivs[k] ?? 0), 0) / (31 * 6)) * 100);
 export const ivGrade = (pct: number) => pct >= 90 ? 'S' : pct >= 75 ? 'A' : pct >= 55 ? 'B' : pct >= 35 ? 'C' : 'D';
 
+// ---------- admin species overrides ----------
+// PokeAPI sync owns species_cache; admin edits live in species_overrides as
+// a layer merged on every read, so a re-sync never wipes the owner's edits
+// (location, rarity, stats…). Custom species (id >= 10000) exist only in
+// the override table with their full definition.
+let overrideCache: Map<number, any> | null = null;
+export function invalidateSpeciesOverrides() { overrideCache = null; }
+export async function getSpeciesOverrides(): Promise<Map<number, any>> {
+  if (overrideCache) return overrideCache;
+  const rows = await q('SELECT * FROM species_overrides').catch(() => []);
+  overrideCache = new Map(rows.map((r: any) => [Number(r.id),
+    { data: parse(r.data, {}), isCustom: !!Number(r.is_custom), updatedAt: Number(r.updated_at || 0) }]));
+  return overrideCache;
+}
+const OVERRIDE_FIELDS = ['name', 'hebrew', 'types', 'base', 'abilities', 'learnset',
+  'evolutions', 'captureRate', 'generation', 'legendary', 'mythical', 'height',
+  'weight', 'baseExperience', 'flavor', 'genus', 'sprite', 'spriteShiny', 'artwork',
+  'evYield', 'rarityOverride', 'zoneIds', 'wild', 'active'];
+export function applySpeciesOverride(sp: any, ov: any) {
+  if (!ov) return { ...sp, active: true, wild: true, zoneIds: null, rarityOverride: '', isCustom: false, hasOverride: false };
+  const out = { ...sp, active: true, wild: true, zoneIds: null, rarityOverride: '' };
+  for (const f of OVERRIDE_FIELDS) if (ov.data[f] !== undefined) out[f] = ov.data[f];
+  out.bst = STAT_KEYS.reduce((s, k) => s + (out.base?.[k] || 0), 0);
+  out.isCustom = !!ov.isCustom;
+  out.hasOverride = true;
+  return out;
+}
+function customSpecies(id: number, ov: any) {
+  const d = ov.data || {};
+  return applySpeciesOverride({
+    id, name: d.name || `custom-${id}`, hebrew: d.hebrew || '', types: d.types || ['normal'],
+    base: d.base || { hp: 50, atk: 50, def: 50, spa: 50, spd: 50, spe: 50 }, bst: 0,
+    abilities: d.abilities || [], learnset: d.learnset || [], evolutions: d.evolutions || [],
+    captureRate: d.captureRate ?? 45, evYield: d.evYield || {}, generation: d.generation || 1,
+    legendary: !!d.legendary, mythical: !!d.mythical, height: d.height || 0,
+    weight: d.weight || 0, baseExperience: d.baseExperience || 64,
+    flavor: d.flavor || '', genus: d.genus || '',
+    sprite: d.sprite || '', spriteShiny: d.spriteShiny || d.sprite || '', artwork: d.artwork || d.sprite || '',
+  }, ov);
+}
 export async function getSpecies(id: number) {
+  const overrides = await getSpeciesOverrides();
+  const ov = overrides.get(Number(id));
+  if (ov?.isCustom) return customSpecies(Number(id), ov);
   const row = await one('SELECT * FROM species_cache WHERE id=?', [id]);
-  return row ? serializeSpecies(row) : null;
+  return row ? applySpeciesOverride(serializeSpecies(row), ov) : null;
+}
+// Every species as players see it: cache + override layer + custom species.
+// Hidden (active=false) species are excluded unless asked for (admin list).
+export async function loadAllSpecies(includeHidden = false): Promise<any[]> {
+  const [rows, overrides] = await Promise.all([
+    q('SELECT * FROM species_cache ORDER BY id'), getSpeciesOverrides()]);
+  const out = rows.map((r: any) => applySpeciesOverride(serializeSpecies(r), overrides.get(Number(r.id))));
+  for (const [id, ov] of overrides) if (ov.isCustom) out.push(customSpecies(id, ov));
+  out.sort((a: any, b: any) => a.id - b.id);
+  return includeHidden ? out : out.filter((s: any) => s.active !== false);
+}
+export async function saveSpeciesOverride(id: number, data: any, isCustom: boolean) {
+  await run(`INSERT INTO species_overrides (id,data,is_custom,updated_at) VALUES (?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET data=excluded.data, is_custom=excluded.is_custom, updated_at=excluded.updated_at`,
+    [id, JSON.stringify(data), isCustom ? 1 : 0, now()]);
+  invalidateSpeciesOverrides();
+}
+export async function deleteSpeciesOverride(id: number) {
+  await run('DELETE FROM species_overrides WHERE id=?', [id]);
+  invalidateSpeciesOverrides();
 }
 export function serializeSpecies(r: any) {
   const base = parse(r.base_stats, {});

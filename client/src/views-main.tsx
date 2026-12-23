@@ -287,7 +287,7 @@ function Confetti({ count = 22 }: any) {
     ))}
   </div>;
 }
-function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam }: any) {
+function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, onStopChain }: any) {
   const r = result.result;
   const opp = result.opponent || result.caught;
   const caught = result.caught;
@@ -331,7 +331,19 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam }: any) {
         <div className="battle-result-log">
           {result.log.slice(-5).map((l: string, i: number) => <div key={i}><i aria-hidden />{l}</div>)}
         </div>)}
+      {chain && chain.count > 0 && (
+        <div className="chain-summary" role="status">
+          <span>⚡ שרשרת מהירה: {chain.count} קרבות</span>
+          <span>🏆 {chain.wins} ניצחונות</span>
+          <span>🔴 {chain.caught} נתפסו</span>
+          <span dir="ltr">+{fmt(chain.silver)} כסף</span>
+          <span dir="ltr">+{fmt(chain.xp)} XP</span>
+          {chain.pending && <b>הקרב הבא מתחיל מיד…</b>}
+          {chain.stoppedReason && <b>{chain.stoppedReason}</b>}
+        </div>)}
       <div className="battle-result-actions">
+        {chain?.pending && (
+          <button className="btn danger big-btn" onClick={onStopChain}>⏹ עצור שרשרת</button>)}
         {r === 'lost'
           ? <button className="btn primary big-btn" onClick={onCenter}>לפוקי־סנטר לריפוי</button>
           : <button className="btn primary big-btn" disabled={busy} onClick={onNext}>
@@ -357,20 +369,40 @@ export function BattleView({ ctx }: any) {
   useEffect(() => { setLevelLow(v => clampLow(v)); }, [fl.maxLow, fl.startLevel]);
   useEffect(() => { localStorage.setItem(`fieldLevelLow:${boot.user.username}`, String(levelLow)); }, [levelLow]);
   const levelHigh = levelLow + fl.rangeWidth - 1;
-  const [battleSpeed, setBattleSpeed] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(`battleSpeed:${boot.user.username}`));
-    return [1, 2, 3].includes(saved) ? saved : 1;
+  // Single "מהיר" toggle: faster animations + automatic field-battle chain
+  // (next battle in the same zone/range starts by itself when one ends).
+  const [fast, setFast] = useState<boolean>(() => {
+    const saved = localStorage.getItem(`battleFast:${boot.user.username}`);
+    if (saved != null) return saved === '1';
+    return Number(localStorage.getItem(`battleSpeed:${boot.user.username}`)) > 1;
   });
-  useEffect(() => { localStorage.setItem(`battleSpeed:${boot.user.username}`, String(battleSpeed)); }, [battleSpeed]);
-  const speedLabel = battleSpeed === 1 ? 'רגיל' : battleSpeed === 2 ? 'מהיר ×2' : 'מהיר מאוד ×3';
-  const cycleSpeed = () => setBattleSpeed(v => (v >= 3 ? 1 : v + 1));
+  useEffect(() => { localStorage.setItem(`battleFast:${boot.user.username}`, fast ? '1' : '0'); }, [fast]);
+  const battleSpeed = fast ? 2.5 : 1;
+  const [chain, setChain] = useState<any>(null);
+  const chainRef = useRef<any>(null);
+  const chainTimer = useRef<any>(null);
+  const setChainBoth = (c: any) => { chainRef.current = c; setChain(c); };
+  const stopChain = (reason = '') => {
+    if (chainTimer.current) { clearTimeout(chainTimer.current); chainTimer.current = null; }
+    if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false, stoppedReason: reason });
+  };
+  useEffect(() => () => { if (chainTimer.current) clearTimeout(chainTimer.current); }, []);
+  const toggleFast = () => {
+    if (fast) { setFast(false); stopChain('השרשרת נעצרה'); return; }
+    setFast(true);
+    // Arming mid-battle: the chain picks up from this battle's zone/range.
+    if (battle?.kind === 'wild' && !chainRef.current?.pending)
+      setChainBoth({ zone: battle.zone?.id || zone, levelLow: battle.levelLow ?? levelLow,
+        count: 0, wins: 0, caught: 0, silver: 0, xp: 0, pending: false, stoppedReason: '' });
+  };
   const speedButton = (className = '') => (
-    <button type="button" className={`battle-speed-btn speed-${battleSpeed} ${className}`} onClick={cycleSpeed}
-      aria-label={`מהירות קרב: ${speedLabel}. לחיצה משנה מהירות`}
-      title={`מהירות קרב: ${speedLabel} — לחיצה לזירוז`}>
+    <button type="button" className={`battle-speed-btn speed-${fast ? 2 : 1} ${className}`} onClick={toggleFast}
+      aria-pressed={fast}
+      aria-label={fast ? 'מצב מהיר פעיל — לחיצה עוצרת את שרשרת הקרבות' : 'הפעל מצב מהיר ושרשרת קרבות שדה'}
+      title={fast ? 'מהיר פעיל: קרב הבא מתחיל אוטומטית. לחיצה לעצירה' : 'מהיר: אנימציות מהירות ושרשרת קרבות שדה אוטומטית'}>
       <span className="battle-speed-bolt" aria-hidden>⚡</span>
-      <span>{battleSpeed === 1 ? 'מהיר' : speedLabel}</span>
-      <span className="battle-speed-pips" aria-hidden><i className="on" /><i className={battleSpeed >= 2 ? 'on' : ''} /><i className={battleSpeed >= 3 ? 'on' : ''} /></span>
+      <span>{fast ? 'מהיר פעיל' : 'מהיר'}</span>
+      {chain?.count > 0 && <span className="battle-speed-pips" aria-hidden><i className="on" /></span>}
     </button>
   );
   const [zoneSpecies, setZoneSpecies] = useState<any>(null);
@@ -407,15 +439,29 @@ export function BattleView({ ctx }: any) {
     setTip({ m, x, y: above ? rect.top - 10 : rect.bottom + 10, above, pinned });
   };
   const logRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { logRef.current?.scrollTo({ top: 99999, behavior: battleSpeed >= 3 ? 'auto' : 'smooth' }); }, [battle?.log?.length, battleSpeed]);
+  useEffect(() => { logRef.current?.scrollTo({ top: 99999, behavior: fast ? 'auto' : 'smooth' }); }, [battle?.log?.length, battleSpeed]);
   useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
 
-  const start = async (path: string, body: any = {}) => {
+  const start = async (path: string, body: any = {}, fromChain = false) => {
     setBusy(true); setSearching(true); setResult(null); setTip(null);
-    try { const r = await api(path, { body }); setBattle(r.battle); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-    catch (e: any) { say(e.message); }
-    setBusy(false); setSearching(false);
+    try {
+      const r = await api(path, { body });
+      setBattle(r.battle); window.scrollTo({ top: 0, behavior: 'smooth' });
+      // Entering a field battle with מהיר on arms the automatic chain.
+      if (fast && path === '/api/battle/wild' && !fromChain)
+        setChainBoth({ zone: body.zone || zone, levelLow: body.levelLow ?? levelLow,
+          count: 0, wins: 0, caught: 0, silver: 0, xp: 0, pending: false, stoppedReason: '' });
+      setBusy(false); setSearching(false);
+      return true;
+    } catch (e: any) {
+      say(e.message);
+      if (fromChain) stopChain('השרשרת נעצרה: ' + e.message);
+      setBusy(false); setSearching(false);
+      return false;
+    }
   };
+  const startRef = useRef(start);
+  startRef.current = start;
   const act = async (body: any) => {
     if (busy) return;
     setBusy(true); setTip(null);
@@ -433,8 +479,36 @@ export function BattleView({ ctx }: any) {
       } else {
         setAnim('');
         setBattle(null);
-        setResult({ ...r, zone });
+        setResult({ ...r, zone: battle.zone?.id || zone });
         refresh(); window.scrollTo({ top: 0, behavior: 'smooth' });
+        // מהיר chain: accumulate the summary, show rewards briefly, then
+        // jump straight into the next field battle (same zone + range).
+        const c = chainRef.current;
+        if (fast && battle.kind === 'wild' && c) {
+          const next = { ...c, count: c.count + 1,
+            wins: c.wins + (r.result === 'won' ? 1 : 0),
+            caught: c.caught + (r.result === 'caught' ? 1 : 0),
+            silver: c.silver + (r.rewardSilver || 0), xp: c.xp + (r.xpGain || 0),
+            pending: false, stoppedReason: '' };
+          const ballsLeft = boot.inventory.filter((i: any) => i.kind === 'ball')
+            .reduce((sum: number, i: any) => sum + i.qty, 0) - (r.result === 'caught' ? 1 : 0);
+          if (r.result === 'lost') next.stoppedReason = 'השרשרת נעצרה: הצוות התעלף';
+          else if (r.result === 'fled') next.stoppedReason = 'השרשרת נעצרה: ברחת מהקרב';
+          else if (r.result === 'caught' && ballsLeft <= 0) next.stoppedReason = 'השרשרת נעצרה: נגמרו הכדורים';
+          else next.pending = true;
+          setChainBoth(next);
+          if (next.pending) {
+            chainTimer.current = setTimeout(() => {
+              chainTimer.current = null;
+              if (!chainRef.current?.pending) return;
+              setChainBoth({ ...chainRef.current, pending: false });
+              startRef.current('/api/battle/wild',
+                { zone: next.zone, levelLow: next.levelLow }, true);
+            }, 1800);
+          }
+        } else if (c && battle.kind !== 'wild') {
+          stopChain('');
+        }
       }
     } catch (e: any) { say(e.message); setAnim(''); }
     setTimeout(() => setAnim(''), 650 / battleSpeed);
@@ -507,10 +581,11 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         {result && !searching && (
-          <BattleResult result={result} busy={busy}
-            onNext={() => start('/api/battle/wild', { zone: result.zone || zone, levelLow })}
-            onHome={() => { setResult(null); go('home'); }}
-            onCenter={() => go('center')} onTeam={() => go('team')} />
+          <BattleResult result={result} busy={busy} chain={chain}
+            onStopChain={() => stopChain('השרשרת נעצרה')}
+            onNext={() => { stopChain(''); start('/api/battle/wild', { zone: result.zone || zone, levelLow }); }}
+            onHome={() => { stopChain(''); setResult(null); go('home'); }}
+            onCenter={() => { stopChain(''); go('center'); }} onTeam={() => { stopChain(''); go('team'); }} />
         )}
 
         <div className="zone-grid field-grid">
@@ -649,6 +724,11 @@ export function BattleView({ ctx }: any) {
         )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
         {speedButton('in-arena')}
+        {fast && battle.kind === 'wild' && chain && (
+          <div className="chain-chip" role="status">
+            ⚡ שרשרת{chain.count > 0 ? `: ${chain.count} קרבות · +${fmt(chain.silver)} כסף · +${fmt(chain.xp)} XP` : ' פעילה'}
+            <button type="button" onClick={() => { setFast(false); stopChain('השרשרת נעצרה'); }}>⏹ עצור</button>
+          </div>)}
         <div className="fighter player" dir="rtl">
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)}{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>

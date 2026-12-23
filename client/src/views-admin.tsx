@@ -1,10 +1,10 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead } from './lib';
+import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TypeBadges } from './lib';
 
 const TABS: any[] = [
-  ['overview', '📊 סקירה'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
+  ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
   ['rates', '🎲 אחוזי הופעה'], ['characters', '🧑‍🎨 דמויות'],
   ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['moderation', '🛡️ מודרציה'],
   ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['collections', '📖 אוספים'], ['logs', '📜 לוגים'],
@@ -27,6 +27,7 @@ export function AdminView({ ctx }: any) {
         ))}
       </div>
       {tab === 'overview' && <Overview ctx={ctx} go={setTab} />}
+      {tab === 'species' && <SpeciesAdmin ctx={ctx} />}
       {tab === 'items' && <Items ctx={ctx} />}
       {tab === 'grant' && <Grant ctx={ctx} />}
       {tab === 'rates' && <Rates ctx={ctx} />}
@@ -548,6 +549,281 @@ export function Pager({ page, pages, total, perPage, setPage }: any) {
         <button className="btn small ghost" disabled={page >= pages} onClick={() => setPage(page + 1)}>הבא ‹</button>
       </span>
     </div>
+  );
+}
+
+
+// ----- species management: location/rarity/stats edits + custom species -----
+const STAT_HE: any = { hp: 'HP', atk: 'התקפה', def: 'הגנה', spa: 'התקפה מיוחדת', spd: 'הגנה מיוחדת', spe: 'מהירות' };
+const EMPTY_SPECIES = {
+  isNew: true, name: '', hebrew: '', types: ['normal'],
+  base: { hp: 60, atk: 60, def: 60, spa: 60, spd: 60, spe: 60 },
+  captureRate: 90, generation: 1, legendary: false, mythical: false,
+  rarityOverride: '', zoneMode: 'custom', zoneIds: ['meadow'], wild: true, active: true,
+  sprite: '', spriteShiny: '', artwork: '', flavor: '', genus: '',
+  height: 10, weight: 100, baseExperience: 64, abilities: [],
+  evolutions: [], learnset: [{ level: 1, move: 'tackle' }],
+};
+function SpeciesAdmin({ ctx }: any) {
+  const { say, refresh } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [gen, setGen] = useState('');
+  const [type, setType] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [form, setForm] = useState<any>(null);
+  const load = () => {
+    const qs = new URLSearchParams({ search, gen, type, filter, page: String(page), per: '18' });
+    api('/api/admin/species?' + qs).then(setData).catch((e: any) => setError(e.message));
+  };
+  useEffect(() => { const t = setTimeout(load, search ? 300 : 0); return () => clearTimeout(t); },
+    [search, gen, type, filter, page]);
+  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (!data) return <section className="card">טוען פוקימונים…</section>;
+  const meta = data.meta;
+  const zoneHe = (id: string) => id === 'premium' ? 'פרימיום ★' : meta.zones.find((z: any) => z.id === id)?.he || id;
+  const openEdit = async (row: any) => {
+    try {
+      const d = await api('/api/admin/species/' + row.id);
+      const sp = d.species;
+      setForm({ ...sp, zoneMode: Array.isArray(sp.zoneIds) ? 'custom' : 'auto',
+        zoneIds: Array.isArray(sp.zoneIds) ? sp.zoneIds : sp.zones.filter((z: string) => z !== 'premium') });
+    } catch (e: any) { say(e.message); }
+  };
+  const save = async () => {
+    const body = { ...form, zoneIds: form.zoneMode === 'auto' ? null : form.zoneIds };
+    try {
+      const r = form.isNew
+        ? await api('/api/admin/species', { body })
+        : await api('/api/admin/species/' + form.id, { method: 'PUT', body });
+      say(form.isNew ? `הפוקימון ${r.species.name} נוצר (#${r.id}) 🎉` : 'הפוקימון נשמר ✅');
+      setForm(null); load(); refresh();
+    } catch (e: any) { say(e.message); }
+  };
+  const remove = async (row: any) => {
+    const msg = row.isCustom
+      ? `למחוק את ${row.name}? אם שחקנים מחזיקים אותו, הוא רק יוסתר.`
+      : `לאפס את כל העריכות של ${row.name} ולחזור לנתוני המקור?`;
+    if (!confirm(msg)) return;
+    try {
+      const r = await api('/api/admin/species/' + row.id, { method: 'DELETE' });
+      say(r.mode === 'deleted' ? 'המין נמחק 🗑️' : r.mode === 'hidden' ? 'המין הוסתר 🙈' : 'העריכות אופסו ↩️');
+      load(); refresh();
+    } catch (e: any) { say(e.message); }
+  };
+  const set = (patch: any) => setForm({ ...form, ...patch });
+  const toggleZone = (id: string) => set({
+    zoneIds: form.zoneIds.includes(id) ? form.zoneIds.filter((z: string) => z !== id) : [...form.zoneIds, id] });
+  return (
+    <section className="card">
+      <SectionTitle icon="🔴" action={
+        <button className="btn small primary" onClick={() => setForm({ ...EMPTY_SPECIES })}>＋ פוקימון חדש משלי</button>
+      }>ניהול פוקימונים ({fmt(data.total)})</SectionTitle>
+      <p className="muted">עריכת מיקום, נדירות, סטטים וכל השאר — נשמר כשכבה מעל נתוני PokeAPI ולא נדרס בסנכרון. מין חדש שתיצור יופיע בפוקיפדיה ובקרבות השדה לפי המיקום שתקבע.</p>
+      <div className="admin-filter-row">
+        <input className="admin-search" placeholder="חיפוש שם / מספר…" value={search}
+          onChange={e => { setSearch(e.target.value); setPage(1); }} />
+        <select value={gen} onChange={e => { setGen(e.target.value); setPage(1); }}>
+          <option value="">כל המחוזות</option>
+          {Object.entries(meta.regions).map(([g, name]: any) => <option key={g} value={g}>{name}</option>)}
+        </select>
+        <select value={type} onChange={e => { setType(e.target.value); setPage(1); }}>
+          <option value="">כל הטיפוסים</option>
+          {meta.types.map((t: string) => <option key={t} value={t}>{TYPE_HE[t] || t}</option>)}
+        </select>
+        <select value={filter} onChange={e => { setFilter(e.target.value); setPage(1); }}>
+          <option value="all">הכול</option>
+          <option value="custom">מותאמים אישית</option>
+          <option value="edited">ערוכים</option>
+          <option value="hidden">מוסתרים</option>
+          <option value="nowild">לא בטבע</option>
+        </select>
+      </div>
+      <Pager page={data.page} pages={data.pages} total={data.total} perPage={18} setPage={setPage} />
+      <div className="admin-table-wrap"><table className="admin-table">
+        <thead><tr><th>פוקימון</th><th>מחוז</th><th>נדירות</th><th>מיקום בטבע</th><th>מצב</th><th>פעולות</th></tr></thead>
+        <tbody>
+          {data.items.map((s: any) => (
+            <tr key={s.id} className={s.active ? '' : 'dim-row'}>
+              <td>
+                {s.sprite && <img className="admin-mini-sprite" src={s.sprite} alt="" loading="lazy" />}
+                {' '}<b dir="ltr">{pname(s)}</b> <small className="muted" dir="ltr">#{s.id}</small>
+                {s.isCustom && <span className="tag gold-tag">מותאם אישית</span>}
+                {s.hasOverride && !s.isCustom && <span className="tag">ערוך</span>}
+                <small className="block"><TypeBadges types={s.types} /> <span className="muted" dir="ltr">BST {s.bst}</span></small>
+              </td>
+              <td dir="ltr">{s.region}</td>
+              <td>{s.rarityHe}</td>
+              <td>{!s.wild ? '🚫 לא יוצא בטבע'
+                : s.zones.length ? s.zones.map(zoneHe).join(' · ') : '—'}
+                {Array.isArray(s.zoneIds) && <small className="muted block">מיקום ידני</small>}</td>
+              <td>{!s.active ? '🙈 מוסתר' : s.legendary ? '⭐ אגדי' : s.mythical ? '✨ מיוחד' : '✅ פעיל'}</td>
+              <td className="admin-actions">
+                <button className="btn small" onClick={() => openEdit(s)}>✏️ ערוך</button>
+                {(s.isCustom || s.hasOverride) &&
+                  <button className="btn small ghost danger" onClick={() => remove(s)}>
+                    {s.isCustom ? '🗑️ מחק' : '↩️ אפס עריכות'}</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      <Pager page={data.page} pages={data.pages} total={data.total} perPage={18} setPage={setPage} />
+      {form && (
+        <Modal title={form.isNew ? '➕ פוקימון חדש משלי' : `✏️ עריכת ${pname(form)} #${form.id}`}
+          onClose={() => setForm(null)} wide>
+          <div className="species-form-head">
+            {(form.artwork || form.sprite) &&
+              <img className="species-form-art" src={form.artwork || form.sprite} alt="" />}
+            <div>
+              <b dir="ltr">{form.name || 'new-pokemon'}</b>
+              <TypeBadges types={form.types} />
+              <small className="muted block">
+                {form.isNew ? 'מין מותאם אישית — יקבל מזהה 10001 ומעלה'
+                  : form.isCustom ? 'מין מותאם אישית' : 'עריכה כשכבה מעל נתוני PokeAPI'}
+              </small>
+            </div>
+          </div>
+          <div className="admin-form">
+            <label>שם באנגלית (slug)
+              <input dir="ltr" value={form.name} placeholder="my-pokemon"
+                onChange={e => set({ name: e.target.value.toLowerCase() })} /></label>
+            <label>שם בעברית (אופציונלי)
+              <input value={form.hebrew || ''} onChange={e => set({ hebrew: e.target.value })} /></label>
+            <label>טיפוס ראשי
+              <select value={form.types[0]} onChange={e => set({ types: [e.target.value, ...form.types.slice(1)].filter((t, i, a) => a.indexOf(t) === i) })}>
+                {meta.types.map((t: string) => <option key={t} value={t}>{TYPE_HE[t] || t}</option>)}
+              </select></label>
+            <label>טיפוס משני
+              <select value={form.types[1] || ''} onChange={e => set({ types: e.target.value ? [form.types[0], e.target.value] : [form.types[0]] })}>
+                <option value="">— אין —</option>
+                {meta.types.filter((t: string) => t !== form.types[0])
+                  .map((t: string) => <option key={t} value={t}>{TYPE_HE[t] || t}</option>)}
+              </select></label>
+            <label>מחוז / דור
+              <select value={form.generation} onChange={e => set({ generation: Number(e.target.value) })}>
+                {Object.entries(meta.regions).map(([g, name]: any) => <option key={g} value={g}>{name} (דור {g})</option>)}
+              </select></label>
+            <label>דרגת נדירות
+              <select value={form.rarityOverride || ''} onChange={e => set({ rarityOverride: e.target.value })}>
+                {meta.rarities.map((r: any) => <option key={r.id} value={r.id}>{r.he}</option>)}
+              </select></label>
+            <label>שיעור תפיסה (1–255, גבוה = קל)
+              <input type="number" min="1" max="255" value={form.captureRate}
+                onChange={e => set({ captureRate: Number(e.target.value) })} /></label>
+            <label>מיקום בטבע
+              <select value={form.zoneMode} onChange={e => set({ zoneMode: e.target.value })}>
+                <option value="auto">אוטומטי לפי טיפוס</option>
+                <option value="custom">אזורים שאבחר בעצמי</option>
+              </select></label>
+            {form.zoneMode === 'custom' && (
+              <div className="span2">
+                <small className="muted">האזורים שבהם יופיע בקרבות שדה (במחוז שלו). אזור הפרימיום תמיד כולל את כל מיני המחוז ל־VIP.</small>
+                <div className="zone-checks">
+                  {meta.zones.map((z: any) => (
+                    <label key={z.id} className="check-label">
+                      <input type="checkbox" checked={form.zoneIds.includes(z.id)}
+                        onChange={() => toggleZone(z.id)} /> {z.he}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <label className="check-label">
+              <input type="checkbox" checked={form.wild !== false}
+                onChange={e => set({ wild: e.target.checked })} /> זמין למציאה בטבע</label>
+            <label className="check-label">
+              <input type="checkbox" checked={form.active !== false}
+                onChange={e => set({ active: e.target.checked })} /> פעיל (מוצג בפוקיפדיה)</label>
+            <label className="check-label">
+              <input type="checkbox" checked={!!form.legendary}
+                onChange={e => set({ legendary: e.target.checked })} /> אגדי</label>
+            <label className="check-label">
+              <input type="checkbox" checked={!!form.mythical}
+                onChange={e => set({ mythical: e.target.checked })} /> מיוחד (מיתולוגי)</label>
+          </div>
+          <h4>סטטי בסיס</h4>
+          <div className="admin-form species-stats">
+            {Object.keys(STAT_HE).map(k => (
+              <label key={k}>{STAT_HE[k]}
+                <input type="number" min="1" max="255" value={form.base[k]}
+                  onChange={e => set({ base: { ...form.base, [k]: Number(e.target.value) } })} /></label>
+            ))}
+          </div>
+          <p className="muted">סך הכול (BST): <b dir="ltr">{String(Object.values(form.base).reduce((a: any, n: any) => a + (Number(n) || 0), 0))}</b></p>
+          <div className="admin-form">
+            <label>ספרייט (כתובת תמונה)
+              <input dir="ltr" value={form.sprite || ''} placeholder="https://…/sprite.png"
+                onChange={e => set({ sprite: e.target.value })} /></label>
+            <label>ארטוורק (כתובת תמונה)
+              <input dir="ltr" value={form.artwork || ''} placeholder="https://…/artwork.png"
+                onChange={e => set({ artwork: e.target.value })} /></label>
+            <label>ספרייט שייני
+              <input dir="ltr" value={form.spriteShiny || ''} placeholder="https://…/shiny.png"
+                onChange={e => set({ spriteShiny: e.target.value })} /></label>
+            <label>סוג / כינוי (genus)
+              <input value={form.genus || ''} onChange={e => set({ genus: e.target.value })} /></label>
+            <label>גובה (דצימטר)
+              <input type="number" min="0" value={form.height || 0}
+                onChange={e => set({ height: Number(e.target.value) })} /></label>
+            <label>משקל (הקטוגרם)
+              <input type="number" min="0" value={form.weight || 0}
+                onChange={e => set({ weight: Number(e.target.value) })} /></label>
+            <label>יכולות (מופרד בפסיקים)
+              <input dir="ltr" value={(form.abilities || []).join(', ')}
+                onChange={e => set({ abilities: e.target.value.split(',').map((a: string) => a.trim()).filter(Boolean) })} /></label>
+            <label className="span2">תיאור פוקידקס
+              <input value={form.flavor || ''} onChange={e => set({ flavor: e.target.value })} /></label>
+          </div>
+          <h4>מהלכים נלמדים</h4>
+          {(form.learnset || []).map((l: any, i: number) => (
+            <div key={i} className="species-row-edit">
+              <input type="number" min="1" max="100" value={l.level} aria-label="רמה"
+                onChange={e => set({ learnset: form.learnset.map((x: any, j: number) =>
+                  j === i ? { ...x, level: Number(e.target.value) } : x) })} />
+              <input dir="ltr" list="admin-moves" value={l.move} aria-label="מהלך"
+                onChange={e => set({ learnset: form.learnset.map((x: any, j: number) =>
+                  j === i ? { ...x, move: e.target.value.toLowerCase() } : x) })} />
+              <button className="btn small ghost danger"
+                onClick={() => set({ learnset: form.learnset.filter((_: any, j: number) => j !== i) })}>🗑️</button>
+            </div>
+          ))}
+          <datalist id="admin-moves">{meta.moves.map((m: string) => <option key={m} value={m} />)}</datalist>
+          <button className="btn small" onClick={() => set({ learnset: [...(form.learnset || []), { level: 1, move: 'tackle' }] })}>
+            ＋ מהלך</button>
+          <h4>התפתחויות</h4>
+          {(form.evolutions || []).map((e: any, i: number) => (
+            <div key={i} className="species-row-edit">
+              <input type="number" min="1" value={e.to} aria-label="מזהה מין יעד" placeholder="מזהה יעד"
+                onChange={ev => set({ evolutions: form.evolutions.map((x: any, j: number) =>
+                  j === i ? { ...x, to: Number(ev.target.value) } : x) })} />
+              <select value={e.method} aria-label="שיטה"
+                onChange={ev => set({ evolutions: form.evolutions.map((x: any, j: number) =>
+                  j === i ? { ...x, method: ev.target.value } : x) })}>
+                <option value="level">רמה</option><option value="stone">אבן</option>
+                <option value="trade">מסחר</option><option value="happiness">אושר</option>
+              </select>
+              <input type="number" min="1" max="100" value={e.level || ''} placeholder="רמה" aria-label="רמת התפתחות"
+                onChange={ev => set({ evolutions: form.evolutions.map((x: any, j: number) =>
+                  j === i ? { ...x, level: Number(ev.target.value) || undefined } : x) })} />
+              <input dir="ltr" value={e.item || ''} placeholder="fire-stone" aria-label="פריט"
+                onChange={ev => set({ evolutions: form.evolutions.map((x: any, j: number) =>
+                  j === i ? { ...x, item: ev.target.value.toLowerCase() } : x) })} />
+              <button className="btn small ghost danger"
+                onClick={() => set({ evolutions: form.evolutions.filter((_: any, j: number) => j !== i) })}>🗑️</button>
+            </div>
+          ))}
+          <button className="btn small" onClick={() => set({ evolutions: [...(form.evolutions || []), { to: 1, method: 'level', level: 16 }] })}>
+            ＋ התפתחות</button>
+          <div className="admin-form-actions">
+            <button className="btn primary" onClick={save}>💾 {form.isNew ? 'צור פוקימון' : 'שמור שינויים'}</button>
+            <button className="btn ghost" onClick={() => setForm(null)}>ביטול</button>
+          </div>
+        </Modal>
+      )}
+    </section>
   );
 }
 

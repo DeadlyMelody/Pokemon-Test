@@ -11,8 +11,9 @@ import {
   getSpecies, serializeSpecies, serializeInstance, loadInstance, userPokemon, createInstance,
   grantXp, checkEvolution, bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel,
+  loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
 } from './game.js';
-import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, speciesInZone, speciesZones, speciesInRegion } from './data.js';
+import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
@@ -21,7 +22,7 @@ import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, obtainMethods, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
-import { getSpeciesIndex, warmSpeciesIndex } from './species-index.js';
+import { getSpeciesIndex, warmSpeciesIndex, invalidateSpeciesIndex } from './species-index.js';
 import zlib from 'node:zlib';
 
 const app = express();
@@ -234,29 +235,36 @@ app.post('/api/auth/logout', (_req: any, res: any) => { res.clearCookie('session
 
 app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   const u = req.user;
-  const [team, pc, inv, notifs, speciesCount, synced, recentCatches, online] = await Promise.all([
+  const [team, pc, inv, notifs, synced, recentRows, online, allSp] = await Promise.all([
     userPokemon(u.id, 'team'), userPokemon(u.id, 'pc'), inventory(u.id),
     q('SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 20', [u.id]),
-    one('SELECT COUNT(*) AS c FROM species_cache'), one('SELECT COUNT(*) AS c FROM species_cache WHERE synced_at>0'),
-    q(`SELECT p.species_id, p.level, p.shiny, p.caught_at, u.trainer_name, s.name, s.hebrew_name, s.sprite, s.capture_rate
-       FROM pokemon_instances p JOIN users u ON u.id=p.user_id JOIN species_cache s ON s.id=p.species_id
+    one('SELECT COUNT(*) AS c FROM species_cache WHERE synced_at>0'),
+    q(`SELECT p.species_id, p.level, p.shiny, p.caught_at, u.trainer_name
+       FROM pokemon_instances p JOIN users u ON u.id=p.user_id
        ORDER BY p.caught_at DESC LIMIT 30`),
     one('SELECT COUNT(*) AS c FROM users WHERE last_seen > ?', [now() - 10 * 60 * 1000]),
+    loadAllSpecies(),
   ]);
+  const spById = new Map(allSp.map((sp: any) => [sp.id, sp]));
+  const recentCatches = [];
+  for (const r of recentRows) {
+    const sp = spById.get(Number(r.species_id)) || await getSpecies(Number(r.species_id));
+    if (sp) recentCatches.push({ ...r, name: sp.name, hebrew_name: sp.hebrew,
+      sprite: r.shiny ? sp.spriteShiny : sp.sprite,
+      rarity: r.shiny ? 'shiny' : rarityTier(sp) });
+  }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), u.id]);
   res.json({
     user: publicUser(u), team, pcCount: pc.length, inventory: inv,
     notifications: notifs, unreadMessages: Number((await one('SELECT COUNT(*) AS c FROM messages WHERE to_user=? AND read=0', [u.id]))?.c || 0),
-    speciesTotal: Number(speciesCount?.c || 0), speciesSynced: Number(synced?.c || 0),
-    recentCatches: recentCatches.map((r: any) => ({ ...r, rarity: r.shiny ? 'shiny' : rarityTier({ captureRate: r.capture_rate }) })),
+    speciesTotal: allSp.length, speciesSynced: Number(synced?.c || 0),
+    recentCatches,
     online: Math.max(1, Number(online?.c || 1)),
-    starters: STARTERS, zones: await (async () => {
-      const allSp = (await q('SELECT * FROM species_cache')).map(serializeSpecies).sort((a: any, b: any) => a.bst - b.bst);
-      return ZONES.map(z => ({ ...z, vipOnly: !!z.premium, examples: (z.premium
-        ? allSp.filter((sp: any) => speciesInRegion(sp, u.region)).sort((a: any, b: any) => b.bst - a.bst)
-        : allSp.filter((sp: any) => speciesInRegion(sp, u.region) && speciesInZone(sp, z)))
-        .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) }));
-    })(), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
+    starters: STARTERS, zones: ZONES.map(z => ({ ...z, vipOnly: !!z.premium, examples: (z.premium
+        ? allSp.filter((sp: any) => speciesInRegion(sp, u.region) && sp.wild !== false).sort((a: any, b: any) => b.bst - a.bst)
+        : allSp.filter((sp: any) => speciesInRegion(sp, u.region)
+            && (speciesInZone(sp, z) || legendaryInZone(sp, z))).sort((a: any, b: any) => a.bst - b.bst))
+        .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
     weather: dailyWeather(), serverTime: now(),
@@ -312,8 +320,8 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
     ? SPECIAL_FORMS.find(f => f.formId === Number(req.params.id)) : undefined;
   const baseSp = formDef ? await getSpecies(formDef.baseId)
     : /^\d+$/.test(req.params.id) ? await getSpecies(Number(req.params.id))
-    : await (async () => { const r = await one('SELECT id FROM species_cache WHERE lower(name)=lower(?)', [req.params.id.replace(/\s+/g,'-')]); return r ? getSpecies(r.id) : null; })();
-  if (!baseSp) return res.status(404).json({ error: 'לא נמצא' });
+    : (await loadAllSpecies(true)).find((s: any) => s.name.toLowerCase() === req.params.id.replace(/\s+/g,'-').toLowerCase()) || null;
+  if (!baseSp || (baseSp.active === false && !Number(req.user.is_admin))) return res.status(404).json({ error: 'לא נמצא' });
   const sp: any = formDef ? { ...baseSp, id: formDef.formId, baseId: formDef.baseId, name: formDef.name,
     form: formDef.kind, types: formDef.types, base: formDef.base,
     bst: Object.values(formDef.base).reduce((a: number, n: any) => a + n, 0),
@@ -395,7 +403,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
 
 // ---------- collection book ----------
 async function collectionsForUser(userId: string) {
-  const species = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
+  const species = await loadAllSpecies();
   const byId = new Map(species.map((s: any) => [s.id, s]));
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [userId]))
     .map((r: any) => Number(r.species_id)));
@@ -537,7 +545,7 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
   hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number }
 interface Battle { kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
-  playerStatus: string; zone?: string; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[] }
+  playerStatus: string; zone?: string; levelLow?: number; levelHigh?: number; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[] }
 const battles = new Map<string, Battle>();
 
 async function makeFighter(speciesId: number, level: number, shiny = false): Promise<Fighter> {
@@ -563,7 +571,7 @@ async function battleView(userId: string, b: Battle) {
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
     active: active?.pub, moveDetails, playerStatus: b.playerStatus, log: b.log.slice(-12), canCatch: b.kind === 'wild',
-    zone, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver };
+    zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver };
 }
 async function startBattle(req: any, res: any, kind: string, label: string, opponents: Fighter[], rewardSilver: number, extra: any = {}) {
   const team = await userPokemon(req.user.id, 'team');
@@ -579,12 +587,11 @@ const RARITY_HE: any = GUIDE_RARITY_HE;
 app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
   const zone = ZONES.find(z => z.id === req.params.id);
   if (!zone) return res.status(404).json({ error: 'אזור לא מוכר' });
-  const all = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
+  const all = await loadAllSpecies();
   const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id]))
     .map((r: any) => r.species_id));
-  const pool = all.filter((sp: any) => speciesInRegion(sp, req.user.region) && (zone.premium
-    || speciesInZone(sp, zone)
-    || ((sp.legendary || sp.mythical) && sp.types.some((t: string) => zone.types.includes(t)))));
+  const pool = all.filter((sp: any) => speciesInRegion(sp, req.user.region) && sp.wild !== false && (zone.premium
+    || speciesInZone(sp, zone) || legendaryInZone(sp, zone)));
   const species = pool.map((sp: any) => ({ id: sp.id, name: sp.name, sprite: sp.sprite, types: sp.types,
     rarity: rarityKey(sp), rarityHe: rarityLabel(sp), caught: owned.has(sp.id) }));
   res.json({ zone: { id: zone.id, he: zone.he, premium: !!zone.premium }, vipOnly: !!zone.premium,
@@ -607,15 +614,14 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const levelLow = Math.max(fl.startLevel, Math.min(fl.maxLow,
     Number.isFinite(reqLow) ? Math.round(reqLow) : Math.min(fl.maxLow, Math.max(fl.startLevel, req.user.level))));
   const levelHigh = levelLow + fl.rangeWidth - 1;
-  const rows = await q('SELECT * FROM species_cache');
-  const all = rows.map(serializeSpecies);
+  const all = await loadAllSpecies();
   const pool = all.filter((s: any) => speciesInRegion(s, req.user.region) && speciesInZone(s, zone));
   const legendaryPool = req.user.level >= LEGENDARY_MIN_TRAINER
-    ? all.filter((s: any) => speciesInRegion(s, req.user.region) && (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)))
+    ? all.filter((s: any) => speciesInRegion(s, req.user.region) && legendaryInZone(s, zone))
     : [];
   const rates = await getRates();
   const byTier: Record<string, any[]> = {};
-  for (const sp of (pool.length ? pool : all.filter((s: any) => speciesInRegion(s, req.user.region) && !s.legendary && !s.mythical))) (byTier[rarityTier(sp)] ||= []).push(sp);
+  for (const sp of (pool.length ? pool : all.filter((s: any) => speciesInRegion(s, req.user.region) && !s.legendary && !s.mythical && s.wild !== false))) (byTier[rarityTier(sp)] ||= []).push(sp);
   if (legendaryPool.length) byTier.legendary = legendaryPool;
   const tier = rollTier(rates, new Set(Object.keys(byTier).filter(t => byTier[t].length)));
   const sp = pick(byTier[tier]);
@@ -1255,7 +1261,7 @@ app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
   await run("UPDATE farm_plots SET crop='', planted_at=0, ready_at=0 WHERE user_id=? AND plot=?", [req.user.id, plot]);
   if (String(row.crop).startsWith('egg')) {
     const wanted = Number(String(row.crop).split(':')[1] || 0);
-    const species = await q('SELECT id FROM species_cache WHERE is_legendary=0');
+    const species = (await loadAllSpecies()).filter((s: any) => !s.legendary);
     const speciesId = wanted && await getSpecies(wanted) ? wanted : pick(species).id;
     const created = await createInstance(req.user.id, speciesId, 1, { happiness: 120 });
     return res.json({ ok: true, hatched: created!.pub });
@@ -1484,7 +1490,7 @@ app.get('/api/admin/collections', ...admin, wrap(async (_req: any, res: any) => 
   const claims = await q(
     `SELECT c.user_id, c.collection_id, c.reward, c.claimed_at, u.username, u.trainer_name
      FROM collection_claims c JOIN users u ON u.id=c.user_id ORDER BY c.claimed_at DESC LIMIT 300`);
-  const species = (await q('SELECT * FROM species_cache ORDER BY id')).map(serializeSpecies);
+  const species = await loadAllSpecies();
   const titles = Object.fromEntries(buildCollections(species).map(c => [c.id, c.title]));
   res.json({ claims: claims.map((c: any) => ({ ...c, title: titles[c.collection_id] || c.collection_id })) });
 }));
@@ -1503,6 +1509,173 @@ app.post('/api/admin/collections/reset', ...admin, wrap(async (req: any, res: an
   } else return res.status(400).json({ error: 'צריך userId ו/או collectionId' });
   await adminLog(req, 'collections.reset', String(userId || collectionId), `deleted=${deleted}`);
   res.json({ ok: true, deleted });
+}));
+
+
+// ----- species (admin override layer over PokeAPI + custom species) -----
+const SPECIES_TYPES = Object.keys(TYPE_CHART);
+const RARITY_OVERRIDES = ['', 'common', 'uncommon', 'rare', 'veryRare', 'legendary', 'special'];
+function sanitizeSpeciesInput(body: any) {
+  const name = String(body.name || '').trim().toLowerCase().replace(/\s+/g, '-');
+  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(name))
+    return { error: 'שם באנגלית: אותיות קטנות, מספרים ומקפים בלבד' };
+  const types = [...new Set((Array.isArray(body.types) ? body.types : [])
+    .map((t: any) => String(t).toLowerCase()).filter((t: string) => SPECIES_TYPES.includes(t)))].slice(0, 2);
+  if (!types.length) return { error: 'צריך לפחות טיפוס אחד' };
+  const base: any = {};
+  for (const k of STAT_KEYS) base[k] = clampInt(body.base?.[k], 1, 255, 50);
+  const rarityOverride = String(body.rarityOverride || '');
+  if (!RARITY_OVERRIDES.includes(rarityOverride)) return { error: 'דרגת נדירות לא מוכרת' };
+  let zoneIds: string[] | null = null;
+  if (Array.isArray(body.zoneIds)) {
+    zoneIds = [...new Set<string>(body.zoneIds.map((z: any) => String(z)))]
+      .filter((z: string) => ZONES.some(zz => zz.id === z && !zz.premium));
+  }
+  const evolutions = (Array.isArray(body.evolutions) ? body.evolutions : []).slice(0, 8)
+    .map((e: any) => ({
+      to: clampInt(e.to, 1, 999999),
+      method: ['level', 'stone', 'trade', 'happiness'].includes(e.method) ? e.method : 'level',
+      ...(e.level ? { level: clampInt(e.level, 1, 100) } : {}),
+      ...(e.item ? { item: String(e.item).toLowerCase().slice(0, 40) } : {}),
+      ...(e.time ? { time: String(e.time).slice(0, 10) } : {}),
+      ...(e.moveType ? { moveType: String(e.moveType).toLowerCase().slice(0, 20) } : {}),
+    })).filter((e: any) => e.to > 0);
+  const learnset = (Array.isArray(body.learnset) ? body.learnset : []).slice(0, 40)
+    .map((l: any) => ({ level: clampInt(l.level, 1, 100, 1),
+      move: String(l.move || '').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 50) }))
+    .filter((l: any) => /^[a-z0-9][a-z0-9-]*$/.test(l.move))
+    .sort((a: any, b: any) => a.level - b.level);
+  const url = (v: any) => String(v || '').trim().slice(0, 600);
+  return { value: {
+    name, hebrew: String(body.hebrew || '').trim().slice(0, 60), types, base,
+    abilities: (Array.isArray(body.abilities) ? body.abilities : [])
+      .map((a: any) => String(a).toLowerCase().slice(0, 40)).filter(Boolean).slice(0, 6),
+    learnset, evolutions,
+    captureRate: clampInt(body.captureRate, 1, 255, 45),
+    generation: clampInt(body.generation, 1, 9, 1),
+    legendary: !!body.legendary, mythical: !!body.mythical,
+    height: clampInt(body.height, 0, 10000), weight: clampInt(body.weight, 0, 100000),
+    baseExperience: clampInt(body.baseExperience, 0, 10000, 64),
+    flavor: String(body.flavor || '').slice(0, 500), genus: String(body.genus || '').slice(0, 80),
+    sprite: url(body.sprite), spriteShiny: url(body.spriteShiny), artwork: url(body.artwork),
+    rarityOverride, zoneIds,
+    wild: body.wild !== false, active: body.active !== false,
+  } };
+}
+// Store only fields that differ from the synced base, so future PokeAPI
+// syncs still refresh everything the admin did not touch.
+function speciesDiff(value: any, baseSp: any) {
+  const diff: any = {};
+  for (const [k, v] of Object.entries(value)) {
+    const baseVal = k === 'rarityOverride' ? '' : k === 'zoneIds' ? null
+      : k === 'wild' || k === 'active' ? true : baseSp[k];
+    if (JSON.stringify(v) !== JSON.stringify(baseVal)) diff[k] = v;
+  }
+  return diff;
+}
+const speciesAdminMeta = () => ({
+  zones: ZONES.filter(z => !z.premium).map(z => ({ id: z.id, he: z.he })),
+  types: SPECIES_TYPES, regions: REGIONS,
+  rarities: RARITY_OVERRIDES.map(id => ({ id, he: id ? GUIDE_RARITY_HE[id] : 'אוטומטי (לפי שיעור תפיסה)' })),
+  moves: Object.keys(MOVES).sort(),
+});
+app.get('/api/admin/species', ...admin, wrap(async (req: any, res: any) => {
+  const { search = '', gen = '', type = '', filter = 'all', page = '1', per = '18' } = req.query;
+  let list = await loadAllSpecies(true);
+  if (search) {
+    const q = String(search).toLowerCase();
+    list = list.filter((s: any) => s.name.includes(q.replace(/\s+/g, '-'))
+      || (s.hebrew || '').includes(search) || String(s.id) === q);
+  }
+  if (gen) list = list.filter((s: any) => s.generation === Number(gen));
+  if (type) list = list.filter((s: any) => s.types.includes(String(type)));
+  if (filter === 'custom') list = list.filter((s: any) => s.isCustom);
+  if (filter === 'edited') list = list.filter((s: any) => s.hasOverride && !s.isCustom);
+  if (filter === 'hidden') list = list.filter((s: any) => s.active === false);
+  if (filter === 'nowild') list = list.filter((s: any) => s.wild === false);
+  const perPage = Math.max(1, Math.min(60, Number(per) || 18));
+  const p = Math.max(1, Number(page) || 1);
+  res.json({
+    total: list.length, page: p, pages: Math.max(1, Math.ceil(list.length / perPage)),
+    items: list.slice((p - 1) * perPage, p * perPage).map((s: any) => ({
+      id: s.id, name: s.name, hebrew: s.hebrew, types: s.types, bst: s.bst,
+      generation: s.generation, region: REGIONS[s.generation] || '', sprite: s.sprite,
+      artwork: s.artwork, legendary: s.legendary, mythical: s.mythical,
+      rarity: rarityKey(s), rarityHe: rarityLabel(s), zones: speciesZones(s),
+      zoneIds: s.zoneIds, wild: s.wild !== false, active: s.active !== false,
+      isCustom: !!s.isCustom, hasOverride: !!s.hasOverride,
+    })),
+    meta: speciesAdminMeta(),
+  });
+}));
+app.get('/api/admin/species/:id', ...admin, wrap(async (req: any, res: any) => {
+  const sp = await getSpecies(Number(req.params.id));
+  if (!sp) return res.status(404).json({ error: 'המין לא נמצא' });
+  res.json({ species: { ...sp, zones: speciesZones(sp), region: REGIONS[sp.generation] || '',
+    rarity: rarityKey(sp), rarityHe: rarityLabel(sp) }, meta: speciesAdminMeta() });
+}));
+app.post('/api/admin/species', ...admin, wrap(async (req: any, res: any) => {
+  const { value, error } = sanitizeSpeciesInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  const all = await loadAllSpecies(true);
+  if (all.some((s: any) => s.name.toLowerCase() === value!.name))
+    return res.status(400).json({ error: 'כבר קיים פוקימון בשם הזה' });
+  const overrides = await getSpeciesOverrides();
+  let id = 10001;
+  while (overrides.has(id) || all.some((s: any) => s.id === id)) id++;
+  const data = { ...value, sprite: value!.sprite || '', spriteShiny: value!.spriteShiny || value!.sprite || '',
+    artwork: value!.artwork || value!.sprite || '' };
+  await saveSpeciesOverride(id, data, true);
+  invalidateSpeciesIndex();
+  await adminLog(req, 'species.create', String(id),
+    `${value!.name} · ${REGIONS[value!.generation]} · אזורים: ${value!.zoneIds?.join(',') || 'אוטומטי'}`);
+  res.json({ ok: true, id, species: await getSpecies(id) });
+}));
+app.put('/api/admin/species/:id', ...admin, wrap(async (req: any, res: any) => {
+  const id = Number(req.params.id);
+  const current = await getSpecies(id);
+  if (!current) return res.status(404).json({ error: 'המין לא נמצא' });
+  const { value, error } = sanitizeSpeciesInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  const all = await loadAllSpecies(true);
+  if (all.some((s: any) => s.id !== id && s.name.toLowerCase() === value!.name))
+    return res.status(400).json({ error: 'כבר קיים פוקימון אחר בשם הזה' });
+  let data: any;
+  if (current.isCustom) data = value;
+  else {
+    const row = await one('SELECT * FROM species_cache WHERE id=?', [id]);
+    data = speciesDiff(value, serializeSpecies(row));
+  }
+  await saveSpeciesOverride(id, data, !!current.isCustom);
+  invalidateSpeciesIndex();
+  await adminLog(req, 'species.update', String(id),
+    `${value!.name} · שדות: ${Object.keys(data).join(',') || 'אין'} · אזורים: ${value!.zoneIds?.join(',') || 'אוטומטי'} · פעיל=${value!.active} בטבע=${value!.wild}`);
+  res.json({ ok: true, species: await getSpecies(id) });
+}));
+app.delete('/api/admin/species/:id', ...admin, wrap(async (req: any, res: any) => {
+  const id = Number(req.params.id);
+  const current = await getSpecies(id);
+  if (!current) return res.status(404).json({ error: 'המין לא נמצא' });
+  if (current.isCustom) {
+    const held = Number((await one(
+      'SELECT COUNT(*) AS c FROM pokemon_instances WHERE species_id=?', [id]))?.c || 0);
+    if (held > 0) {
+      const overrides = await getSpeciesOverrides();
+      await saveSpeciesOverride(id, { ...overrides.get(id).data, active: false, wild: false }, true);
+      invalidateSpeciesIndex();
+      await adminLog(req, 'species.hide', String(id), `${current.name} מוחזק אצל שחקנים (${held}) — הוסתר`);
+      return res.json({ ok: true, mode: 'hidden', held });
+    }
+    await deleteSpeciesOverride(id);
+    invalidateSpeciesIndex();
+    await adminLog(req, 'species.delete', String(id), current.name);
+    return res.json({ ok: true, mode: 'deleted' });
+  }
+  if (!current.hasOverride) return res.status(400).json({ error: 'אין עריכות לאפס למין הזה' });
+  await deleteSpeciesOverride(id);
+  invalidateSpeciesIndex();
+  await adminLog(req, 'species.reset', String(id), current.name);
+  res.json({ ok: true, mode: 'reset', species: await getSpecies(id) });
 }));
 
 // ----- items -----

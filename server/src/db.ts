@@ -195,6 +195,10 @@ CREATE TABLE IF NOT EXISTS collection_claims (
   user_id TEXT NOT NULL, collection_id TEXT NOT NULL, reward INTEGER DEFAULT 0,
   claimed_at BIGINT NOT NULL, PRIMARY KEY (user_id, collection_id)
 );
+CREATE TABLE IF NOT EXISTS species_overrides (
+  id INTEGER PRIMARY KEY, data TEXT DEFAULT '{}', is_custom INTEGER DEFAULT 0,
+  updated_at BIGINT DEFAULT 0
+);
 `;
 
 const USER_COLUMNS: [string, string][] = [

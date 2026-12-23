@@ -54,6 +54,9 @@ export function effectiveRates(rates: EncounterRates) {
   return out as Record<keyof EncounterRates, number>;
 }
 export function rarityTier(sp: any): keyof EncounterRates {
+  // Admin rarity override wins over the capture-rate derivation.
+  if (['common', 'uncommon', 'rare', 'veryRare', 'legendary'].includes(sp.rarityOverride))
+    return sp.rarityOverride;
   if (sp.legendary || sp.mythical || sp.captureRate <= 3) return 'legendary';
   if (sp.captureRate <= 15) return 'veryRare';
   if (sp.captureRate <= 45) return 'rare';

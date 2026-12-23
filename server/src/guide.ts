@@ -1,7 +1,7 @@
 // Pokedex guide data ("איפה משיגים" + full species page), computed from the
 // real game mechanics: region-filtered zone pools, admin rarity weights,
 // player-chosen level range unlocked by trainer level, catch formula.
-import { ZONES, REGIONS, TYPE_CHART, NATURES, speciesInZone, speciesInRegion, typeEffectiveness } from './data.js';
+import { ZONES, REGIONS, TYPE_CHART, NATURES, speciesInZone, legendaryInZone, speciesInRegion, typeEffectiveness } from './data.js';
 import { rarityTier, type EncounterRates } from './settings.js';
 import { computeStats, STAT_KEYS } from './game.js';
 
@@ -11,7 +11,8 @@ export const RARITY_HE: any = {
   common: 'נפוץ', uncommon: 'נדיר', rare: 'נדיר מאוד',
   veryRare: 'כמעט אגדי', legendary: 'אגדי', special: 'מיוחד',
 };
-export const rarityKey = (sp: any) => sp.mythical ? 'special' : rarityTier(sp);
+export const rarityKey = (sp: any) => sp.rarityOverride === 'special' ? 'special'
+  : sp.rarityOverride ? rarityTier(sp) : sp.mythical ? 'special' : rarityTier(sp);
 export const rarityLabel = (sp: any) => RARITY_HE[rarityKey(sp)];
 
 // Legendary/mythical field encounters unlock at this trainer level.
@@ -29,10 +30,10 @@ export const zoneNeedBadges = (zoneId: string) => {
 export function zonePool(all: any[], zone: any, region: string) {
   const pool = all.filter((s: any) => speciesInRegion(s, region) && speciesInZone(s, zone));
   const legendaryPool = all.filter((s: any) => speciesInRegion(s, region)
-    && (s.legendary || s.mythical) && s.types.some((t: string) => zone.types.includes(t)));
+    && legendaryInZone(s, zone));
   const byTier: Record<string, any[]> = {};
   const regular = pool.length ? pool
-    : all.filter((s: any) => speciesInRegion(s, region) && !s.legendary && !s.mythical);
+    : all.filter((s: any) => speciesInRegion(s, region) && !s.legendary && !s.mythical && s.wild !== false);
   for (const sp of regular) (byTier[rarityTier(sp)] ||= []).push(sp);
   if (legendaryPool.length) byTier.legendary = legendaryPool;
   return byTier;

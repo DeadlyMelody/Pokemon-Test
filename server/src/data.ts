@@ -218,19 +218,34 @@ export const REGIONS: Record<number, string> = {
   6: 'Kalos', 7: 'Alola', 8: 'Galar', 9: 'Paldea',
 };
 // Single source of truth for species -> zone mapping; the wild encounter
-// engine and the Pokedex display both use this exact rule.
+// engine and the Pokedex display both use this exact rule. Admin overrides
+// (sp.zoneIds explicit location list, sp.wild availability, sp.active
+// visibility) take precedence over the type/habitat rule.
+export const speciesWildAvailable = (sp: any) => sp.active !== false && sp.wild !== false;
 export function speciesInZone(sp: any, zone: any): boolean {
   // Guide alignment: location is by type/habitat (Pikachu lives in the
   // grass, Venusaur too) — scarcity comes from the rarity weights, zone
   // access from badges, and level from the player's chosen range.
+  if (!speciesWildAvailable(sp)) return false;
   if (sp.legendary || sp.mythical) return false;
   // Premium zone: every regular species of the region lives here — the one
   // place that gathers them all (VIP access enforced by the server).
   if (zone.premium) return true;
+  if (Array.isArray(sp.zoneIds)) return sp.zoneIds.includes(zone.id);
+  return sp.types.some((t: string) => zone.types.includes(t));
+}
+// Legendary/mythical pool membership for a zone: by type fit, or by the
+// admin's explicit location list when one is set. Premium gathers them all.
+export function legendaryInZone(sp: any, zone: any): boolean {
+  if (!speciesWildAvailable(sp)) return false;
+  if (!(sp.legendary || sp.mythical)) return false;
+  if (zone.premium) return true;
+  if (Array.isArray(sp.zoneIds)) return sp.zoneIds.includes(zone.id);
   return sp.types.some((t: string) => zone.types.includes(t));
 }
 export function speciesZones(sp: any): string[] {
-  return ZONES.filter(z => speciesInZone(sp, z)).map(z => z.id);
+  if (!speciesWildAvailable(sp)) return [];
+  return ZONES.filter(z => speciesInZone(sp, z) || legendaryInZone(sp, z)).map(z => z.id);
 }
 // A player's current region decides which species they can meet in the
 // field: Kanto players only meet generation-1 species, in every zone.
