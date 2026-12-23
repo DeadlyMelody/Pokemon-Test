@@ -282,4 +282,86 @@ export async function migrate() {
       if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
     }
   }
+  await backfillOrigin();
+}
+
+// Legacy pokemon (caught before origin tracking) get their origin restored
+// only where existing records prove it — never invented:
+//  - battle_history 'caught' wild rows: label ends with the species name and
+//    created_at is seconds after the instance row. The ball used was never
+//    recorded, so these become 'wild' (colorful Poke Ball, honest tooltip).
+//  - admin_log grants: species + target username + timestamp.
+//  - starter: the user's earliest pokemon, a starter species (or its
+//    evolution), obtained within an hour of account creation (the starter
+//    endpoint requires an empty team, so it is necessarily the first).
+// Each evidence row is consumed once, closest timestamp first. Idempotent:
+// only rows with empty origin are touched.
+const STARTER_IDS = new Set([1,4,7,152,155,158,252,255,258,387,390,393,495,498,501,650,653,656,722,725,728,810,813,816,906,909,912]);
+async function backfillOrigin() {
+  const legacy = await q("SELECT id,user_id,species_id,caught_at FROM pokemon_instances WHERE origin IS NULL OR origin=''");
+  if (!legacy.length) return;
+  const species = await q('SELECT id,name,evolutions FROM species_cache');
+  const byName = new Map(species.map((s: any) => [String(s.name).toLowerCase(), s]));
+  const byId = new Map(species.map((s: any) => [Number(s.id), s]));
+  // A caught pokemon may since have evolved: history names the caught
+  // species, the row holds the current one. Allow ancestor -> descendant.
+  const descendants = new Map<number, Set<number>>();
+  for (const s of species) {
+    const seen = new Set<number>(); const stack = [Number(s.id)];
+    while (stack.length) {
+      const cur = byId.get(stack.pop()!);
+      let evos: any[] = []; try { evos = JSON.parse(cur?.evolutions || '[]'); } catch { /* ignore */ }
+      for (const e of evos) if (e?.to && !seen.has(Number(e.to))) { seen.add(Number(e.to)); stack.push(Number(e.to)); }
+    }
+    descendants.set(Number(s.id), seen);
+  }
+  const speciesMatches = (evidenceId: number, rowSpecies: number) =>
+    evidenceId === rowSpecies || !!descendants.get(evidenceId)?.has(rowSpecies);
+
+  type Evidence = { userId: string; speciesId: number; at: number; origin: string; used?: boolean };
+  const evidence: Evidence[] = [];
+  for (const h of await q("SELECT user_id,opponent,created_at FROM battle_history WHERE kind='wild' AND result='caught'")) {
+    const name = String(h.opponent || '').split(' — ').pop()?.trim().toLowerCase();
+    const sp = name ? byName.get(name) : null;
+    if (sp) evidence.push({ userId: h.user_id, speciesId: Number(sp.id), at: Number(h.created_at), origin: 'wild' });
+  }
+  const users = await q('SELECT id,username,created_at FROM users');
+  const userByName = new Map(users.map((u: any) => [u.username, u]));
+  for (const l of await q("SELECT target,details,created_at FROM admin_log WHERE action IN ('pokemon.grant','grant')")) {
+    const u = userByName.get(l.target); if (!u) continue;
+    const m = String(l.details || '').match(/([a-z][a-z0-9-]*)(?:\s+#(\d+))?\s+Lv\./i);
+    const sp = m ? (m[2] ? byId.get(Number(m[2])) : byName.get(m[1].toLowerCase())) : null;
+    if (sp) evidence.push({ userId: u.id, speciesId: Number(sp.id), at: Number(l.created_at), origin: 'admin' });
+  }
+
+  const pairs: { row: any; ev: Evidence; diff: number }[] = [];
+  for (const row of legacy) for (const ev of evidence) {
+    if (ev.userId !== row.user_id || !speciesMatches(ev.speciesId, Number(row.species_id))) continue;
+    const diff = Math.abs(ev.at - Number(row.caught_at));
+    if (diff <= 5 * 60 * 1000) pairs.push({ row, ev, diff });
+  }
+  pairs.sort((a, b) => a.diff - b.diff);
+  const restored = new Map<string, string>();
+  for (const p of pairs) {
+    if (p.ev.used || restored.has(p.row.id)) continue;
+    p.ev.used = true; restored.set(p.row.id, p.ev.origin);
+  }
+  const all = await q('SELECT user_id,MIN(caught_at) AS first_at FROM pokemon_instances GROUP BY user_id');
+  const firstAt = new Map(all.map((r: any) => [r.user_id, Number(r.first_at)]));
+  for (const row of legacy) {
+    const isStarterLine = STARTER_IDS.has(Number(row.species_id))
+      || [...STARTER_IDS].some(id => descendants.get(id)?.has(Number(row.species_id)));
+    if (restored.has(row.id) || !isStarterLine) continue;
+    const u = users.find((x: any) => x.id === row.user_id);
+    if (u && Number(row.caught_at) === firstAt.get(row.user_id)
+      && Number(row.caught_at) - Number(u.created_at) <= 60 * 60 * 1000)
+      restored.set(row.id, 'starter');
+  }
+  const counts: Record<string, number> = {};
+  for (const [id, origin] of restored) {
+    await q('UPDATE pokemon_instances SET origin=? WHERE id=?', [origin, id]);
+    counts[origin] = (counts[origin] || 0) + 1;
+  }
+  if (restored.size)
+    console.log(`[origin-backfill] restored ${restored.size}/${legacy.length} legacy pokemon: ${JSON.stringify(counts)}`);
 }

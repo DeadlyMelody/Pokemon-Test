@@ -93,14 +93,19 @@ export const ORIGIN_INFO: any = {
   egg: ['lucky-egg', 'בקע מביצה'],
   starter: ['premier-ball', 'פוקימון התחלתי'],
   admin: ['cherish-ball', 'הוענק על ידי המנהל'],
+  // Restored from battle history: caught in a field battle, but which
+  // ball was thrown was never recorded back then.
+  wild: ['poke-ball', 'נתפס בקרב שדה (סוג הכדור לא נשמר)'],
 };
 export function OriginBadge({ p, className = '' }: any) {
   const origin = String(p?.origin || '');
   const info = ORIGIN_INFO[origin]
     || (origin.endsWith('-ball') ? [origin, `נלכד ב־${capName(origin)}`] : null);
-  const label = info ? info[1] : 'מקור לא ידוע';
+  // Legacy rows with no surviving evidence: almost all were caught in
+  // field battles, so show a colorful Poke Ball — tooltip stays honest.
+  const label = info ? info[1] : 'נתפס בטבע (המקור המדויק לא נשמר)';
   return (
-    <span className={`origin-badge ${info ? '' : 'unknown'} ${className}`} title={label} aria-label={label}>
+    <span className={`origin-badge ${className}`} title={label} aria-label={label}>
       <img src={itemSprite(info ? info[0] : 'poke-ball')} alt="" loading="lazy"
         onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
     </span>

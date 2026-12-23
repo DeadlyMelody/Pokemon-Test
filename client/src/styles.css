@@ -4040,7 +4040,6 @@ html { scroll-padding-bottom: 190px; }
   box-shadow: 0 6px 16px rgba(10,22,64,.4), inset 0 1px 0 rgba(255,255,255,.5); }
 .origin-badge img { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated;
   filter: drop-shadow(0 2px 3px rgba(10,22,64,.5)); }
-.origin-badge.unknown img { filter: grayscale(1); opacity: .55; }
 .poke-card-origin { position: absolute; top: 6px; left: 6px; z-index: 4; width: 28px; height: 28px; }
 .poke-card-origin img { width: 20px; height: 20px; }
 /* Keep the grade badge clear of the origin icon at the physical left. */
