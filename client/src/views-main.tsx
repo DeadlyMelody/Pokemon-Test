@@ -477,9 +477,15 @@ export function BattleView({ ctx }: any) {
   const lastBattleRef = useRef<any>(null);
   useEffect(() => { if (battle) lastBattleRef.current = battle; }, [battle]);
   const mountedRef = useRef(true);
-  useEffect(() => () => {
-    mountedRef.current = false;
-    if (holdTimer.current) clearTimeout(holdTimer.current);
+  useEffect(() => {
+    // Restore on (re)mount: StrictMode's mount->cleanup->remount cycle ran
+    // the cleanup once and left this false forever, which made start()
+    // discard every chained battle it had just loaded.
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+    };
   }, []);
   const setChainBoth = (c: any) => { chainRef.current = c; setChain(c); };
   const clearHold = () => {
@@ -506,9 +512,12 @@ export function BattleView({ ctx }: any) {
     setHold({ result: res, chain: next });
     startRef.current?.('/api/battle/wild', { zone: next.zone, levelLow: next.levelLow }, true, gen);
   };
-  const ballsLeftNow = (caughtJustNow = false) => boot.inventory
+  // Balls left must come from the freshest inventory we have: the battle
+  // result carries the post-catch inventory, boot.inventory can be stale
+  // mid-chain and falsely stop the chain after a catch.
+  const ballsLeftNow = (caughtJustNow = false, inventory?: any[]) => (inventory || boot.inventory)
     .filter((i: any) => i.kind === 'ball')
-    .reduce((sum: number, i: any) => sum + i.qty, 0) - (caughtJustNow ? 1 : 0);
+    .reduce((sum: number, i: any) => sum + i.qty, 0) - (!inventory && caughtJustNow ? 1 : 0);
   const [zap, setZap] = useState(false);
   const toggleFast = (e?: any) => {
     // Client-only toggle: no API call, no battle action, no bubbling into
@@ -524,7 +533,7 @@ export function BattleView({ ctx }: any) {
     // the next battle instead of leaving the big result panel blocking.
     else if (!battle && result?.kind === 'wild' && (result.result === 'won' || result.result === 'caught')) {
       const next = advanceChain(chainRef.current, result, result.zone || zone, levelLow,
-        ballsLeftNow(result.result === 'caught'));
+        ballsLeftNow(result.result === 'caught', result.inventory));
       setChainBoth(next);
       if (next.pending) {
         // Re-enter the arena we just left so the transition happens there,
@@ -599,8 +608,29 @@ export function BattleView({ ctx }: any) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, chain?.pending, chain?.count]);
+  // Safety net: with מהיר on, a won/caught wild battle must NEVER sit on
+  // the result panel waiting for a "קרב שדה נוסף" click — whatever path
+  // dropped the chain (remount, silent cancel), roll straight on. An
+  // explicit stop sets stoppedReason and fast-off disables this entirely,
+  // so the player can always halt the chain.
+  const autoRolledFor = useRef<any>(null);
+  useEffect(() => {
+    if (!fast || battle || searching || !result || result.kind !== 'wild') return;
+    if (result.result !== 'won' && result.result !== 'caught') return;
+    if (chain?.pending || chain?.stoppedReason) return;
+    if (autoRolledFor.current === result) return;
+    autoRolledFor.current = result;
+    const next = advanceChain(chainRef.current, result, result.zone || zone, levelLow,
+      ballsLeftNow(result.result === 'caught', result.inventory));
+    setChainBoth(next);
+    if (next.pending) {
+      if (lastBattleRef.current) setBattle(lastBattleRef.current);
+      rollChain(next, result);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fast, battle, searching, result, chain?.pending, chain?.stoppedReason]);
 
-  const start = async (path: string, body: any = {}, fromChain = false, gen = 0) => {
+  const start = async (path: string, body: any = {}, fromChain = false, gen = 0, attempt = 0) => {
     // A chain roll starts while the finishing act() still holds busy; it
     // takes ownership of busy instead of bouncing off the guard.
     if (busyRef.current && !fromChain) return false;
@@ -638,6 +668,15 @@ export function BattleView({ ctx }: any) {
       return true;
     } catch (e: any) {
       if (fromChain && gen !== chainGen.current) { setBusy(false); return false; }
+      // A transient failure (network blip / server waking) must not kill
+      // the chain and dump the player on the result panel: retry twice
+      // in-arena. Real refusals (400/403: team fainted, zone locked) stop.
+      if (fromChain && attempt < 2 && (!e.status || e.status >= 500)) {
+        await new Promise(res => setTimeout(res, 400));
+        if (gen === chainGen.current && mountedRef.current)
+          return start(path, body, true, gen, attempt + 1);
+        setBusy(false); return false;
+      }
       say(e.message, 'error');
       // Exits the arena to the result panel with the stopped reason.
       if (fromChain) stopChain('השרשרת נעצרה: ' + e.message);
@@ -672,7 +711,7 @@ export function BattleView({ ctx }: any) {
         const next = fast && battle.kind === 'wild'
           ? advanceChain(chainRef.current, r,
               battle.zone?.id || zone, battle.levelLow ?? levelLow,
-              ballsLeftNow(r.result === 'caught'))
+              ballsLeftNow(r.result === 'caught', r.inventory))
           : null;
         if (next?.pending) {
           // Stay in the arena: keep the finished battle on screen under the

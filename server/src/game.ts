@@ -204,6 +204,34 @@ export function movesAtLevel(species: any, level: number): string[] {
   return unique.slice(-4).length ? unique.slice(-4) : ['tackle'];
 }
 
+// Level-up move learning must NEVER reset a player's chosen moveset.
+// Existing moves are kept exactly as-is (order included); a move whose
+// learn level was just crossed is added only into a free slot. With a full
+// moveset nothing changes — replacing a move is the player's choice
+// (move master / TM), never a side effect of gaining XP. (Regression:
+// Gastly lost Hypnosis/Hex on level-up and silently gained Curse /
+// Will-O-Wisp because the moveset was rebuilt from the learnset.)
+export function movesAfterLevelUp(current: string[], species: any, oldLevel: number, newLevel: number): string[] {
+  const moves = [...new Set((current || []).filter(Boolean))].slice(0, 4);
+  for (const l of species.learnset || []) {
+    if (moves.length >= 4) break;
+    if (l.level > oldLevel && l.level <= newLevel && l.move && !moves.includes(l.move))
+      moves.push(l.move);
+  }
+  return moves.length ? moves : ['tackle'];
+}
+
+// Evolution likewise keeps the chosen moveset; free slots may fill with
+// the evolved form's level-appropriate moves, known moves are never dropped.
+export function movesAfterEvolution(current: string[], target: any, level: number): string[] {
+  const moves = [...new Set((current || []).filter(Boolean))].slice(0, 4);
+  for (const m of movesAtLevel(target, level)) {
+    if (moves.length >= 4) break;
+    if (!moves.includes(m)) moves.push(m);
+  }
+  return moves.length ? moves : ['tackle'];
+}
+
 export async function createInstance(userId: string, speciesId: number, level: number, opts: any = {}) {
   level = Math.max(1, Math.min(100, Math.floor(Number(level) || 1)));
   const sp = await getSpecies(speciesId);
@@ -241,8 +269,9 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
     // silently full-heal a damaged one.
     loaded = await loadInstance(instanceId);
     const sp = loaded!.species;
-    const newMoves = movesAtLevel(sp, level);
-    const merged = [...new Set([...parse(row.moves, []), ...newMoves])].slice(-4);
+    // Keep the player's moves; only fill free slots with moves whose learn
+    // level was crossed in this grant (old level -> new level).
+    const merged = movesAfterLevelUp(parse(row.moves, []), sp, Number(row.level) || 1, level);
     const hp = oldHp <= 0 ? 0 : Math.min(loaded!.pub.maxHp, oldHp + Math.max(0, loaded!.pub.maxHp - oldMaxHp));
     await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), hp, instanceId]);
     const evo = await checkEvolution(instanceId, 'level');
@@ -270,7 +299,7 @@ export async function checkEvolution(instanceId: string, trigger: string, itemId
       const target = await getSpecies(evo.to);
       if (!target) continue;
       await run('UPDATE pokemon_instances SET species_id=?, moves=? WHERE id=?',
-        [evo.to, JSON.stringify(movesAtLevel(target, row.level)), instanceId]);
+        [evo.to, JSON.stringify(movesAfterEvolution(parse(row.moves, []), target, row.level)), instanceId]);
       const after = await loadInstance(instanceId);
       // Keep the same HP (plus any max-HP gain); fainted stays fainted.
       const hp = loaded.pub.hp <= 0 ? 0
