@@ -245,6 +245,13 @@ export async function migrate() {
     ['forum_threads', 'pinned', 'INTEGER DEFAULT 0'],
     ['forum_threads', 'edited_at', 'BIGINT DEFAULT 0'],
     ['forum_posts', 'edited_at', 'BIGINT DEFAULT 0'],
+    // News gained locked/pinned/edited_at after the table already existed
+    // in production: CREATE TABLE IF NOT EXISTS never adds them, so the
+    // public /api/news query (ORDER BY pinned) 500'd and the client showed
+    // "אין חדשות עדיין" while admin (plain SELECT) saw the posts.
+    ['news', 'locked', 'INTEGER DEFAULT 0'],
+    ['news', 'pinned', 'INTEGER DEFAULT 0'],
+    ['news', 'edited_at', 'BIGINT DEFAULT 0'],
     ['species_cache', 'ev_yield', "TEXT DEFAULT '{}'"],
     ['pokemon_instances', 'evs', "TEXT DEFAULT '{}'"],
   ];

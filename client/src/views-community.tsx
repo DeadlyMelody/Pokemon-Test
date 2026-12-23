@@ -4,7 +4,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
   trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon,
-  itemSprite, artwork, sprite, BadgeIcon, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
+  itemSprite, artwork, sprite, BadgeIcon, confirmDialog, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -18,13 +18,13 @@ export function MarketView({ ctx }: any) {
   const [sort, setSort] = useState('new');
   const [onlyMine, setOnlyMine] = useState(false);
   const load = () => {
-    api('/api/market').then(setData).catch((e: any) => say(e.message));
+    api('/api/market').then(setData).catch((e: any) => say(e.message, 'error'));
     api('/api/pokemon').then(setMine).catch(() => {});
   };
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען שוק…</p>;
   const act = async (path: string, body: any, msg: string) => {
-    try { await api(path, { body }); say(msg); load(); refresh(); } catch (e: any) { say(e.message); }
+    try { await api(path, { body }); say(msg); load(); refresh(); } catch (e: any) { say(e.message, 'error'); }
   };
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
   let listings = data.listings.filter((l: any) =>
@@ -117,14 +117,14 @@ export function TradeView({ ctx }: any) {
   const [silver, setכסף] = useState(0);
   const [requestכסף, setRequestכסף] = useState(0);
   const load = () => {
-    api('/api/trades').then(setData).catch((e: any) => say(e.message));
+    api('/api/trades').then(setData).catch((e: any) => say(e.message, 'error'));
     api('/api/players').then(r => setPlayers(r.players)).catch(() => {});
     api('/api/pokemon').then(setMine).catch(() => {});
   };
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען מסחר…</p>;
   const act = async (path: string, body: any, msg: string) => {
-    try { await api(path, { body }); say(msg); load(); refresh(); } catch (e: any) { say(e.message); }
+    try { await api(path, { body }); say(msg); load(); refresh(); } catch (e: any) { say(e.message, 'error'); }
   };
   const partner = players.find(p => p.id === toUser);
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
@@ -228,7 +228,7 @@ export function PvpView({ ctx }: any) {
   useEffect(() => { load(); }, []);
   const start = async (opponentId?: string) => {
     try { const r = await api('/api/battle/pvp', { body: { opponentId } }); setBattle(r.battle); go('battle'); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const pvpHistory = history.filter(h => h.kind === 'pvp');
   const wins = boot.user.stats.pvpWins || 0;
@@ -344,11 +344,11 @@ export function ForumView({ ctx }: any) {
   const [editing, setEditing] = useState<any>(null); // {kind:'thread'|'post', id, title?, body}
   const load = () => api('/api/forum').then(r => setThreads(r.threads)).catch(() => {});
   useEffect(() => { load(); }, []);
-  const open = async (id: string) => { try { setOpenThread(await api('/api/forum/' + id)); } catch (e: any) { say(e.message); } };
+  const open = async (id: string) => { try { setOpenThread(await api('/api/forum/' + id)); } catch (e: any) { say(e.message, 'error'); } };
   const refreshThread = () => openThread && open(openThread.thread.id);
   const visible = threads.filter(t => !search || t.title.includes(search) || (t.preview || '').includes(search));
   const adminAct = async (fn: () => Promise<any>, msg: string) => {
-    try { await fn(); say(msg); refreshThread(); load(); } catch (e: any) { say(e.message); }
+    try { await fn(); say(msg); refreshThread(); load(); } catch (e: any) { say(e.message, 'error'); }
   };
   const threadAdminBar = (t: any, inList = false) => isAdmin && (
     <div className="row wrap forum-admin-bar" onClick={e => e.stopPropagation()}>
@@ -363,8 +363,8 @@ export function ForumView({ ctx }: any) {
         {t.locked ? '🔓 פתח' : '🔒 נעל'}</button>
       {!inList && <button className="btn small" onClick={() =>
         setEditing({ kind: 'thread', id: t.id, title: t.title, body: t.body })}>✏️ ערוך</button>}
-      <button className="btn small danger" onClick={() => {
-        if (!confirm(`למחוק את האשכול "${t.title}" וכל תגובותיו?`)) return;
+      <button className="btn small danger" onClick={async () => {
+        if (!await confirmDialog(`למחוק את האשכול "${t.title}" וכל תגובותיו?`, { confirmText: 'מחק' })) return;
         adminAct(async () => {
           await api(`/api/admin/forum/threads/${t.id}`, { method: 'DELETE' });
           setOpenThread(null);
@@ -379,13 +379,13 @@ export function ForumView({ ctx }: any) {
       else
         await api(`/api/admin/forum/posts/${editing.id}`, { method: 'PUT', body: { body: editing.body } });
       say('✏️ נשמר'); setEditing(null); refreshThread(); load();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const sendReply = async () => {
     try {
       await api(`/api/forum/${openThread.thread.id}/posts`, { body: { body: reply } });
       setReply(''); refreshThread();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div><PageHead theme="forum" title="פורום המאמנים" sub="דיונים, מדריכים וקהילה" />
@@ -427,8 +427,8 @@ export function ForumView({ ctx }: any) {
                   <div className="row wrap forum-admin-bar">
                     <button className="btn small" onClick={() =>
                       setEditing({ kind: 'post', id: p.id, body: p.body })}>✏️ ערוך</button>
-                    <button className="btn small danger" onClick={() => {
-                      if (!confirm('למחוק את התגובה?')) return;
+                    <button className="btn small danger" onClick={async () => {
+                      if (!await confirmDialog('למחוק את התגובה?', { confirmText: 'מחק' })) return;
                       adminAct(() => api(`/api/admin/forum/posts/${p.id}`, { method: 'DELETE' }), 'התגובה נמחקה');
                     }}>🗑️ מחק</button>
                   </div>)}
@@ -459,7 +459,7 @@ export function ForumView({ ctx }: any) {
               try {
                 const r = await api('/api/forum', { body: form });
                 setForm({ title: '', body: '' }); say('📣 האשכול פורסם!'); open(r.id);
-              } catch (e: any) { say(e.message); }
+              } catch (e: any) { say(e.message, 'error'); }
             }}>פרסם אשכול</button>
         </section>
         <div className="row toolbar">
@@ -513,7 +513,7 @@ export function MessagesView({ ctx }: any) {
   const send = async () => {
     if (!partner || !body.trim()) return;
     try { await api('/api/messages', { body: { toUser: partner, body } }); setBody(''); load(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div><PageHead theme="messages" title="הודעות פרטיות" sub="שיחות אישיות עם מאמנים אחרים" />
@@ -568,11 +568,11 @@ export function NotificationsView({ ctx }: any) {
   const [page, setPage] = useState(1);
   const load = (p: number) => api(`/api/notifications?per=15&page=${p}`)
     .then(r => { setData(r); setPage(r.page); })
-    .catch((e: any) => say(e.message));
+    .catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(1); }, []);
   const markAll = async () => {
     try { await api('/api/notifications/read', { body: {} }); say('כל ההתראות סומנו כנקראו'); load(page); refresh(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const markOne = async (n: any) => {
     if (n.read) return;
@@ -754,13 +754,13 @@ export function PublicProfileView({ ctx, username }: any) {
   const [data, setData] = useState<any>(null);
   const [gift, setGift] = useState({ currency: 'silver', amount: 100, message: '' });
   const load = () => api(`/api/profile/${encodeURIComponent(username)}`)
-    .then(setData).catch((e: any) => say(e.message));
+    .then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { setData(null); load(); }, [username]);
   if (!data) return <p className="muted center">טוען פרופיל…</p>;
   const u = data.user;
   const act = async (fn: () => Promise<any>, msg?: string) => {
     try { const r = await fn(); if (r?.user) setData(r); if (msg) say(msg); refresh(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const share = async () => {
     const url = `${location.origin}${location.pathname}?profile=${u.username}`;
@@ -816,7 +816,7 @@ export function ProfileView({ ctx }: any) {
   const [form, setForm] = useState<any>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const load = () => api(`/api/profile/${encodeURIComponent(boot.user.username)}`)
-    .then((d: any) => { setData(d); }).catch((e: any) => say(e.message));
+    .then((d: any) => { setData(d); }).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const u = data?.user || boot.user;
   const startEdit = () => {
@@ -832,14 +832,14 @@ export function ProfileView({ ctx }: any) {
     try {
       const d = await api('/api/profile', { method: 'PUT', body: form });
       setData(d); setEditing(false); refresh(); say('הפרופיל עודכן');
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const buyFrame = async (f: any) => {
     try {
       await api('/api/profile/frame/buy', { body: { frameId: f.id } });
       setForm((x: any) => ({ ...x, frame: f.id }));
       await load(); refresh(); say(`מסגרת ${f.label} נרכשה ונבחרה`);
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const upload = (file: File) => {
     if (!file.type.startsWith('image/')) { say('אפשר להעלות רק תמונות'); return; }
@@ -893,7 +893,7 @@ export function ProfileView({ ctx }: any) {
                 onClick={async () => {
                   try { await api('/api/profile/avatar', { body: { characterId: c.id } });
                     setForm({ ...form, picture: '' }); refresh(); say('הדמות עודכנה'); }
-                  catch (e: any) { say(e.message); }
+                  catch (e: any) { say(e.message, 'error'); }
                 }}>
                 <img src={characterSrc(c)} alt={c.label} /><small>{c.label}</small>
               </button>
@@ -1058,12 +1058,12 @@ export function ChatPanel({ ctx, close }: any) {
   const send = async () => {
     if (!body.trim()) return;
     try { await api('/api/chat', { body: { body } }); setBody(''); stickRef.current = true; load(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const react = async (id: string, emoji: string) => {
     setPickerFor(null);
     try { await api(`/api/chat/${id}/react`, { body: { emoji } }); load(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const mention = (name: string) => {
     setTab('chat');

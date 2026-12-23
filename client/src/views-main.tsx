@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 
@@ -23,7 +23,8 @@ export function Home({ ctx }: any) {
   const [news, setNews] = useState<any[]>([]);
   useEffect(() => {
     api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
-    api('/api/news').then(r => setNews(r.news.slice(0, 3))).catch(() => {});
+    api('/api/news').then(r => setNews(r.news.slice(0, 3)))
+      .catch((e: any) => say('לא הצלחנו לטעון חדשות: ' + e.message, 'error'));
   }, []);
   const catches = (boot.recentCatches || []).filter((c: any) => rarity === 'all' || c.rarity === rarity);
   const hour = new Date().getHours();
@@ -87,7 +88,7 @@ export function Home({ ctx }: any) {
                   setTrainer(characterSrc(t));
                   const m = /^trainer-(\d)$/.exec(t.id); if (m) localStorage.setItem('trainerIdx', m[1]);
                   try { await api('/api/profile/avatar', { body: { characterId: t.id } }); refresh(); }
-                  catch (e: any) { say(e.message); }
+                  catch (e: any) { say(e.message, 'error'); }
                 }}>
                 <img src={characterSrc(t)} alt={t.label} loading="lazy" onError={(e: any) => { e.currentTarget.parentElement.style.display = 'none'; }} />
               </button>
@@ -439,7 +440,11 @@ export function BattleView({ ctx }: any) {
   useEffect(() => { setLevelLow(v => clampLow(v)); }, [fl.maxLow, fl.startLevel]);
   useEffect(() => { localStorage.setItem(`fieldLevelLow:${boot.user.username}`, String(levelLow)); }, [levelLow]);
   const levelHigh = levelLow + fl.rangeWidth - 1;
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const busyRef = useRef(false);
+  const setBusy = (v: boolean) => { busyRef.current = v; setBusyState(v); };
+  const battleRef = useRef<any>(null);
+  useEffect(() => { battleRef.current = battle; }, [battle]);
   const [anim, setAnim] = useState('');
   const [result, setResult] = useState<any>(null);
   const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
@@ -480,7 +485,10 @@ export function BattleView({ ctx }: any) {
     .filter((i: any) => i.kind === 'ball')
     .reduce((sum: number, i: any) => sum + i.qty, 0) - (caughtJustNow ? 1 : 0);
   const [zap, setZap] = useState(false);
-  const toggleFast = () => {
+  const toggleFast = (e?: any) => {
+    // Client-only toggle: no API call, no battle action, no bubbling into
+    // the arena/controls underneath (the reported "אין קרב פעיל" toast).
+    e?.preventDefault?.(); e?.stopPropagation?.();
     setZap(true); setTimeout(() => setZap(false), 480);
     if (fast) { setFast(false); stopChain('השרשרת נעצרה'); return; }
     setFast(true);
@@ -543,6 +551,7 @@ export function BattleView({ ctx }: any) {
   useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
 
   const start = async (path: string, body: any = {}, fromChain = false) => {
+    if (busyRef.current) return false;
     setBusy(true); setSearching(true); setResult(null); setTip(null);
     try {
       const r = await api(path, { body });
@@ -556,7 +565,7 @@ export function BattleView({ ctx }: any) {
       setBusy(false); setSearching(false);
       return true;
     } catch (e: any) {
-      say(e.message);
+      say(e.message, 'error');
       if (fromChain) stopChain('השרשרת נעצרה: ' + e.message);
       setBusy(false); setSearching(false);
       return false;
@@ -564,13 +573,14 @@ export function BattleView({ ctx }: any) {
   };
   startRef.current = start;
   const act = async (body: any) => {
-    if (busy) return;
+    if (busyRef.current || !battle) return;
+    const battleId = battle.id;
     setBusy(true); setTip(null);
     const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
     if (body.action === 'move') setAnim('lunge-player');
     if (body.action === 'catch') setAnim('catching');
     try {
-      const r = await api('/api/battle/action', { body });
+      const r = await api('/api/battle/action', { body: { ...body, battleId } });
       if (body.action === 'catch') await new Promise(res => setTimeout(res, 1100 / battleSpeed));
       if (r.battle) {
         setBattle(r.battle);
@@ -596,7 +606,21 @@ export function BattleView({ ctx }: any) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
-    } catch (e: any) { say(e.message); setAnim(''); }
+    } catch (e: any) {
+      setAnim('');
+      if (e.code === 'STALE_BATTLE') {
+        // Double-click / chain roll-over: this action belonged to a battle
+        // that already ended. Ignore silently — never toast, never touch
+        // the battle now on screen.
+      } else if (e.code === 'NO_BATTLE') {
+        // Server lost the battle (restart/deploy) while the client still
+        // shows it: resync quietly instead of a scary error toast.
+        if (!battleRef.current || battleRef.current.id === battleId) {
+          setBattle(null); stopChain(''); refresh();
+          say('הקרב הסתיים בשרת — אפשר להתחיל קרב חדש', 'warn');
+        }
+      } else say(e.message, 'error');
+    }
     setTimeout(() => setAnim(''), 650 / battleSpeed);
     setBusy(false);
   };
@@ -1001,7 +1025,7 @@ export function TeamView({ ctx }: any) {
   const [sort, setSort] = useState('caught');
   const [selected, setSelected] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const load = () => api('/api/pokemon').then(setData).catch((e: any) => say(e.message));
+  const load = () => api('/api/pokemon').then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען צוות…</p>;
   const act = async (fn: () => Promise<any>, msg?: string) => {
@@ -1011,7 +1035,7 @@ export function TeamView({ ctx }: any) {
       else if (msg) say(msg);
       load(); refresh();
       return r;
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const sortFn = (a: any, b: any) =>
     sort === 'level' ? b.level - a.level : sort === 'iv' ? b.ivPercent - a.ivPercent
@@ -1300,8 +1324,8 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
       )}
 
       <div className="row wrap danger-row">
-        <button className="btn small ghost danger" onClick={() => {
-          if (confirm(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`)) onRelease();
+        <button className="btn small ghost danger" onClick={async () => {
+          if (await confirmDialog(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`, { confirmText: 'שחרר לטבע' })) onRelease();
         }}>שחרר לטבע</button>
       </div>
     </Modal>
@@ -1343,7 +1367,7 @@ export function EvTrainingView({ ctx }: any) {
   const load = () => api('/api/pokemon').then((d: any) => {
     setData(d);
     setSelected(prev => prev && [...d.team, ...d.pc].some((p: any) => p.id === prev) ? prev : (d.team[0]?.id || d.pc[0]?.id || ''));
-  }).catch((e: any) => say(e.message));
+  }).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען אימון EV…</p>;
   const all = [...data.team, ...data.pc];
@@ -1355,7 +1379,7 @@ export function EvTrainingView({ ctx }: any) {
       const r = await fn();
       setFlash(done(r)); say(done(r));
       await load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
   const train = (stat: string, sessions: number) => act(stat + sessions,
@@ -1364,9 +1388,9 @@ export function EvTrainingView({ ctx }: any) {
   const vitamin = (stat: string) => act('vit' + stat,
     () => api(`/api/pokemon/${p.id}/use-item`, { body: { itemId: VITAMIN_OF[stat] } }),
     r => `${pname(p)} צבר \u2066+${r.evGained[stat]} EV\u2069 ב${STAT_HE[stat]} מהוויטמין!`);
-  const reset = (stat?: string) => {
-    if (!confirm(stat ? `לאפס את EV ה${STAT_HE[stat]} של ${pname(p)} תמורת 5 זהב?`
-      : `לאפס את כל ה-EV של ${pname(p)} תמורת 15 זהב?`)) return;
+  const reset = async (stat?: string) => {
+    if (!await confirmDialog(stat ? `לאפס את EV ה${STAT_HE[stat]} של ${pname(p)} תמורת 5 זהב?`
+      : `לאפס את כל ה-EV של ${pname(p)} תמורת 15 זהב?`, { confirmText: 'אפס EV' })) return;
     act('reset' + (stat || 'all'), () => api(`/api/pokemon/${p.id}/ev-reset`, { body: stat ? { stat } : {} }),
       () => 'ה-EV אופס — אפשר לאמן מחדש!');
   };
@@ -1443,7 +1467,7 @@ export function CenterView({ ctx }: any) {
       await api('/api/heal', { body: {} });
       setHealed(true); say('הצוות רופא במלואו!');
       refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setHealing(false);
   };
   return (

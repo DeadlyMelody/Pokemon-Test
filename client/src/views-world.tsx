@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon, confirmDialog } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -60,7 +60,7 @@ export function ShopView({ ctx, tab }: any) {
         ownedAfter: owned(i.id) + q,
       });
       refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const doSell = async (i: any) => {
     const q = Math.min(qty[i.id] || 1, owned(i.id));
@@ -72,7 +72,7 @@ export function ShopView({ ctx, tab }: any) {
         balance: boot.user.silver + unit * q, ownedAfter: owned(i.id) - q,
       });
       refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const openUse = async (i: any) => {
     setUseItem(i); setTeachState(null);
@@ -96,7 +96,7 @@ export function ShopView({ ctx, tab }: any) {
         if (data.needsReplace) { setTeachState({ pokemonId, moves: data.moves, ...extra }); return; }
         if (data.needsConfirm) { setTeachState({ pokemonId, warning: data.warning, ...extra }); return; }
         say(data.error || e.message);
-      } catch { say(e.message); }
+      } catch { say(e.message, 'error'); }
     }
   };
   const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure', 'tm'].includes(i.kind);
@@ -330,7 +330,7 @@ export function GymsView({ ctx }: any) {
   const { boot, say, setBattle, go } = ctx;
   const start = async (path: string, body: any) => {
     try { const r = await api(path, { body }); setBattle(r.battle); go('battle'); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const badges = boot.user.badges;
   return (
@@ -395,7 +395,7 @@ export function TrainersView({ ctx }: any) {
   const minsLeft = 60 - new Date().getMinutes();
   const start = async (id: string) => {
     try { const r = await api('/api/battle/trainer', { body: { trainerId: id } }); setBattle(r.battle); go('battle'); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div><PageHead theme="trainers" title="זירת מאמנים" sub="מאמן נודד חדש מחכה לך בכל שעה" />
@@ -563,12 +563,12 @@ export function PokedexView({ ctx, wiki }: any) {
       setLoading(true);
       api('/api/species?' + params)
         .then((d: any) => { if (alive) setData(d); })
-        .catch((e: any) => { if (alive) say(e.message); })
+        .catch((e: any) => { if (alive) say(e.message, 'error'); })
         .finally(() => { if (alive) setLoading(false); });
     }, q ? 300 : 0);
     return () => { alive = false; clearTimeout(t); };
   }, [q, type, gen, caught, sort, zone, rarity, form, obtain, page]);
-  const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message); } };
+  const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message, 'error'); } };
   const activeFilters = [q, type, gen, zone, rarity, form, obtain, caught].filter(Boolean).length;
   const clearFilters = () => {
     setQ(''); setType(''); setGen(''); setZone(''); setRarity(''); setForm(''); setObtain(''); setCaught(''); setPage(1);
@@ -828,7 +828,7 @@ export function CollectionBookView({ ctx }: any) {
   const [openId, setOpenId] = useState<string>('');
   const [onlyReady, setOnlyReady] = useState(false);
   const [busy, setBusy] = useState('');
-  const load = () => api('/api/collections').then(setData).catch((e: any) => say(e.message));
+  const load = () => api('/api/collections').then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">פותח את ספר האוספים…</p>;
   const cols = data.collections;
@@ -844,7 +844,7 @@ export function CollectionBookView({ ctx }: any) {
       const r = await api(`/api/collections/${c.id}/claim`, { body: {} });
       say(`📖 אספת ${r.reward} זהב על "${c.title}"!`);
       await load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
   const sticker = (m: any) => (
@@ -944,7 +944,7 @@ export function FarmView({ ctx }: any) {
   const [data, setData] = useState<any>(null);
   const [selected, setSelected] = useState('oran-berry');
   const [, setTick] = useState(0);
-  const load = () => api('/api/farm').then(setData).catch((e: any) => say(e.message));
+  const load = () => api('/api/farm').then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => {
     load();
     const t = setInterval(() => setTick(x => x + 1), 1000);
@@ -958,7 +958,7 @@ export function FarmView({ ctx }: any) {
       say(r.hatched ? `🐣 בקע ${pname(r.hatched)} רמה ${r.hatched.level}!`
         : r.itemId ? `קצרת ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId}!` : msg);
       load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
   const seedIdOf = (id: string) => id === 'oran-berry' ? 'berry-seed' : id.replace('-berry', '-seed');
@@ -1057,7 +1057,7 @@ export function TownView({ ctx }: any) {
   useEffect(() => { load(); }, []);
   const act = async (path: string, msg?: (r: any) => string) => {
     try { const r = await api(path, { body: {} }); say(msg ? msg(r) : 'בוצע!'); refresh(); load(); return r; }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const prizes: string[] = cfg.wheel?.length ? cfg.wheel : ['פרס'];
   const seg = 360 / prizes.length;
@@ -1069,7 +1069,7 @@ export function TownView({ ctx }: any) {
       const idx = r.prizeIndex ?? 0;
       setSpinDeg(prev => prev + 1800 + ((360 - (idx * seg + seg / 2)) - (prev % 360) + 360) % 360);
       setTimeout(() => { setWon(r.prize); say(`🎉 זכית: ${r.prize}`); refresh(); setSpinning(false); }, 3400);
-    } catch (e: any) { say(e.message); setSpinning(false); }
+    } catch (e: any) { say(e.message, 'error'); setSpinning(false); }
   };
   const streak = boot.user.dailyStreak || 0;
   const nextDay = boot.dailyAvailable ? (streak % 7) + 1 : Math.max(1, streak % 7 || 7);
@@ -1166,15 +1166,20 @@ export function TownView({ ctx }: any) {
 export function NewsView({ ctx }: any) {
   const { boot, say, openProfile } = ctx;
   const isAdmin = !!boot?.user?.isAdmin;
-  const [news, setNews] = useState<any[]>([]);
+  const [news, setNews] = useState<any[] | null>(null);
+  const [newsError, setNewsError] = useState('');
   const [openPost, setOpenPost] = useState<any>(null);
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = () => api('/api/news').then(r => setNews(r.news)).catch(() => {});
+  // Never swallow a load failure as "אין חדשות עדיין" — that hid a real
+  // server error while admin showed 4 existing posts.
+  const load = () => api('/api/news')
+    .then(r => { setNews(r.news); setNewsError(''); })
+    .catch((e: any) => { setNews([]); setNewsError(e.message || 'שגיאה בטעינת החדשות'); });
   useEffect(() => { load(); }, []);
   const open = async (id: string) => {
     try { setOpenPost(await api('/api/news/' + id)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const refreshPost = () => openPost && open(openPost.post.id);
   const sendReply = async () => {
@@ -1183,15 +1188,15 @@ export function NewsView({ ctx }: any) {
     try {
       await api(`/api/news/${openPost.post.id}/comments`, { body: { body: reply } });
       setReply(''); say('💬 התגובה פורסמה'); refreshPost(); load();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   const deleteComment = async (c: any) => {
-    if (!confirm('למחוק את התגובה?')) return;
+    if (!await confirmDialog('למחוק את התגובה?', { confirmText: 'מחק' })) return;
     try {
       await api(`/api/news/comments/${c.id}`, { method: 'DELETE' });
       say('התגובה נמחקה'); refreshPost(); load();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   if (openPost) {
     const n = openPost.post;
@@ -1248,7 +1253,7 @@ export function NewsView({ ctx }: any) {
         <span className="news-hero-icon">🗞️</span>
       </section>
       <div className="news-grid">
-        {news.map((n, i) => (
+        {(news || []).map((n, i) => (
           <article key={n.id} className={`card news-post news-post-clickable ${i === 0 ? 'latest' : ''}`}
             role="button" tabIndex={0} onClick={() => open(n.id)}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n.id); } }}>
@@ -1265,7 +1270,10 @@ export function NewsView({ ctx }: any) {
           </article>
         ))}
       </div>
-      {news.length === 0 && <Empty icon="news" text="אין חדשות עדיין" />}
+      {news === null && <Empty icon="news" text="טוען חדשות…" />}
+      {newsError && <Empty icon="alert" text={`לא הצלחנו לטעון את החדשות: ${newsError}`}>
+        <button className="btn primary" onClick={load}>נסה שוב</button></Empty>}
+      {news !== null && !newsError && news.length === 0 && <Empty icon="news" text="אין חדשות עדיין" />}
     </div>
   );
 }
@@ -1288,7 +1296,7 @@ export function WinterView({ ctx }: any) {
           <p>אספו מתנת שלג יומית, צברו ממתקי אירוע 🍬 (יש לך {boot.user.candies}) ופנקו את הצוות בעוגיות חורף.</p>
           <button className="btn primary big-btn" disabled={!boot.winterAvailable} onClick={async () => {
             try { const r = await api('/api/winter/claim', { body: {} }); say(`🎁 +${r.candies} ממתקים ו־${r.cookies} עוגיות חורף!`); refresh(); }
-            catch (e: any) { say(e.message); }
+            catch (e: any) { say(e.message, 'error'); }
           }}>{boot.winterAvailable ? '🎁 אסוף מתנת שלג' : '✓ נאסף היום, חזור מחר'}</button>
         </div>
       </section>
@@ -1355,7 +1363,7 @@ export function MoveMasterView({ ctx }: any) {
       say(`${pname(selected)} למד את ${moveHe(confirmMove.move)}!`);
       setConfirmMove(null);
       refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   const classHe = (m: any) => !m.power ? 'סטטוס' : m.cls === 'special' ? 'מיוחד' : 'פיזי';
@@ -1611,7 +1619,7 @@ export function WorkshopView({ ctx }: any) {
               </div>
               <button className="btn primary" disabled={!can} onClick={async () => {
                 try { await api('/api/workshop/craft', { body: { itemId: r.id } }); say(`🔨 ייצרת ${item?.he}!`); refresh(); }
-                catch (e: any) { say(e.message); }
+                catch (e: any) { say(e.message, 'error'); }
               }}>{can ? 'ייצר' : 'חסרים חומרים'}</button>
             </section>
           );

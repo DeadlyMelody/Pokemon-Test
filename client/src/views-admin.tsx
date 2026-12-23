@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TypeBadges } from './lib';
+import { api, fmt, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TypeBadges, confirmDialog, promptDialog } from './lib';
 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
@@ -146,21 +146,21 @@ function Items({ ctx }: any) {
       if (form.isNew) await api('/api/admin/items', { body: form });
       else await api('/api/admin/items/' + form.id, { method: 'PUT', body: form });
       say('הפריט נשמר ✅'); setForm(null); load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const remove = async (item: any) => {
-    if (!confirm(`למחוק/להשבית את "${item.he}"? אם שחקנים מחזיקים אותו, הוא רק יוסתר מהחנות.`)) return;
+    if (!await confirmDialog(`למחוק/להשבית את "${item.he}"? אם שחקנים מחזיקים אותו, הוא רק יוסתר מהחנות.`)) return;
     try {
       const r = await api('/api/admin/items/' + item.id, { method: 'DELETE' });
       say(r.mode === 'deleted' ? 'הפריט נמחק 🗑️' : `הפריט הוסתר מהחנות (מוחזק אצל ${r.held} שחקנים) 🙈`);
       load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const toggle = async (item: any) => {
     try {
       await api('/api/admin/items/' + item.id, { method: 'PUT', body: { ...item, active: !item.active } });
       say(item.active ? 'הפריט הוסתר 🙈' : 'הפריט חזר לחנות ✅'); load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <section className="card">
@@ -255,15 +255,15 @@ function Characters({ ctx }: any) {
       if (form.isNew) await api('/api/admin/characters', { body: form });
       else await api('/api/admin/characters/' + form.id, { method: 'PUT', body: form });
       say('הדמות נשמרה ✅'); setForm(null); load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const remove = async (c: any) => {
-    if (!confirm(`למחוק/להשבית את הדמות "${c.label}"?`)) return;
+    if (!await confirmDialog(`למחוק/להשבית את הדמות "${c.label}"?`)) return;
     try {
       const r = await api('/api/admin/characters/' + c.id, { method: 'DELETE' });
       say(r.mode === 'deleted' ? 'הדמות נמחקה 🗑️' : `הדמות הושבתה (${r.users} שחקנים משתמשים בה) 🙈`);
       load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <section className="card">
@@ -360,20 +360,21 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
   const isSelf = u.id === boot.user.id;
   const act = async (fn: () => Promise<any>, msg: string) => {
     try { await fn(); say(msg); load(); reloadList(); refresh(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const save = () => act(() => api('/api/admin/users/' + u.id, {
     method: 'PUT',
     body: { silver: edit.silver, gold: edit.gold, candies: edit.candies, level: edit.level, trainerName: edit.trainerName },
   }), 'המשתמש עודכן ✅');
   const deleteUser = async () => {
-    const typed = prompt(`מחיקת משתמש היא לצמיתות ומוחקת את כל הנתונים שלו.\nלהמשך הקלד את שם המשתמש המדויק: ${u.username}`);
+    const typed = await promptDialog(`מחיקת משתמש היא לצמיתות ומוחקת את כל הנתונים שלו. להמשך הקלד את שם המשתמש המדויק: ${u.username}`,
+      { title: 'מחיקת משתמש לצמיתות', placeholder: u.username, confirmText: 'המשך' });
     if (typed !== u.username) { if (typed != null) say('המחיקה בוטלה — השם לא תאם'); return; }
-    if (!confirm(`בטוח לגמרי? למחוק את ${u.username} לצמיתות?`)) return;
+    if (!await confirmDialog(`בטוח לגמרי? למחוק את ${u.username} לצמיתות?`, { confirmText: 'מחק לצמיתות' })) return;
     try {
       await api('/api/admin/users/' + u.id, { method: 'DELETE', body: { confirm: u.username } });
       say('המשתמש נמחק 🗑️'); close(); reloadList(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <Modal title={`👤 ${u.trainerName} (@${u.username})`} onClose={close} wide>
@@ -396,8 +397,8 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
           api('/api/admin/users/' + u.id, { method: 'PUT', body: { isAdmin: !u.isAdmin } }),
           u.isAdmin ? 'הרשאת האדמין נשללה' : 'הוענקה הרשאת אדמין 🛡️')}>
           {u.isAdmin ? 'שלול אדמין' : '🛡️ הענק אדמין'}</button>}
-        {!isSelf && <button className="btn danger" onClick={() => {
-          if (u.banned || confirm(`לחסום את ${u.username}? הוא ינותק ולא יוכל להתחבר.`))
+        {!isSelf && <button className="btn danger" onClick={async () => {
+          if (u.banned || await confirmDialog(`לחסום את ${u.username}? הוא ינותק ולא יוכל להתחבר.`, { confirmText: 'חסום' }))
             act(() => api('/api/admin/users/' + u.id, { method: 'PUT', body: { banned: !u.banned } }),
               u.banned ? 'החסימה בוטלה ✅' : 'המשתמש נחסם 🚫');
         }}>{u.banned ? 'בטל חסימה' : '🚫 חסום'}</button>}
@@ -440,22 +441,24 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
             <span><img className="admin-mini-sprite" src={p.sprite} alt="" /> <b>{pname(p)}</b>
               <small className="muted"> Lv.{p.level} · {p.location === 'team' ? 'צוות' : 'PC'} · IV {p.ivPercent}%{p.shiny ? ' ✨' : ''} · HP {p.hp}/{p.maxHp}</small></span>
             <span className="admin-actions">
-              <button className="btn small ghost" onClick={() => {
-                const lvl = prompt(`רמה חדשה ל${pname(p)} (1–100):`, String(p.level));
+              <button className="btn small ghost" onClick={async () => {
+                const lvl = await promptDialog(`רמה חדשה ל${pname(p)} (1–100):`,
+                  { title: 'עריכת רמה', defaultValue: String(p.level) });
                 if (lvl) act(() => api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { level: Number(lvl), heal: true } }), 'הרמה עודכנה ✅');
               }}>רמה</button>
               <button className="btn small ghost" onClick={() => act(() =>
                 api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { heal: true } }), 'רופא ❤️')}>רפא</button>
-              <button className="btn small ghost" onClick={() => {
+              <button className="btn small ghost" onClick={async () => {
                 const cur = ['hp','atk','def','spa','spd','spe'].map(k => p.evs?.[k] || 0).join(',');
-                const v = prompt(`EV ל${pname(p)} — HP,התקפה,הגנה,התקפה מיוחדת,הגנה מיוחדת,מהירות (עד 252/510):`, cur);
+                const v = await promptDialog(`EV ל${pname(p)} — HP,התקפה,הגנה,התקפה מיוחדת,הגנה מיוחדת,מהירות (עד 252/510):`,
+                  { title: 'עריכת EV', defaultValue: cur });
                 if (v == null) return;
                 const n = v.split(',').map((x: string) => Number(x.trim()) || 0);
                 const evs = { hp: n[0] || 0, atk: n[1] || 0, def: n[2] || 0, spa: n[3] || 0, spd: n[4] || 0, spe: n[5] || 0 };
                 act(() => api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { evs } }), 'ה-EV עודכן 💪');
               }}>EV {p.evTotal || 0}</button>
-              <button className="btn small ghost danger" onClick={() => {
-                if (confirm(`למחוק את ${pname(p)} של ${u.username}?`))
+              <button className="btn small ghost danger" onClick={async () => {
+                if (await confirmDialog(`למחוק את ${pname(p)} של ${u.username}?`, { confirmText: 'מחק' }))
                   act(() => api('/api/admin/pokemon/' + p.id, { method: 'DELETE' }), 'הפוקימון נמחק 🗑️');
               }}>🗑️</button>
             </span>
@@ -484,13 +487,13 @@ function ChatModeration({ ctx }: any) {
   if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
   const act = async (fn: () => Promise<any>, msg: string) => {
-    try { await fn(); say(msg); load(); } catch (e: any) { say(e.message); }
+    try { await fn(); say(msg); load(); } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <section className="card">
       <SectionTitle icon="💬" action={
-        <button className="btn small danger" onClick={() => {
-          if (confirm('לנקות את כל הצ׳אט? כל ההודעות יימחקו.'))
+        <button className="btn small danger" onClick={async () => {
+          if (await confirmDialog('לנקות את כל הצ׳אט? כל ההודעות יימחקו.', { confirmText: 'נקה הכול' }))
             act(() => api('/api/admin/chat/clear', { body: { confirm: 'CLEAR' } }), 'הצ׳אט נוקה 🧹');
         }}>🧹 נקה צ׳אט</button>
       }>ניהול צ׳אט ({data.messages.length} הודעות אחרונות)</SectionTitle>
@@ -523,9 +526,9 @@ function Logs({ ctx }: any) {
   const [type, setType] = useState('admin');
   const { data, error, load } = useLoad('/api/admin/logs?type=' + type, [type]);
   const delThread = async (t: any) => {
-    if (!confirm(`למחוק את האשכול "${t.title}" וכל התגובות?`)) return;
+    if (!await confirmDialog(`למחוק את האשכול "${t.title}" וכל התגובות?`, { confirmText: 'מחק' })) return;
     try { await api('/api/admin/forum/threads/' + t.id, { method: 'DELETE' }); say('האשכול נמחק 🗑️'); load(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const line = (r: any) => {
     switch (type) {
@@ -620,7 +623,7 @@ function SpeciesAdmin({ ctx }: any) {
       const sp = d.species;
       setForm({ ...sp, zoneMode: Array.isArray(sp.zoneIds) ? 'custom' : 'auto',
         zoneIds: Array.isArray(sp.zoneIds) ? sp.zoneIds : sp.zones.filter((z: string) => z !== 'premium') });
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const save = async () => {
     const body = { ...form, zoneIds: form.zoneMode === 'auto' ? null : form.zoneIds };
@@ -630,18 +633,18 @@ function SpeciesAdmin({ ctx }: any) {
         : await api('/api/admin/species/' + form.id, { method: 'PUT', body });
       say(form.isNew ? `הפוקימון ${r.species.name} נוצר (#${r.id}) 🎉` : 'הפוקימון נשמר ✅');
       setForm(null); load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const remove = async (row: any) => {
     const msg = row.isCustom
       ? `למחוק את ${row.name}? אם שחקנים מחזיקים אותו, הוא רק יוסתר.`
       : `לאפס את כל העריכות של ${row.name} ולחזור לנתוני המקור?`;
-    if (!confirm(msg)) return;
+    if (!await confirmDialog(msg)) return;
     try {
       const r = await api('/api/admin/species/' + row.id, { method: 'DELETE' });
       say(r.mode === 'deleted' ? 'המין נמחק 🗑️' : r.mode === 'hidden' ? 'המין הוסתר 🙈' : 'העריכות אופסו ↩️');
       load(); refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const set = (patch: any) => setForm({ ...form, ...patch });
   const toggleZone = (id: string) => set({
@@ -883,7 +886,7 @@ function Grant({ ctx }: any) {
       const r = await api('/api/admin/grant', { body });
       say(`הוענק ל־${r.target}: ${r.summary.join(' · ')} 🎁`);
       refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   return (
@@ -964,14 +967,14 @@ function Rates({ ctx }: any) {
       const r = await api('/api/admin/rates', { method: 'PUT', body: { rates, luck } });
       setRates({ ...r.rates }); if (r.luck) setLuck(r.luck);
       say('אחוזי ההופעה ו־Luck Boost נשמרו ומשפיעים מיד 🎲');
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const reset = async () => {
-    if (!confirm('לאפס את אחוזי ההופעה לברירת המחדל?')) return;
+    if (!await confirmDialog('לאפס את אחוזי ההופעה לברירת המחדל?', { confirmText: 'אפס' })) return;
     try {
       const r = await api('/api/admin/rates/reset', { body: {} });
       setRates({ ...r.rates }); say('אופס לברירת מחדל ↩️'); load();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <section className="card">
@@ -1040,12 +1043,12 @@ function Rates({ ctx }: any) {
           onChange={e => setLuckTarget(e.target.value)} style={{ minWidth: 180 }} />
         <button className="btn" disabled={!luckTarget.trim()} onClick={async () => {
           try { const r = await api('/api/admin/luck/reset-counter', { body: { target: luckTarget.trim() } });
-            say(`מונה ה־Luck של ${r.scope} אופס להיום ✨`); } catch (e: any) { say(e.message); }
+            say(`מונה ה־Luck של ${r.scope} אופס להיום ✨`); } catch (e: any) { say(e.message, 'error'); }
         }}>אפס מונה לשחקן</button>
         <button className="btn danger" onClick={async () => {
-          if (!confirm('לאפס את מונה ה־Luck היומי לכל השחקנים?')) return;
+          if (!await confirmDialog('לאפס את מונה ה־Luck היומי לכל השחקנים?', { confirmText: 'אפס לכולם' })) return;
           try { await api('/api/admin/luck/reset-counter', { body: { target: 'all' } });
-            say('מונה ה־Luck אופס לכל השחקנים ✨'); } catch (e: any) { say(e.message); }
+            say('מונה ה־Luck אופס לכל השחקנים ✨'); } catch (e: any) { say(e.message, 'error'); }
         }}>אפס מונה לכולם</button>
       </div>
     </section>
@@ -1060,7 +1063,7 @@ function GameSettings({ ctx }: any) {
   const [quests, setQuests] = useState<any[]>([]);
   useEffect(() => {
     api('/api/admin/config').then(r => { setCfg(r.config); setQuests(r.quests); })
-      .catch((e: any) => say(e.message));
+      .catch((e: any) => say(e.message, 'error'));
   }, []);
   if (!cfg) return <p className="muted">טוען הגדרות…</p>;
   const num = (k: string) => (
@@ -1069,7 +1072,7 @@ function GameSettings({ ctx }: any) {
   const save = async () => {
     try { const r = await api('/api/admin/config', { method: 'PUT', body: cfg });
       setCfg(r.config); say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד'); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div className="grid" style={{ gap: 16 }}>
@@ -1158,17 +1161,17 @@ function Moderation({ ctx }: any) {
   const [words, setWords] = useState('');
   const load = () => api('/api/admin/moderation').then(r => {
     setEvents(r.events); setWords(r.bannedWords.join('\n'));
-  }).catch((e: any) => say(e.message));
+  }).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const act = async (id: string, action: string, msg: string) => {
     try { await api(`/api/admin/moderation/${id}/action`, { body: { action } }); say(msg); load(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   const saveWords = async () => {
     try { await api('/api/admin/moderation/words', { method: 'PUT',
       body: { words: words.split('\n').map(w => w.trim()).filter(Boolean) } });
       say('🛡️ רשימת המילים עודכנה'); load(); }
-    catch (e: any) { say(e.message); }
+    catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div className="grid" style={{ gap: 16 }}>
@@ -1214,7 +1217,7 @@ function NewsAdmin({ ctx }: any) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
-  const load = () => api('/api/admin/news').then(r => setNews(r.news)).catch((e: any) => say(e.message));
+  const load = () => api('/api/admin/news').then(r => setNews(r.news)).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const submit = async () => {
     try {
@@ -1222,7 +1225,7 @@ function NewsAdmin({ ctx }: any) {
       else await api('/api/admin/news', { body: { title, body } });
       say(editId ? '📰 הפוסט עודכן' : '📰 הפוסט פורסם');
       setTitle(''); setBody(''); setEditId(null); load();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div className="grid" style={{ gap: 16 }}>
@@ -1251,9 +1254,9 @@ function NewsAdmin({ ctx }: any) {
             <div className="row wrap">
               <button className="btn small" onClick={() => { setEditId(n.id); setTitle(n.title); setBody(n.body); window.scrollTo(0, 0); }}>✏️ ערוך</button>
               <button className="btn small danger" onClick={async () => {
-                if (!confirm(`למחוק את "${n.title}"?`)) return;
+                if (!await confirmDialog(`למחוק את "${n.title}"?`, { confirmText: 'מחק' })) return;
                 try { await api(`/api/admin/news/${n.id}`, { method: 'DELETE' }); say('הפוסט נמחק'); load(); }
-                catch (e: any) { say(e.message); }
+                catch (e: any) { say(e.message, 'error'); }
               }}>🗑️ מחק</button>
             </div>
           </div>
@@ -1268,14 +1271,14 @@ function NewsAdmin({ ctx }: any) {
 function CollectionsAdmin({ ctx }: any) {
   const { say } = ctx;
   const [claims, setClaims] = useState<any[]>([]);
-  const load = () => api('/api/admin/collections').then(r => setClaims(r.claims)).catch((e: any) => say(e.message));
+  const load = () => api('/api/admin/collections').then(r => setClaims(r.claims)).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const reset = async (body: any, label: string) => {
-    if (!confirm(`לאפס ${label}? השחקן יוכל לאסוף את הפרס שוב.`)) return;
+    if (!await confirmDialog(`לאפס ${label}? השחקן יוכל לאסוף את הפרס שוב.`, { confirmText: 'אפס' })) return;
     try {
       const r = await api('/api/admin/collections/reset', { body });
       say(`📖 אופסו ${r.deleted} השלמות`); load();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <section className="card">

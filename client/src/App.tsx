@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc } from './lib';
+import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
@@ -30,7 +30,6 @@ export default function App() {
   const [boot, setBoot] = useState<any>(undefined); // undefined=loading, null=logged out
   const [view, setView] = useState('home');
   const [profileTarget, setProfileTarget] = useState('');
-  const [toasts, setToasts] = useState<any[]>([]);
   const [battle, setBattle] = useState<any>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -38,11 +37,8 @@ export default function App() {
   const [collapsed, setCollapsed] = useState<any>({});
   const [nowTick, setNowTick] = useState(Date.now());
 
-  const say = (msg: string) => {
-    const id = Date.now() + Math.random();
-    setToasts(t => [...t.slice(-3), { id, msg }]);
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3800);
-  };
+  // Every popup in the game goes through the unified prompt style (lib).
+  const say = (msg: string, kind?: any) => toast(msg, kind);
   const refresh = async () => {
     try { setBoot(await api('/api/bootstrap')); }
     catch { setBoot(null); }
@@ -57,23 +53,19 @@ export default function App() {
   }, []);
   const go = (v: string) => { setView(v); setSidebarOpen(false); window.scrollTo(0, 0); };
 
-  const toastStack = (
-    <div className="toast-stack">
-      {toasts.map(t => <div key={t.id} className="toast">{t.msg}</div>)}
-    </div>
-  );
 
   if (boot === undefined) {
-    return (
+    return (<>
+      <PromptHost />
       <div className="loading-screen">
         <Pokeball size={72} spinning />
         <p>טוען את העולם…</p>
         <small className="muted">אם השרת החינמי נרדם, זה יכול לקחת עד דקה</small>
       </div>
-    );
+    </>);
   }
-  if (!boot) return <><AuthScreen onDone={refresh} say={say} />{toastStack}</>;
-  if (!boot.team?.length) return <><StarterScreen boot={boot} refresh={refresh} say={say} />{toastStack}</>;
+  if (!boot) return <><AuthScreen onDone={refresh} say={say} /><PromptHost /></>;
+  if (!boot.team?.length) return <><StarterScreen boot={boot} refresh={refresh} say={say} /><PromptHost /></>;
 
   const u = boot.user;
   const hour = new Date(nowTick).getHours();
@@ -177,7 +169,7 @@ export default function App() {
       <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים"><Icon name="chat" size={26} /></button>
       {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
       {notifOpen && <NotificationsPop ctx={ctx} close={() => setNotifOpen(false)} />}
-      {toastStack}
+      <PromptHost />
     </div>
   );
 }
@@ -196,7 +188,7 @@ function NotificationsPop({ ctx, close }: any) {
       await api('/api/notifications/read', { body: {} });
       setItems(list => (list || []).map(n => ({ ...n, read: 1 })));
       refresh(); say('כל ההתראות סומנו כנקראו');
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
   };
   const markOne = async (n: any) => {
     if (n.read) return;
@@ -282,7 +274,7 @@ function AuthScreen({ onDone, say }: any) {
       await api(`/api/auth/${mode}`, { body: form });
       say(mode === 'login' ? 'ברוך שובך, מאמן! 👋' : 'ברוך הבא לעולם! 🎉');
       onDone();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   return (
@@ -343,7 +335,7 @@ function StarterScreen({ boot, refresh, say }: any) {
       await api('/api/starter', { body: { speciesId: picked } });
       say('בהצלחה, מאמן! המסע מתחיל 🎉');
       refresh();
-    } catch (e: any) { say(e.message); }
+    } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   const pickedSp = picked ? details[picked] : null;

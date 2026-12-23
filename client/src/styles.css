@@ -183,11 +183,50 @@ button.pill:hover { background: rgba(255,255,255,.24); }
   box-shadow: inset 0 0 0 3px rgba(16,32,74,.85); }
 .pokeball.spin { animation: spinBall 1s linear infinite; }
 @keyframes spinBall { to { transform: rotate(360deg); } }
-.toast-stack { position: fixed; bottom: 96px; inset-inline: 0; z-index: 120; display: flex;
+/* ---- unified prompts: toast / confirm / prompt / purchase receipt ----
+   One style everywhere: navy glass, gold frame, theme icon, spring entrance. */
+.prompt-card { position: relative; color: #fff; overflow: hidden;
+  background: linear-gradient(145deg, rgba(16,32,74,.96), rgba(10,22,64,.92) 55%, rgba(24,44,102,.94));
+  border: 2px solid rgba(255,176,32,.8); border-radius: 20px;
+  box-shadow: 0 24px 54px rgba(6,14,40,.5), inset 0 1px 0 rgba(255,255,255,.22);
+  backdrop-filter: blur(10px); }
+.prompt-card::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px;
+  background: linear-gradient(90deg, var(--accent, #f26430), var(--gold, #ffb020), #3ca9ff); }
+.prompt-card.kind-success { border-color: rgba(61,220,132,.85); }
+.prompt-card.kind-error { border-color: rgba(255,107,107,.9); }
+.prompt-card.kind-warn { border-color: rgba(255,176,32,.9); }
+.prompt-icon { flex-shrink: 0; width: 36px; height: 36px; display: grid; place-items: center;
+  border-radius: 12px; color: #10204a;
+  background: linear-gradient(145deg, #ffe3a3, var(--gold, #ffb020));
+  box-shadow: 0 8px 18px rgba(255,176,32,.45), inset 0 1px 0 #fff; }
+.kind-success .prompt-icon { background: linear-gradient(145deg, #b8f7d4, #3ddc84); box-shadow: 0 8px 18px rgba(61,220,132,.45), inset 0 1px 0 #fff; }
+.kind-error .prompt-icon { background: linear-gradient(145deg, #ffd2d2, #ff6b6b); color: #fff; box-shadow: 0 8px 18px rgba(255,107,107,.45), inset 0 1px 0 rgba(255,255,255,.7); }
+.prompt-icon.big { width: 46px; height: 46px; border-radius: 15px; }
+.toast-stack { position: fixed; bottom: 96px; inset-inline: 0; z-index: 160; display: flex;
   flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 14px; }
-.toast { background: rgba(10,22,64,.94); color: #fff; font-weight: 800; border-radius: 999px;
-  padding: 11px 22px; box-shadow: 0 16px 36px rgba(10,22,64,.4); animation: toastIn .3s ease; max-width: 94vw; text-align: center; }
-@keyframes toastIn { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 11px;
+  font-weight: 800; padding: 11px 13px 11px 16px; max-width: min(560px, 94vw);
+  animation: promptIn .42s cubic-bezier(.2,1.45,.4,1); }
+.prompt-text { flex: 1; min-width: 0; line-height: 1.45; }
+.prompt-close { flex-shrink: 0; border: none; width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(255,255,255,.14); color: #fff; font-weight: 900; cursor: pointer; }
+.prompt-close:hover { background: rgba(255,255,255,.28); }
+@keyframes promptIn { from { opacity: 0; transform: translateY(20px) scale(.93); } }
+.prompt-backdrop { z-index: 170; }
+.prompt-dialog { width: min(440px, calc(100vw - 28px)); padding: 22px 22px 18px;
+  animation: promptIn .42s cubic-bezier(.2,1.45,.4,1); }
+.prompt-dialog-head { display: flex; align-items: center; gap: 13px; margin-bottom: 10px; }
+.prompt-dialog-head h3 { margin: 0; font-size: 21px; }
+.prompt-dialog-msg { margin: 0 0 14px; font-weight: 700; line-height: 1.55; color: rgba(255,255,255,.92); white-space: pre-line; }
+.prompt-dialog-input { width: 100%; box-sizing: border-box; padding: 11px 14px; border-radius: 13px;
+  border: 2px solid rgba(255,176,32,.65); background: rgba(255,255,255,.96); color: var(--ink);
+  font: inherit; font-weight: 800; margin-bottom: 14px; }
+.prompt-dialog-input:focus { outline: none; border-color: var(--gold, #ffb020); box-shadow: 0 0 0 4px rgba(255,176,32,.3); }
+.prompt-dialog-actions { display: flex; gap: 10px; justify-content: flex-start; }
+.prompt-dialog-actions .btn { min-width: 118px; }
+.prompt-dialog .prompt-cancel { background: rgba(255,255,255,.14); color: #fff; border: 1.5px solid rgba(255,255,255,.35); }
+.prompt-dialog .prompt-cancel:hover { background: rgba(255,255,255,.26); }
+@media (prefers-reduced-motion: reduce) { .toast, .prompt-dialog { animation: none; } }
 .loading-screen { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px;
   font-size: 20px; font-weight: 800; color: var(--ink); position: relative; z-index: 2; }
 
@@ -2285,15 +2324,18 @@ button.chat-avatar { cursor: pointer; padding: 0; }
   .shop-sprite, .shop-hero-poke, .shop-hero-ball { animation: none; }
 }
 
-/* ---- festive purchase receipt (replaces the dark mini toast) ---- */
-.purchase-pop { position: fixed; z-index: 140; bottom: 104px; inset-inline: 0; margin-inline: auto;
+/* ---- festive purchase receipt: same unified prompt style as toasts ---- */
+.purchase-pop { position: fixed; z-index: 150; bottom: 104px; inset-inline: 0; margin-inline: auto;
   width: min(520px, calc(100vw - 24px)); display: flex; align-items: center; gap: 15px;
-  background: linear-gradient(145deg, #ffffff, #fff6e8 58%, #ffe9d2);
-  border: 2px solid rgba(255,176,32,.75); border-radius: 24px; padding: 15px 18px;
-  box-shadow: 0 28px 60px rgba(10,22,64,.45), inset 0 1px 0 #fff;
-  animation: purchaseIn .45s cubic-bezier(.2,1.4,.4,1); overflow: hidden; }
-.purchase-pop.sell { background: linear-gradient(145deg, #ffffff, #eafff2 58%, #d8f7e5);
-  border-color: rgba(47,191,113,.7); }
+  color: #fff; border-radius: 22px; padding: 15px 18px;
+  background: linear-gradient(145deg, rgba(16,32,74,.96), rgba(10,22,64,.92) 55%, rgba(24,44,102,.94));
+  border: 2px solid rgba(255,176,32,.8);
+  box-shadow: 0 24px 54px rgba(6,14,40,.5), inset 0 1px 0 rgba(255,255,255,.22);
+  backdrop-filter: blur(10px);
+  animation: promptIn .42s cubic-bezier(.2,1.45,.4,1); overflow: hidden; }
+.purchase-pop::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px;
+  background: linear-gradient(90deg, var(--accent, #f26430), var(--gold, #ffb020), #3ca9ff); }
+.purchase-pop.sell { border-color: rgba(61,220,132,.85); }
 @keyframes purchaseIn { from { opacity: 0; transform: translateY(34px) scale(.92); } }
 .purchase-art { position: relative; flex-shrink: 0; width: 86px; height: 86px; display: grid;
   place-items: center; border-radius: 22px;
@@ -2309,12 +2351,12 @@ button.chat-avatar { cursor: pointer; padding: 0; }
   box-shadow: 0 10px 20px rgba(47,191,113,.55); animation: purchaseCheck .5s .15s cubic-bezier(.2,1.6,.4,1) backwards; }
 @keyframes purchaseCheck { from { transform: scale(0) rotate(-40deg); } }
 .purchase-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
-.purchase-text > b { font-size: 20px; color: var(--ink); }
-.purchase-text span { font-weight: 800; color: var(--ink2); }
-.purchase-text small { color: var(--muted); font-weight: 800; }
+.purchase-text > b { font-size: 20px; color: #fff; }
+.purchase-text span { font-weight: 800; color: rgba(255,255,255,.92); }
+.purchase-text small { color: rgba(255,255,255,.72); font-weight: 800; }
 .purchase-close { align-self: flex-start; flex-shrink: 0; border: none; width: 32px; height: 32px;
-  border-radius: 50%; background: rgba(16,32,74,.08); color: var(--ink); font-weight: 900; }
-.purchase-close:hover { background: rgba(16,32,74,.16); }
+  border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-weight: 900; }
+.purchase-close:hover { background: rgba(255,255,255,.28); }
 .purchase-timer { position: absolute; inset: auto 0 0; height: 5px; transform-origin: right;
   background: linear-gradient(90deg, var(--accent), var(--gold));
   animation: purchaseTimer 5.2s linear forwards; }
@@ -2629,7 +2671,10 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 .ev-hero-img { width: 150px; height: 150px; object-fit: contain; filter: drop-shadow(0 14px 18px rgba(16,32,74,.28));
   animation: evFloat 3.2s ease-in-out infinite; }
 @keyframes evFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-.ev-flash { font-weight: 800; color: #1d9e57; }
+.ev-flash { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; color: #fff;
+  background: linear-gradient(145deg, rgba(16,32,74,.96), rgba(10,22,64,.92));
+  border: 2px solid rgba(61,220,132,.85); border-radius: 16px; padding: 9px 15px;
+  box-shadow: 0 16px 34px rgba(6,14,40,.4); animation: promptIn .42s cubic-bezier(.2,1.45,.4,1); }
 .ev-train-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 12px; margin-top: 14px; }
 .ev-train-cell { border: 2px solid color-mix(in srgb, var(--ev) 45%, transparent); border-top: 6px solid var(--ev);
   border-radius: 16px; padding: 12px; display: grid; gap: 8px; background: linear-gradient(180deg,#fff, color-mix(in srgb, var(--ev) 8%, #fff)); }

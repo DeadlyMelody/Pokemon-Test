@@ -11,7 +11,11 @@ export async function api(path: string, opts: any = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'שגיאה');
+  if (!r.ok) {
+    const err: any = new Error(data.error || 'שגיאה');
+    err.code = data.code || ''; err.status = r.status;
+    throw err;
+  }
   return data;
 }
 
@@ -125,6 +129,8 @@ const ICON_PATHS: any = {
   sparkle: <path d="M12 3l1.8 5.7L19.5 10l-5.7 1.8L12 17.5l-1.8-5.7L4.5 10l5.7-1.3Z" fill="currentColor" stroke="none" />,
   lock: <><rect x="5.5" y="11" width="13" height="9" rx="2" /><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /><circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none" /></>,
   check: <path d="m4.5 12.5 5 5L19.5 7" />,
+  alert: <><path d="M12 4 2.8 20h18.4Z" /><path d="M12 10v4.5M12 17.4h.01" strokeWidth={2.4} /></>,
+  info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 7.6h.01" strokeWidth={2.4} /></>,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   target: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /></>,
   flame: <path d="M12 3.5c1 3.5 5 5.3 5 9.5a5 5 0 0 1-10 0c0-2 1-3.4 2-4.8.3 1.2 1 2 2 2.4C10.6 8 11 5.5 12 3.5Z" />,
@@ -341,6 +347,116 @@ export function Modal({ title, onClose, children, wide, className = '' }: any) {
       </div>
     </div>, document.body);
 }
+// ---------------- Unified prompts: toast / confirm / prompt ----------------
+// ONE style for every popup in the game (shop, trade, notifications, errors,
+// successes, delete/reset confirmations): navy glass, gold frame, theme icon,
+// spring entrance. Never use window.alert/confirm/prompt — use these.
+//   toast(msg, kind?)            kind: 'success' | 'error' | 'warn' | 'info'
+//   await confirmDialog(msg, { title, confirmText, danger })
+//   await promptDialog(msg, { title, defaultValue, placeholder })
+export type ToastKind = 'success' | 'error' | 'warn' | 'info';
+const TOAST_ICON: any = { success: 'check', error: 'alert', warn: 'alert', info: 'info' };
+function inferToastKind(msg: string): ToastKind {
+  const m = String(msg || '');
+  if (/✅|🎉|🎁|🏆|✨|ברוך|בהצלחה|נשמר|נשמרה|עודכן|עודכנה|פורסם|נשלח|הוענק|הוענקה|נוצר|נוצרה|סומנו|הועבר|הצטרף|הכינוי נשמר|ליטפת|שיחקתם|טעים|נמחק|נמחקה|אופס|אופסו|נוקה|הושלם|הושלמה|נקנה|נמכר|התקבל|בוצע|נרכשה|פורסמה|נבחרה|חזר ל|רופא|שודרג|נאסף|נתפס/.test(m)) return 'success';
+  if (/אין |לא ניתן|אי אפשר|שגיאה|חסר|חייב|אסור|נדחה|בוטלה|לא תאם|מעולף|מלא|גדול מדי|לא תקין|לא מוכר|לא ידוע|נכשל|חסום|מושתק/.test(m)) return 'error';
+  return 'info';
+}
+type PromptItem = { id: number; msg: string; kind: ToastKind };
+type DialogItem = { id: number; type: 'confirm' | 'prompt'; msg: string; title: string;
+  confirmText: string; danger: boolean; defaultValue: string; placeholder: string;
+  resolve: (v: any) => void };
+let promptSeq = 0;
+const toastListeners = new Set<(t: PromptItem) => void>();
+const dialogListeners = new Set<(d: DialogItem) => void>();
+const recentToasts = new Map<string, number>();
+export function toast(msg: string, kind?: ToastKind) {
+  const text = String(msg || '').trim();
+  if (!text) return;
+  const now = Date.now();
+  if (now - (recentToasts.get(text) || 0) < 1600) return; // de-dupe double fires
+  recentToasts.set(text, now);
+  const item = { id: ++promptSeq, msg: text, kind: kind || inferToastKind(text) };
+  toastListeners.forEach(fn => fn(item));
+}
+function openDialog(type: 'confirm' | 'prompt', msg: string, opts: any = {}) {
+  return new Promise<any>(resolve => {
+    const item: DialogItem = { id: ++promptSeq, type, msg: String(msg || ''),
+      title: opts.title || (type === 'confirm' ? 'רגע, בטוח?' : 'הזנה'),
+      confirmText: opts.confirmText || (type === 'confirm' ? 'כן, המשך' : 'אישור'),
+      danger: !!opts.danger, defaultValue: opts.defaultValue ?? '',
+      placeholder: opts.placeholder || '', resolve };
+    dialogListeners.forEach(fn => fn(item));
+  });
+}
+export const confirmDialog = (msg: string, opts: any = {}): Promise<boolean> =>
+  openDialog('confirm', msg, { danger: /למחוק|לשחרר|לנקות|לחסום|לאפס/.test(msg), ...opts });
+export const promptDialog = (msg: string, opts: any = {}): Promise<string | null> =>
+  openDialog('prompt', msg, opts);
+
+// Mounted once in App (auth / starter / main). Renders the toast stack and
+// the queued confirm/prompt dialogs, all in the unified prompt style.
+export function PromptHost() {
+  const [toasts, setToasts] = React.useState<PromptItem[]>([]);
+  const [dialogs, setDialogs] = React.useState<DialogItem[]>([]);
+  const [value, setValue] = React.useState('');
+  React.useEffect(() => {
+    const onToast = (t: PromptItem) => {
+      setToasts(list => [...list.slice(-3), t]);
+      setTimeout(() => setToasts(list => list.filter(x => x.id !== t.id)), 4200);
+    };
+    const onDialog = (d: DialogItem) => setDialogs(list => [...list, d]);
+    toastListeners.add(onToast); dialogListeners.add(onDialog);
+    return () => { toastListeners.delete(onToast); dialogListeners.delete(onDialog); };
+  }, []);
+  const current = dialogs[0];
+  React.useEffect(() => { if (current?.type === 'prompt') setValue(current.defaultValue); }, [current?.id]);
+  const close = (result: any) => {
+    if (!current) return;
+    current.resolve(result);
+    setDialogs(list => list.slice(1));
+  };
+  return createPortal(
+    <>
+      <div className="toast-stack" aria-live="polite">
+        {toasts.map(t => (
+          <div key={t.id} className={`toast prompt-card kind-${t.kind}`} role="status">
+            <span className="prompt-icon"><Icon name={TOAST_ICON[t.kind]} size={19} /></span>
+            <span className="prompt-text">{t.msg}</span>
+            <button type="button" className="prompt-close" aria-label="סגור"
+              onClick={() => setToasts(list => list.filter(x => x.id !== t.id))}>✕</button>
+          </div>
+        ))}
+      </div>
+      {current && (
+        <div className="modal-backdrop prompt-backdrop" onClick={() => close(current.type === 'confirm' ? false : null)}>
+          <div className={`prompt-dialog prompt-card kind-${current.danger ? 'error' : 'info'}`}
+            role="alertdialog" aria-modal="true" aria-label={current.title}
+            onClick={e => e.stopPropagation()}>
+            <div className="prompt-dialog-head">
+              <span className="prompt-icon big"><Icon name={current.danger ? 'alert' : 'info'} size={24} /></span>
+              <h3>{current.title}</h3>
+            </div>
+            <p className="prompt-dialog-msg">{current.msg}</p>
+            {current.type === 'prompt' && (
+              <input className="prompt-dialog-input" autoFocus value={value}
+                placeholder={current.placeholder}
+                onChange={e => setValue(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') close(value); if (e.key === 'Escape') close(null); }} />
+            )}
+            <div className="prompt-dialog-actions">
+              <button type="button" className="btn ghost prompt-cancel"
+                onClick={() => close(current.type === 'confirm' ? false : null)}>ביטול</button>
+              <button type="button" autoFocus={current.type === 'confirm'}
+                className={`btn prompt-confirm ${current.danger ? 'danger' : ''}`}
+                onClick={() => close(current.type === 'confirm' ? true : value)}>{current.confirmText}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>, document.body);
+}
+
 export function Pokeball({ size = 56, spinning }: any) {
   return <span className={`pokeball ${spinning ? 'spin' : ''}`} style={{ width: size, height: size }} />;
 }
@@ -395,21 +511,21 @@ export function RichEditor({ value, onChange, placeholder = 'כתוב כאן…'
     document.execCommand('insertHTML', false, html);
     emit();
   };
-  const addLink = () => {
-    const url = prompt('כתובת הקישור (https://…)');
+  const addLink = async () => {
+    const url = await promptDialog('כתובת הקישור (https://…)', { title: 'הוספת קישור', placeholder: 'https://…' });
     if (!url) return;
-    if (!/^https?:\/\//i.test(url.trim())) { alert('קישור חייב להתחיל ב־https://'); return; }
+    if (!/^https?:\/\//i.test(url.trim())) { toast('קישור חייב להתחיל ב־https://', 'error'); return; }
     exec('createLink', url.trim());
   };
-  const addImageUrl = () => {
-    const url = prompt('כתובת תמונה (https://…)');
+  const addImageUrl = async () => {
+    const url = await promptDialog('כתובת תמונה (https://…)', { title: 'הוספת תמונה', placeholder: 'https://…' });
     if (!url) return;
-    if (!/^https:\/\//i.test(url.trim())) { alert('תמונה חייבת כתובת https://'); return; }
+    if (!/^https:\/\//i.test(url.trim())) { toast('תמונה חייבת כתובת https://', 'error'); return; }
     insertHtml(`<p><img src="${url.trim().replace(/"/g, '%22')}" alt="תמונה"></p><p><br></p>`);
   };
   const uploadImage = (file: File) => {
-    if (!file.type.startsWith('image/')) { alert('אפשר להעלות רק תמונות'); return; }
-    if (file.size > 8 * 1024 * 1024) { alert('התמונה גדולה מדי (מקסימום 8MB)'); return; }
+    if (!file.type.startsWith('image/')) { toast('אפשר להעלות רק תמונות', 'error'); return; }
+    if (file.size > 8 * 1024 * 1024) { toast('התמונה גדולה מדי (מקסימום 8MB)', 'error'); return; }
     const img = new Image();
     img.onload = () => {
       const scale = Math.min(1, 1200 / Math.max(img.width, img.height));

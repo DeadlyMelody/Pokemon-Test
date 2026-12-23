@@ -639,7 +639,7 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 // ---------- battle engine (server-authoritative) ----------
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
   hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number }
-interface Battle { kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
+interface Battle { id: string; kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
   playerStatus: string; zone?: string; levelLow?: number; levelHigh?: number; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[] }
 const battles = new Map<string, Battle>();
 
@@ -662,7 +662,7 @@ async function battleView(userId: string, b: Battle) {
     moveDetails.push(md);
   }
   const zone = ZONES.find(z => z.id === b.zone) || null;
-  return { kind: b.kind, label: b.label, opponent: opp, opponentsLeft: b.opponents.length - b.idx,
+  return { id: b.id, kind: b.kind, label: b.label, opponent: opp, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
     active: active?.pub, moveDetails, playerStatus: b.playerStatus, log: b.log.slice(-12), canCatch: b.kind === 'wild',
@@ -674,7 +674,7 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   const team = await userPokemon(req.user.id, 'team');
   const active = team.find(p => p.hp > 0);
   if (!active) return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
-  const b: Battle = { kind, label, opponents, idx: 0, activeId: active.id, playerStatus: '', rewardSilver, log: [`קרב התחיל: ${label}`], ...extra };
+  const b: Battle = { id: uid(), kind, label, opponents, idx: 0, activeId: active.id, playerStatus: '', rewardSilver, log: [`קרב התחיל: ${label}`], ...extra };
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
 }
@@ -788,7 +788,12 @@ const STATUS_HE: any = { poison:'הורעל', burn:'נשרף', paralysis:'שות
 
 app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   const b = battles.get(req.user.id);
-  if (!b) return res.status(400).json({ error: 'אין קרב פעיל' });
+  // Stale/double actions (double-click, fast chain roll-over) must never
+  // surface as a scary toast or hit the NEXT battle: tag them with a code
+  // the client silently ignores / resyncs from.
+  if (!b) return res.status(409).json({ error: 'אין קרב פעיל', code: 'NO_BATTLE' });
+  if (req.body?.battleId && req.body.battleId !== b.id)
+    return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
   const { action, move, itemId, switchTo } = req.body || {};
   const opp = b.opponents[b.idx];
   let activeLoaded = await loadInstance(b.activeId);
