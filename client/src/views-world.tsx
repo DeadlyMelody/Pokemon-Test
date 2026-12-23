@@ -25,14 +25,14 @@ export function ShopView({ ctx, tab }: any) {
   useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
   useEffect(() => { setPage(1); }, [mode, cat, search]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false);
-  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM / HM', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
+  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM · דור IX', food: 'פירות ומזון', seed: 'חווה', candy: 'מיוחד' };
   const catOf = (i: any) => i.category || (i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind);
   const premium = tab === 'premium';
   let visible = premium ? items.filter(i => i.gold > 0) : items.filter(i => !(i.gold > 0 && !(i.price > 0)));
   if (cat !== 'all') visible = visible.filter(i => catOf(i) === cat);
   if (search) visible = visible.filter(i => i.he.includes(search)
     || (i.en || '').toLowerCase().includes(search.toLowerCase())
-    || (i.move || '').includes(search.toLowerCase()));
+    || (i.move || '').includes(search.toLowerCase()) || (i.machine || '').toLowerCase().includes(search.toLowerCase()) || i.id.includes(search.toLowerCase()));
   const PER_PAGE = 18;
   const shopPages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
   const shopPage = Math.min(page, shopPages);
@@ -141,7 +141,7 @@ export function ShopView({ ctx, tab }: any) {
   const heroTitle = premium ? 'חנות הפרמיום' : tab === 'bag' ? 'התיק שלי' : 'פוקי־מארט';
   const heroSub = premium ? 'פריטים מיוחדים תמורת זהב, רק למאמנים רציניים'
     : tab === 'bag' ? `${boot.inventory.length} סוגי פריטים · ${totalQty} פריטים בתיק`
-    : 'כדורים, שיקויים, TM/HM וכל מה שמאמן צריך לדרך';
+    : 'כדורים, שיקויים, TM וכל מה שמאמן צריך לדרך';
   return (
     <div className="shop-page">
       <div className={`shop-hero ${premium ? 'premium' : ''}`}
@@ -485,7 +485,7 @@ function GuideSections({ detail }: any) {
         {' — '}{gd.recommendedNature.reason}.</p>
 
       {gd.tmMoves.length > 0 && (<>
-        <h4>💿 מהלכי TM / HM תואמים בחנות</h4>
+        <h4>💿 מהלכי TM תואמים בחנות</h4>
         <div className="move-table">
           {gd.tmMoves.map((m: any) => (
             <div key={m.itemId} className="move-row">

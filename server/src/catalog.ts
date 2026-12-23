@@ -2,11 +2,12 @@
 // Seeded once from the static data; afterwards the DB is the source of truth.
 import { q, one, run, now } from './db.js';
 import { ITEMS } from './data.js';
+import { TM_BY_MOVE } from './tm-catalog.js';
 
 export interface ShopItem {
   id: string; he: string; price: number; gold: number; kind: string;
   power: number; desc: string; icon: string; category: string; en: string; sprite: string; cure?: string;
-  active: boolean; sort: number; move?: string; reusable?: boolean; evStat?: string;
+  active: boolean; sort: number; move?: string; reusable?: boolean; evStat?: string; machine?: string;
 }
 export interface TrainerCharacter {
   id: string; label: string; imageUrl: string; active: boolean; sort: number;
@@ -26,7 +27,7 @@ const serializeItem = (r: any): ShopItem => ({
   kind: r.kind, power: Number(r.power || 0), desc: r.description || '',
   icon: r.sprite || r.icon || KIND_ICON[r.kind] || '🎒', category: r.category || categoryOf(r.kind),
   en: r.en || ITEMS[r.id]?.en || '', sprite: r.sprite || ITEMS[r.id]?.sprite || '',
-  cure: ITEMS[r.id]?.cure, move: r.move || ITEMS[r.id]?.move || '', reusable: Number(r.reusable) !== 0 || !!ITEMS[r.id]?.reusable, evStat: ITEMS[r.id]?.evStat || '',
+  cure: ITEMS[r.id]?.cure, move: r.move || ITEMS[r.id]?.move || '', reusable: Number(r.reusable) !== 0 || !!ITEMS[r.id]?.reusable, evStat: ITEMS[r.id]?.evStat || '', machine: r.machine || ITEMS[r.id]?.machine || '',
   active: Number(r.active) !== 0, sort: Number(r.sort || 0),
 });
 const serializeCharacter = (r: any): TrainerCharacter => ({
@@ -44,12 +45,13 @@ export async function seedCatalog() {
   // still carries a legacy emoji icon, so admin edits are preserved after.
   let sort = 0;
   for (const [id, v] of Object.entries(ITEMS)) {
+    const sortVal = v.machine ? 1000 + Number(v.machine.slice(2)) : sort;
     const row = await one('SELECT * FROM shop_items WHERE id=?', [id]);
     if (!row) {
-      await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite,move,reusable)
-        VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
+      await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite,move,reusable,machine)
+        VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`,
         [id, v.he, v.price || 0, v.gold || 0, v.kind, v.power || 0, v.desc,
-         v.sprite, categoryOf(v.kind), sort, now(), now(), v.en, v.sprite, v.move || '', v.reusable ? 1 : 0]);
+         v.sprite, categoryOf(v.kind), sortVal, now(), now(), v.en, v.sprite, v.move || '', v.reusable ? 1 : 0, v.machine || '']);
     } else if (!/^https?:/.test(row.icon || '') || !row.sprite) {
       await run(`UPDATE shop_items SET he=?, price=?, gold=?, kind=?, power=?, description=?, icon=?, category=?, en=?, sprite=?, updated_at=? WHERE id=?`,
         [v.he, v.price || 0, v.gold || 0, v.kind, v.power || 0, v.desc, v.sprite, categoryOf(v.kind), v.en, v.sprite, now(), id]);
@@ -58,6 +60,38 @@ export async function seedCatalog() {
         [row.en || v.en, row.move || v.move || '', Number(row.reusable) || (v.reusable ? 1 : 0), id]);
     }
     sort++;
+  }
+  // One-time Gen IX TM canonicalization. Legacy unnumbered TM/HM rows leave
+  // the shop; inventory for moves that exist in Gen IX merges into the
+  // numbered TM, and moves with no Gen IX TM (Cut, Flash, ...) stay usable
+  // from the bag. The marker keeps later admin edits (number/price) intact.
+  const tmMarker = await one("SELECT value FROM game_settings WHERE key='tm_catalog_gen9_v1'");
+  if (!tmMarker) {
+    for (const [id, v] of Object.entries(ITEMS)) {
+      if (!v.machine) continue;
+      await run(`UPDATE shop_items SET he=?, price=?, gold=0, kind='tm', description=?, icon=?, category='tm',
+        active=1, sort=?, updated_at=?, en=?, sprite=?, move=?, reusable=0, machine=? WHERE id=?`,
+        [v.he, v.price, v.desc, v.sprite, 1000 + Number(v.machine.slice(2)), now(), v.en, v.sprite, v.move, v.machine, id]);
+    }
+    const legacy = await q("SELECT * FROM shop_items WHERE kind='tm'");
+    for (const row of legacy) {
+      if (ITEMS[row.id]?.machine) continue;
+      const move = row.move || row.id.replace(/^(tm|hm)-/, '');
+      const tm = TM_BY_MOVE[move];
+      if (tm) {
+        const canonicalId = `tm${String(tm.n).padStart(3, '0')}-${tm.move}`;
+        const held = await q('SELECT user_id, qty FROM inventory WHERE item_id=? AND qty>0', [row.id]);
+        for (const h of held) {
+          await run(`INSERT INTO inventory (user_id,item_id,qty) VALUES (?,?,?)
+            ON CONFLICT(user_id,item_id) DO UPDATE SET qty = inventory.qty + excluded.qty`,
+            [h.user_id, canonicalId, h.qty]);
+        }
+        await run('DELETE FROM inventory WHERE item_id=?', [row.id]);
+        await run('UPDATE market_listings SET item_id=? WHERE item_id=?', [canonicalId, row.id]);
+      }
+      await run('UPDATE shop_items SET active=0, updated_at=? WHERE id=?', [now(), row.id]);
+    }
+    await run("INSERT INTO game_settings (key,value,updated_at) VALUES ('tm_catalog_gen9_v1','1',?) ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at", [now()]);
   }
   const charCount = await one('SELECT COUNT(*) AS c FROM trainer_characters');
   if (Number(charCount?.c || 0) === 0) {

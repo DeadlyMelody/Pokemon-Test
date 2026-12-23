@@ -15,6 +15,7 @@ import {
 } from './game.js';
 import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
+import { TM_BY_MOVE } from './tm-catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates,
   getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates, luckPeriod } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
@@ -450,7 +451,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const balls = Object.values(items).filter((i: any) => i.kind === 'ball' && i.active !== false)
     .sort((a: any, b: any) => (a.power || 1) - (b.power || 1));
   const tmItems = Object.values(items).filter((i: any) => i.kind === 'tm' && i.active !== false && i.move);
-  const tmDefs = await Promise.all(tmItems.map((i: any) => getMove(i.move)));
+  const tmDefs = await Promise.all(tmItems.map((i: any) => TM_BY_MOVE[i.move] || getMove(i.move)));
   const tmMoves = tmItems.map((item: any, i: number) => ({ item, moveDef: tmDefs[i] }))
     .filter(({ item, moveDef }: any) => sp.learnset.some((l: any) => l.move === item.move)
       || sp.types.includes(moveDef.type) || moveDef.type === 'normal')
@@ -2393,15 +2394,21 @@ function validateItem(body: any, existingId?: string) {
   if (!he) return { error: 'חסר שם פריט' };
   const kind = String(body.kind || 'food');
   if (!ITEM_KINDS.includes(kind)) return { error: 'סוג פריט לא מוכר' };
+  const machine = String(body.machine || '').trim().toUpperCase().slice(0, 12);
+  if (machine && !/^(TM|HM)\d{1,3}$/.test(machine)) return { error: 'מספר TM/HM לא תקין (למשל TM125)' };
+  const stripMachine = (t: string) => t.replace(/^(TM|HM)\d{1,3}\s*·\s*/i, '').replace(/^(TM|HM)\s+/, '');
+  const heTitled = machine ? `${machine} · ${stripMachine(he)}` : he;
+  const enRaw = String(body.en || '').trim().slice(0, 80);
+  const enTitled = machine && enRaw ? `${machine} · ${stripMachine(enRaw)}` : enRaw;
   return {
     value: {
-      id, he, kind,
+      id, he: heTitled, kind, machine,
       price: clampInt(body.price, 0, 1000000),
       gold: clampInt(body.gold, 0, 100000),
       power: Math.max(0, Math.min(100000, num(body.power))),
       description: String(body.desc ?? body.description ?? '').slice(0, 200),
       icon: String(body.sprite || body.icon || '').slice(0, 500),
-      en: String(body.en || '').slice(0, 80),
+      en: enTitled,
       sprite: String(body.sprite || (/^https?:/.test(body.icon || '') ? body.icon : '')).slice(0, 500),
       category: String(body.category || categoryOf(kind)).slice(0, 30),
       move: String(body.move || '').trim().toLowerCase().slice(0, 60),
@@ -2420,9 +2427,9 @@ app.post('/api/admin/items', ...admin, wrap(async (req: any, res: any) => {
   if (await one('SELECT id FROM shop_items WHERE id=?', [value!.id]))
     return res.status(409).json({ error: 'מזהה הפריט כבר קיים' });
   const v = value!;
-  await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite,move,reusable)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [v.id, v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), now(), v.en, v.sprite, v.move, v.reusable]);
+  await run(`INSERT INTO shop_items (id,he,price,gold,kind,power,description,icon,category,active,sort,created_at,updated_at,en,sprite,move,reusable,machine)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [v.id, v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), now(), v.en, v.sprite, v.move, v.reusable, v.machine]);
   invalidateCatalog();
   await adminLog(req, 'item.create', v.id, `${v.he} · ${v.kind} · ${v.price} כסף`);
   res.json({ ok: true, item: await getItem(v.id) });
@@ -2433,8 +2440,8 @@ app.put('/api/admin/items/:id', ...admin, wrap(async (req: any, res: any) => {
   const { value, error } = validateItem(req.body || {}, req.params.id);
   if (error) return res.status(400).json({ error });
   const v = value!;
-  await run(`UPDATE shop_items SET he=?,price=?,gold=?,kind=?,power=?,description=?,icon=?,category=?,active=?,sort=?,updated_at=?,en=?,sprite=?,move=?,reusable=? WHERE id=?`,
-    [v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), v.en, v.sprite, v.move, v.reusable, v.id]);
+  await run(`UPDATE shop_items SET he=?,price=?,gold=?,kind=?,power=?,description=?,icon=?,category=?,active=?,sort=?,updated_at=?,en=?,sprite=?,move=?,reusable=?,machine=? WHERE id=?`,
+    [v.he, v.price, v.gold, v.kind, v.power, v.description, v.icon, v.category, v.active, v.sort, now(), v.en, v.sprite, v.move, v.reusable, v.machine, v.id]);
   invalidateCatalog();
   await adminLog(req, 'item.update', v.id, `${v.he} · ${v.kind} · ${v.price} כסף · פעיל=${v.active}`);
   res.json({ ok: true, item: await getItem(v.id) });

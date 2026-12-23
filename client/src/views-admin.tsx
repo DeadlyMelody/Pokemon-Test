@@ -122,7 +122,7 @@ function Overview({ ctx, go }: any) {
   );
 }
 
-const EMPTY_ITEM = { id: '', he: '', en: '', price: 100, gold: 0, kind: 'food', power: 0, desc: '', icon: '', sprite: '', category: '', active: true, sort: 999, move: '', reusable: false };
+const EMPTY_ITEM = { id: '', he: '', en: '', price: 100, gold: 0, kind: 'food', power: 0, desc: '', icon: '', sprite: '', category: '', active: true, sort: 999, move: '', reusable: false, machine: '' };
 const ITEMS_PER_PAGE = 18;
 function Items({ ctx }: any) {
   const { say, refresh } = ctx;
@@ -137,7 +137,7 @@ function Items({ ctx }: any) {
   const filtered = data.items.filter((i: any) =>
     (catFilter === 'all' || (i.category || i.kind) === catFilter) &&
     (!search || i.he.includes(search) || i.id.includes(search.toLowerCase())
-      || (i.en || '').toLowerCase().includes(search.toLowerCase()) || (i.move || '').includes(search.toLowerCase())));
+      || (i.en || '').toLowerCase().includes(search.toLowerCase()) || (i.move || '').includes(search.toLowerCase()) || (i.machine || '').toLowerCase().includes(search.toLowerCase())));
   const pages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const safePage = Math.min(page, pages);
   const items = filtered.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
@@ -172,7 +172,7 @@ function Items({ ctx }: any) {
           onChange={e => { setSearch(e.target.value); setPage(1); }} />
         <select value={catFilter} onChange={e => { setCatFilter(e.target.value); setPage(1); }}>
           <option value="all">כל הקטגוריות</option>
-          {categories.map((c: any) => <option key={c} value={c}>{c === 'tm' ? 'TM / HM' : c}</option>)}
+          {categories.map((c: any) => <option key={c} value={c}>{c === 'tm' ? 'TM · דור IX' : c}</option>)}
         </select>
       </div>
       <Pager page={safePage} pages={pages} total={filtered.length} perPage={ITEMS_PER_PAGE} setPage={setPage} />
@@ -223,6 +223,8 @@ function Items({ ctx }: any) {
               <input value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} placeholder="ball / heal / stone / food / seed" /></label>
             <label>מהלך ללימוד (TM/HM בלבד)
               <input dir="ltr" value={form.move || ''} onChange={e => setForm({ ...form, move: e.target.value.toLowerCase() })} placeholder="flamethrower" /></label>
+            <label>מספר TM/HM (למשל TM125)
+              <input dir="ltr" value={form.machine || ''} onChange={e => setForm({ ...form, machine: e.target.value.toUpperCase() })} placeholder="TM125" /></label>
             <label className="check-label" style={CHECK_LABEL}>
               <input type="checkbox" style={CHECK_INPUT} checked={!!form.reusable} onChange={e => setForm({ ...form, reusable: e.target.checked })} />
               רב־פעמי (HM)</label>

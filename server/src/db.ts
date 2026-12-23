@@ -243,6 +243,7 @@ export async function migrate() {
     ['shop_items', 'sprite', "TEXT DEFAULT ''"],
     ['shop_items', 'move', "TEXT DEFAULT ''"],
     ['shop_items', 'reusable', 'INTEGER DEFAULT 0'],
+    ['shop_items', 'machine', "TEXT DEFAULT ''"],
     ['forum_threads', 'locked', 'INTEGER DEFAULT 0'],
     ['forum_threads', 'pinned', 'INTEGER DEFAULT 0'],
     ['forum_threads', 'edited_at', 'BIGINT DEFAULT 0'],

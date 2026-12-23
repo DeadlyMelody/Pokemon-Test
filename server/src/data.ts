@@ -1,3 +1,5 @@
+import { TM_CATALOG } from './tm-catalog.js';
+
 // Static game data: type chart, natures, items, moves, zones, gyms and a
 // local species seed (fallback until the full PokeAPI sync completes).
 
@@ -91,7 +93,7 @@ export const TYPE_MOVES: Record<string, string[]> = {
   steel: ['metal-claw','flash-cannon','iron-tail'], fairy: ['fairy-wind','play-rough','moonblast'],
 };
 
-export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean; evStat?: string }
+export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean; evStat?: string; machine?: string }
 const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
 const I = (he: string, en: string, slug: string, price: number, kind: string, desc: string, extra: any = {}): ItemDef =>
   ({ he, en, sprite: itemSprite(slug), price, kind, desc, ...extra });
@@ -156,55 +158,19 @@ export const ITEMS: Record<string, ItemDef> = {
   'carbos': I('קרבוס','Carbos','carbos',2500,'vitamin','אימון EV: +10 למהירות',{evStat:'spe'}),
 };
 
-// TM/HM: teach a move from the bag. TM is consumed, HM is reusable.
-// Sprite is the official disc sprite per move type (tm-<type> / hm-<type>).
-const TM = (move: string, he: string, type: string, price: number, hm = false): ItemDef => ({
-  he: `${hm ? 'HM' : 'TM'} ${he}`, en: `${hm ? 'HM' : 'TM'} ${move.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')}`,
-  sprite: itemSprite(`${hm ? 'hm' : 'tm'}-${type}`), price, kind: 'tm', move, reusable: hm,
-  desc: `מלמד את המהלך ${move.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')}${hm ? ' · רב־פעמי' : ' · חד־פעמי'}`,
-});
-export const TM_ITEMS: Record<string, ItemDef> = {
-  'tm-flamethrower': TM('flamethrower','להביור','fire',5000),
-  'tm-thunderbolt': TM('thunderbolt','מכת ברק','electric',5000),
-  'tm-ice-beam': TM('ice-beam','קרן קרח','ice',5000),
-  'tm-earthquake': TM('earthquake','רעידת אדמה','ground',7000),
-  'tm-psychic': TM('psychic','על־חושי','psychic',5000),
-  'tm-shadow-ball': TM('shadow-ball','כדור צל','ghost',4500),
-  'tm-dragon-claw': TM('dragon-claw','טופר דרקון','dragon',4500),
-  'tm-toxic': TM('toxic','רעל קטלני','poison',3000),
-  'tm-protect': TM('protect','הגנה','normal',2500),
-  'tm-hyper-beam': TM('hyper-beam','קרן היפר','normal',9000),
-  'tm-solar-beam': TM('solar-beam','קרן שמש','grass',6000),
-  'tm-blizzard': TM('blizzard','סופת שלגים','ice',7000),
-  'tm-fire-blast': TM('fire-blast','פיצוץ אש','fire',7000),
-  'tm-thunder': TM('thunder','רעם','electric',7000),
-  'tm-giga-drain': TM('giga-drain','יניקת ענק','grass',4000),
-  'tm-iron-tail': TM('iron-tail','זנב ברזל','steel',5000),
-  'tm-sludge-bomb': TM('sludge-bomb','פצצת בוץ','poison',5000),
-  'tm-brick-break': TM('brick-break','שבירת לבנים','fighting',3500),
-  'tm-aerial-ace': TM('aerial-ace','אלוף אווירי','flying',3000),
-  'tm-dark-pulse': TM('dark-pulse','דופק אופל','dark',4500),
-  'tm-energy-ball': TM('energy-ball','כדור אנרגיה','grass',5000),
-  'tm-focus-blast': TM('focus-blast','פיצוץ מיקוד','fighting',7000),
-  'tm-stone-edge': TM('stone-edge','להב אבן','rock',6000),
-  'tm-x-scissor': TM('x-scissor','מספרי X','bug',4000),
-  'tm-poison-jab': TM('poison-jab','דקירת רעל','poison',4000),
-  'tm-grass-knot': TM('grass-knot','קשר עשב','grass',3000),
-  'tm-u-turn': TM('u-turn','פניית פרסה','bug',3500),
-  'tm-volt-switch': TM('volt-switch','החלפת מתח','electric',3500),
-  'tm-scald': TM('scald','מים רותחים','water',4500),
-  'tm-wild-charge': TM('wild-charge','הסתערות פראית','electric',4500),
-  'tm-acrobatics': TM('acrobatics','אקרובטיקה','flying',3000),
-  'tm-dazzling-gleam': TM('dazzling-gleam','זוהר מסנוור','fairy',4500),
-  'tm-play-rough': TM('play-rough','משחק גס','fairy',5000),
-  'hm-surf': TM('surf','גלישה','water',12000,true),
-  'hm-fly': TM('fly','תעופה','flying',12000,true),
-  'hm-strength': TM('strength','עוצמה','normal',10000,true),
-  'hm-waterfall': TM('waterfall','מפל','water',11000,true),
-  'hm-rock-smash': TM('rock-smash','ניפוץ סלע','fighting',8000,true),
-  'hm-cut': TM('cut','חיתוך','normal',8000,true),
-  'hm-flash': TM('flash','הבזק','normal',8000,true),
-};
+// Canonical Generation IX TMs (TM001–TM229, Scarlet/Violet + DLC; Gen IX
+// has no HMs). Legacy HM/TM inventory rows are migrated in catalog.ts:
+// moves that exist in Gen IX merge into the numbered TM, the rest stay
+// usable from the bag but leave the shop.
+const capMove = (move: string) => move.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+export const TM_ITEMS: Record<string, ItemDef> = Object.fromEntries(TM_CATALOG.map(t => [
+  `tm${String(t.n).padStart(3, '0')}-${t.move}`,
+  {
+    he: `${t.machine} · ${t.he}`, en: `${t.machine} · ${capMove(t.move)}`,
+    sprite: itemSprite(`tm-${t.type}`), price: t.price, kind: 'tm', move: t.move,
+    reusable: false, machine: t.machine, desc: t.desc,
+  } satisfies ItemDef,
+]));
 Object.assign(ITEMS, TM_ITEMS);
 export const BERRIES = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];
 
