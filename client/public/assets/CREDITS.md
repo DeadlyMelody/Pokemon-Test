@@ -34,3 +34,6 @@ Pokémon and trainer artwork are © Nintendo / Creatures Inc. / GAME FREAK inc.
 - All kept files were verified with `curl -I` using a cross-site Referer
   (HTTP 200, image content-type) and visually inspected for watermarks /
   prominent text.
+| arena-meadow.jpg | Anime grassy field, blue sky, cumulus clouds | https://o-i-shi.com/wp-content/uploads/2024/11/sozai-117.jpg | https://o-i-shi.com/archives/719 |
+| arena-stadium.jpg | Pokémon Stadium arena at night, spotlights and crowd | https://images.gamebanana.com/img/ss/mods/5a1c56adcd203.jpg | https://gamebanana.com/mods/58448 |
+| arena-forest.jpg | Sunlit anime forest clearing | https://i.pinimg.com/originals/a8/27/5f/a8275fbcbbc38517c5f2f74119cdbf38.jpg | https://in.pinterest.com/pin/844493675349685/ |

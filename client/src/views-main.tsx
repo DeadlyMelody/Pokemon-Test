@@ -5,7 +5,7 @@ import {
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog, StatusTags, statusTagsOf } from './lib';
 import { ASSETS } from './assets';
-import { freshChain, advanceChain, summaryRemainingMs } from './chain';
+import { freshChain, advanceChain } from './chain';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
 const cappedXp = (p: any) => {
@@ -240,14 +240,14 @@ export function Home({ ctx }: any) {
 
 // ---------------- Battle ----------------
 const ZONE_ART: any = {
-  meadow: ['grass', ASSETS.bgField, '#3ddc84', 'אחו פתוח מתחת לשמיים — המקום שבו כל מסע מתחיל'],
+  meadow: ['grass', ASSETS.arenaMeadow, '#3ddc84', 'אחו פתוח מתחת לשמיים — המקום שבו כל מסע מתחיל'],
   lake: ['wave', ASSETS.bgBeach, '#4da3ff', 'מים צלולים וצללים שזזים מתחת לפני השטח'],
   beach: ['wave', ASSETS.bgBeach, '#ffb020', 'חול חם, גלים, וכנפיים מעל קו המים'],
   cave: ['compass', ASSETS.bgMountain, '#b08968', 'חושך, הד צעדים, ועיניים נוצצות במעמקים'],
-  haunted: ['moon', ASSETS.bgNight, '#735797', 'הירח מלא והקירות לוחשים — אל תביט אחורה'],
+  haunted: ['moon', ASSETS.arenaForest, '#735797', 'הירח מלא והקירות לוחשים — אל תביט אחורה'],
   volcano: ['flame', ASSETS.bgDesert, '#ee8130', 'אדמה רועדת ולבה זורמת — רק החזקים שורדים'],
-  dojo: ['trainer', ASSETS.bgCity, '#c22e28', 'זירת אימונים קשוחה ללוחמים אמיתיים'],
-  premium: ['star', ASSETS.bgNight, '#ffb020', 'כל פוקימוני המחוז במקום אחד — האזור היחיד שמרכז את כולם, רק ל־VIP'],
+  dojo: ['trainer', ASSETS.arenaStadium, '#c22e28', 'זירת אימונים קשוחה ללוחמים אמיתיים'],
+  premium: ['star', ASSETS.arenaStadium, '#ffb020', 'כל פוקימוני המחוז במקום אחד — האזור היחיד שמרכז את כולם, רק ל־VIP'],
 };
 const zoneBgStyle = (id: string) => {
   const img = ZONE_ART[id]?.[1] || ASSETS.bgField;
@@ -357,12 +357,9 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
           <span>🔴 {chain.caught} נתפסו</span>
           <span dir="ltr">+{fmt(chain.silver)} כסף</span>
           <span dir="ltr">+{fmt(chain.xp)} XP</span>
-          {chain.pending && <b>הקרב הבא מתחיל מיד…</b>}
           {chain.stoppedReason && <b>{chain.stoppedReason}</b>}
         </div>)}
       <div className="battle-result-actions">
-        {chain?.pending && (
-          <button className="btn danger big-btn" onClick={onStopChain}>⏹ עצור שרשרת</button>)}
         {r === 'lost'
           ? <button className="btn primary big-btn" onClick={onCenter}>לפוקי־סנטר לריפוי</button>
           : <button className="btn primary big-btn" disabled={busy} onClick={onNext}>
@@ -578,12 +575,11 @@ export function BattleView({ ctx }: any) {
   const [chain, setChain] = useState<any>(null);
   const chainRef = useRef<any>(null);
   const startRef = useRef<any>(null);
-  // Chain transition hold: while the next battle loads (and for a compact
-  // summary beat after it lands) the arena stays on screen under a summary
-  // overlay. The view never drops to the field/zones screen or a
-  // "searching for an encounter" panel between chained battles, and the
-  // next encounter is requested immediately — no timer delay.
-  const [hold, setHold] = useState<any>(null);
+  // Chain transition: while the next battle loads the arena stays on
+  // screen with no summary banner. The view never drops to the
+  // field/zones screen or a "searching" panel between chained battles,
+  // and the next encounter is requested immediately — no timer delay.
+  // Stopping the chain is done by toggling מהיר off.
   const holdRef = useRef<any>(null); // { gen, since, swapped }
   const holdTimer = useRef<any>(null);
   const chainGen = useRef(0); // invalidates an in-flight chain start on stop
@@ -603,7 +599,7 @@ export function BattleView({ ctx }: any) {
   const setChainBoth = (c: any) => { chainRef.current = c; setChain(c); };
   const clearHold = () => {
     if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; }
-    holdRef.current = null; setHold(null);
+    holdRef.current = null;
   };
   const stopChain = (reason = '') => {
     chainGen.current++; // a chain start still loading must not jump in
@@ -616,13 +612,12 @@ export function BattleView({ ctx }: any) {
     // clears it when the request settles.
     if (h && !h.swapped) setBattle(null);
   };
-  // Roll straight into the next field battle: summary overlay up now,
-  // encounter request fired in parallel, arena never leaves the screen.
+  // Roll straight into the next field battle: encounter request fired
+  // immediately, arena never leaves the screen, no banner.
   const rollChain = (next: any, res: any) => {
     if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; }
     const gen = ++chainGen.current;
     holdRef.current = { gen, since: Date.now(), swapped: false };
-    setHold({ result: res, chain: next });
     startRef.current?.('/api/battle/wild', { zone: next.zone, levelLow: next.levelLow }, true, gen);
   };
   // Balls left must come from the freshest inventory we have: the battle
@@ -704,23 +699,6 @@ export function BattleView({ ctx }: any) {
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => { logRef.current?.scrollTo({ top: 99999, behavior: fast ? 'auto' : 'smooth' }); }, [battle?.log?.length, battleSpeed]);
   useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
-  useEffect(() => {
-    if (!result || !chain?.pending) return;
-    const parts = [
-      result.result === 'caught' ? `תפסת את ${pname(result.caught)}!` : 'ניצחת!',
-      result.fieldBattleNumber ? `קרב שדה #${fmt(result.fieldBattleNumber)}` : '',
-      result.rewardSilver > 0 ? `+${fmt(result.rewardSilver)} כסף` : '',
-      result.xpGain > 0 ? `+${fmt(result.xpGain)} XP` : '',
-      `⚡ שרשרת: ${chain.count} קרבות · +${fmt(chain.silver)} כסף · +${fmt(chain.xp)} XP`,
-      'הקרב הבא מתחיל מיד…',
-    ].filter(Boolean);
-    say(parts.join(' · '), 'success', {
-      key: 'chain', duration: 6000,
-      actionLabel: '⏹ עצור שרשרת',
-      onAction: () => stopChain('השרשרת נעצרה'),
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, chain?.pending, chain?.count]);
   // Safety net: with מהיר on, a won/caught wild battle must NEVER sit on
   // the result panel waiting for a "קרב שדה נוסף" click — whatever path
   // dropped the chain (remount, silent cancel), roll straight on. An
@@ -769,13 +747,10 @@ export function BattleView({ ctx }: any) {
         if (fast && path === '/api/battle/wild')
           setChainBoth(freshChain(body.zone || zone, body.levelLow ?? levelLow));
       } else if (holdRef.current?.gen === gen) {
-        // New battle swapped in under the summary overlay; keep the summary
-        // only for the remainder of its ≤500ms beat, then reveal the arena.
+        // New battle swapped straight in — no summary banner, no beat.
         holdRef.current.swapped = true;
         if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false });
-        const wait = summaryRemainingMs(holdRef.current.since, Date.now());
-        if (wait <= 0) clearHold();
-        else holdTimer.current = setTimeout(clearHold, wait);
+        clearHold();
       }
       setBusy(false); setSearching(false);
       return true;
@@ -1120,27 +1095,6 @@ export function BattleView({ ctx }: any) {
             <span className="battle-intro-flash" aria-hidden />
             <Pokeball size={58} spinning />
             <b>{intro}</b>
-          </div>
-        )}
-        {hold && (
-          <div dir="rtl" role="status" style={{ position: 'absolute', inset: 0, zIndex: 10,
-            display: 'grid', placeItems: 'center', padding: 16,
-            background: 'rgba(10,22,64,.55)', backdropFilter: 'blur(2px)' }}>
-            <div style={{ display: 'grid', gap: 6, justifyItems: 'center', textAlign: 'center',
-              maxWidth: '92%', padding: '16px 24px', borderRadius: 20,
-              background: 'rgba(255,255,255,.95)', boxShadow: '0 18px 44px rgba(6,14,40,.45)' }}>
-              <b style={{ fontSize: 26, lineHeight: 1.2 }}>
-                {hold.result.result === 'caught' ? `תפסת את ${pname(hold.result.caught)}!` : 'ניצחת!'}</b>
-              <span style={{ fontWeight: 800, color: '#3d4a68' }}>
-                {hold.result.fieldBattleNumber ? `קרב שדה #${fmt(hold.result.fieldBattleNumber)} · ` : ''}
-                {hold.result.rewardSilver > 0 ? `+${fmt(hold.result.rewardSilver)} כסף · ` : ''}
-                {hold.result.xpGain > 0 ? `+${fmt(hold.result.xpGain)} XP · ` : ''}
-                ⚡ שרשרת: {hold.chain.count} קרבות · +{fmt(hold.chain.silver)} כסף · +{fmt(hold.chain.xp)} XP
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 900 }}>
-                <Pokeball size={22} spinning /> הקרב הבא מתחיל מיד…</span>
-              <button type="button" className="btn danger" onClick={() => stopChain('השרשרת נעצרה')}>⏹ עצור שרשרת</button>
-            </div>
           </div>
         )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
