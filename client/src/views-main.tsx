@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, STATUS_HE, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon } from './lib';
 import { ASSETS } from './assets';
 
 export function Home({ ctx }: any) {
@@ -109,7 +109,7 @@ export function Home({ ctx }: any) {
       <div className="team-strip">
         {boot.team.map((p: any) => <PokeCard key={p.id} p={p} onClick={() => go('team')} />)}
         {Array.from({ length: 6 - boot.team.length }).map((_, i) => (
-          <button key={i} className="poke-card empty-slot" onClick={() => go('battle')}><span>＋</span><small>צא לתפוס!</small></button>
+          <EmptySlot key={i} onClick={() => go('battle')} label="צא לתפוס!" sub="מקום פנוי בשישייה" />
         ))}
       </div>
       <div className="home-bottom-row">
@@ -888,52 +888,84 @@ export function TeamView({ ctx }: any) {
     const r = await act(() => api('/api/pokemon/bulk-move', { body: { ids: [...checked], to } }));
     if (r) { say(`הועברו ${r.moved} פוקימונים`); setChecked(new Set()); }
   };
+  const teamPower = data.team.reduce((s: number, p: any) => s + (Object.values(p.stats || {}) as any[]).reduce((a: number, v: any) => a + Number(v || 0), 0), 0);
+  const readyCount = data.team.filter((p: any) => p.hp > 0).length;
+  const shinyCount = [...data.team, ...data.pc].filter((p: any) => p.shiny).length;
+  const avgIv = data.team.length ? Math.round(data.team.reduce((s: number, p: any) => s + p.ivPercent, 0) / data.team.length) : 0;
   return (
-    <div>
-      <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, טבע, אושר והתפתחויות" />
-      <section className="card">
-        <SectionTitle icon="star" action={<span className="muted">לחץ על פוקימון לפרטים מלאים</span>}>השישייה ({data.team.length}/6)</SectionTitle>
-        <div className="poke-grid">
+    <div className="team-page">
+      <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, טבע, אושר והתפתחויות">
+        <span className="page-head-chip"><Icon name="team" size={15} /> שישייה {data.team.length}/6</span>
+        <span className="page-head-chip"><Icon name="bag" size={15} /> PC · {data.pc.length}</span>
+        {shinyCount > 0 && <span className="page-head-chip gold"><Icon name="sparkle" size={15} /> {shinyCount} שייני</span>}
+      </PageHead>
+
+      <section className="card team-section">
+        <div className="team-section-head">
+          <SectionTitle icon="star">השישייה ({data.team.length}/6)</SectionTitle>
+          <div className="team-summary">
+            <span><small>מוכנים לקרב</small><b>{readyCount}/{data.team.length || 0}</b></span>
+            <span><small>כוח צוות</small><b dir="ltr">{fmt(teamPower)}</b></span>
+            <span><small>IV ממוצע</small><b dir="ltr">{avgIv}%</b></span>
+          </div>
+        </div>
+        <p className="team-hint"><Icon name="target" size={15} /> לחץ על פוקימון לפרטים מלאים — IV, EV, טבע, מהלכים והתפתחות</p>
+        <div className="poke-grid team-grid">
           {data.team.map((p: any, i: number) => (
             <PokeCard key={p.id} p={p} onClick={() => setSelected(p.id)}>
-              {i === 0 && <span className="lead-tag">מוביל</span>}
-              <button className="btn small" onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'pc' } }), 'הועבר ל-PC'); }}>ל־PC</button>
+              {i === 0 && <span className="lead-tag"><Icon name="crown" size={12} /> מוביל</span>}
+              <button className="btn small poke-move-btn" onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'pc' } }), 'הועבר ל-PC'); }}>
+                <Icon name="swap" size={14} /> ל־PC</button>
             </PokeCard>
           ))}
           {Array.from({ length: 6 - data.team.length }).map((_, i) => (
-            <div key={i} className="poke-card empty-slot"><span>＋</span><small>מקום פנוי</small></div>
+            <EmptySlot key={i} onClick={() => go('battle')} />
           ))}
         </div>
       </section>
 
-      <section className="card">
-        <SectionTitle icon="bag">תיבת PC ({data.pc.length})</SectionTitle>
-        <div className="row wrap toolbar">
-          <input placeholder="חיפוש שם / מספר…" value={search} onChange={e => setSearch(e.target.value)} />
-          <select value={filter} onChange={e => setFilter(e.target.value)}>
+      <section className="card pc-section">
+        <div className="team-section-head">
+          <SectionTitle icon="bag">תיבת PC ({data.pc.length})</SectionTitle>
+          <div className="team-summary pc-summary">
+            <span><small>בתיבה</small><b>{data.pc.length}</b></span>
+            <span><small>שייני</small><b>{data.pc.filter((p: any) => p.shiny).length}</b></span>
+            <span><small>מוצגים</small><b>{pc.length}</b></span>
+          </div>
+        </div>
+        <div className="pc-toolbar">
+          <label className="pc-search">
+            <Icon name="search" size={17} />
+            <input placeholder="חיפוש שם / מספר…" value={search} onChange={e => setSearch(e.target.value)} />
+            {search && <button className="pc-search-clear" onClick={() => setSearch('')} aria-label="נקה חיפוש">✕</button>}
+          </label>
+          <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="סינון לפי טיפוס">
             <option value="all">כל הטיפוסים</option><option value="shiny">שייני בלבד</option><option value="fainted">מעולפים</option>
             {Object.keys(TYPE_HE).map(t => <option key={t} value={t}>{TYPE_HE[t]}</option>)}
           </select>
-          <select value={sort} onChange={e => setSort(e.target.value)}>
+          <select value={sort} onChange={e => setSort(e.target.value)} aria-label="מיון">
             <option value="caught">מיון: נתפס לאחרונה</option><option value="level">מיון: רמה</option>
             <option value="iv">מיון: IV</option><option value="name">מיון: שם</option>
           </select>
-          {checked.size > 0 && <>
-            <span className="chip">נבחרו {checked.size}</span>
-            <button className="btn small" onClick={() => bulk('team')}>העבר לצוות</button>
-            <button className="btn small ghost" onClick={() => setChecked(new Set())}>נקה בחירה</button>
-          </>}
         </div>
-        <div className="poke-grid">
+        {checked.size > 0 && (
+          <div className="pc-bulk-bar">
+            <span className="pc-bulk-count"><Icon name="check" size={15} /> נבחרו {checked.size}</span>
+            <button className="btn small primary" onClick={() => bulk('team')}><Icon name="swap" size={14} /> העבר לצוות</button>
+            <button className="btn small ghost" onClick={() => setChecked(new Set())}>נקה בחירה</button>
+          </div>
+        )}
+        <div className="poke-grid pc-grid">
           {pc.map((p: any) => (
-            <div key={p.id} className="pc-wrap">
-              <label className="pc-check" onClick={e => e.stopPropagation()}>
+            <div key={p.id} className={`pc-wrap ${checked.has(p.id) ? 'checked' : ''}`}>
+              <label className="pc-check" onClick={e => e.stopPropagation()} title="בחר להעברה מרובה">
                 <input type="checkbox" checked={checked.has(p.id)} onChange={() => toggleCheck(p.id)} />
+                <span className="pc-check-box"><Icon name="check" size={13} /></span>
               </label>
               <PokeCard p={p} selected={checked.has(p.id)} onClick={() => setSelected(p.id)}>
-                <button className="btn small" disabled={data.team.length >= 6}
+                <button className="btn small poke-move-btn" disabled={data.team.length >= 6}
                   onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
-                  {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
+                  <Icon name="swap" size={14} /> {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
               </PokeCard>
             </div>
           ))}
@@ -962,29 +994,52 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   }, [p.speciesId]);
   const mood = moodOf(p);
   const bond = p.happiness >= 200 ? 'קשר מקסימלי' : p.happiness >= 140 ? 'קשר חזק' : p.happiness >= 80 ? 'ידידותי' : 'עוד מתרגלים זה לזה';
+  const mainType = (p.types || [])[0];
+  const secondType = (p.types || [])[1];
+  const c = TYPE_COLOR[mainType] || '#4da3ff';
+  const c2 = TYPE_COLOR[secondType] || c;
+  const totalStats = (Object.values(p.stats || {}) as any[]).reduce((a: number, v: any) => a + Number(v || 0), 0);
+  const clsHe: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
   return (
-    <Modal title={`${pname(p)} ${p.shiny ? '✨' : ''} · רמה ${p.level}`} onClose={close} wide>
-      <div className="detail-grid">
-        <div className="detail-side">
-          <img className="detail-img" src={p.artwork || p.sprite} alt={pname(p)} />
-          <TypeBadges types={p.types} />
-          <div className="detail-facts">
-            <span>#{p.speciesId} {p.name}</span>
-            <span>טבע: {p.natureHe}{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
-            <span>{mood.label}</span>
-            <span>נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
+    <Modal title={`${pname(p)}${p.shiny ? ' ✨' : ''} · רמה ${p.level}`} onClose={close} wide className="poke-detail-modal">
+      <div className="pd-hero" style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}>
+        <span className="pd-hero-ring" aria-hidden />
+        {p.shiny && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
+        <div className="pd-hero-art">
+          <img src={p.artwork || p.sprite} alt={pname(p)}
+            onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
+          <span className="pd-hero-shadow" aria-hidden />
+        </div>
+        <div className="pd-hero-info">
+          <div className="pd-hero-top">
+            <span className="pd-dex" dir="ltr">#{String(p.speciesId).padStart(4, '0')}</span>
+            <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
+            {p.shiny && <span className="shiny-tag"><Icon name="sparkle" size={13} /> שייני</span>}
           </div>
-          <HpBar hp={p.hp} max={p.maxHp} big />
-          <ExpBar p={p} />
-          <small className="muted">EXP <bdi dir="ltr">{fmt(p.xp)} / {fmt(p.xpNext)}</bdi></small>
-          <div className="row wrap">
-            <input placeholder="כינוי…" value={nickname} maxLength={24} onChange={e => setNickname(e.target.value)} style={{ flex: 1 }} />
-            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/nickname`, { body: { nickname } }), 'הכינוי נשמר!')}>שמור</button>
+          <h3 className="pd-name">{pname(p)}{p.nickname && <small> · {capName(p.name)}</small>}</h3>
+          <TypeBadges types={p.types} />
+          <div className="pd-facts">
+            <span><Icon name="sparkle" size={14} /> טבע {p.natureHe}{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
+            <span><Icon name="heart" size={14} /> {mood.label}</span>
+            <span><Icon name="target" size={14} /> נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
+            <span><Icon name="bolt" size={14} /> סך סטטים <b dir="ltr">{fmt(totalStats)}</b></span>
+          </div>
+          <div className="pd-hero-bars">
+            <HpBar hp={p.hp} max={p.maxHp} big />
+            <ExpBar p={p} />
+            <small>EXP <bdi dir="ltr">{fmt(p.xp)} / {fmt(p.xpNext)}</bdi></small>
+          </div>
+          <div className="pd-nickname">
+            <input placeholder="כינוי…" value={nickname} maxLength={24} onChange={e => setNickname(e.target.value)} />
+            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/nickname`, { body: { nickname } }), 'הכינוי נשמר!')}>שמור כינוי</button>
           </div>
         </div>
-        <div className="detail-main">
-          <div className="row-between wrap">
-            <h4>IV — דרגה {p.ivGrade} ({p.ivPercent}%)</h4>
+      </div>
+
+      <div className="pd-grid">
+        <section className="pd-panel">
+          <div className="pd-panel-head">
+            <h4><Icon name="star" size={17} /> IV — פוטנציאל</h4>
             <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
           </div>
           <p className="nature-note"><b>טבע: {p.natureHe}</b>{p.natureUp
@@ -995,75 +1050,121 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
               <div key={k} className="iv-row">
                 <span className={k === p.natureUp ? 'stat-up' : k === p.natureDown ? 'stat-down' : ''}>
                   {STAT_HE[k]}{k === p.natureUp ? ' ▲' : k === p.natureDown ? ' ▼' : ''}</span>
-                <div className="progress"><i style={{ width: (p.ivs[k] / 31 * 100) + '%', background: p.ivs[k] === 31 ? 'linear-gradient(90deg,#ffb020,#ffd75e)' : undefined }} /></div>
-                <b>{p.ivs[k]}/31</b>
+                <div className="progress iv-bar"><i style={{ width: (p.ivs[k] / 31 * 100) + '%',
+                  background: p.ivs[k] === 31 ? 'linear-gradient(90deg,#ffb020,#ffd75e)'
+                    : p.ivs[k] >= 26 ? 'linear-gradient(90deg,#2fbf71,#3ddc84)'
+                    : p.ivs[k] >= 15 ? 'linear-gradient(90deg,#2f7fe0,#57b6ff)'
+                    : 'linear-gradient(90deg,#f26430,#ff8a3c)' }} /></div>
+                <b dir="ltr">{p.ivs[k]}/31</b>
                 <span className="muted">{ivJudge(p.ivs[k])} · סטט {p.stats[k]}</span>
               </div>
             ))}
           </div>
-          <h4>EV — אימון ({p.evTotal || 0}/510)</h4>
+        </section>
+
+        <section className="pd-panel">
+          <div className="pd-panel-head">
+            <h4><Icon name="bolt" size={17} /> EV — אימון</h4>
+            <span className="pd-panel-chip" dir="ltr">{p.evTotal || 0}/510</span>
+          </div>
           <EvBars p={p} compact />
-          <h4>אושר וקשר — {p.happiness}/255 · {bond}</h4>
-          <div className="progress heart"><i style={{ width: (p.happiness / 255 * 100) + '%' }} /></div>
-          <div className="row wrap">
-            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'pet' } }), 'ליטפת! +5 אושר')}>לטף</button>
-            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'play' } }), 'שיחקתם! +8 אושר')}>שחק</button>
-            <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'feed' } }), 'טעים! +12 אושר')}>האכל פרי</button>
+          <div className="pd-bond">
+            <div className="pd-panel-head">
+              <h4><Icon name="heart" size={17} /> אושר וקשר</h4>
+              <span className="pd-panel-chip pink" dir="ltr">{p.happiness}/255</span>
+            </div>
+            <div className="progress heart pd-heart-bar"><i style={{ width: (p.happiness / 255 * 100) + '%' }} /></div>
+            <p className="muted pd-bond-label">{bond}</p>
+            <div className="row wrap pd-care">
+              <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'pet' } }), 'ליטפת! +5 אושר')}><Icon name="heart" size={14} /> לטף</button>
+              <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'play' } }), 'שיחקתם! +8 אושר')}><Icon name="sparkle" size={14} /> שחק</button>
+              <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'feed' } }), 'טעים! +12 אושר')}>
+                <img className="pd-berry-icon" src={itemSprite('oran-berry')} alt="" /> האכל פרי</button>
+            </div>
           </div>
-          <h4>מהלכים</h4>
-          <div className="chips">
-            {p.moves.map((m: string) => {
-              const d = moveDetails.find((x: any) => x.move === m);
-              return <span key={m} className="chip move-chip" style={{ borderColor: TYPE_COLOR[d?.type] || undefined }}>
-                {moveHe(m)}{d?.power ? ` · ${d.power}` : ''}{d?.type ? ` · ${TYPE_HE[d.type]}` : ''}
-              </span>;
-            })}
-          </div>
-          {(p.evolutions || []).length > 0 && <>
-            <h4>התפתחות</h4>
-            {p.evolutions.map((e: any, i: number) => {
-              const target = chain.find((s: any) => s.id === e.to);
-              const progress = e.level ? Math.min(100, p.level / e.level * 100)
-                : e.happiness ? Math.min(100, p.happiness / e.happiness * 100) : null;
-              return (
-                <div key={i} className="evo-row">
-                  <img src={target?.sprite || sprite(e.to)} alt="" />
-                  <div style={{ flex: 1 }}>
-                    <b>{target ? speciesName(target) : '#' + e.to}</b>
-                    <small className="muted"> {evoText(e, boot.items)}
-                      {e.level ? ` (אתה ברמה ${p.level})` : ''}{e.happiness ? ` (אושר ${p.happiness})` : ''}</small>
-                    {progress != null && <div className="progress"><i style={{ width: progress + '%' }} /></div>}
-                  </div>
-                  {e.item && boot.items[e.item] && (
-                    <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolve-stone`, { body: { itemId: e.item } }))}>
-                      פתח עם {boot.items[e.item].he}</button>
-                  )}
+        </section>
+      </div>
+
+      <section className="pd-panel">
+        <div className="pd-panel-head">
+          <h4><Icon name="sword" size={17} /> מהלכים</h4>
+          <span className="pd-panel-chip">{p.moves.length}/4</span>
+        </div>
+        <div className="pd-moves">
+          {p.moves.map((m: string) => {
+            const d = moveDetails.find((x: any) => x.move === m);
+            const mc = TYPE_COLOR[d?.type] || '#7b8db0';
+            const stab = d?.type && (p.types || []).includes(d.type);
+            return (
+              <div key={m} className="pd-move" style={{ ['--move' as any]: mc }}>
+                <div className="pd-move-top">
+                  <b>{moveHe(m)}</b>
+                  {d?.type && <span className="type" style={{ background: mc }}>{TYPE_HE[d.type]}</span>}
                 </div>
-              );
-            })}
-          </>}
-          {chain.length > 1 && <>
-            <h4>שרשרת התפתחות</h4>
+                <div className="pd-move-meta">
+                  <span>{d?.power ? <>עוצמה <b dir="ltr">{d.power}</b></> : 'סטטוס'}</span>
+                  <span>דיוק <b dir="ltr">{d?.accuracy ? d.accuracy + '%' : '—'}</b></span>
+                  <span>PP <b dir="ltr">{d?.pp || '—'}</b></span>
+                  {(d?.cls || d?.damage_class) && <span>{clsHe[d.cls || d.damage_class] || ''}</span>}
+                  {stab && <span className="pd-stab">STAB ×1.5</span>}
+                </div>
+                {d?.power > 0 && <div className="pd-move-power"><i style={{ width: Math.min(100, d.power / 1.5) + '%' }} /></div>}
+              </div>
+            );
+          })}
+          {Array.from({ length: Math.max(0, 4 - p.moves.length) }).map((_, i) => (
+            <div key={'empty' + i} className="pd-move empty"><b>משבצת פנויה</b><small>למד מהלך במאסטר המהלכים או עם TM</small></div>
+          ))}
+        </div>
+      </section>
+
+      {((p.evolutions || []).length > 0 || chain.length > 1) && (
+        <section className="pd-panel">
+          <div className="pd-panel-head"><h4><Icon name="sparkle" size={17} /> התפתחות</h4></div>
+          {(p.evolutions || []).map((e: any, i: number) => {
+            const target = chain.find((s: any) => s.id === e.to);
+            const progress = e.level ? Math.min(100, p.level / e.level * 100)
+              : e.happiness ? Math.min(100, p.happiness / e.happiness * 100) : null;
+            return (
+              <div key={i} className="evo-row">
+                <span className="evo-art"><img src={target?.artwork || target?.sprite || sprite(e.to)} alt="" /></span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <b>{target ? speciesName(target) : '#' + e.to}</b>
+                  <small className="muted"> {evoText(e, boot.items)}
+                    {e.level ? ` (אתה ברמה ${p.level})` : ''}{e.happiness ? ` (אושר ${p.happiness})` : ''}</small>
+                  {progress != null && <div className="progress evo-progress"><i style={{ width: progress + '%' }} /></div>}
+                </div>
+                {e.item && boot.items[e.item] && (
+                  <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolve-stone`, { body: { itemId: e.item } }))}>
+                    פתח עם {boot.items[e.item].he}</button>
+                )}
+              </div>
+            );
+          })}
+          {chain.length > 1 && (
             <div className="chain-row">
-              {chain.map((s: any) => (
-                <span key={s.id} className={`chain-item ${s.id === p.speciesId ? 'current' : ''}`}>
-                  <img src={s.sprite} alt="" />{speciesName(s)}
-                  {(s.evolutions || []).map((e: any, i: number) => <small key={i}>→ {evoText(e, boot.items)}</small>)}
-                </span>
+              {chain.map((s: any, i: number) => (
+                <React.Fragment key={s.id}>
+                  {i > 0 && <span className="chain-arrow" aria-hidden>←</span>}
+                  <span className={`chain-item ${s.id === p.speciesId ? 'current' : ''}`}>
+                    <img src={s.artwork || s.sprite} alt="" />{speciesName(s)}
+                    {(s.evolutions || []).map((e: any, j: number) => <small key={j}>→ {evoText(e, boot.items)}</small>)}
+                  </span>
+                </React.Fragment>
               ))}
             </div>
-          </>}
-          <div className="row wrap danger-row">
-            <button className="btn small ghost danger" onClick={() => {
-              if (confirm(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`)) onRelease();
-            }}>שחרר לטבע</button>
-          </div>
-        </div>
+          )}
+        </section>
+      )}
+
+      <div className="row wrap danger-row">
+        <button className="btn small ghost danger" onClick={() => {
+          if (confirm(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`)) onRelease();
+        }}>שחרר לטבע</button>
       </div>
     </Modal>
   );
 }
-
 
 // ---------------- EV training ----------------
 export const EV_COLORS: any = { hp:'#ff6b6b', atk:'#f26430', def:'#ffb020', spa:'#b06ee8', spd:'#4da3ff', spe:'#3ddc84' };

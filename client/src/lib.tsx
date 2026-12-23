@@ -120,6 +120,7 @@ const ICON_PATHS: any = {
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8" /></>,
   compass: <><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5Z" /></>,
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth={2.8} /></>,
+  crown: <><path d="m4 17-1.2-8.5L8 12l4-6.5L16 12l5.2-3.5L20 17Z" /><path d="M5 20.5h14" /></>,
   egg: <path d="M12 3.5c3.2 0 6.5 6 6.5 10.5a6.5 6.5 0 0 1-13 0C5.5 9.5 8.8 3.5 12 3.5Z" />,
   wave: <><path d="M2.5 9c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /><path d="M2.5 15c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /></>,
 };
@@ -208,17 +209,23 @@ export function GradeBadge({ grade, pct }: any) {
 }
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
   const mainType = (p.types || [])[0];
+  const secondType = (p.types || [])[1];
   const c = TYPE_COLOR[mainType] || '#4da3ff';
+  const c2 = TYPE_COLOR[secondType] || c;
   return (
     <div className={`poke-card ${p.shiny ? 'shiny' : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
+      style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}
       onClick={onClick} role={onClick ? 'button' : undefined}>
-      <div className="poke-art" style={{ background: `radial-gradient(90% 90% at 50% 20%, #ffffffcc, transparent 60%), linear-gradient(160deg, ${c}, ${c}88 55%, #10204a)` }}>
+      <div className="poke-art" style={{ background: `radial-gradient(90% 90% at 50% 18%, #ffffffd9, transparent 58%), linear-gradient(160deg, ${c}, ${c2}99 58%, #10204a)` }}>
+        <span className="poke-art-ring" aria-hidden />
+        {p.shiny && <span className="poke-sparkles" aria-hidden><i /><i /><i /><i /></span>}
         <div className="poke-card-top">
           <span className="poke-lvl">Lv.{p.level}</span>
           <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
         </div>
         <img src={p.artwork || artwork(p.speciesId || p.id)} alt="" loading="lazy"
           onError={(e: any) => { e.target.src = p.sprite || sprite(p.speciesId || p.id, p.shiny); }} />
+        {p.hp <= 0 && <span className="poke-fainted-tag">מעולף</span>}
       </div>
       <div className="poke-name-strip">
         <span className="poke-name">{pname(p)}</span>
@@ -231,6 +238,18 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
         {children}
       </div>
     </div>
+  );
+}
+// Inviting empty team slot: dashed frame + ghost pokeball silhouette.
+export function EmptySlot({ onClick, label = 'מקום פנוי', sub = 'תפוס פוקימון כדי למלא את השישייה' }: any) {
+  const Tag: any = onClick ? 'button' : 'div';
+  return (
+    <Tag className="poke-card empty-slot" onClick={onClick}>
+      <span className="empty-slot-ball" aria-hidden><Pokeball size={74} /></span>
+      <span className="empty-slot-plus" aria-hidden><Icon name="sparkle" size={15} /></span>
+      <b>{label}</b>
+      <small>{sub}</small>
+    </Tag>
   );
 }
 
@@ -296,12 +315,12 @@ export const avatarSrc = (boot: any, avatarId?: string) => {
   const chars = bootCharacters(boot);
   return characterSrc(chars.find((c: any) => c.id === avatarId) || chars[0]);
 };
-export function Modal({ title, onClose, children, wide }: any) {
+export function Modal({ title, onClose, children, wide, className = '' }: any) {
   // Portal to <body>: ancestors with backdrop-filter/transform would otherwise
   // become the containing block for position:fixed and clip the modal.
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
-      <div className={`modal ${wide ? 'wide' : ''}`} onClick={e => e.stopPropagation()}>
+      <div className={`modal ${wide ? 'wide' : ''} ${className}`} onClick={e => e.stopPropagation()}>
         <div className="modal-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose}>✕</button></div>
         <div className="modal-body">{children}</div>
       </div>
