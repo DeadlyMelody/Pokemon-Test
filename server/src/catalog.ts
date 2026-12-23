@@ -6,27 +6,27 @@ import { ITEMS } from './data.js';
 export interface ShopItem {
   id: string; he: string; price: number; gold: number; kind: string;
   power: number; desc: string; icon: string; category: string; en: string; sprite: string; cure?: string;
-  active: boolean; sort: number; move?: string; reusable?: boolean;
+  active: boolean; sort: number; move?: string; reusable?: boolean; evStat?: string;
 }
 export interface TrainerCharacter {
   id: string; label: string; imageUrl: string; active: boolean; sort: number;
 }
 
-export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm'];
+export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm', 'vitamin'];
 const KIND_ICON: Record<string, string> = {
   ball: '🔴', heal: '🧪', revive: '💎', cure: '🌿', candy: '🍬',
-  stone: '💎', seed: '🌱', food: '🍓', egg: '🥚', tm: '💿',
+  stone: '💎', seed: '🌱', food: '🍓', egg: '🥚', tm: '💿', vitamin: '💊',
 };
 
 export const categoryOf = (kind: string) =>
-  kind === 'revive' || kind === 'cure' ? 'heal' : kind === 'egg' ? 'seed' : kind === 'tm' ? 'tm' : kind;
+  kind === 'revive' || kind === 'cure' || kind === 'vitamin' ? 'heal' : kind === 'egg' ? 'seed' : kind === 'tm' ? 'tm' : kind;
 
 const serializeItem = (r: any): ShopItem => ({
   id: r.id, he: r.he, price: Number(r.price || 0), gold: Number(r.gold || 0),
   kind: r.kind, power: Number(r.power || 0), desc: r.description || '',
   icon: r.sprite || r.icon || KIND_ICON[r.kind] || '🎒', category: r.category || categoryOf(r.kind),
   en: r.en || ITEMS[r.id]?.en || '', sprite: r.sprite || ITEMS[r.id]?.sprite || '',
-  cure: ITEMS[r.id]?.cure, move: r.move || ITEMS[r.id]?.move || '', reusable: Number(r.reusable) !== 0 || !!ITEMS[r.id]?.reusable,
+  cure: ITEMS[r.id]?.cure, move: r.move || ITEMS[r.id]?.move || '', reusable: Number(r.reusable) !== 0 || !!ITEMS[r.id]?.reusable, evStat: ITEMS[r.id]?.evStat || '',
   active: Number(r.active) !== 0, sort: Number(r.sort || 0),
 });
 const serializeCharacter = (r: any): TrainerCharacter => ({

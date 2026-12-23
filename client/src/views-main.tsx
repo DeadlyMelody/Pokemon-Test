@@ -1001,6 +1001,8 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
               </div>
             ))}
           </div>
+          <h4>EV — אימון ({p.evTotal || 0}/510)</h4>
+          <EvBars p={p} compact />
           <h4>אושר וקשר — {p.happiness}/255 · {bond}</h4>
           <div className="progress heart"><i style={{ width: (p.happiness / 255 * 100) + '%' }} /></div>
           <div className="row wrap">
@@ -1059,6 +1061,129 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+
+// ---------------- EV training ----------------
+export const EV_COLORS: any = { hp:'#ff6b6b', atk:'#f26430', def:'#ffb020', spa:'#b06ee8', spd:'#4da3ff', spe:'#3ddc84' };
+const VITAMIN_OF: any = { hp:'hp-up', atk:'protein', def:'iron', spa:'calcium', spd:'zinc', spe:'carbos' };
+export function EvBars({ p, compact = false }: any) {
+  const evs = p.evs || {};
+  const total = p.evTotal ?? Object.values(evs).reduce((s: number, v: any) => s + Number(v || 0), 0);
+  return (
+    <div className="ev-bars">
+      <div className="ev-total-row">
+        <span>סך EV</span>
+        <div className="progress ev-total"><i style={{ width: Math.min(100, total / 510 * 100) + '%' }} /></div>
+        <b dir="ltr">{total}/510</b>
+      </div>
+      {Object.keys(STAT_HE).map(k => (
+        <div key={k} className="ev-row">
+          <span>{STAT_HE[k]}</span>
+          <div className="progress ev-bar"><i style={{ width: Math.min(100, (evs[k] || 0) / 252 * 100) + '%',
+            background: `linear-gradient(90deg, ${EV_COLORS[k]}, ${EV_COLORS[k]}cc)` }} /></div>
+          <b dir="ltr">{evs[k] || 0}/252</b>
+          {!compact && <span className="muted">+{Math.floor((evs[k] || 0) / 4)} לסטט · עכשיו {p.stats?.[k]}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function EvTrainingView({ ctx }: any) {
+  const { say, refresh, boot, go } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [selected, setSelected] = useState<string>('');
+  const [busy, setBusy] = useState('');
+  const [flash, setFlash] = useState('');
+  const load = () => api('/api/pokemon').then((d: any) => {
+    setData(d);
+    setSelected(prev => prev && [...d.team, ...d.pc].some((p: any) => p.id === prev) ? prev : (d.team[0]?.id || d.pc[0]?.id || ''));
+  }).catch((e: any) => say(e.message));
+  useEffect(() => { load(); }, []);
+  if (!data) return <p className="muted">טוען אימון EV…</p>;
+  const all = [...data.team, ...data.pc];
+  const p = all.find((x: any) => x.id === selected) || all[0];
+  const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
+  const act = async (key: string, fn: () => Promise<any>, done: (r: any) => string) => {
+    setBusy(key);
+    try {
+      const r = await fn();
+      setFlash(done(r)); say(done(r));
+      await load(); refresh();
+    } catch (e: any) { say(e.message); }
+    setBusy('');
+  };
+  const train = (stat: string, sessions: number) => act(stat + sessions,
+    () => api(`/api/pokemon/${p.id}/ev-train`, { body: { stat, sessions } }),
+    r => `${pname(p)} צבר +${r.evGained[stat]} EV ב${STAT_HE[stat]}! (${r.cost} כסף)`);
+  const vitamin = (stat: string) => act('vit' + stat,
+    () => api(`/api/pokemon/${p.id}/use-item`, { body: { itemId: VITAMIN_OF[stat] } }),
+    r => `${pname(p)} צבר +${r.evGained[stat]} EV ב${STAT_HE[stat]} מהוויטמין!`);
+  const reset = (stat?: string) => {
+    if (!confirm(stat ? `לאפס את EV ה${STAT_HE[stat]} של ${pname(p)} תמורת 5 זהב?`
+      : `לאפס את כל ה-EV של ${pname(p)} תמורת 15 זהב?`)) return;
+    act('reset' + (stat || 'all'), () => api(`/api/pokemon/${p.id}/ev-reset`, { body: stat ? { stat } : {} }),
+      () => 'ה-EV אופס — אפשר לאמן מחדש!');
+  };
+  return (
+    <div>
+      <PageHead theme="evtraining" title="אימון EV" sub="חזק את הסטטים: עד 252 לסטט ו-510 בסך הכול · כל 4 EV = +1 לסטט" />
+      {!p ? <section className="card"><Empty icon="team" text="אין פוקימונים לאמן עדיין.">
+        <button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></Empty></section> : <>
+      <section className="card ev-picker-card">
+        <SectionTitle icon="team">בחר פוקימון לאימון</SectionTitle>
+        <div className="ev-picker">
+          {all.map((x: any) => (
+            <button key={x.id} className={`ev-pick ${x.id === p.id ? 'active' : ''}`} onClick={() => setSelected(x.id)}>
+              <img src={x.sprite} alt="" />
+              <b>{pname(x)}</b><small>Lv.{x.level} · EV {x.evTotal || 0}/510</small>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="card ev-main-card">
+        <div className="ev-hero">
+          <img className="ev-hero-img" src={p.artwork || p.sprite} alt={pname(p)} />
+          <div>
+            <h3>{pname(p)} · רמה {p.level}</h3>
+            <TypeBadges types={p.types} />
+            <p className="muted">טבע {p.natureHe} · IV {p.ivPercent}% ({p.ivGrade}) · אימון עולה 160 כסף ל-+4 EV</p>
+            <p className="muted">יתרה: <b>{fmt(boot.user.silver)}</b> כסף · <b>{fmt(boot.user.gold)}</b> זהב</p>
+            {flash && <p className="ev-flash">{flash}</p>}
+          </div>
+        </div>
+        <EvBars p={p} />
+        <div className="ev-train-grid">
+          {Object.keys(STAT_HE).map(k => {
+            const cur = p.evs?.[k] || 0;
+            const full = cur >= 252 || (p.evTotal || 0) >= 510;
+            const vit = owned(VITAMIN_OF[k]);
+            return (
+              <div key={k} className="ev-train-cell" style={{ ['--ev' as any]: EV_COLORS[k] }}>
+                <b>{STAT_HE[k]}</b>
+                <small className="muted" dir="ltr">{cur}/252 · +{Math.floor(cur / 4)}</small>
+                <div className="row wrap">
+                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 1)}>אמן +4</button>
+                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 5)}>+20</button>
+                  <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 10)}>+40</button>
+                </div>
+                <button className="btn small ghost" disabled={full || !!busy || vit < 1} onClick={() => vitamin(k)}
+                  title={vit ? 'ויטמין מהתיק: +10 EV' : 'אין ויטמין כזה בתיק — קנה בחנות'}>
+                  <img className="ev-vit-icon" src={itemSprite(VITAMIN_OF[k])} alt="" /> ויטמין +10 ({vit})</button>
+                {cur > 0 && <button className="btn small ghost danger" disabled={!!busy} onClick={() => reset(k)}>אפס סטט · 5 זהב</button>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="row wrap ev-foot">
+          <button className="btn ghost danger" disabled={!!busy || !(p.evTotal > 0)} onClick={() => reset()}>אפס את כל ה-EV · 15 זהב</button>
+          <button className="btn" onClick={() => go('shop')}>קנה ויטמינים בחנות</button>
+          <span className="muted">טיפ: ניצחונות בקרבות שדה מעניקים EV לפי הפוקימון שהובס — בדוק בפוקיפדיה מה כל מין נותן.</span>
+        </div>
+      </section></>}
+    </div>
   );
 }
 

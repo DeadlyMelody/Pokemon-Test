@@ -8,14 +8,48 @@ export const rand = (min: number, max: number) => Math.floor(Math.random() * (ma
 export const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
 export const today = () => new Date().toISOString().slice(0, 10);
 
-export function computeStats(base: any, ivs: any, nature: string, level: number) {
+export const EV_PER_STAT = 252;
+export const EV_TOTAL = 510;
+export function normalizeEvs(raw: any) {
+  const out: any = {};
+  let total = 0;
+  for (const k of STAT_KEYS) {
+    out[k] = Math.max(0, Math.min(EV_PER_STAT, Math.floor(Number(raw?.[k]) || 0)));
+    total += out[k];
+  }
+  // Trim overflow from the last stats so the 510 cap always holds.
+  for (let i = STAT_KEYS.length - 1; total > EV_TOTAL && i >= 0; i--) {
+    const cut = Math.min(out[STAT_KEYS[i]], total - EV_TOTAL);
+    out[STAT_KEYS[i]] -= cut; total -= cut;
+  }
+  return out;
+}
+export const evTotal = (evs: any) => STAT_KEYS.reduce((s, k) => s + (evs?.[k] || 0), 0);
+// Add EV gains under the 252/stat + 510 total caps; returns what was gained.
+export async function addEvs(instanceId: string, gains: any) {
+  const row = await one('SELECT evs FROM pokemon_instances WHERE id=?', [instanceId]);
+  if (!row) return {};
+  const evs = normalizeEvs(parse(row.evs, {}));
+  let total = evTotal(evs);
+  const gained: any = {};
+  for (const k of STAT_KEYS) {
+    const want = Math.max(0, Math.floor(Number(gains?.[k]) || 0));
+    const add = Math.min(want, EV_PER_STAT - evs[k], EV_TOTAL - total);
+    if (add > 0) { evs[k] += add; total += add; gained[k] = add; }
+  }
+  if (Object.keys(gained).length)
+    await run('UPDATE pokemon_instances SET evs=? WHERE id=?', [JSON.stringify(evs), instanceId]);
+  return gained;
+}
+export function computeStats(base: any, ivs: any, nature: string, level: number, evs: any = {}) {
   const nat: any = NATURES[nature] || {};
   const out: any = {};
   for (const k of STAT_KEYS) {
     const b = base[k] ?? 50, iv = ivs[k] ?? 15;
-    if (k === 'hp') out.hp = Math.floor(((2 * b + iv) * level) / 100) + level + 10;
+    const ev = Math.floor(Math.min(EV_PER_STAT, Math.max(0, Number(evs?.[k]) || 0)) / 4);
+    if (k === 'hp') out.hp = Math.floor(((2 * b + iv + ev) * level) / 100) + level + 10;
     else {
-      let v = Math.floor(((2 * b + iv) * level) / 100) + 5;
+      let v = Math.floor(((2 * b + iv + ev) * level) / 100) + 5;
       if (nat.up === k) v = Math.floor(v * 1.1);
       if (nat.down === k) v = Math.floor(v * 0.9);
       out[k] = v;
@@ -107,12 +141,13 @@ export function serializeSpecies(r: any) {
 }
 export function serializeInstance(r: any, species: any) {
   const ivs = parse(r.ivs, {});
-  const stats = computeStats(species.base, ivs, r.nature, r.level);
+  const evs = normalizeEvs(parse(r.evs, {}));
+  const stats = computeStats(species.base, ivs, r.nature, r.level, evs);
   const pct = ivPercent(ivs);
   return {
     id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
     nickname: r.nickname, level: r.level, xp: r.xp, xpNext: xpForLevel(r.level + 1),
-    hp: Math.min(r.hp, stats.hp), maxHp: stats.hp, stats, ivs, ivPercent: pct, ivGrade: ivGrade(pct),
+    hp: Math.min(r.hp, stats.hp), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
     nature: r.nature, natureHe: NATURES[r.nature]?.he || r.nature,
     natureUp: NATURES[r.nature]?.up || null, natureDown: NATURES[r.nature]?.down || null, happiness: r.happiness,
     shiny: !!r.shiny, location: r.location, slot: r.slot, moves: parse(r.moves, []),
@@ -148,14 +183,15 @@ export async function createInstance(userId: string, speciesId: number, level: n
   const sp = await getSpecies(speciesId);
   if (!sp) throw new Error('species not found');
   const ivs = opts.ivs || Object.fromEntries(STAT_KEYS.map(k => [k, rand(0, 31)]));
+  const evs = normalizeEvs(opts.evs || {});
   const nature = opts.nature || pick(Object.keys(NATURES));
-  const stats = computeStats(sp.base, ivs, nature, level);
+  const stats = computeStats(sp.base, ivs, nature, level, evs);
   const teamCount = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [userId]);
   const location = opts.location || (Number(teamCount?.c || 0) < 6 ? 'team' : 'pc');
   const id = uid();
-  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,nature,happiness,shiny,location,slot,moves,caught_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id, userId, speciesId, opts.nickname || '', level, xpForLevel(level), stats.hp, JSON.stringify(ivs), nature,
+  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,evs,nature,happiness,shiny,location,slot,moves,caught_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, userId, speciesId, opts.nickname || '', level, xpForLevel(level), stats.hp, JSON.stringify(ivs), JSON.stringify(evs), nature,
      opts.happiness ?? 70, opts.shiny ? 1 : 0, location, Number(teamCount?.c || 0), JSON.stringify(movesAtLevel(sp, level)), now()]);
   return loadInstance(id);
 }

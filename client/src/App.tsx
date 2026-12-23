@@ -1,7 +1,7 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useState } from 'react';
 import { api, sprite, artwork, speciesName, fmt, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc } from './lib';
-import { Home, BattleView, TeamView, CenterView } from './views-main';
+import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
   NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView, CollectionBookView,
@@ -18,7 +18,7 @@ const NAV: any[] = [
   { group: 'הפוקימונים שלי', items: [
     ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],
     ['center','center','פוקי־סנטר'],['pokedex','book','פוקידקס'],['collections','book','ספר אוספים'],['movemaster','cap','מאסטר המהלכים'],
-    ['powercalc','calc','מחשבון עוצמה'],['workshop','hammer','הסדנה'],['farm','sprout','החווה'],
+    ['powercalc','calc','מחשבון עוצמה'],['evtraining','evtraining','אימון EV'],['workshop','hammer','הסדנה'],['farm','sprout','החווה'],
   ] },
   { group: 'קהילה', items: [
     ['leaderboard','trophy','לוח מובילים'],['pvp','vs','PvP'],['trade','swap','מסחר'],
@@ -254,6 +254,7 @@ function Views({ view, ctx, profileTarget }: any) {
     case 'news': return <NewsView ctx={ctx} />;
     case 'winter': return <WinterView ctx={ctx} />;
     case 'movemaster': return <MoveMasterView ctx={ctx} />;
+    case 'evtraining': return <EvTrainingView ctx={ctx} />;
     case 'powercalc': return <PowerCalcView ctx={ctx} />;
     case 'workshop': return <WorkshopView ctx={ctx} />;
     case 'market': return <MarketView ctx={ctx} />;

@@ -91,7 +91,7 @@ export const TYPE_MOVES: Record<string, string[]> = {
   steel: ['metal-claw','flash-cannon','iron-tail'], fairy: ['fairy-wind','play-rough','moonblast'],
 };
 
-export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean }
+export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean; evStat?: string }
 const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
 const I = (he: string, en: string, slug: string, price: number, kind: string, desc: string, extra: any = {}): ItemDef =>
   ({ he, en, sprite: itemSprite(slug), price, kind, desc, ...extra });
@@ -148,6 +148,12 @@ export const ITEMS: Record<string, ItemDef> = {
   'honey': I('דבש','Honey','honey',300,'food','אושר +25, מתוק במיוחד',{power:25}),
   'egg': I('ביצת פוקימון','Pokémon Egg','lucky-egg',2000,'egg','בקיעה במדגרה לפוקימון אקראי'),
   'winter-cookie': I('עוגיית חורף','Winter Cookie','casteliacone',250,'food','מעדן מאירוע החורף, אושר +30',{power:30}),
+  'hp-up': I('ויטמין HP','HP Up','hp-up',2500,'vitamin','אימון EV: +10 ל-HP',{evStat:'hp'}),
+  'protein': I('חלבון','Protein','protein',2500,'vitamin','אימון EV: +10 להתקפה',{evStat:'atk'}),
+  'iron': I('ברזל','Iron','iron',2500,'vitamin','אימון EV: +10 להגנה',{evStat:'def'}),
+  'calcium': I('סידן','Calcium','calcium',2500,'vitamin','אימון EV: +10 להתקפה מיוחדת',{evStat:'spa'}),
+  'zinc': I('אבץ','Zinc','zinc',2500,'vitamin','אימון EV: +10 להגנה מיוחדת',{evStat:'spd'}),
+  'carbos': I('קרבוס','Carbos','carbos',2500,'vitamin','אימון EV: +10 למהירות',{evStat:'spe'}),
 };
 
 // TM/HM: teach a move from the bag. TM is consumed, HM is reusable.

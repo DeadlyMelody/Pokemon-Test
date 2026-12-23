@@ -10,7 +10,7 @@ import { seedLocalSpecies, syncAllSpecies, getMove, parse } from './pokeapi.js';
 import {
   getSpecies, serializeSpecies, serializeInstance, loadInstance, userPokemon, createInstance,
   grantXp, checkEvolution, bumpStat, addCurrency, notify, systemChat, computeStats,
-  movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel,
+  movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
 } from './game.js';
 import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion } from './data.js';
@@ -493,6 +493,46 @@ app.post('/api/pokemon/:id/evolve-stone', auth, wrap(async (req: any, res: any) 
   if (!evo) { await giveItem(req.user.id, itemId, 1); return res.status(400).json({ error: 'האבן לא מתאימה לפוקימון הזה' }); }
   res.json({ evolvedTo: evo });
 }));
+// ---------- EV training ----------
+export const EV_TRAIN = { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 };
+app.post('/api/pokemon/:id/ev-train', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const stat = String(req.body.stat || '');
+  if (!STAT_KEYS.includes(stat)) return res.status(400).json({ error: 'בחר סטט לאימון' });
+  const sessions = [1, 5, 10].includes(Number(req.body.sessions)) ? Number(req.body.sessions) : 1;
+  const pub = loaded.pub;
+  const room = Math.min(EV_PER_STAT - (pub.evs?.[stat] || 0), EV_TOTAL - (pub.evTotal || 0));
+  if (room <= 0) return res.status(400).json({ error: (pub.evs?.[stat] || 0) >= EV_PER_STAT
+    ? 'הסטט הזה כבר מלא ב-EV (252)' : 'סך ה-EV מלא (510) — אפס EV כדי לאמן אחרת' });
+  const want = sessions * EV_TRAIN.gainPerSession;
+  const gain = Math.min(want, room);
+  const cost = Math.ceil(gain / EV_TRAIN.gainPerSession) * EV_TRAIN.silverPerSession;
+  const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
+  if (Number(u.silver) < cost) return res.status(400).json({ error: `אין מספיק כסף — האימון עולה ${cost}` });
+  await addCurrency(req.user.id, 'silver', -cost);
+  const gained = await addEvs(req.params.id, { [stat]: gain });
+  const after = await loadInstance(req.params.id);
+  res.json({ ok: true, evGained: gained, cost, pokemon: after!.pub, silver: Number(u.silver) - cost });
+}));
+app.post('/api/pokemon/:id/ev-reset', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const stat = req.body.stat ? String(req.body.stat) : '';
+  if (stat && !STAT_KEYS.includes(stat)) return res.status(400).json({ error: 'סטט לא מוכר' });
+  const evs = normalizeEvs(loaded.pub.evs || {});
+  if (stat ? !evs[stat] : evTotal(evs) === 0) return res.status(400).json({ error: 'אין EV לאפס' });
+  const cost = stat ? EV_TRAIN.resetStatGold : EV_TRAIN.resetGold;
+  const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
+  if (Number(u.gold) < cost) return res.status(400).json({ error: `איפוס EV עולה ${cost} זהב` });
+  await addCurrency(req.user.id, 'gold', -cost);
+  if (stat) evs[stat] = 0; else for (const k of STAT_KEYS) evs[k] = 0;
+  await run('UPDATE pokemon_instances SET evs=? WHERE id=?', [JSON.stringify(evs), req.params.id]);
+  const after = await loadInstance(req.params.id);
+  // Keep current HP within the (possibly lower) new max.
+  if (after!.row.hp > after!.pub.maxHp) await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [after!.pub.maxHp, req.params.id]);
+  res.json({ ok: true, cost, pokemon: (await loadInstance(req.params.id))!.pub, gold: Number(u.gold) - cost });
+}));
 app.post('/api/heal', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(req.user.id, 'team');
   for (const p of team) await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [p.maxHp, p.id]);
@@ -527,6 +567,16 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
       return res.status(400).json({ error: 'הפריט לא בתיק' });
     await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.params.id]);
     return res.json({ ok: true, learned: moveName, moves, compatible, consumed: !item.reusable });
+  }
+  if (item.kind === 'vitamin') {
+    const stat = (item as any).evStat || '';
+    if (!STAT_KEYS.includes(stat)) return res.status(400).json({ error: 'ויטמין לא מוכר' });
+    if ((pub.evs?.[stat] || 0) >= EV_PER_STAT) return res.status(400).json({ error: 'הסטט הזה כבר מלא ב-EV (252)' });
+    if ((pub.evTotal || 0) >= EV_TOTAL) return res.status(400).json({ error: 'סך ה-EV מלא (510) — אפס EV כדי לאמן אחרת' });
+    if (!(await takeItem(req.user.id, req.body.itemId))) return res.status(400).json({ error: 'הפריט לא בתיק' });
+    const gained = await addEvs(req.params.id, { [stat]: 10 });
+    const after = await loadInstance(req.params.id);
+    return res.json({ ok: true, evGained: gained, pokemon: after!.pub });
   }
   if (!(await takeItem(req.user.id, req.body.itemId))) return res.status(400).json({ error: 'הפריט לא בתיק' });
   if (item.kind === 'heal') await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [Math.min(pub.maxHp, pub.hp + (item.power || 0)), req.params.id]);
@@ -698,7 +748,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent };
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
     res.json({ battle: null, result, log: b.log.slice(-10), opponent,
-      ev: sp ? evYield(sp).yield : {}, activeAfter, kind: b.kind, label: b.label, ...extra });
+      ev: (b as any).evGained || {}, activeAfter, kind: b.kind, label: b.label, ...extra });
   };
   if (action === 'run') {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
@@ -787,6 +837,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   // opponent fainted?
   if (opp.hp <= 0) {
     b.log.push(`${displayName(opp)} התעלף!`);
+    const oppSpecies = await getSpecies(opp.speciesId).catch(() => null);
+    if (oppSpecies) {
+      const gained = await addEvs(b.activeId, evYield(oppSpecies).yield);
+      const acc = ((b as any).evGained = (b as any).evGained || {});
+      for (const [k, v] of Object.entries(gained)) acc[k] = (acc[k] || 0) + Number(v);
+      const parts = Object.entries(gained).map(([k, v]) => `+${v} EV ${k}`);
+      if (parts.length) b.log.push(`${displayName(active)} צבר ${parts.join(', ')} מהניצחון!`);
+    }
     const xpGain = Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5));
     const xpEvents = await grantXp(b.activeId, xpGain);
     if (xpEvents.some(e => e.startsWith('level'))) b.log.push(`${displayName(active)} עלה רמה!`);
@@ -1911,6 +1969,7 @@ app.put('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) => {
   if (b.happiness != null) set('happiness', clampInt(b.happiness, 0, 255), 'happiness');
   if (b.shiny != null) set('shiny', b.shiny ? 1 : 0, 'shiny');
   if (b.nickname != null) set('nickname', String(b.nickname).slice(0, 24), 'nickname');
+  if (b.evs != null) set('evs', JSON.stringify(normalizeEvs(b.evs)), 'evs');
   if (!fields.length && !b.heal) return res.status(400).json({ error: 'אין שינויים' });
   if (fields.length) await run(`UPDATE pokemon_instances SET ${fields.join(', ')} WHERE id=?`, [...params, req.params.id]);
   const after = await loadInstance(req.params.id);

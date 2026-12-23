@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS moves_cache (
 CREATE TABLE IF NOT EXISTS pokemon_instances (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, species_id INTEGER NOT NULL,
   nickname TEXT DEFAULT '', level INTEGER DEFAULT 5, xp INTEGER DEFAULT 0,
-  hp INTEGER DEFAULT 20, ivs TEXT DEFAULT '{}', nature TEXT DEFAULT 'hardy',
+  hp INTEGER DEFAULT 20, ivs TEXT DEFAULT '{}', evs TEXT DEFAULT '{}', nature TEXT DEFAULT 'hardy',
   happiness INTEGER DEFAULT 70, shiny INTEGER DEFAULT 0, location TEXT DEFAULT 'team',
   slot INTEGER DEFAULT 0, moves TEXT DEFAULT '[]', caught_at BIGINT NOT NULL
 );
@@ -236,6 +236,7 @@ export async function migrate() {
     ['forum_threads', 'edited_at', 'BIGINT DEFAULT 0'],
     ['forum_posts', 'edited_at', 'BIGINT DEFAULT 0'],
     ['species_cache', 'ev_yield', "TEXT DEFAULT '{}'"],
+    ['pokemon_instances', 'evs', "TEXT DEFAULT '{}'"],
   ];
   for (const [col, def] of USER_COLUMNS) {
     try { await q(`ALTER TABLE users ADD COLUMN ${col} ${def}`); }

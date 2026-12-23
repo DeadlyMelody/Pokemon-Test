@@ -149,7 +149,7 @@ export const THEME_ICON: any = {
   team: [artwork(25), '#f7d02c'], bag: [itemSprite('great-ball'), '#2f7fe0'],
   shop: [itemSprite('ultra-ball'), '#f26430'], premium: [itemSprite('star-piece'), '#ffb020'],
   center: [artwork(113), '#ff6eb4'], movemaster: [itemSprite('tm-normal'), '#96d9d6'],
-  powercalc: [itemSprite('exp-share'), '#57b6ff'], workshop: [itemSprite('hard-stone'), '#e2bf65'],
+  powercalc: [itemSprite('exp-share'), '#57b6ff'], evtraining: [itemSprite('macho-brace'), '#e64980'], workshop: [itemSprite('hard-stone'), '#e2bf65'],
   farm: [itemSprite('oran-berry'), '#7ac74c'], leaderboard: [itemSprite('gold-bottle-cap'), '#ffb020'],
   pvp: [artwork(448), '#e64980'], trade: [itemSprite('kings-rock'), '#b06ee8'],
   market: [itemSprite('nugget'), '#f7d02c'], messages: [artwork(279), '#4da3ff'],

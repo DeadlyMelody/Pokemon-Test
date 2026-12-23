@@ -424,6 +424,14 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
               }}>רמה</button>
               <button className="btn small ghost" onClick={() => act(() =>
                 api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { heal: true } }), 'רופא ❤️')}>רפא</button>
+              <button className="btn small ghost" onClick={() => {
+                const cur = ['hp','atk','def','spa','spd','spe'].map(k => p.evs?.[k] || 0).join(',');
+                const v = prompt(`EV ל${pname(p)} — HP,התקפה,הגנה,התקפה מיוחדת,הגנה מיוחדת,מהירות (עד 252/510):`, cur);
+                if (v == null) return;
+                const n = v.split(',').map((x: string) => Number(x.trim()) || 0);
+                const evs = { hp: n[0] || 0, atk: n[1] || 0, def: n[2] || 0, spa: n[3] || 0, spd: n[4] || 0, spe: n[5] || 0 };
+                act(() => api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { evs } }), 'ה-EV עודכן 💪');
+              }}>EV {p.evTotal || 0}</button>
               <button className="btn small ghost danger" onClick={() => {
                 if (confirm(`למחוק את ${pname(p)} של ${u.username}?`))
                   act(() => api('/api/admin/pokemon/' + p.id, { method: 'DELETE' }), 'הפוקימון נמחק 🗑️');
