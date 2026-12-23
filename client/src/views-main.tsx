@@ -236,6 +236,113 @@ const zoneBgStyle = (id: string) => {
   return { backgroundImage: `linear-gradient(180deg, rgba(16,32,74,.08), rgba(16,32,74,.28)), url("${img}")` };
 };
 
+
+// ---- battle experience: move tooltip, intro flash, result celebration ----
+const CLS_HE: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
+const AILMENT_HE: any = { burn: 'לשרוף', paralysis: 'לשתק', poison: 'להרעיל', sleep: 'להרדים', freeze: 'להקפיא', confusion: 'לבלבל' };
+function moveEffectText(m: any) {
+  const parts: string[] = [];
+  if (m.ailment) parts.push(`${m.cls === 'status' ? 'גורם' : 'סיכוי ~35%'} ${AILMENT_HE[m.ailment] || m.ailment} את היריב`);
+  if (m.drain) parts.push(`שואב ${m.drain}% מהנזק כ-HP`);
+  if (m.healing) parts.push(`מרפא ${m.healing}% מה-HP המקסימלי`);
+  if (!parts.length) parts.push(m.power ? 'מתקפת נזק ישירה' : 'מהלך תמיכה שמשנה את מהלך הקרב');
+  return parts.join(' · ');
+}
+function MoveTip({ tip, opp, active, onClose }: any) {
+  const m = tip.m;
+  const eff = m.eff ?? 1;
+  const effText = eff === 0 ? 'אין השפעה על היריב' : eff >= 4 ? 'סופר־סופר אפקטיבי!' : eff > 1 ? 'סופר אפקטיבי!'
+    : eff < 1 ? 'לא ממש אפקטיבי…' : 'יעילות רגילה';
+  const color = TYPE_COLOR[m.type] || '#888';
+  return (
+    <div className="move-tip" role="tooltip"
+      style={{ left: tip.x, top: tip.y, transform: tip.above ? 'translateY(-100%)' : 'none', ['--tip' as any]: color }}>
+      <div className="move-tip-head">
+        <b dir="ltr">{moveHe(m.name)}</b>
+        <span className="type" style={{ background: color }}>{TYPE_HE[m.type] || m.type}</span>
+        <span className="move-tip-cls">{CLS_HE[m.cls] || m.cls}</span>
+        {tip.pinned && <button type="button" className="move-tip-close" aria-label="סגור" onClick={onClose}>✕</button>}
+      </div>
+      <div className="move-tip-stats">
+        <span><small>עוצמה</small><b>{m.power || '—'}</b></span>
+        <span><small>דיוק</small><b>{m.accuracy ? `${m.accuracy}%` : 'תמיד'}</b></span>
+        <span><small>PP</small><b>{m.pp || '—'}</b></span>
+      </div>
+      <p className="move-tip-effect">{moveEffectText(m)}</p>
+      <div className="move-tip-rows">
+        <span className={`move-tip-eff ${eff > 1 ? 'good' : eff < 1 ? 'bad' : ''}`}>
+          נגד {pname(opp)}: <b dir="ltr">×{eff}</b> · {effText}
+        </span>
+        {m.stab && <span className="move-tip-stab"><Icon name="star" size={14} /> STAB — אותו סוג כמו {pname(active)}: נזק ×1.5</span>}
+      </div>
+    </div>
+  );
+}
+const CONFETTI_COLORS = ['#f26430', '#ffb020', '#2fbf71', '#2f7fe0', '#ff6eb4', '#7b5ea7', '#ffd166'];
+function Confetti({ count = 22 }: any) {
+  return <div className="battle-confetti" aria-hidden>
+    {Array.from({ length: count }).map((_, i) => (
+      <i key={i} style={{ insetInlineStart: `${(i * 47) % 100}%`, background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        animationDelay: `${(i % 7) * 0.12}s`, animationDuration: `${1.5 + (i % 5) * 0.25}s` }} />
+    ))}
+  </div>;
+}
+function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam }: any) {
+  const r = result.result;
+  const opp = result.opponent || result.caught;
+  const caught = result.caught;
+  const hero = caught || opp;
+  const levelUps = (result.xpEvents || []).filter((e: string) => e.startsWith('level:')).map((e: string) => e.split(':')[1]);
+  const evolved = (result.xpEvents || []).some((e: string) => e.startsWith('evolved:'));
+  const evEntries = Object.entries(result.ev || {}).filter(([, v]: any) => Number(v) > 0);
+  const title = r === 'won' ? 'ניצחת!' : r === 'caught' ? `תפסת את ${pname(caught)}!`
+    : r === 'lost' ? 'הצוות התעלף…' : 'ברחת בשלום';
+  const sub = r === 'won' ? `${pname(opp)} התעלף — קרב מצוין, מאמן!`
+    : r === 'caught' ? `רמה ${caught.level} · IV ${caught.ivPercent}% (דרגה ${caught.ivGrade})${caught.shiny ? ' · שייני נוצץ!' : ''} · נשלח ל${caught.location === 'team' ? 'שישייה' : 'PC'}`
+    : r === 'lost' ? 'אל דאגה — פוקי־סנטר מרפא את כולם בחינם.' : 'לפעמים נסיגה חכמה היא הניצחון האמיתי.';
+  return (
+    <section className={`battle-result ${r}`}>
+      {(r === 'won' || r === 'caught') && <Confetti />}
+      <div className="battle-result-hero">
+        {hero && <img className={`battle-result-art ${r === 'won' ? 'fainted-art' : ''} ${r === 'lost' ? 'dim-art' : ''}`}
+          src={hero.artwork || artwork(hero.speciesId)} alt={pname(hero)}
+          onError={(e: any) => { e.target.src = hero.sprite; }} />}
+        {r === 'caught' && <span className="battle-result-ball"><Pokeball size={54} /></span>}
+        {r === 'won' && <span className="battle-result-badge"><Icon name="trophy" size={30} /></span>}
+        {result.activeAfter && r !== 'lost' && (
+          <img className="battle-result-ace" src={result.activeAfter.artwork || result.activeAfter.sprite}
+            alt={pname(result.activeAfter)} title={pname(result.activeAfter)} />)}
+      </div>
+      <h3>{title}</h3>
+      <p className="battle-result-sub">{sub}</p>
+      <div className="battle-rewards">
+        {result.rewardSilver > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">+{fmt(result.rewardSilver)}</b><small>כסף</small></span>}
+        {result.xpGain > 0 && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} /><b dir="ltr">+{fmt(result.xpGain)}</b><small>XP לצוות</small></span>}
+        {(r === 'won' || r === 'caught') && evEntries.map(([k, v]: any) => (
+          <span key={k} className="reward-chip"><img src={itemSprite('macho-brace')} alt="" width={26} height={26} />
+            <b dir="ltr">+{v} EV</b><small>{STAT_HE[k] || k}</small></span>))}
+        {result.badge && <span className="reward-chip gold"><Icon name="badge" size={26} /><b>{result.badge}</b><small>תג מכון חדש!</small></span>}
+        {levelUps.length > 0 && <span className="reward-chip gold"><img src={itemSprite('rare-candy')} alt="" width={26} height={26} />
+          <b>רמה {levelUps[levelUps.length - 1]}</b><small>{pname(result.activeAfter)} עלה רמה!</small></span>}
+        {evolved && <span className="reward-chip gold"><Icon name="sparkle" size={26} /><b>התפתחות!</b><small>הפוקימון שלך התפתח</small></span>}
+        {result.trainerLevelUp && <span className="reward-chip gold"><Icon name="star" size={26} /><b>דרגת מאמן {result.trainerLevel}</b><small>טווחי שדה חדשים נפתחו</small></span>}
+      </div>
+      {(result.log || []).length > 0 && (
+        <div className="battle-result-log">
+          {result.log.slice(-5).map((l: string, i: number) => <div key={i}><i aria-hidden />{l}</div>)}
+        </div>)}
+      <div className="battle-result-actions">
+        {r === 'lost'
+          ? <button className="btn primary big-btn" onClick={onCenter}>לפוקי־סנטר לריפוי</button>
+          : <button className="btn primary big-btn" disabled={busy} onClick={onNext}>
+              {busy ? 'מחפש מפגש…' : <>קרב שדה נוסף באזור <Icon name="grass" size={18} /></>}</button>}
+        {r === 'caught' && <button className="btn" onClick={onTeam}>לראות בצוות</button>}
+        <button className="btn ghost" onClick={onHome}>הביתה</button>
+      </div>
+    </section>
+  );
+}
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -261,19 +368,41 @@ export function BattleView({ ctx }: any) {
   const [anim, setAnim] = useState('');
   const [result, setResult] = useState<any>(null);
   const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
+  const [tip, setTip] = useState<any>(null);
+  const [intro, setIntro] = useState('');
+  const [searching, setSearching] = useState(false);
+  const introKey = useRef('');
+  const pressTimer = useRef<any>(null);
+  const suppressClick = useRef(false);
+  useEffect(() => {
+    if (!battle) { introKey.current = ''; return; }
+    const key = `${battle.label}|${battle.opponent?.speciesId}|${battle.opponentsLeft}`;
+    if (introKey.current === key) return;
+    introKey.current = key;
+    setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.label);
+    const t = setTimeout(() => setIntro(''), 1050);
+    return () => clearTimeout(t);
+  }, [battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft]);
+  const showTip = (e: any, m: any, pinned = false) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const w = Math.min(310, window.innerWidth - 16);
+    const x = Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - 8));
+    const above = rect.top > 310;
+    setTip({ m, x, y: above ? rect.top - 10 : rect.bottom + 10, above, pinned });
+  };
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => { logRef.current?.scrollTo(0, 99999); }, [battle?.log?.length]);
   useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
 
   const start = async (path: string, body: any = {}) => {
-    setBusy(true); setResult(null);
-    try { const r = await api(path, { body }); setBattle(r.battle); }
+    setBusy(true); setSearching(true); setResult(null); setTip(null);
+    try { const r = await api(path, { body }); setBattle(r.battle); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     catch (e: any) { say(e.message); }
-    setBusy(false);
+    setBusy(false); setSearching(false);
   };
   const act = async (body: any) => {
     if (busy) return;
-    setBusy(true);
+    setBusy(true); setTip(null);
     const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
     if (body.action === 'move') setAnim('lunge-player');
     if (body.action === 'catch') setAnim('catching');
@@ -353,22 +482,18 @@ export function BattleView({ ctx }: any) {
           ))}
         </section>
 
-        {result && (
-          <section className={`card result-card ${result.result}`}>
-            {result.result === 'won' && <><div className="result-icon"><Icon name="trophy" size={40} /></div><h3>ניצחת!</h3>
-              <p>+{fmt(result.rewardSilver || 0)} כסף{result.badge ? ` · קיבלת ${result.badge}` : ''}</p></>}
-            {result.result === 'caught' && result.caught && <><div className="result-icon"><Pokeball size={44} /></div><h3>תפסת את {pname(result.caught)}!</h3>
-              <img className="result-sprite" src={result.caught.sprite} alt="" />
-              <p>רמה {result.caught.level} · IV {result.caught.ivPercent}% (דרגה {result.caught.ivGrade}){result.caught.shiny ? ' · שייני!' : ''} · נשלח ל{result.caught.location === 'team' ? 'צוות' : 'PC'}</p></>}
-            {result.result === 'lost' && <><div className="result-icon"><Icon name="heart" size={40} /></div><h3>הצוות התעלף…</h3><p>רוץ לפוקי־סנטר לריפוי חינם.</p></>}
-            {result.result === 'fled' && <><div className="result-icon"><Icon name="compass" size={40} /></div><h3>ברחת בשלום</h3></>}
-            {(result.log || []).length > 0 && <div className="battle-log mini">{result.log.slice(-4).map((l: string, i: number) => <div key={i}>{l}</div>)}</div>}
-            <div className="row wrap center">
-              <button className="btn primary" disabled={busy} onClick={() => start('/api/battle/wild', { zone: result.zone || zone, levelLow })}>קרב שדה נוסף באזור</button>
-              {result.result === 'lost' && <button className="btn" onClick={() => go('center')}>לפוקי־סנטר</button>}
-              <button className="btn ghost" onClick={() => { setResult(null); go('home'); }}>הביתה</button>
-            </div>
-          </section>
+        {searching && (
+          <div className="battle-searching" role="status">
+            <Pokeball size={52} spinning />
+            <b>מחפש מפגש ב{sel.he}…</b>
+            <small>הדשא מרשרש, משהו מתקרב</small>
+          </div>
+        )}
+        {result && !searching && (
+          <BattleResult result={result} busy={busy}
+            onNext={() => start('/api/battle/wild', { zone: result.zone || zone, levelLow })}
+            onHome={() => { setResult(null); go('home'); }}
+            onCenter={() => go('center')} onTeam={() => go('team')} />
         )}
 
         <div className="zone-grid field-grid">
@@ -498,6 +623,13 @@ export function BattleView({ ctx }: any) {
       )}
       <section className="battle-arena" style={zoneBg} dir="ltr">
         <div className="arena-floor" aria-hidden />
+        {intro && (
+          <div className="battle-intro" dir="rtl" role="status">
+            <span className="battle-intro-flash" aria-hidden />
+            <Pokeball size={58} spinning />
+            <b>{intro}</b>
+          </div>
+        )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
         <div className="fighter player" dir="rtl">
           <div className="fighter-info">
@@ -509,6 +641,7 @@ export function BattleView({ ctx }: any) {
             <ExpBar p={active} />
           </div>
           <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
+            {anim === 'hurt-player' && <span className="impact-burst" aria-hidden />}
             <img className="battle-sprite" src={active.artwork || active.sprite} alt={pname(active)}
               onError={(e: any) => { e.target.src = active.sprite; }} />
             <div className="platform" aria-hidden />
@@ -524,7 +657,8 @@ export function BattleView({ ctx }: any) {
             <HpBar hp={opp.hp} max={opp.maxHp} big />
             {battle.canCatch && <small className="catch-hint">מד תפיסה: {catchChance}%{opp.status ? ' + בונוס סטטוס' : ''}</small>}
           </div>
-          <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''}`}>
+          <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
+            {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
             {anim === 'catching' && <span className="throw-ball"><Pokeball size={44} spinning /></span>}
             <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
               src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
@@ -545,18 +679,41 @@ export function BattleView({ ctx }: any) {
         {tab === 'moves' && (
           <div className="move-grid">
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
-              <button key={m.name} className="move-btn" disabled={busy}
-                style={{ borderInlineStartColor: TYPE_COLOR[m.type] || '#888', background: `linear-gradient(135deg, #ffffff, ${(TYPE_COLOR[m.type] || '#888')}30)` }}
-                onClick={() => act({ action: 'move', move: m.name })}>
-                <span className="move-name">{moveHe(m.name)}</span>
-                <span className="move-meta">
-                  {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
-                  {m.power ? <span>עוצמה {m.power}</span> : <span>סטטוס</span>}
-                  {m.accuracy ? <span>דיוק {m.accuracy}%</span> : null}
-                  {m.pp ? <span>PP {m.pp}</span> : null}
-                  {active.types.includes(m.type) && <span className="stab">STAB</span>}
-                </span>
-              </button>
+              <div key={m.name} className="move-wrap">
+                <button className="move-btn" disabled={busy}
+                  style={{ borderInlineStartColor: TYPE_COLOR[m.type] || '#888', background: `linear-gradient(135deg, #ffffff, ${(TYPE_COLOR[m.type] || '#888')}30)` }}
+                  onMouseEnter={(e: any) => { if (!tip?.pinned) showTip(e, m); }}
+                  onMouseLeave={() => { if (!tip?.pinned) setTip(null); }}
+                  onFocus={(e: any) => showTip(e, m)}
+                  onBlur={() => { if (!tip?.pinned) setTip(null); }}
+                  onTouchStart={(e: any) => {
+                    const el = e.currentTarget;
+                    pressTimer.current = setTimeout(() => { suppressClick.current = true; showTip({ currentTarget: el }, m, true); }, 450);
+                  }}
+                  onTouchEnd={() => clearTimeout(pressTimer.current)}
+                  onTouchMove={() => clearTimeout(pressTimer.current)}
+                  onClick={() => {
+                    if (suppressClick.current) { suppressClick.current = false; return; }
+                    act({ action: 'move', move: m.name });
+                  }}>
+                  <span className="move-name">{moveHe(m.name)}</span>
+                  <span className="move-meta">
+                    {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
+                    {m.power ? <span>עוצמה {m.power}</span> : <span>סטטוס</span>}
+                    {m.accuracy ? <span>דיוק {m.accuracy}%</span> : null}
+                    {m.pp ? <span>PP {m.pp}</span> : null}
+                    {m.stab && <span className="stab">STAB</span>}
+                    {m.eff > 1 && <span className="eff-tag good" dir="ltr">×{m.eff}</span>}
+                    {m.eff != null && m.eff < 1 && <span className="eff-tag bad" dir="ltr">×{m.eff}</span>}
+                  </span>
+                </button>
+                <button type="button" className="move-info" aria-label={`מידע על ${moveHe(m.name)}`}
+                  onClick={(e: any) => {
+                    e.stopPropagation();
+                    if (tip?.pinned && tip.m.name === m.name) setTip(null);
+                    else showTip({ currentTarget: e.currentTarget.closest('.move-wrap') }, m, true);
+                  }}>i</button>
+              </div>
             ))}
           </div>
         )}
@@ -592,6 +749,7 @@ export function BattleView({ ctx }: any) {
           {(battle.log || []).map((l: string, i: number) => <div key={i} className={i === battle.log.length - 1 ? 'last' : ''}>{l}</div>)}
         </div>
       </section>
+      {tip && <MoveTip tip={tip} opp={opp} active={active} onClose={() => setTip(null)} />}
     </div>
   );
 }

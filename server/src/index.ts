@@ -553,10 +553,15 @@ async function makeFighter(speciesId: number, level: number, shiny = false): Pro
 }
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
-  const moveDetails = [];
-  for (const m of (active?.pub.moves || [])) moveDetails.push(await getMove(m));
-  const zone = ZONES.find(z => z.id === b.zone) || null;
   const opp = b.opponents[b.idx]; if (opp) opp.hp = Math.max(0, Math.min(opp.maxHp, opp.hp));
+  const moveDetails = [];
+  for (const m of (active?.pub.moves || [])) {
+    const md: any = await getMove(m);
+    md.eff = opp ? typeEffectiveness(md.type, opp.types) : 1;
+    md.stab = !!(active?.pub.types || []).includes(md.type);
+    moveDetails.push(md);
+  }
+  const zone = ZONES.find(z => z.id === b.zone) || null;
   return { kind: b.kind, label: b.label, opponent: opp, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
@@ -685,7 +690,12 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     battles.delete(req.user.id);
     await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), req.user.id, b.kind, b.label, result, now()]);
-    res.json({ battle: null, result, log: b.log.slice(-10), ...extra });
+    const sp = await getSpecies(opp.speciesId).catch(() => null);
+    const opponent = { speciesId: opp.speciesId, name: opp.name, hebrew: opp.hebrew, types: opp.types,
+      level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent };
+    const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
+    res.json({ battle: null, result, log: b.log.slice(-10), opponent,
+      ev: sp ? evYield(sp).yield : {}, activeAfter, kind: b.kind, label: b.label, ...extra });
   };
   if (action === 'run') {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
@@ -714,7 +724,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       b.log.push(`🎉 תפסת את ${displayName(opp)}!`);
       if (opp.shiny || sp.legendary) await systemChat(`✨ ${req.user.trainer_name} תפס ${displayName(opp)}${opp.shiny ? ' שייני' : ''} ברמה ${opp.level}!`);
       const xpEvents = await grantXp(b.activeId, 20 + opp.level * 2);
-      return finish('caught', { caught: created!.pub, xpEvents });
+      return finish('caught', { caught: created!.pub, xpEvents, xpGain: 20 + opp.level * 2 });
     }
     b.log.push(`${displayName(opp)} פרץ מהכדור!`);
   } else if (action === 'item') {
@@ -796,7 +806,8 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       while (xp >= xpForLevel(level + 1)) level++;
       await run('UPDATE users SET xp=?, level=? WHERE id=?', [xp, level, req.user.id]);
       b.log.push(`ניצחת! +${b.rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
-      return finish('won', { rewardSilver: b.rewardSilver, badge, xpEvents });
+      return finish('won', { rewardSilver: b.rewardSilver, badge, xpEvents, xpGain,
+        trainerLevel: level, trainerLevelUp: level > u.level });
     }
     b.log.push(`היריב שולח את ${displayName(b.opponents[b.idx])}!`);
     return res.json({ battle: await battleView(req.user.id, b) });
