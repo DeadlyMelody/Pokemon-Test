@@ -257,6 +257,41 @@ const zoneBgStyle = (id: string) => {
 
 // ---- battle experience: move tooltip, intro flash, result celebration ----
 const CLS_HE: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
+const CLS_ICON: any = { physical: 'sword', special: 'sparkle', status: 'star' };
+// Battle log: classify each line so it gets an event icon + colour, and
+// bold the fighters' names + move slugs inside the Hebrew text.
+function logKindOf(l: string) {
+  if (/הורעל|סובל מההרעלה|מורעל/.test(l)) return 'poison';
+  if (/נכווה|סובל מהכוויה|כווי/.test(l)) return 'burn';
+  if (/שותק|משותק|שיתוק/.test(l)) return 'paralysis';
+  if (/נרדם|ישן|התעורר|רדום/.test(l)) return 'sleep';
+  if (/קפא|הפשיר|קפוא/.test(l)) return 'freeze';
+  if (/מבולבל|התבלבל|בלבול|פגע בעצמו/.test(l)) return 'confusion';
+  if (/קללה|מקולל/.test(l)) return 'curse';
+  if (/נתפס|לכד|תפס/.test(l)) return 'catch';
+  if (/ריפא|החלים|שיקוי|התאושש/.test(l)) return 'heal';
+  if (/התעלף|נפל|הובס|ניצח/.test(l)) return 'faint';
+  if (/עלה לרמה|רמה \d|התפתח/.test(l)) return 'level';
+  if (/החליף|יצא לקרב|חזר|שלח/.test(l)) return 'switch';
+  if (/ברח|נמלט/.test(l)) return 'run';
+  if (/החטיא|פספס|אין השפעה|לא השפיע/.test(l)) return 'miss';
+  if (/קריטי/.test(l)) return 'crit';
+  if (/נזק|פגע|השתמש/.test(l)) return 'hit';
+  return 'info';
+}
+const LOG_ICON: any = { poison: 'drop', burn: 'flame', paralysis: 'bolt', sleep: 'moon',
+  freeze: 'snow', confusion: 'sparkle', curse: 'moon', catch: 'target', heal: 'heart',
+  faint: 'trophy', level: 'star', switch: 'swap', run: 'compass', miss: 'shield',
+  crit: 'bolt', hit: 'sword', info: 'info' };
+function LogText({ text, names }: any) {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const uniq = [...new Set((names || []).filter(Boolean))];
+  const re = new RegExp(`(${uniq.map(esc).join('|')}|[a-z][a-z]+(?:-[a-z]+)+)`, 'gi');
+  const parts = String(text).split(re).filter((p: string) => p !== '');
+  return <>{parts.map((p: string, i: number) =>
+    (uniq.some((n: string) => n.toLowerCase() === p.toLowerCase()) || /^[a-z][a-z]+(-[a-z]+)+$/i.test(p))
+      ? <b key={i} className="log-name" dir="ltr">{p}</b> : <span key={i}>{p}</span>)}</>;
+}
 const AILMENT_HE: any = { burn: 'לשרוף', paralysis: 'לשתק', poison: 'להרעיל', sleep: 'להרדים', freeze: 'להקפיא', confusion: 'לבלבל' };
 function moveEffectText(m: any) {
   const parts: string[] = [];
@@ -1139,13 +1174,32 @@ export function BattleView({ ctx }: any) {
         </div>
       </section>
 
-      <section className="card battle-controls">
-        <div className="tabs">
-          <button className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>מהלכים</button>
-          {battle.canCatch && <button className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>כדורים</button>}
-          <button className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>פריטים</button>
-          <button className={tab === 'switch' ? 'active' : ''} onClick={() => setTab('switch')}>החלפה</button>
-          {battle.canCatch && <button className="run-btn" disabled={busy} onClick={() => act({ action: 'run' })}>ברח</button>}
+      <section className="card battle-controls battle-ui-v5">
+        <div className="battle-tabs" role="tablist" aria-label="פעולות קרב">
+          <button role="tab" aria-selected={tab === 'moves'} className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>
+            <span className="tab-ico moves"><Icon name="sword" size={19} /></span>
+            <span className="tab-txt"><b>מהלכים</b><small>בחר מתקפה</small></span>
+          </button>
+          {battle.canCatch && (
+            <button role="tab" aria-selected={tab === 'balls'} className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>
+              <span className="tab-ico balls"><img src={itemSprite('poke-ball')} alt="" /></span>
+              <span className="tab-txt"><b>כדורים</b><small>נסה לתפוס</small></span>
+              <span className="tab-count" dir="ltr">×{balls.reduce((s: number, b: any) => s + (b.qty || 0), 0)}</span>
+            </button>)}
+          <button role="tab" aria-selected={tab === 'items'} className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>
+            <span className="tab-ico items"><Icon name="bag" size={19} /></span>
+            <span className="tab-txt"><b>פריטים</b><small>ריפוי ותמיכה</small></span>
+            <span className="tab-count" dir="ltr">×{items.reduce((s: number, b: any) => s + (b.qty || 0), 0)}</span>
+          </button>
+          <button role="tab" aria-selected={tab === 'switch'} className={tab === 'switch' ? 'active' : ''} onClick={() => setTab('switch')}>
+            <span className="tab-ico switch"><Icon name="swap" size={19} /></span>
+            <span className="tab-txt"><b>החלפה</b><small>החלף לוחם</small></span>
+          </button>
+          {battle.canCatch && (
+            <button className="run-btn" disabled={busy} onClick={() => act({ action: 'run' })}>
+              <span className="tab-ico run"><Icon name="compass" size={19} /></span>
+              <span className="tab-txt"><b>ברח</b><small>סיים קרב</small></span>
+            </button>)}
         </div>
         {tab === 'moves' && (
           <div className="move-grid">
@@ -1168,15 +1222,36 @@ export function BattleView({ ctx }: any) {
                     if (suppressClick.current) { suppressClick.current = false; return; }
                     act({ action: 'move', move: m.name });
                   }}>
-                  <span className="move-name">{moveHe(m.name)}</span>
-                  <span className="move-meta">
-                    {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
-                    {m.power ? <span>עוצמה {m.power}</span> : <span>סטטוס</span>}
-                    {m.accuracy ? <span>דיוק {m.accuracy}%</span> : null}
-                    {m.pp ? <span>PP {m.pp}</span> : null}
-                    {m.stab && <span className="stab">STAB</span>}
+                  <span className="move-top">
+                    <span className="move-orb" aria-hidden><Icon name={CLS_ICON[m.cls] || 'sword'} size={20} /></span>
+                    <span className="move-title">
+                      <span className="move-name" dir="ltr">{moveHe(m.name)}</span>
+                      <span className="move-sub">
+                        {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
+                        <span className="move-cls">{CLS_HE[m.cls] || 'מהלך'}</span>
+                        {m.stab && <span className="stab"><Icon name="star" size={12} /> STAB ×1.5</span>}
+                      </span>
+                    </span>
                     {m.eff > 1 && <span className="eff-tag good" dir="ltr">×{m.eff}</span>}
-                    {m.eff != null && m.eff < 1 && <span className="eff-tag bad" dir="ltr">×{m.eff}</span>}
+                    {m.eff != null && m.eff > 0 && m.eff < 1 && <span className="eff-tag bad" dir="ltr">×{m.eff}</span>}
+                    {m.eff === 0 && <span className="eff-tag bad" dir="ltr">×0</span>}
+                  </span>
+                  <span className="move-stats">
+                    <span className="move-stat">
+                      <small>עוצמה</small>
+                      <b dir="ltr">{m.power || '—'}</b>
+                      <span className="move-meter"><i style={{ width: `${Math.min(100, ((m.power || 0) / 150) * 100)}%` }} /></span>
+                    </span>
+                    <span className="move-stat">
+                      <small>דיוק</small>
+                      <b dir="ltr">{m.accuracy ? `${m.accuracy}%` : 'תמיד'}</b>
+                      <span className="move-meter acc"><i style={{ width: `${m.accuracy || 100}%` }} /></span>
+                    </span>
+                    <span className={`move-stat pp ${m.pp != null && m.maxPp && m.pp / m.maxPp <= .25 ? 'low' : ''}`}>
+                      <small>PP</small>
+                      <b dir="ltr">{m.pp != null ? `${m.pp}/${m.maxPp || m.pp}` : '—'}</b>
+                      <span className="move-meter pp-meter"><i style={{ width: `${m.maxPp ? (m.pp / m.maxPp) * 100 : 100}%` }} /></span>
+                    </span>
                   </span>
                 </button>
                 <button type="button" className="move-info" aria-label={`מידע על ${moveHe(m.name)}`}
@@ -1190,48 +1265,79 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         {tab === 'balls' && (
-          <div className="row wrap">
-            {balls.map((b: any) => (
-              <button key={b.itemId} className="btn ball-btn" disabled={busy} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
-                <ItemIcon item={b} size={40} /> {b.he} <span dir="ltr">×{b.qty}</span><small>{b.en} · כוח ×{b.power}</small>
-              </button>
-            ))}
+          <div className="battle-panel">
+            <p className="battle-panel-hint"><Icon name="target" size={16} /> מד תפיסה נוכחי <b dir="ltr">{catchChance}%</b> — החלש את {pname(opp)} וגרום לסטטוס כדי לשפר סיכויים. זריקה צורכת תור.</p>
+            <div className="battle-item-grid">
+              {balls.map((b: any) => (
+                <button key={b.itemId} className="battle-item-card ball" disabled={busy} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
+                  <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
+                  <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small></span>
+                  <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">×{b.power}</span><small>כוח תפיסה</small></span>
+                  <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
+                </button>
+              ))}
+            </div>
             {balls.length === 0 && <Empty icon="bag" text="אין כדורים בתיק — קנה בפוקי־מארט" />}
           </div>
         )}
         {tab === 'items' && (
-          <div className="row wrap">
-            {items.map((b: any) => (
-              <button key={b.itemId} className="btn ball-btn" disabled={busy || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
-                <ItemIcon item={b} size={40} /> {b.he} <span dir="ltr">×{b.qty}</span><small>{b.en} · {b.desc}</small>
-              </button>
-            ))}
+          <div className="battle-panel">
+            <p className="battle-panel-hint"><Icon name="heart" size={16} /> שימוש בפריט צורך תור — היריב יתקוף אחריך.</p>
+            <div className="battle-item-grid">
+              {items.map((b: any) => (
+                <button key={b.itemId} className="battle-item-card item" disabled={busy || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
+                  <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
+                  <span className="battle-item-txt"><b>{b.he}</b><small>{b.desc || b.en}</small></span>
+                  <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
+                </button>
+              ))}
+            </div>
             {items.length === 0 && <Empty icon="heart" text="אין פריטי ריפוי בתיק" />}
           </div>
         )}
         {tab === 'switch' && (
-          <div className="poke-grid small-grid">
-            {boot.team.map((p0: any) => {
-              const p = p0.id === active.id
-                ? { ...p0, hp: active.hp, maxHp: active.maxHp, level: active.level,
-                    xp: active.xp, xpNext: active.xpNext, status: active.status,
-                    volatileStatus: active.volatileStatus, confused: active.confused }
-                : p0;
+          <div className="battle-panel">
+            <p className="battle-panel-hint"><Icon name="swap" size={16} /> החלפת לוחם צורכת תור. בלבול מתנקה בהחלפה, סטטוס קבוע נשאר.</p>
+            <div className="poke-grid small-grid battle-switch-grid">
+              {boot.team.map((p0: any) => {
+                const p = p0.id === active.id
+                  ? { ...p0, hp: active.hp, maxHp: active.maxHp, level: active.level,
+                      xp: active.xp, xpNext: active.xpNext, status: active.status,
+                      volatileStatus: active.volatileStatus, confused: active.confused }
+                  : p0;
+                return (
+                  <div key={p.id} className={`battle-switch-slot ${p.id === active.id ? 'is-active' : ''} ${p.hp <= 0 ? 'is-fainted' : ''}`}>
+                    {p.id === active.id && <span className="battle-switch-tag active-tag">בזירה עכשיו</span>}
+                    {p.hp <= 0 && <span className="battle-switch-tag fainted-tag">מעולף</span>}
+                    <PokeCard p={cappedXp(p)} dim={p.hp <= 0 || p.id === active.id}
+                      onClick={p.hp > 0 && p.id !== active.id && !busy ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <div className="battle-log-wrap">
+          <div className="battle-log-head">
+            <span><Icon name="list" size={16} /> יומן קרב</span>
+            <small dir="ltr">{(battle.log || []).length}</small>
+          </div>
+          <div className="battle-log" ref={logRef} aria-live="polite">
+            {(battle.log || []).length === 0 && <div className="log-empty">הקרב התחיל — בחר מהלך!</div>}
+            {(battle.log || []).map((l: string, i: number) => {
+              const kind = logKindOf(l);
+              const last = i === battle.log.length - 1;
               return (
-                <PokeCard key={p.id} p={cappedXp(p)} dim={p.hp <= 0 || p.id === active.id}
-                  onClick={p.hp > 0 && p.id !== active.id && !busy ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
+                <div key={i} className={`log-line log-${kind} ${last ? 'last' : ''}`}>
+                  <span className="log-ico" aria-hidden><Icon name={LOG_ICON[kind] || 'info'} size={15} /></span>
+                  <span className="log-txt">
+                    <LogText text={l} names={[pname(active), pname(opp), active.name, opp.name]} />
+                  </span>
+                  {last && <span className="log-now">עכשיו</span>}
+                </div>
               );
             })}
           </div>
-        )}
-        <div className="battle-log" ref={logRef}>
-          {(battle.log || []).map((l: string, i: number) => {
-            const kind = /הורעל|סובל מההרעלה/.test(l) ? 'poison' : /נכווה|סובל מהכוויה/.test(l) ? 'burn'
-              : /שותק|משותק/.test(l) ? 'paralysis' : /נרדם|ישן|התעורר/.test(l) ? 'sleep'
-              : /קפא|הפשיר/.test(l) ? 'freeze' : /מבולבל|התבלבל|בלבול/.test(l) ? 'confusion'
-              : /קללה|מקולל/.test(l) ? 'curse' : /נזק|קריטי/.test(l) ? 'hit' : '';
-            return <div key={i} className={`log-line ${kind ? `log-${kind}` : ''} ${i === battle.log.length - 1 ? 'last' : ''}`}>{l}</div>;
-          })}
         </div>
       </section>
       {tip && <MoveTip tip={tip} opp={opp} active={active} onClose={() => setTip(null)} />}

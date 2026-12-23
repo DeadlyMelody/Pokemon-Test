@@ -198,6 +198,7 @@ const ICON_PATHS: any = {
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth={2.8} /></>,
   crown: <><path d="m4 17-1.2-8.5L8 12l4-6.5L16 12l5.2-3.5L20 17Z" /><path d="M5 20.5h14" /></>,
   egg: <path d="M12 3.5c3.2 0 6.5 6 6.5 10.5a6.5 6.5 0 0 1-13 0C5.5 9.5 8.8 3.5 12 3.5Z" />,
+  drop: <path d="M12 3.5c2.8 3.6 6 7.2 6 10.6a6 6 0 1 1-12 0C6 10.7 9.2 7.1 12 3.5Z" />,
   wave: <><path d="M2.5 9c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /><path d="M2.5 15c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /></>,
 };
 export function Icon({ name, size = 20, className = '' }: any) {
