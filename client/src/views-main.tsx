@@ -428,6 +428,119 @@ function LuckPanel({ luck }: any) {
   );
 }
 
+
+// ---- Living ailments: icon chips with hover detail + sprite auras ----
+const AILMENT_META: any = {
+  poison:    { he: 'מורעל',  color: '#c44bd8', deep: '#6d1b7a' },
+  burn:      { he: 'נשרף',   color: '#ff7a2f', deep: '#8a2b00' },
+  paralysis: { he: 'משותק',  color: '#ffc400', deep: '#7a5800' },
+  sleep:     { he: 'ישן',    color: '#7fa8e0', deep: '#274a7c' },
+  freeze:    { he: 'קפוא',   color: '#6fd3ff', deep: '#0b4a6e' },
+  confusion: { he: 'מבולבל', color: '#ff5c8a', deep: '#7c1d3d' },
+  curse:     { he: 'מקולל',  color: '#9b7bff', deep: '#2c1a5e' },
+};
+function AilmentIcon({ type, size = 15 }: any) {
+  const paths: any = {
+    poison: 'M12 3c3.5 4.2 6 7.6 6 11a6 6 0 1 1-12 0c0-3.4 2.5-6.8 6-11z M9.2 14.2a1.4 1.4 0 1 0 0 .01M14.8 14.2a1.4 1.4 0 1 0 0 .01',
+    burn: 'M12 2.5c1 3.8-3.2 5.6-3.2 9a3.4 3.4 0 0 0 6.8 0c0-1.5-.8-2.6-1.6-3.8 2.6 1.4 4.5 4 4.5 7A6.5 6.5 0 0 1 5.5 21a6.5 6.5 0 0 1-.4-13C7.6 6 10.4 4.6 12 2.5z',
+    paralysis: 'M13 2 4.5 13.5H11L9.8 22 19 10h-6.5L13 2z',
+    sleep: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z',
+    freeze: 'M12 2v20M4 6l16 12M20 6L4 18M12 2l-2.5 3M12 2l2.5 3M12 22l-2.5-3M12 22l2.5-3',
+    confusion: 'M12 12m-1.6 0a1.6 1.6 0 1 0 3.2 0a3.4 3.4 0 1 0-3.4 3.4a5.6 5.6 0 1 0 5.6-5.6a8 8 0 1 0-8 8',
+    curse: 'M12 3a7 7 0 0 1 7 7v9l-2.6-2.2L14 19l-2-2.2L10 19l-2.4-2.2L5 19v-9a7 7 0 0 1 7-7z M9.4 11.4a1.3 1.3 0 1 0 0 .01M14.6 11.4a1.3 1.3 0 1 0 0 .01',
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable="false">
+      <path d={paths[type] || paths.confusion} fillRule="evenodd" />
+    </svg>
+  );
+}
+const ailmentDetail = (a: any, name: string) => {
+  const turns = a.turnsRemaining != null
+    ? `נותרו עוד ${a.turnsRemaining} ${a.turnsRemaining === 1 ? 'תור' : 'תורות'}` : '';
+  switch (a.type) {
+    case 'poison': return [`${name} מאבד ${a.perTurnDamage ?? '⅛'} HP בסוף כל תור מהרעל.`,
+      'נמשך עד ריפוי (Antidote / Full Heal / פוקי־סנטר) — החלפה לא מרפאה.'];
+    case 'burn': return [`${name} מאבד ${a.perTurnDamage ?? '⅛'} HP בסוף כל תור מהכוויה, וההתקפה הפיזית שלו חצויה.`,
+      'נמשך עד ריפוי (Burn Heal / Full Heal / פוקי־סנטר).'];
+    case 'paralysis': return ['המהירות חצויה, ובכל תור יש 25% סיכוי שלא יוכל לזוז כלל.',
+      'נמשך עד ריפוי (Paralyze Heal / Full Heal / פוקי־סנטר).'];
+    case 'sleep': return [`${name} ישן ולא יכול לתקוף.`, `${turns} של שינה — או הערה ב־Awakening.`];
+    case 'freeze': return [`${name} קפוא ולא יכול לזוז.`,
+      'בכל תור 20% סיכוי להפשיר; מתקפת אש מפשירה מיד.'];
+    case 'confusion': return ['בכל תור 33% סיכוי לפגוע בעצמו במקום לתקוף.',
+      `${turns} של בלבול — החלפת פוקימון מסיימת אותו מיד.`];
+    case 'curse': return [`הקללה גובה ${a.perTurnDamage ?? '¼'} HP בסוף כל תור.`,
+      'נמשכת עד החלפת פוקימון או סוף הקרב.'];
+    default: return ['אפקט סטטוס פעיל.'];
+  }
+};
+// Server sends rich ailments; fall back to deriving from legacy fields.
+function ailmentsOf(fighter: any, battle: any, side: 'player' | 'opponent') {
+  const rich = fighter?.ailments || (side === 'player' ? battle?.playerAilments : battle?.opponentAilments);
+  if (Array.isArray(rich) && rich.length) return rich;
+  const out: any[] = [];
+  const st = fighter?.status || (side === 'player' ? battle?.playerStatus : battle?.opponentStatus);
+  if (st) out.push({ type: st, turnsRemaining: st === 'sleep' ? Math.max(1, fighter?.sleepTurns || 1) : null,
+    perTurnDamage: (st === 'poison' || st === 'burn') && fighter?.maxHp ? Math.max(1, Math.floor(fighter.maxHp / 8)) : null });
+  const conf = fighter?.confusionTurns || (side === 'player' ? battle?.playerConfusionTurns : 0);
+  if (conf > 0 || fighter?.confusion) out.push({ type: 'confusion', turnsRemaining: conf || null });
+  if (fighter?.cursed || (side === 'player' ? battle?.playerCursed : battle?.opponentCursed))
+    out.push({ type: 'curse', turnsRemaining: null, perTurnDamage: fighter?.maxHp ? Math.max(1, Math.floor(fighter.maxHp / 4)) : null });
+  return out;
+}
+function AilmentChips({ fighter, battle, side }: any) {
+  const [open, setOpen] = useState('');
+  const list = ailmentsOf(fighter, battle, side);
+  if (!list.length) return null;
+  return (
+    <span className="ailment-chips">
+      {list.map((a: any) => {
+        const meta = AILMENT_META[a.type] || AILMENT_META.confusion;
+        const lines = ailmentDetail(a, pname(fighter));
+        return (
+          <span key={a.type} className={`ailment-chip ail-${a.type} ${open === a.type ? 'open' : ''}`}
+            style={{ ['--ail' as any]: meta.color, ['--ail-deep' as any]: meta.deep }}>
+            <button type="button" className="ailment-btn" aria-expanded={open === a.type}
+              aria-label={`${meta.he}${a.turnsRemaining != null ? `, נותרו ${a.turnsRemaining} תורות` : ''} — פרטים`}
+              onClick={e => { e.stopPropagation(); setOpen(open === a.type ? '' : a.type); }}
+              onMouseEnter={() => setOpen(a.type)} onMouseLeave={() => setOpen('')}
+              onFocus={() => setOpen(a.type)} onBlur={() => setOpen('')}>
+              <span className="ailment-icon"><AilmentIcon type={a.type} /></span>
+              <span>{meta.he}</span>
+              {a.turnsRemaining != null && <span className="ailment-turns" dir="ltr">×{a.turnsRemaining}</span>}
+            </button>
+            <span className="ailment-tip" role="tooltip" dir="rtl">
+              <b><AilmentIcon type={a.type} size={17} /> {meta.he}
+                {a.turnsRemaining != null && <em>נותרו {a.turnsRemaining} {a.turnsRemaining === 1 ? 'תור' : 'תורות'}</em>}</b>
+              {lines.map((l: string, i: number) => <span key={i}>{l}</span>)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+// Animated status aura around the sprite: poison bubbles, burn flames,
+// paralysis sparks, orbiting confusion stars, floating Zzz, curse wisps,
+// freeze crystals. Pure CSS particles, cheap and reduced-motion aware.
+function AilmentAura({ fighter, battle, side }: any) {
+  const list = ailmentsOf(fighter, battle, side);
+  if (!list.length) return null;
+  const glyph: any = { sleep: 'Z', confusion: '✦', freeze: '✧', curse: '✦' };
+  return (
+    <span className="ailment-aura" aria-hidden>
+      {list.map((a: any) => (
+        <span key={a.type} className={`aura aura-${a.type}`}>
+          {Array.from({ length: a.type === 'confusion' ? 5 : 7 }).map((_, i) => (
+            <i key={i} style={{ ['--i' as any]: i }}>{glyph[a.type] || ''}</i>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -976,8 +1089,8 @@ export function BattleView({ ctx }: any) {
   const catchChance = battle.canCatch
     ? Math.min(100, Math.round(((3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp)) * 100)) : 0;
   return (
-    <div className="battle-speed-scope" style={{ ['--battle-speed' as any]: battleSpeed }}>
-      <div className="row-between wrap">
+    <div className="battle-speed-scope battle-v3" style={{ ['--battle-speed' as any]: battleSpeed }}>
+      <div className="row-between wrap battle-head">
         <h2>{battle.label}</h2>
         <div className="chips">
           {battle.opponentsTotal > 1 && <span className="chip">יריבים שנותרו: {battle.opponentsLeft}/{battle.opponentsTotal}</span>}
@@ -996,6 +1109,11 @@ export function BattleView({ ctx }: any) {
         </div>
       )}
       <section className="battle-arena" style={zoneBg} dir="ltr">
+        <div className="arena-rays" aria-hidden />
+        <div className="arena-horizon" aria-hidden />
+        <div className="arena-particles" aria-hidden>
+          {Array.from({ length: 20 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}
+        </div>
         <div className="arena-floor" aria-hidden />
         {intro && (
           <div className="battle-intro" dir="rtl" role="status">
@@ -1027,38 +1145,38 @@ export function BattleView({ ctx }: any) {
         )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
         {speedButton('in-arena')}
-        <div className="fighter player" dir="rtl">
+        <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)}{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={active.types} />
-              <StatusTags sources={[battle.playerStatus, battle.playerVolatileStatus,
-                battle.playerConfused && 'confusion', active]} />
+              <AilmentChips fighter={active} battle={battle} side="player" />
             </div>
             <HpBar hp={active.hp} max={active.maxHp} big />
             <ExpBar p={active} />
           </div>
           <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
             {anim === 'hurt-player' && <span className="impact-burst" aria-hidden />}
+            <AilmentAura fighter={active} battle={battle} side="player" />
             <img className="battle-sprite" src={active.artwork || active.sprite} alt={pname(active)}
               onError={(e: any) => { e.target.src = active.sprite; }} />
             <div className="platform" aria-hidden />
           </div>
         </div>
-        <div className="fighter opponent" dir="rtl">
+        <div className={`fighter opponent ${opp.hp / opp.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[opp.types?.[0]] || '#f26430' }}>
           <div className="fighter-info">
             <div className="row-between"><b>{pname(opp)}{opp.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{opp.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={opp.types} />
               <GradeBadge grade={opp.ivPercent >= 90 ? 'S' : opp.ivPercent >= 75 ? 'A' : opp.ivPercent >= 55 ? 'B' : opp.ivPercent >= 35 ? 'C' : 'D'} pct={opp.ivPercent} />
-              <StatusTags sources={[battle.opponentStatus, battle.oppStatus,
-                battle.opponentVolatileStatus, battle.opponentConfused && 'confusion', opp]} />
+              <AilmentChips fighter={opp} battle={battle} side="opponent" />
             </div>
             <HpBar hp={opp.hp} max={opp.maxHp} big />
             {battle.canCatch && <small className="catch-hint">מד תפיסה: {catchChance}%
-              {statusTagsOf(battle.opponentStatus, opp).length ? ' + בונוס סטטוס' : ''}</small>}
+              {ailmentsOf(opp, battle, 'opponent').length ? ' + בונוס סטטוס' : ''}</small>}
           </div>
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
             {anim === 'catching' && <span className="throw-ball"><Pokeball size={44} spinning /></span>}
+            <AilmentAura fighter={opp} battle={battle} side="opponent" />
             <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
               src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
               onError={(e: any) => { e.target.src = opp.sprite; }} />
@@ -1079,7 +1197,7 @@ export function BattleView({ ctx }: any) {
           <div className="move-grid">
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
               <div key={m.name} className="move-wrap">
-                <button className="move-btn" disabled={busy}
+                <button className={`move-btn ${m.pp === 0 ? 'pp-empty' : ''}`} disabled={busy || m.pp === 0}
                   style={{ ['--move' as any]: TYPE_COLOR[m.type] || '#888',
                     background: `linear-gradient(120deg, ${(TYPE_COLOR[m.type] || '#888')}38, #ffffff 55%, ${(TYPE_COLOR[m.type] || '#888')}22)` }}
                   onMouseEnter={(e: any) => { if (!tip?.pinned) showTip(e, m); }}
@@ -1153,7 +1271,13 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         <div className="battle-log" ref={logRef}>
-          {(battle.log || []).map((l: string, i: number) => <div key={i} className={i === battle.log.length - 1 ? 'last' : ''}>{l}</div>)}
+          {(battle.log || []).map((l: string, i: number) => {
+            const kind = /הורעל|סובל מההרעלה/.test(l) ? 'poison' : /נכווה|סובל מהכוויה/.test(l) ? 'burn'
+              : /שותק|משותק/.test(l) ? 'paralysis' : /נרדם|ישן|התעורר/.test(l) ? 'sleep'
+              : /קפא|הפשיר/.test(l) ? 'freeze' : /מבולבל|התבלבל|בלבול/.test(l) ? 'confusion'
+              : /קללה|מקולל/.test(l) ? 'curse' : /נזק|קריטי/.test(l) ? 'hit' : '';
+            return <div key={i} className={`log-line ${kind ? `log-${kind}` : ''} ${i === battle.log.length - 1 ? 'last' : ''}`}>{l}</div>;
+          })}
         </div>
       </section>
       {tip && <MoveTip tip={tip} opp={opp} active={active} onClose={() => setTip(null)} />}

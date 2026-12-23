@@ -737,6 +737,22 @@ const effectiveSpeed = (stats: any, status: string, stages?: Record<string, numb
   Math.max(1, Math.floor((stats?.spe || 1) * stageMult(stages?.spe) * (status === 'paralysis' ? 0.5 : 1)));
 const statusTags = (status: string, confusionTurns = 0, cursed = false) =>
   [...(status ? [status] : []), ...(confusionTurns > 0 ? ['confusion'] : []), ...(cursed ? ['cursed'] : [])];
+// Rich ailment detail for the living battle UI: how long each effect
+// lasts and what it does every turn. Sleep/confusion count down in
+// turns; major statuses persist until cured; curse ends on switch.
+const ailmentsOf = (status: string, sleepTurns = 0, confusionTurns = 0, cursed = false, maxHp = 0) => {
+  const out: any[] = [];
+  const residual = (frac: number) => maxHp > 0 ? Math.max(1, Math.floor(maxHp / frac)) : null;
+  if (status === 'sleep') out.push({ type: 'sleep', turnsRemaining: Math.max(1, sleepTurns || 1), until: 'turns' });
+  else if (status === 'poison') out.push({ type: 'poison', turnsRemaining: null, until: 'cured', perTurnDamage: residual(8) });
+  else if (status === 'burn') out.push({ type: 'burn', turnsRemaining: null, until: 'cured', perTurnDamage: residual(8), attackHalved: true });
+  else if (status === 'paralysis') out.push({ type: 'paralysis', turnsRemaining: null, until: 'cured', speedHalved: true, immobileChance: 25 });
+  else if (status === 'freeze') out.push({ type: 'freeze', turnsRemaining: null, until: 'thaw', thawChance: 20 });
+  else if (status) out.push({ type: status, turnsRemaining: null, until: 'cured' });
+  if (confusionTurns > 0) out.push({ type: 'confusion', turnsRemaining: confusionTurns, until: 'turns', selfHitChance: 33 });
+  if (cursed) out.push({ type: 'curse', turnsRemaining: null, until: 'switch', perTurnDamage: residual(4) });
+  return out;
+};
 function playerStateOf(b: Battle) {
   b.playerStates = b.playerStates || {};
   if (!b.playerStates[b.activeId])
@@ -801,11 +817,13 @@ async function battleView(userId: string, b: Battle) {
     confusion: (b.playerConfusionTurns || 0) > 0, confusionTurns: b.playerConfusionTurns || 0,
     cursed: !!b.playerCursed, statStages: b.playerStages,
     statusTags: statusTags(pState.status, b.playerConfusionTurns, b.playerCursed),
+    ailments: ailmentsOf(pState.status, pState.sleepTurns, b.playerConfusionTurns, b.playerCursed, active.pub.maxHp),
     movePp: Object.fromEntries(moveDetails.map((m: any) => [m.name, m.currentPp])) } : active?.pub;
   const opponentOut = opp ? { ...opp,
     status: opp.status || '', confusion: (opp.confusionTurns || 0) > 0,
     confusionTurns: opp.confusionTurns || 0, cursed: !!opp.cursed, statStages: opp.stages,
-    statusTags: statusTags(opp.status, opp.confusionTurns, opp.cursed) } : opp;
+    statusTags: statusTags(opp.status, opp.confusionTurns, opp.cursed),
+    ailments: ailmentsOf(opp.status, opp.sleepTurns, opp.confusionTurns, opp.cursed, opp.maxHp) } : opp;
   return { id: b.id, kind: b.kind, label: b.label, opponent: opponentOut, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
@@ -816,6 +834,8 @@ async function battleView(userId: string, b: Battle) {
     playerStatusTags: statusTags(pState.status, b.playerConfusionTurns, b.playerCursed),
     opponentStatus: opp?.status || '',
     opponentConfusion: (opp?.confusionTurns || 0) > 0, opponentCursed: !!opp?.cursed,
+    playerAilments: ailmentsOf(pState.status, pState.sleepTurns, b.playerConfusionTurns, b.playerCursed, active?.pub.maxHp || 0),
+    opponentAilments: opp ? ailmentsOf(opp.status, opp.sleepTurns, opp.confusionTurns, opp.cursed, opp.maxHp) : [],
     inventory: await inventory(userId),
     log: b.log.slice(-12), canCatch: b.kind === 'wild',
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
@@ -1204,7 +1224,8 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent,
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status || '',
       confusion: (opp.confusionTurns || 0) > 0, cursed: !!opp.cursed,
-      statusTags: statusTags(opp.status, opp.confusionTurns, opp.cursed) };
+      statusTags: statusTags(opp.status, opp.confusionTurns, opp.cursed),
+      ailments: ailmentsOf(opp.status, opp.sleepTurns, opp.confusionTurns, opp.cursed, opp.maxHp) };
     // HP in the response comes straight from the DB: a fainted pokemon
     // stays fainted after fleeing/losing — never shown back at full HP.
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
