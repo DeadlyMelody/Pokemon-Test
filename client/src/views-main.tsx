@@ -5,6 +5,7 @@ import {
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon } from './lib';
 import { ASSETS } from './assets';
+import { freshChain, advanceChain } from './chain';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
 const cappedXp = (p: any) => {
@@ -347,6 +348,7 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
         </div>)}
       {chain && chain.count > 0 && (
         <div className="chain-summary" role="status">
+          {result.fieldBattleNumber && <span>קרב שדה #{fmt(result.fieldBattleNumber)} בסך הכול</span>}
           <span>⚡ שרשרת מהירה: {chain.count} קרבות</span>
           <span>🏆 {chain.wins} ניצחונות</span>
           <span>🔴 {chain.caught} נתפסו</span>
@@ -369,6 +371,60 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
   );
 }
 
+function LuckPanel({ luck }: any) {
+  const [nowMs, setNowMs] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 1000); return () => clearInterval(t); }, []);
+  if (!luck) return null;
+  const left = Math.max(0, (luck.resetsAt || 0) - nowMs);
+  const hh = Math.floor(left / 3600000), mm = Math.floor(left / 60000) % 60, ss = Math.floor(left / 1000) % 60;
+  const countdown = `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  const tiers = luck.tiers || [];
+  const maxUpTo = tiers.length ? tiers[tiers.length - 1].upTo : 900;
+  const rows: any[] = [
+    ['uncommon', 'נדיר', 448], ['rare', 'נדיר מאוד', 149],
+    ['veryRare', 'כמעט אגדי', 248], ['legendary', 'אגדי', 150],
+  ];
+  return (
+    <section className={`luck-panel ${luck.enabled && luck.multiplier > 1 ? 'active' : ''}`} aria-label="Luck Boost">
+      <div className="luck-head">
+        <b><Icon name="sparkle" size={20} /> Luck Boost</b>
+        {luck.enabled
+          ? <span className="luck-mult" dir="ltr">×{luck.multiplier}</span>
+          : <span className="luck-off">כבוי כרגע</span>}
+        <span>מפגשים היום: <bdi dir="ltr">{fmt(luck.countToday)}</bdi></span>
+        <span>איפוס בעוד <bdi dir="ltr">{countdown}</bdi></span>
+      </div>
+      <div className="luck-bar" aria-hidden>
+        <i style={{ width: `${Math.min(100, (luck.countToday / maxUpTo) * 100)}%` }} />
+        {tiers.map((t: any, i: number) => (
+          <em key={i} style={{ insetInlineStart: `${Math.min(100, (t.upTo / maxUpTo) * 100)}%` }}
+            title={`עד ${t.upTo}: ×${t.mult}`} />))}
+      </div>
+      <div className="luck-tiers">
+        {tiers.map((t: any, i: number) => {
+          const from = i === 0 ? 0 : tiers[i - 1].upTo;
+          const current = luck.enabled && luck.countToday >= from && luck.countToday < t.upTo;
+          return <span key={i} className={current ? 'current' : ''}>
+            <bdi dir="ltr">{from}–{t.upTo}</bdi> מפגשים · <b dir="ltr">×{t.mult}</b></span>;
+        })}
+        <span className={luck.enabled && luck.countToday >= maxUpTo ? 'current' : ''}>
+          <bdi dir="ltr">{maxUpTo}+</bdi> · בלי בוסט</span>
+      </div>
+      <div className="luck-chances">
+        {rows.map(([id, he, speciesId]: any) => (
+          <span key={id} className="luck-chance">
+            <img src={artwork(speciesId)} alt="" loading="lazy"
+              className={luck.multiplier > 1 ? '' : 'silhouette'} />
+            <small>{he}</small>
+            <b dir="ltr">{luck.chances?.[id]}%</b>
+            {luck.multiplier > 1 && <small className="luck-base">במקום <bdi dir="ltr">{luck.baseChances?.[id]}%</bdi></small>}
+          </span>))}
+      </div>
+      <p className="luck-note">הבוסט מכפיל את סיכויי הנדיר ומעלה במפגשי שדה, ומתאפס כל יום בשעה {String(luck.resetHour).padStart(2, '0')}:00.</p>
+    </section>
+  );
+}
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -383,6 +439,13 @@ export function BattleView({ ctx }: any) {
   useEffect(() => { setLevelLow(v => clampLow(v)); }, [fl.maxLow, fl.startLevel]);
   useEffect(() => { localStorage.setItem(`fieldLevelLow:${boot.user.username}`, String(levelLow)); }, [levelLow]);
   const levelHigh = levelLow + fl.rangeWidth - 1;
+  const [busy, setBusy] = useState(false);
+  const [anim, setAnim] = useState('');
+  const [result, setResult] = useState<any>(null);
+  const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
+  const [tip, setTip] = useState<any>(null);
+  const [intro, setIntro] = useState('');
+  const [searching, setSearching] = useState(false);
   // Single "מהיר" toggle: faster animations + automatic field-battle chain
   // (next battle in the same zone/range starts by itself when one ends).
   const [fast, setFast] = useState<boolean>(() => {
@@ -395,20 +458,48 @@ export function BattleView({ ctx }: any) {
   const [chain, setChain] = useState<any>(null);
   const chainRef = useRef<any>(null);
   const chainTimer = useRef<any>(null);
+  const startRef = useRef<any>(null);
   const setChainBoth = (c: any) => { chainRef.current = c; setChain(c); };
   const stopChain = (reason = '') => {
     if (chainTimer.current) { clearTimeout(chainTimer.current); chainTimer.current = null; }
     if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false, stoppedReason: reason });
   };
   useEffect(() => () => { if (chainTimer.current) clearTimeout(chainTimer.current); }, []);
+  // Queue the next field battle. Compact summary shows meanwhile; the big
+  // result panel never blocks the chain.
+  const scheduleNext = (next: any, delay = 1100) => {
+    if (chainTimer.current) clearTimeout(chainTimer.current);
+    chainTimer.current = setTimeout(() => {
+      chainTimer.current = null;
+      if (!chainRef.current?.pending) return;
+      setChainBoth({ ...chainRef.current, pending: false });
+      startRef.current?.('/api/battle/wild', { zone: next.zone, levelLow: next.levelLow }, true);
+    }, delay);
+  };
+  const ballsLeftNow = (caughtJustNow = false) => boot.inventory
+    .filter((i: any) => i.kind === 'ball')
+    .reduce((sum: number, i: any) => sum + i.qty, 0) - (caughtJustNow ? 1 : 0);
   const toggleFast = () => {
     if (fast) { setFast(false); stopChain('השרשרת נעצרה'); return; }
     setFast(true);
     // Arming mid-battle: the chain picks up from this battle's zone/range.
     if (battle?.kind === 'wild' && !chainRef.current?.pending)
-      setChainBoth({ zone: battle.zone?.id || zone, levelLow: battle.levelLow ?? levelLow,
-        count: 0, wins: 0, caught: 0, silver: 0, xp: 0, pending: false, stoppedReason: '' });
+      setChainBoth(freshChain(battle.zone?.id || zone, battle.levelLow ?? levelLow));
+    // Arming at the result screen (the reported bug): roll straight into
+    // the next battle instead of leaving the big result panel blocking.
+    else if (!battle && result?.kind === 'wild' && (result.result === 'won' || result.result === 'caught')) {
+      const next = advanceChain(chainRef.current, result, result.zone || zone, levelLow,
+        ballsLeftNow(result.result === 'caught'));
+      setChainBoth(next);
+      if (next.pending) scheduleNext(next, 700);
+    }
   };
+  // Fast already on + wild battle active but no chain (view remounted, battle
+  // resumed): arm it — the chain must not depend on when fast was toggled.
+  useEffect(() => {
+    if (fast && battle?.kind === 'wild' && !chainRef.current)
+      setChainBoth(freshChain(battle.zone?.id || zone, battle.levelLow ?? levelLow));
+  }, [fast, battle?.kind]);
   const speedButton = (className = '') => (
     <button type="button" className={`battle-speed-btn speed-${fast ? 2 : 1} ${className}`} onClick={toggleFast}
       aria-pressed={fast}
@@ -426,13 +517,6 @@ export function BattleView({ ctx }: any) {
     api(`/api/zones/${zone}/species`).then(r => { if (live) setZoneSpecies(r); }).catch(() => {});
     return () => { live = false; };
   }, [zone, boot.user.region]);
-  const [busy, setBusy] = useState(false);
-  const [anim, setAnim] = useState('');
-  const [result, setResult] = useState<any>(null);
-  const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
-  const [tip, setTip] = useState<any>(null);
-  const [intro, setIntro] = useState('');
-  const [searching, setSearching] = useState(false);
   const introKey = useRef('');
   const pressTimer = useRef<any>(null);
   const suppressClick = useRef(false);
@@ -460,11 +544,13 @@ export function BattleView({ ctx }: any) {
     setBusy(true); setSearching(true); setResult(null); setTip(null);
     try {
       const r = await api(path, { body });
-      setBattle(r.battle); window.scrollTo({ top: 0, behavior: 'smooth' });
+      setBattle(r.battle);
+      // Land on the arena, not the top of the page (chain battles especially).
+      setTimeout(() => document.querySelector('.battle-arena')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
       // Entering a field battle with מהיר on arms the automatic chain.
       if (fast && path === '/api/battle/wild' && !fromChain)
-        setChainBoth({ zone: body.zone || zone, levelLow: body.levelLow ?? levelLow,
-          count: 0, wins: 0, caught: 0, silver: 0, xp: 0, pending: false, stoppedReason: '' });
+        setChainBoth(freshChain(body.zone || zone, body.levelLow ?? levelLow));
       setBusy(false); setSearching(false);
       return true;
     } catch (e: any) {
@@ -474,7 +560,6 @@ export function BattleView({ ctx }: any) {
       return false;
     }
   };
-  const startRef = useRef(start);
   startRef.current = start;
   const act = async (body: any) => {
     if (busy) return;
@@ -494,34 +579,19 @@ export function BattleView({ ctx }: any) {
         setAnim('');
         setBattle(null);
         setResult({ ...r, zone: battle.zone?.id || zone });
-        refresh(); window.scrollTo({ top: 0, behavior: 'smooth' });
-        // מהיר chain: accumulate the summary, show rewards briefly, then
-        // jump straight into the next field battle (same zone + range).
-        const c = chainRef.current;
-        if (fast && battle.kind === 'wild' && c) {
-          const next = { ...c, count: c.count + 1,
-            wins: c.wins + (r.result === 'won' ? 1 : 0),
-            caught: c.caught + (r.result === 'caught' ? 1 : 0),
-            silver: c.silver + (r.rewardSilver || 0), xp: c.xp + (r.xpGain || 0),
-            pending: false, stoppedReason: '' };
-          const ballsLeft = boot.inventory.filter((i: any) => i.kind === 'ball')
-            .reduce((sum: number, i: any) => sum + i.qty, 0) - (r.result === 'caught' ? 1 : 0);
-          if (r.result === 'lost') next.stoppedReason = 'השרשרת נעצרה: הצוות התעלף';
-          else if (r.result === 'fled') next.stoppedReason = 'השרשרת נעצרה: ברחת מהקרב';
-          else if (r.result === 'caught' && ballsLeft <= 0) next.stoppedReason = 'השרשרת נעצרה: נגמרו הכדורים';
-          else next.pending = true;
+        refresh();
+        // מהיר chain: advance even if no chain was armed (fast toggled
+        // mid-battle / view remounted) — advanceChain synthesizes one.
+        if (fast && battle.kind === 'wild') {
+          const next = advanceChain(chainRef.current, r,
+            battle.zone?.id || zone, battle.levelLow ?? levelLow,
+            ballsLeftNow(r.result === 'caught'));
           setChainBoth(next);
-          if (next.pending) {
-            chainTimer.current = setTimeout(() => {
-              chainTimer.current = null;
-              if (!chainRef.current?.pending) return;
-              setChainBoth({ ...chainRef.current, pending: false });
-              startRef.current('/api/battle/wild',
-                { zone: next.zone, levelLow: next.levelLow }, true);
-            }, 1800);
-          }
-        } else if (c && battle.kind !== 'wild') {
-          stopChain('');
+          if (next.pending) scheduleNext(next);
+          else window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          if (chainRef.current && battle.kind !== 'wild') stopChain('');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
     } catch (e: any) { say(e.message); setAnim(''); }
@@ -552,6 +622,9 @@ export function BattleView({ ctx }: any) {
               {boot.weather && <span>{boot.weather.he} · {TYPE_HE[boot.weather.type]} <bdi dir="ltr">+20%</bdi></span>}
               <span><Icon name="heart" size={15} /> <bdi dir="ltr">{healthy}/{boot.team.length}</bdi> כשירים לקרב</span>
               <span><img src={itemSprite('poke-ball')} alt="" width={17} height={17} /> <bdi dir="ltr">{ballsQty}</bdi> כדורים בתיק</span>
+              <span><Icon name="trophy" size={15} /> קרבות שדה: <bdi dir="ltr">{fmt(boot.fieldBattles?.total || 0)}</bdi>
+                {' '}· ניצחונות <bdi dir="ltr">{fmt(boot.fieldBattles?.wins || 0)}</bdi>
+                {' '}· תפיסות <bdi dir="ltr">{fmt(boot.fieldBattles?.caught || 0)}</bdi></span>
             </div>
           </div>
           <div className="field-hero-cta">
@@ -587,6 +660,8 @@ export function BattleView({ ctx }: any) {
           ))}
         </section>
 
+        <LuckPanel luck={boot.luck} />
+
         {searching && (
           <div className="battle-searching" role="status">
             <Pokeball size={52} spinning />
@@ -594,7 +669,18 @@ export function BattleView({ ctx }: any) {
             <small>הדשא מרשרש, משהו מתקרב</small>
           </div>
         )}
-        {result && !searching && (
+        {result && !searching && chain?.pending && (
+          <div className="chain-toast" role="status">
+            <b>{result.result === 'caught' ? `תפסת את ${pname(result.caught)}!` : 'ניצחת!'}</b>
+            {result.fieldBattleNumber && <span>קרב שדה #{fmt(result.fieldBattleNumber)}</span>}
+            {result.rewardSilver > 0 && <span dir="ltr">+{fmt(result.rewardSilver)} כסף</span>}
+            {result.xpGain > 0 && <span dir="ltr">+{fmt(result.xpGain)} XP</span>}
+            <span>⚡ שרשרת: {chain.count} קרבות · +{fmt(chain.silver)} כסף · +{fmt(chain.xp)} XP</span>
+            <span className="chain-toast-next">הקרב הבא מתחיל מיד…</span>
+            <button type="button" onClick={() => stopChain('השרשרת נעצרה')}>⏹ עצור שרשרת</button>
+          </div>
+        )}
+        {result && !searching && !chain?.pending && (
           <BattleResult result={result} busy={busy} chain={chain}
             onStopChain={() => stopChain('השרשרת נעצרה')}
             onNext={() => { stopChain(''); start('/api/battle/wild', { zone: result.zone || zone, levelLow }); }}
@@ -757,6 +843,7 @@ export function BattleView({ ctx }: any) {
           {battle.opponentsTotal > 1 && <span className="chip">יריבים שנותרו: {battle.opponentsLeft}/{battle.opponentsTotal}</span>}
           {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he}</span>}
           {battle.rewardSilver > 0 && <span className="chip">פרס: {fmt(battle.rewardSilver)} כסף</span>}
+          {battle.fieldBattleNumber && <span className="chip">⚔️ קרב שדה #{fmt(battle.fieldBattleNumber)}</span>}
         </div>
       </div>
       {battle.opponentsPreview?.length > 1 && (
@@ -834,7 +921,8 @@ export function BattleView({ ctx }: any) {
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
               <div key={m.name} className="move-wrap">
                 <button className="move-btn" disabled={busy}
-                  style={{ borderInlineStartColor: TYPE_COLOR[m.type] || '#888', background: `linear-gradient(135deg, #ffffff, ${(TYPE_COLOR[m.type] || '#888')}30)` }}
+                  style={{ ['--move' as any]: TYPE_COLOR[m.type] || '#888',
+                    background: `linear-gradient(120deg, ${(TYPE_COLOR[m.type] || '#888')}38, #ffffff 55%, ${(TYPE_COLOR[m.type] || '#888')}22)` }}
                   onMouseEnter={(e: any) => { if (!tip?.pinned) showTip(e, m); }}
                   onMouseLeave={() => { if (!tip?.pinned) setTip(null); }}
                   onFocus={(e: any) => showTip(e, m)}

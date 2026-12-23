@@ -77,3 +77,81 @@ export function rollTier(rates: EncounterRates, available: Set<string>): string 
   }
   return order[order.length - 1];
 }
+
+// ---------- Luck Boost (daily rare-encounter multiplier, admin-tunable) ----------
+export interface LuckTier { upTo: number; mult: number }
+export interface LuckConfig { enabled: boolean; resetHour: number; tiers: LuckTier[] }
+export const DEFAULT_LUCK: LuckConfig = {
+  enabled: true, resetHour: 0,
+  tiers: [{ upTo: 300, mult: 2 }, { upTo: 600, mult: 1.5 }, { upTo: 900, mult: 1.25 }],
+};
+export function sanitizeLuck(input: any): LuckConfig {
+  const tiersIn = Array.isArray(input?.tiers) ? input.tiers : DEFAULT_LUCK.tiers;
+  let prev = 0;
+  const tiers = tiersIn.slice(0, 6).map((t: any) => {
+    const upTo = Math.max(prev + 1, Math.min(100000, Math.round(Number(t?.upTo) || prev + 1)));
+    prev = upTo;
+    const mult = Math.max(1, Math.min(10, Math.round((Number(t?.mult) || 1) * 100) / 100));
+    return { upTo, mult };
+  }).filter((t: LuckTier) => t.mult > 1);
+  return {
+    enabled: input?.enabled !== false,
+    resetHour: Math.max(0, Math.min(23, Math.round(Number(input?.resetHour) || 0))),
+    tiers: tiers.length ? tiers : DEFAULT_LUCK.tiers.map(t => ({ ...t })),
+  };
+}
+let luckCache: LuckConfig | null = null;
+export async function getLuckConfig(): Promise<LuckConfig> {
+  if (luckCache) return luckCache;
+  const row = await one("SELECT value FROM game_settings WHERE key='luck_boost'");
+  luckCache = row ? sanitizeLuck(parse(row.value, {})) : structuredClone(DEFAULT_LUCK);
+  return luckCache;
+}
+export async function setLuckConfig(cfg: LuckConfig) {
+  const clean = sanitizeLuck(cfg);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('luck_boost',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(clean), now()]);
+  luckCache = clean;
+  return clean;
+}
+// Multiplier for the NEXT encounter given how many already happened today.
+export function luckMultiplier(cfg: LuckConfig, countToday: number): number {
+  if (!cfg.enabled) return 1;
+  for (const t of cfg.tiers) if (countToday < t.upTo) return t.mult;
+  return 1;
+}
+// Boost applies to rare-and-above tiers (נדיר ומעלה); common weight unchanged.
+export function boostedRates(rates: EncounterRates, mult: number): EncounterRates {
+  if (mult <= 1) return rates;
+  return { ...rates, uncommon: rates.uncommon * mult, rare: rates.rare * mult,
+    veryRare: rates.veryRare * mult, legendary: rates.legendary * mult };
+}
+// Daily period in Asia/Jerusalem with admin-chosen reset hour.
+const TZ = 'Asia/Jerusalem';
+function zonedParts(ms: number) {
+  const p: any = {};
+  for (const part of new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(ms))
+    p[part.type] = Number(part.value);
+  return p;
+}
+function zonedToUtc(y: number, mo: number, d: number, h: number): number {
+  let guess = Date.UTC(y, mo - 1, d, h);
+  for (let i = 0; i < 3; i++) {
+    const p = zonedParts(guess);
+    const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    guess += Date.UTC(y, mo - 1, d, h) - asUtc;
+  }
+  return guess;
+}
+export function luckPeriod(resetHour: number, at = now()) {
+  const p = zonedParts(at);
+  const startDate = new Date(Date.UTC(p.year, p.month - 1, p.day));
+  if (p.hour < resetHour) startDate.setUTCDate(startDate.getUTCDate() - 1);
+  const start = zonedToUtc(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, startDate.getUTCDate(), resetHour);
+  const endDate = new Date(startDate); endDate.setUTCDate(endDate.getUTCDate() + 1);
+  const resetsAt = zonedToUtc(endDate.getUTCFullYear(), endDate.getUTCMonth() + 1, endDate.getUTCDate(), resetHour);
+  const day = startDate.toISOString().slice(0, 10);
+  return { day, periodStart: start, resetsAt };
+}

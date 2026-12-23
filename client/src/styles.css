@@ -2597,6 +2597,20 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 .chain-summary span, .chain-summary b { background: rgba(245,158,11,.16); border: 1.5px solid rgba(245,158,11,.55);
   border-radius: 999px; padding: 4px 11px; font-size: 13.5px; font-weight: 800; }
 @media (max-width: 720px) { .chain-chip { top: 50px; right: 8px; font-size: 12px; } }
+/* Compact floating chain summary — replaces the big result panel while the
+   next fast battle is queued, so it never blocks the roll-over. */
+.chain-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 60;
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center;
+  max-width: min(92vw, 760px); padding: 12px 18px; border-radius: 999px;
+  background: rgba(10,22,64,.94); color: #fff; border: 2px solid #ffe9ad;
+  box-shadow: 0 18px 44px rgba(10,22,64,.45); font-size: 14.5px; font-weight: 800;
+  animation: chain-toast-in .25s ease both; }
+.chain-toast b { font-size: 17px; color: #ffd166; }
+.chain-toast-next { color: #9be7c4; }
+.chain-toast button { border: 0; border-radius: 999px; background: #f26430; color: #fff;
+  font: inherit; font-size: 13.5px; font-weight: 900; padding: 6px 14px; cursor: pointer; }
+@keyframes chain-toast-in { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 720px) { .chain-toast { bottom: 86px; border-radius: 22px; font-size: 13px; padding: 10px 14px; } }
 
 /* ---------- EV training ---------- */
 .ev-bars { display: grid; gap: 7px; margin: 10px 0; }
@@ -3031,3 +3045,102 @@ html { scroll-padding-bottom: 190px; }
   .dex-page .dex-card2-art { padding: 20px 8px 10px; min-height: 152px; }
   .dex-page .dex-card2-art img { width: min(120px, 92%); height: 120px; }
 }
+
+/* ---------- Luck Boost panel ---------- */
+.luck-panel { margin: 14px 0; padding: 16px 18px; border-radius: 22px; color: #fff;
+  background: linear-gradient(120deg, rgba(10,22,64,.92), rgba(64,32,120,.88) 60%, rgba(146,64,14,.85));
+  border: 2px solid rgba(255,233,173,.65); box-shadow: 0 16px 38px rgba(10,22,64,.35); }
+.luck-panel.active { border-color: #ffd166; box-shadow: 0 16px 42px rgba(255,176,32,.35); }
+.luck-head { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-weight: 800; }
+.luck-head b { font-size: 19px; display: inline-flex; gap: 7px; align-items: center; }
+.luck-mult { background: linear-gradient(90deg,#ffb020,#f26430); color: #fff; border-radius: 999px;
+  padding: 3px 14px; font-size: 18px; font-weight: 900; box-shadow: 0 6px 16px rgba(242,100,48,.5); }
+.luck-off { opacity: .75; }
+.luck-bar { position: relative; height: 12px; margin: 12px 0 8px; border-radius: 999px;
+  background: rgba(255,255,255,.18); overflow: visible; }
+.luck-bar i { display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg,#3ddc84,#ffb020,#f26430); transition: width .5s ease; }
+.luck-bar em { position: absolute; top: -3px; width: 3px; height: 18px; border-radius: 2px; background: #ffe9ad; }
+.luck-tiers { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; opacity: .92; }
+.luck-tiers .current { background: rgba(255,209,102,.25); border: 1.5px solid #ffd166;
+  border-radius: 999px; padding: 2px 10px; font-weight: 900; }
+.luck-chances { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+.luck-chance { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; border-radius: 16px;
+  background: rgba(255,255,255,.1); border: 1.5px solid rgba(255,255,255,.22); text-align: center; }
+.luck-chance img { width: 62px; height: 62px; object-fit: contain;
+  filter: drop-shadow(0 8px 10px rgba(0,0,0,.4)); }
+.luck-chance img.silhouette { filter: brightness(0) opacity(.55); }
+.luck-chance b { font-size: 17px; color: #ffd166; }
+.luck-base { opacity: .75; }
+.luck-note { margin: 10px 0 0; font-size: 13px; opacity: .85; }
+@media (max-width: 720px) { .luck-chances { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- Battle arena v2: balanced height, living stage ---------- */
+.battle-arena { min-height: clamp(400px, 54vh, 470px); border-radius: 30px;
+  border: 2px solid rgba(255,255,255,.9);
+  box-shadow: 0 28px 60px rgba(10,22,64,.42), inset 0 0 0 1px rgba(10,22,64,.15),
+    inset 0 -90px 90px rgba(10,22,64,.35), inset 0 60px 70px rgba(255,255,255,.14); }
+.battle-arena::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    radial-gradient(46% 34% at 22% 78%, rgba(255,209,102,.34), transparent 70%),
+    radial-gradient(42% 30% at 80% 52%, rgba(242,100,48,.26), transparent 70%),
+    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgba(10,22,64,.38)); }
+.battle-arena::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(rgba(255,255,255,.75) 1.4px, transparent 1.6px);
+  background-size: 130px 90px; animation: arenaSparkle 5s ease-in-out infinite alternate; }
+@keyframes arenaSparkle { from { opacity: .22; transform: translateY(0); } to { opacity: .55; transform: translateY(-12px); } }
+.arena-floor { inset: 56% -25% -34% -25%;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.2) 0 2px, transparent 2px 92px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.16) 0 2px, transparent 2px 56px),
+    linear-gradient(180deg, rgba(61,220,132,.16), rgba(16,32,74,.5)); }
+.fighter { width: min(330px, 45%); }
+.fighter.player { left: 4%; bottom: 20px; }
+.fighter.opponent { right: 4%; bottom: 118px; }
+.fighter-info { border-radius: 19px; padding: 11px 14px;
+  background: linear-gradient(135deg, rgba(10,22,64,.88), rgba(27,52,128,.78));
+  border: 1.5px solid rgba(255,233,173,.55);
+  box-shadow: 0 16px 34px rgba(10,22,64,.5), inset 0 1px 0 rgba(255,255,255,.25); }
+.fighter.opponent .fighter-info { border-color: rgba(255,180,150,.6); }
+.fighter-info b { font-size: 18px; letter-spacing: .2px; }
+.battle-sprite { width: 232px; height: 232px; }
+.fighter.opponent .battle-sprite { width: 192px; height: 192px; }
+.platform { width: 258px; height: 62px;
+  background: radial-gradient(50% 50% at 50% 50%, #fff 0 22%, #ffd166 23% 38%, #3ca9ff 39% 58%, #dfefff 59% 74%, rgba(255,255,255,0) 75%);
+  box-shadow: 0 18px 30px rgba(10,22,64,.42), 0 0 34px rgba(255,209,102,.45); }
+.platform.foe { width: 224px; height: 54px;
+  background: radial-gradient(50% 50% at 50% 50%, #fff 0 22%, #ffd166 23% 38%, #f26430 39% 58%, #ffe4d6 59% 74%, rgba(255,255,255,0) 75%);
+  box-shadow: 0 16px 28px rgba(10,22,64,.42), 0 0 30px rgba(242,100,48,.4); }
+.battle-log-pill { top: 12px; max-width: min(58%, 520px); font-size: 14.5px;
+  border: 1.5px solid rgba(255,233,173,.5); }
+/* speed + chain live top-left, clear of the opponent card (right) */
+.battle-speed-btn.in-arena { top: 12px; right: auto; left: 12px; }
+.chain-chip { top: 56px; right: auto; left: 12px; max-width: 46%; flex-wrap: wrap; }
+.battle-controls { border-radius: 24px; }
+.tabs button { border-radius: 15px; background: linear-gradient(180deg,#fff,rgba(219,231,255,.8));
+  box-shadow: 0 6px 16px rgba(10,22,64,.14); }
+.tabs button.active { background: linear-gradient(135deg, var(--accent), var(--accent2));
+  box-shadow: 0 12px 26px rgba(242,100,48,.42), inset 0 1px 0 rgba(255,255,255,.4); }
+.move-btn { border: 2px solid var(--move, #888); border-inline-start: 9px solid var(--move, #888);
+  border-radius: 18px; padding: 14px 16px;
+  box-shadow: 0 10px 22px rgba(10,22,64,.16), inset 0 1px 0 rgba(255,255,255,.8); }
+.move-btn:hover:not(:disabled) { transform: translateY(-3px) scale(1.01);
+  box-shadow: 0 16px 30px rgba(10,22,64,.24), 0 0 0 2px var(--move, #888); }
+.move-name { font-size: 18.5px; }
+.battle-log { border-radius: 17px; border: 1.5px solid rgba(255,233,173,.35);
+  background: linear-gradient(180deg, rgba(10,22,64,.94), rgba(16,32,74,.88));
+  box-shadow: inset 0 2px 14px rgba(0,0,0,.35); }
+@media (max-width: 860px) {
+  .battle-arena { min-height: 420px; }
+  .fighter { width: 52%; }
+  .fighter.player { left: 2%; bottom: 14px; }
+  .fighter.opponent { right: 2%; bottom: 128px; }
+  .battle-sprite { width: 152px; height: 152px; }
+  .fighter.opponent .battle-sprite { width: 126px; height: 126px; }
+  .platform { width: 180px; } .platform.foe { width: 156px; }
+  .chain-chip { top: 52px; left: 8px; font-size: 12px; max-width: 58%; }
+  .battle-speed-btn.in-arena { top: 8px; left: 8px; right: auto; }
+  .move-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .move-btn { padding: 11px 12px; } .move-name { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .battle-arena::after { animation: none; } }

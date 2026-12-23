@@ -179,6 +179,11 @@ CREATE TABLE IF NOT EXISTS admin_log (
   target TEXT DEFAULT '', details TEXT DEFAULT '', created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_battle_history_user_kind ON battle_history(user_id, kind);
+CREATE TABLE IF NOT EXISTS daily_encounters (
+  user_id TEXT NOT NULL, day TEXT NOT NULL, count INTEGER DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
 CREATE TABLE IF NOT EXISTS game_settings (
   key TEXT PRIMARY KEY, value TEXT DEFAULT '', updated_at BIGINT DEFAULT 0
 );

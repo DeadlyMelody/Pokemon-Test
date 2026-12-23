@@ -15,7 +15,8 @@ import {
 } from './game.js';
 import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
-import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates } from './settings.js';
+import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates,
+  getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates, luckPeriod } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
@@ -83,6 +84,47 @@ async function auth(req: any, res: any, next: any) {
 }
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'Melody').toLowerCase();
 const isBootstrapAdmin = (username: string) => (username || '').toLowerCase() === ADMIN_USERNAME;
+// Cumulative field-battle counter, derived from battle_history (every finished
+// battle is recorded there) — persistent and retroactive, no extra column.
+async function fieldBattleStats(userId: string) {
+  const r = await one(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
+    SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
+    FROM battle_history WHERE user_id=? AND kind='wild'`, [userId]);
+  return { total: Number(r?.total || 0), wins: Number(r?.wins || 0), caught: Number(r?.caught || 0) };
+}
+// Luck Boost state for a player: encounters in the current daily period
+// (persisted counter, seeded by today's finished battles), current
+// multiplier and effective rare-tier chances.
+async function luckState(userId: string) {
+  const cfg = await getLuckConfig();
+  const { day, periodStart, resetsAt } = luckPeriod(cfg.resetHour);
+  const [row, hist, rates] = await Promise.all([
+    one('SELECT count FROM daily_encounters WHERE user_id=? AND day=?', [userId, day]),
+    one("SELECT COUNT(*) AS c FROM battle_history WHERE user_id=? AND kind='wild' AND created_at>=?", [userId, periodStart]),
+    getRates(),
+  ]);
+  // Persisted counter is authoritative once present (admin reset writes 0);
+  // before that, seed from today's finished battles.
+  const countToday = row ? Number(row.count || 0) : Number(hist?.c || 0);
+  const multiplier = luckMultiplier(cfg, countToday);
+  const eff = effectiveRates(boostedRates(rates, multiplier));
+  const base = effectiveRates(rates);
+  const nextTier = cfg.tiers.find(t => countToday < t.upTo) || null;
+  return { enabled: cfg.enabled, resetHour: cfg.resetHour, tiers: cfg.tiers, day,
+    countToday, multiplier, resetsAt, nextTierAt: nextTier?.upTo ?? null,
+    chances: { uncommon: eff.uncommon, rare: eff.rare, veryRare: eff.veryRare, legendary: eff.legendary },
+    baseChances: { uncommon: base.uncommon, rare: base.rare, veryRare: base.veryRare, legendary: base.legendary } };
+}
+async function bumpDailyEncounters(userId: string) {
+  const cfg = await getLuckConfig();
+  const { day } = luckPeriod(cfg.resetHour);
+  const state = await luckState(userId);
+  await run(`INSERT INTO daily_encounters (user_id,day,count) VALUES (?,?,?)
+    ON CONFLICT(user_id,day) DO UPDATE SET count=excluded.count`,
+    [userId, day, state.countToday + 1]);
+  return state; // state BEFORE this encounter (multiplier that applies to it)
+}
 async function adminOnly(req: any, res: any, next: any) {
   if (!Number(req.user?.is_admin)) return res.status(403).json({ error: 'אין הרשאת מנהל' });
   next();
@@ -153,6 +195,7 @@ async function profilePayload(target: any, viewer: any) {
       candies: self ? pub.candies : undefined, mutedUntil: undefined,
       stats: hideStats ? null : pub.stats, ownedFrames: self ? ownedFrameIds(target) : undefined },
     self, team, teamHidden: hideTeam, statsHidden: hideStats,
+    fieldBattles: hideStats ? null : await fieldBattleStats(target.id),
     caughtCount: hideStats ? null : Number(caught?.c || 0),
     totalPokemon: hideStats ? null : Number(total?.c || 0),
     shinyCount: hideStats ? null : Number(shiny?.c || 0),
@@ -268,6 +311,8 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
     weather: dailyWeather(), serverTime: now(),
+    fieldBattles: await fieldBattleStats(u.id),
+    luck: await luckState(u.id),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
     totalPokemon: Number((await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
   });
@@ -621,7 +666,9 @@ async function battleView(userId: string, b: Battle) {
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
     active: active?.pub, moveDetails, playerStatus: b.playerStatus, log: b.log.slice(-12), canCatch: b.kind === 'wild',
-    zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver };
+    zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
+    // קרב שדה #N — this battle's number in the player's cumulative count.
+    fieldBattleNumber: b.kind === 'wild' ? (await fieldBattleStats(userId)).total + 1 : null };
 }
 async function startBattle(req: any, res: any, kind: string, label: string, opponents: Fighter[], rewardSilver: number, extra: any = {}) {
   const team = await userPokemon(req.user.id, 'team');
@@ -673,7 +720,14 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const byTier: Record<string, any[]> = {};
   for (const sp of (pool.length ? pool : all.filter((s: any) => speciesInRegion(s, req.user.region) && !s.legendary && !s.mythical && s.wild !== false))) (byTier[rarityTier(sp)] ||= []).push(sp);
   if (legendaryPool.length) byTier.legendary = legendaryPool;
-  const tier = rollTier(rates, new Set(Object.keys(byTier).filter(t => byTier[t].length)));
+  // Luck Boost: daily encounter counter drives the rare-tier multiplier.
+  // Only count the encounter if a battle can actually start.
+  const teamNow = await userPokemon(req.user.id, 'team');
+  if (!teamNow.some(p => p.hp > 0))
+    return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
+  const luck = await bumpDailyEncounters(req.user.id);
+  const tier = rollTier(boostedRates(rates, luck.multiplier),
+    new Set(Object.keys(byTier).filter(t => byTier[t].length)));
   const sp = pick(byTier[tier]);
   const level = rand(levelLow, levelHigh);
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
@@ -747,8 +801,10 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const opponent = { speciesId: opp.speciesId, name: opp.name, hebrew: opp.hebrew, types: opp.types,
       level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent };
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
+    const fieldBattles = b.kind === 'wild' ? await fieldBattleStats(req.user.id) : null;
     res.json({ battle: null, result, log: b.log.slice(-10), opponent,
-      ev: (b as any).evGained || {}, activeAfter, kind: b.kind, label: b.label, ...extra });
+      ev: (b as any).evGained || {}, activeAfter, kind: b.kind, label: b.label,
+      fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, ...extra });
   };
   if (action === 'run') {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
@@ -2003,18 +2059,51 @@ app.post('/api/admin/users/:id/give-item', ...admin, wrap(async (req: any, res: 
 // ----- encounter rarity rates -----
 app.get('/api/admin/rates', ...admin, wrap(async (_req: any, res: any) => {
   const rates = await getRates();
-  res.json({ rates, effective: effectiveRates(rates), defaults: DEFAULT_RATES, tiers: RATE_TIERS });
+  res.json({ rates, effective: effectiveRates(rates), defaults: DEFAULT_RATES, tiers: RATE_TIERS,
+    luck: await getLuckConfig(), luckDefaults: DEFAULT_LUCK });
 }));
 app.put('/api/admin/rates', ...admin, wrap(async (req: any, res: any) => {
   const rates = await setRates(sanitizeRates(req.body?.rates || req.body || {}));
+  let luck = await getLuckConfig();
+  if (req.body?.luck) {
+    luck = await setLuckConfig(sanitizeLuck(req.body.luck));
+    await adminLog(req, 'luck.update', 'luck_boost',
+      `enabled=${luck.enabled} resetHour=${luck.resetHour} tiers=` +
+      luck.tiers.map(t => `≤${t.upTo}:×${t.mult}`).join(', '));
+  }
   await adminLog(req, 'rates.update', 'encounter_rates',
     Object.entries(rates).map(([k, v]) => `${k}=${v}`).join(', '));
-  res.json({ ok: true, rates, effective: effectiveRates(rates) });
+  res.json({ ok: true, rates, effective: effectiveRates(rates), luck });
 }));
 app.post('/api/admin/rates/reset', ...admin, wrap(async (req: any, res: any) => {
   const rates = await setRates({ ...DEFAULT_RATES });
-  await adminLog(req, 'rates.reset', 'encounter_rates', 'אופס לברירת מחדל');
-  res.json({ ok: true, rates, effective: effectiveRates(rates) });
+  const luck = await setLuckConfig(structuredClone(DEFAULT_LUCK));
+  await adminLog(req, 'rates.reset', 'encounter_rates', 'אופס לברירת מחדל (כולל Luck Boost)');
+  res.json({ ok: true, rates, effective: effectiveRates(rates), luck });
+}));
+// Reset today's Luck encounter counter for one player (by username/id) or all.
+app.post('/api/admin/luck/reset-counter', ...admin, wrap(async (req: any, res: any) => {
+  const cfg = await getLuckConfig();
+  const { day, periodStart } = luckPeriod(cfg.resetHour);
+  const target = String(req.body?.target || 'all').trim();
+  if (target === 'all') {
+    // Explicit zero rows for everyone who battled today, so the history
+    // seed cannot resurrect the counter.
+    const users = await q(`SELECT DISTINCT user_id FROM battle_history
+      WHERE kind='wild' AND created_at>=?`, [periodStart]);
+    for (const r of users)
+      await run(`INSERT INTO daily_encounters (user_id,day,count) VALUES (?,?,0)
+        ON CONFLICT(user_id,day) DO UPDATE SET count=0`, [r.user_id, day]);
+    await run('UPDATE daily_encounters SET count=0 WHERE day=?', [day]);
+    await adminLog(req, 'luck.reset_counter', 'all', `איפוס מונה Luck יומי לכולם (${day})`);
+    return res.json({ ok: true, scope: 'all', day });
+  }
+  const u = await one('SELECT id, username FROM users WHERE id=? OR lower(username)=lower(?)', [target, target]);
+  if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
+  await run(`INSERT INTO daily_encounters (user_id,day,count) VALUES (?,?,0)
+    ON CONFLICT(user_id,day) DO UPDATE SET count=0`, [u.id, day]);
+  await adminLog(req, 'luck.reset_counter', u.username, `איפוס מונה Luck יומי (${day})`);
+  res.json({ ok: true, scope: u.username, day, periodStart });
 }));
 
 // ----- quick grant (resources / items / pokemon / egg, incl. self) -----

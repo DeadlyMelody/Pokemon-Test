@@ -947,9 +947,12 @@ function Rates({ ctx }: any) {
   const { say } = ctx;
   const { data, error, load } = useLoad('/api/admin/rates');
   const [rates, setRates] = useState<any>(null);
+  const [luck, setLuck] = useState<any>(null);
+  const [luckTarget, setLuckTarget] = useState('');
   useEffect(() => { if (data?.rates) setRates({ ...data.rates }); }, [data?.rates]);
+  useEffect(() => { if (data?.luck) setLuck(JSON.parse(JSON.stringify(data.luck))); }, [data?.luck]);
   if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
-  if (!data || !rates) return <section className="card">טוען…</section>;
+  if (!data || !rates || !luck) return <section className="card">טוען…</section>;
   const tiers = data.tiers;
   const speciesTiers = tiers.filter((t: any) => t.id !== 'shiny');
   const total = speciesTiers.reduce((s: number, t: any) => s + (Number(rates[t.id]) || 0), 0) || 1;
@@ -958,8 +961,9 @@ function Rates({ ctx }: any) {
     : Math.round(((Number(rates[id]) || 0) / total) * 10000) / 100;
   const save = async () => {
     try {
-      const r = await api('/api/admin/rates', { method: 'PUT', body: { rates } });
-      setRates({ ...r.rates }); say('אחוזי ההופעה נשמרו ומשפיעים מיד 🎲');
+      const r = await api('/api/admin/rates', { method: 'PUT', body: { rates, luck } });
+      setRates({ ...r.rates }); if (r.luck) setLuck(r.luck);
+      say('אחוזי ההופעה ו־Luck Boost נשמרו ומשפיעים מיד 🎲');
     } catch (e: any) { say(e.message); }
   };
   const reset = async () => {
@@ -996,6 +1000,53 @@ function Rates({ ctx }: any) {
       <div className="admin-form-actions">
         <button className="btn primary" onClick={save}>💾 שמור אחוזים</button>
         <button className="btn ghost" onClick={reset}>↩️ איפוס לברירת מחדל</button>
+      </div>
+
+      <SectionTitle icon="✨">Luck Boost — בוסט נדירות יומי</SectionTitle>
+      <p className="muted" style={EXPLAIN}>
+        מאות המפגשים הראשונים בכל יום מקבלים מכפיל לסיכויי נדיר ומעלה.
+        המונה מתאפס בשעת האיפוס (שעון ישראל). שינוי נכנס לתוקף מיד.
+      </p>
+      <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
+        <label className="row" style={{ gap: 8 }}>
+          <input type="checkbox" checked={!!luck.enabled}
+            onChange={e => setLuck({ ...luck, enabled: e.target.checked })} />
+          Luck Boost פעיל
+        </label>
+        <label>שעת איפוס יומית (0–23)
+          <input className="rate-input" type="number" min="0" max="23" dir="ltr" value={luck.resetHour}
+            onChange={e => setLuck({ ...luck, resetHour: Number(e.target.value) })} />
+        </label>
+      </div>
+      <div className="admin-table-wrap"><table className="admin-table">
+        <thead><tr><th>מדרגה</th><th>עד מפגשים היום</th><th>מכפיל</th></tr></thead>
+        <tbody>
+          {luck.tiers.map((t: any, i: number) => (
+            <tr key={i}>
+              <td><b>{i + 1}</b></td>
+              <td><input className="rate-input" type="number" min="1" dir="ltr" value={t.upTo}
+                onChange={e => { const tiers = [...luck.tiers];
+                  tiers[i] = { ...tiers[i], upTo: Number(e.target.value) }; setLuck({ ...luck, tiers }); }} /></td>
+              <td><input className="rate-input" type="number" min="1" step="0.05" dir="ltr" value={t.mult}
+                onChange={e => { const tiers = [...luck.tiers];
+                  tiers[i] = { ...tiers[i], mult: Number(e.target.value) }; setLuck({ ...luck, tiers }); }} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      <div className="admin-form-actions">
+        <button className="btn primary" onClick={save}>💾 שמור Luck Boost</button>
+        <input placeholder="שם משתמש לאיפוס מונה" value={luckTarget}
+          onChange={e => setLuckTarget(e.target.value)} style={{ minWidth: 180 }} />
+        <button className="btn" disabled={!luckTarget.trim()} onClick={async () => {
+          try { const r = await api('/api/admin/luck/reset-counter', { body: { target: luckTarget.trim() } });
+            say(`מונה ה־Luck של ${r.scope} אופס להיום ✨`); } catch (e: any) { say(e.message); }
+        }}>אפס מונה לשחקן</button>
+        <button className="btn danger" onClick={async () => {
+          if (!confirm('לאפס את מונה ה־Luck היומי לכל השחקנים?')) return;
+          try { await api('/api/admin/luck/reset-counter', { body: { target: 'all' } });
+            say('מונה ה־Luck אופס לכל השחקנים ✨'); } catch (e: any) { say(e.message); }
+        }}>אפס מונה לכולם</button>
       </div>
     </section>
   );

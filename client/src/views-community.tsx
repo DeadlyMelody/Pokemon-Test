@@ -685,6 +685,9 @@ function ProfileStats({ data }: any) {
     [<img className="stat-sprite" src={itemSprite('town-map')} alt="" />, `${data.caughtCount ?? '—'}/1025`, 'פוקידקס'],
     [<img className="stat-sprite" src={itemSprite('shiny-stone')} alt="" />, data.shinyCount ?? 0, 'שייני'],
     [<img className="stat-sprite" src={itemSprite('great-ball')} alt="" />, data.totalPokemon ?? '—', 'פוקימונים'],
+    [<img className="stat-sprite" src={itemSprite('exp-share')} alt="" />, data.fieldBattles?.total ?? '—', 'קרבות שדה'],
+    [<img className="stat-sprite" src={itemSprite('macho-brace')} alt="" />,
+      data.fieldBattles ? `${data.fieldBattles.wins}/${data.fieldBattles.caught}` : '—', 'ניצחונות/תפיסות בשדה'],
   ];
   const achievements = ACHIEVEMENTS(u, data.caughtCount);
   return (<>
