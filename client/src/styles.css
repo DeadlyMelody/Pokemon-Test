@@ -3399,25 +3399,30 @@ html { scroll-padding-bottom: 190px; }
 @keyframes ailmentIconBob { 0%,100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(-2.5px) rotate(6deg); } }
 .ailment-turns { background: rgba(10,22,64,.55); border-radius: 999px; padding: 0 7px;
   font-size: 11.5px; line-height: 1.55; }
-.ailment-tip { position: absolute; top: calc(100% + 10px); inset-inline-start: 0; z-index: 30;
-  width: min(270px, 72vw); display: grid; gap: 5px; padding: 12px 14px; border-radius: 17px;
+/* Fixed + JS-clamped inside arena/window (see AilmentChips.place): never
+   cut by the arena's overflow:hidden, whichever side the fighter is on. */
+.ailment-tip { position: fixed; left: 8px; top: 8px; z-index: 165;
+  width: min(270px, calc(100vw - 16px)); display: grid; gap: 5px; padding: 12px 14px; border-radius: 17px;
   background: linear-gradient(160deg, rgba(10,22,64,.97), rgba(27,52,128,.95));
   border: 1.5px solid var(--ail); color: #eaf2ff; font-size: 13.5px; font-weight: 700; line-height: 1.55;
   box-shadow: 0 22px 46px rgba(6,14,40,.6), 0 0 24px color-mix(in srgb, var(--ail) 45%, transparent);
-  opacity: 0; visibility: hidden; transform: translateY(-7px) scale(.96); transform-origin: top right;
+  opacity: 0; visibility: hidden; transform: translateY(-7px) scale(.96); transform-origin: center top;
   transition: opacity .18s, transform .18s cubic-bezier(.2,1.5,.4,1), visibility .18s; pointer-events: none; }
-.ailment-tip::before { content: ''; position: absolute; top: -8px; inset-inline-start: 26px;
+.ailment-tip.above { transform: translateY(7px) scale(.96); transform-origin: center bottom; }
+.ailment-tip::before { content: ''; position: absolute; top: -8px; left: calc(var(--tip-arrow, 26px) - 7px);
   width: 14px; height: 14px; transform: rotate(45deg);
-  background: rgba(16,32,84,.97); border-top: 1.5px solid var(--ail); border-inline-start: 1.5px solid var(--ail); }
-.ailment-chip.open .ailment-tip, .ailment-chip:hover .ailment-tip,
-.ailment-chip:focus-within .ailment-tip { opacity: 1; visibility: visible; transform: none; }
+  background: rgba(16,32,84,.97); border-top: 1.5px solid var(--ail); border-left: 1.5px solid var(--ail); }
+.ailment-tip.above::before { top: auto; bottom: -8px;
+  border-top: none; border-left: none;
+  border-bottom: 1.5px solid var(--ail); border-right: 1.5px solid var(--ail); }
+/* Shown only via .open, which JS sets together with the clamped position,
+   so it never flashes at an unclamped spot. */
+.ailment-chip.open .ailment-tip { opacity: 1; visibility: visible; transform: none; }
 .ailment-tip b { display: flex; align-items: center; gap: 7px; font-size: 16px; color: #fff; }
 .ailment-tip b svg { color: var(--ail); filter: drop-shadow(0 0 7px var(--ail)); }
 .ailment-tip b em { margin-inline-start: auto; font-style: normal; font-size: 12px; font-weight: 950;
   color: #10204a; background: linear-gradient(135deg, #ffd75e, #ffb020);
   border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
-.fighter.opponent .ailment-tip { inset-inline-start: auto; inset-inline-end: 0; transform-origin: top left; }
-.fighter.opponent .ailment-tip::before { inset-inline-start: auto; inset-inline-end: 26px; }
 
 /* ---- Sprite auras ---- */
 .ailment-aura { position: absolute; inset: -6% 2% 8%; z-index: 3; pointer-events: none; }
@@ -3530,7 +3535,7 @@ html { scroll-padding-bottom: 190px; }
   .battle-v3 .fighter-info b { font-size: 15.5px; }
   .ailment-btn { font-size: 11.5px; padding: 3px 8px 3px 6px; }
   .ailment-icon { width: 18px; height: 18px; }
-  .ailment-tip { width: min(238px, 68vw); font-size: 12.5px; }
+  .ailment-tip { width: min(238px, calc(100vw - 16px)); font-size: 12.5px; }
   .battle-v3 .battle-controls { padding: 12px; border-radius: 22px; }
   .battle-v3 .move-btn { padding: 11px 12px; border-radius: 16px; }
   .battle-v3 .move-name { font-size: 16px; }

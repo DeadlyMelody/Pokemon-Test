@@ -1,5 +1,5 @@
 // Home, battle, team/PC, center screens.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
@@ -302,14 +302,28 @@ function moveEffectText(m: any) {
   return parts.join(' · ');
 }
 function MoveTip({ tip, opp, active, onClose }: any) {
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<any>(null);
+  // Clamp with the real rendered size so the tip never leaves the window,
+  // whichever side the move button sits on (desktop + mobile).
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!el) return;
+    const w = el.offsetWidth, h = el.offsetHeight, pad = 8;
+    const x = Math.max(pad, Math.min(tip.x, window.innerWidth - w - pad));
+    const desiredY = tip.above ? tip.y - h : tip.y;
+    const y = Math.max(pad, Math.min(desiredY, Math.max(pad, window.innerHeight - h - pad)));
+    setPos((prev: any) => (prev && Math.abs(prev.x - x) < .5 && Math.abs(prev.y - y) < .5) ? prev : { x, y });
+  }, [tip]);
   const m = tip.m;
   const eff = m.eff ?? 1;
   const effText = eff === 0 ? 'אין השפעה על היריב' : eff >= 4 ? 'סופר־סופר אפקטיבי!' : eff > 1 ? 'סופר אפקטיבי!'
     : eff < 1 ? 'לא ממש אפקטיבי…' : 'יעילות רגילה';
   const color = TYPE_COLOR[m.type] || '#888';
   return (
-    <div className="move-tip" role="tooltip"
-      style={{ left: tip.x, top: tip.y, transform: tip.above ? 'translateY(-100%)' : 'none', ['--tip' as any]: color }}>
+    <div className="move-tip" role="tooltip" ref={tipRef}
+      style={{ left: pos ? pos.x : tip.x, top: pos ? pos.y : tip.y,
+        transform: pos ? 'none' : (tip.above ? 'translateY(-100%)' : 'none'), ['--tip' as any]: color }}>
       <div className="move-tip-head">
         <b dir="ltr">{moveHe(m.name)}</b>
         <span className="type" style={{ background: color }}>{TYPE_HE[m.type] || m.type}</span>
@@ -523,26 +537,84 @@ function ailmentsOf(fighter: any, battle: any, side: 'player' | 'opponent') {
 }
 function AilmentChips({ fighter, battle, side }: any) {
   const [open, setOpen] = useState('');
+  const [pos, setPos] = useState<any>(null);
+  const chipRefs = useRef<any>({});
+  const tipRefs = useRef<any>({});
+  const openedAt = useRef(0);
   const list = ailmentsOf(fighter, battle, side);
+  const listKey = list.map((a: any) => a.type).join(',');
+  // Smart placement: the tip is position:fixed (escapes the arena's
+  // overflow:hidden), centred on the chip, then clamped inside both the
+  // arena and the window — so the opponent's tip on the right flips
+  // leftwards instead of being cut at the arena edge, on mobile too.
+  // Flips above the chip when there is no room below.
+  const place = (type: string) => {
+    const chip = chipRefs.current[type];
+    const tip = tipRefs.current[type];
+    if (!chip || !tip) return;
+    const r = chip.getBoundingClientRect();
+    const w = tip.offsetWidth, h = tip.offsetHeight, pad = 8;
+    const arena = chip.closest('.battle-arena')?.getBoundingClientRect();
+    let minX = pad, maxX = window.innerWidth - w - pad;
+    if (arena && arena.width >= w + pad * 2) {
+      minX = Math.max(pad, arena.left + pad);
+      maxX = Math.min(maxX, arena.right - w - pad);
+    }
+    const left = Math.max(minX, Math.min(r.left + r.width / 2 - w / 2, Math.max(minX, maxX)));
+    let top = r.bottom + 10, above = false;
+    if (top + h > window.innerHeight - pad && r.top - h - 10 >= pad) {
+      above = true; top = r.top - h - 10;
+    }
+    top = Math.max(pad, Math.min(top, Math.max(pad, window.innerHeight - h - pad)));
+    const arrow = Math.max(20, Math.min(r.left + r.width / 2 - left, w - 20));
+    setPos({ type, left, top, above, arrow });
+  };
+  const show = (type: string) => {
+    if (open !== type) openedAt.current = Date.now();
+    setOpen(type);
+    place(type);
+  };
+  const hide = () => setOpen('');
+  // Close if the ailment disappears (cured / next chained battle), and
+  // keep the tip glued to its chip on scroll/resize while open.
+  useEffect(() => { if (open && !listKey.split(',').includes(open)) hide(); }, [listKey]);
+  useEffect(() => {
+    if (!open) return;
+    place(open);
+    const onMove = () => place(open);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => { window.removeEventListener('resize', onMove); window.removeEventListener('scroll', onMove, true); };
+  }, [open, listKey]);
   if (!list.length) return null;
   return (
     <span className="ailment-chips">
       {list.map((a: any) => {
         const meta = AILMENT_META[a.type] || AILMENT_META.confusion;
         const lines = ailmentDetail(a, pname(fighter));
+        const isOpen = open === a.type && pos?.type === a.type;
         return (
-          <span key={a.type} className={`ailment-chip ail-${a.type} ${open === a.type ? 'open' : ''}`}
+          <span key={a.type} ref={(el: any) => { chipRefs.current[a.type] = el; }}
+            className={`ailment-chip ail-${a.type} ${isOpen ? 'open' : ''}`}
             style={{ ['--ail' as any]: meta.color, ['--ail-deep' as any]: meta.deep }}>
-            <button type="button" className="ailment-btn" aria-expanded={open === a.type}
+            <button type="button" className="ailment-btn" aria-expanded={isOpen}
               aria-label={`${meta.he}${a.turnsRemaining != null ? `, נותרו ${a.turnsRemaining} תורות` : ''} — פרטים`}
-              onClick={e => { e.stopPropagation(); setOpen(open === a.type ? '' : a.type); }}
-              onMouseEnter={() => setOpen(a.type)} onMouseLeave={() => setOpen('')}
-              onFocus={() => setOpen(a.type)} onBlur={() => setOpen('')}>
+              onClick={e => { e.stopPropagation();
+                // A tap fires mouseenter+focus before click; don't let that
+                // same tap toggle the tip straight back closed on mobile.
+                if (open === a.type && Date.now() - openedAt.current > 450) hide();
+                else show(a.type); }}
+              onMouseEnter={() => show(a.type)} onMouseLeave={hide}
+              onFocus={() => show(a.type)} onBlur={hide}>
               <span className="ailment-icon"><AilmentIcon type={a.type} /></span>
               <span>{meta.he}</span>
               {a.turnsRemaining != null && <span className="ailment-turns" dir="ltr">×{a.turnsRemaining}</span>}
             </button>
-            <span className="ailment-tip" role="tooltip" dir="rtl">
+            <span className={`ailment-tip ${pos?.above ? 'above' : ''}`} role="tooltip" dir="rtl"
+              ref={(el: any) => { tipRefs.current[a.type] = el; }}
+              style={pos?.type === a.type
+                ? { left: pos.left, top: pos.top, ['--tip-arrow' as any]: `${pos.arrow}px` }
+                : undefined}>
               <b><AilmentIcon type={a.type} size={17} /> {meta.he}
                 {a.turnsRemaining != null && <em>נותרו {a.turnsRemaining} {a.turnsRemaining === 1 ? 'תור' : 'תורות'}</em>}</b>
               {lines.map((l: string, i: number) => <span key={i}>{l}</span>)}
