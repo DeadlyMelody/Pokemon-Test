@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS pokemon_instances (
   nickname TEXT DEFAULT '', level INTEGER DEFAULT 5, xp INTEGER DEFAULT 0,
   hp INTEGER DEFAULT 20, ivs TEXT DEFAULT '{}', evs TEXT DEFAULT '{}', nature TEXT DEFAULT 'hardy',
   happiness INTEGER DEFAULT 70, shiny INTEGER DEFAULT 0, location TEXT DEFAULT 'team',
-  slot INTEGER DEFAULT 0, moves TEXT DEFAULT '[]', caught_at BIGINT NOT NULL
+  slot INTEGER DEFAULT 0, moves TEXT DEFAULT '[]', caught_at BIGINT NOT NULL, origin TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_poke_user ON pokemon_instances(user_id, location);
 CREATE TABLE IF NOT EXISTS inventory (
@@ -257,6 +257,9 @@ export async function migrate() {
     ['news', 'edited_at', 'BIGINT DEFAULT 0'],
     ['species_cache', 'ev_yield', "TEXT DEFAULT '{}'"],
     ['pokemon_instances', 'evs', "TEXT DEFAULT '{}'"],
+    // How the pokemon was obtained: ball item id / egg / starter / admin.
+    // Legacy rows stay '' (unknown) — never invented retroactively.
+    ['pokemon_instances', 'origin', "TEXT DEFAULT ''"],
     // Move meta from PokeAPI (ailment/flinch/stat chances, stat changes,
     // target, priority) — older caches only had the ailment name, which
     // forced a flat 35% secondary chance for every damaging move.

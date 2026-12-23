@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon, confirmDialog, badgeOwned } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -175,12 +175,8 @@ export function ShopView({ ctx, tab }: any) {
         )}
         <div className="shop-controls-row">
           {mode === 'buy' && (
-            <label className="shop-search">
-              <Icon name="search" size={19} />
-              <input placeholder="חיפוש פריט / מהלך (למשל Surf)…" value={search}
-                onChange={e => setSearch(e.target.value)} />
-              {search && <button aria-label="נקה חיפוש" onClick={() => setSearch('')}>✕</button>}
-            </label>
+            <SearchBox className="shop-search-box" value={search} onChange={setSearch}
+              placeholder="חיפוש פריט / מהלך (למשל Surf)…" />
           )}
           {mode !== 'bag' && (
             <div className="shop-cats">
@@ -480,7 +476,7 @@ function GuideSections({ detail }: any) {
           {gd.matchups.immune.length ? gd.matchups.immune.map((t: any) => typeChip(t, '×0')) : <span className="muted">אין</span>}
         </div></div>
       </div>
-      <p className="muted">🌱 טבע מומלץ: <b>{gd.recommendedNature.he}</b>
+      <p className="muted">🌱 מצב מומלץ: <b dir="ltr">{gd.recommendedNature.en || gd.recommendedNature.he}</b>
         {gd.recommendedNature.up && <> (+{STAT_HE[gd.recommendedNature.up]} / −{STAT_HE[gd.recommendedNature.down]})</>}
         {' — '}{gd.recommendedNature.reason}.</p>
 
@@ -585,8 +581,8 @@ export function PokedexView({ ctx, wiki }: any) {
       {filtersOpen && (
         <section className="card dex-filters">
           <div className="dex-filter-search">
-            <input dir="auto" lang="he" placeholder="🔍 חיפוש פוקימון בכתב — שם או מספר…"
-              value={q} onChange={e => { setQ(e.target.value); setPage(1); }} />
+            <SearchBox value={q} placeholder="חיפוש פוקימון — שם או מספר…"
+              onChange={(v: string) => { setQ(v); setPage(1); }} />
             {activeFilters > 0 &&
               <button className="btn small ghost" onClick={clearFilters}>🧹 נקה הכול ({activeFilters})</button>}
           </div>
@@ -633,21 +629,18 @@ export function PokedexView({ ctx, wiki }: any) {
             </div>
           </div>
           <div className="dex-filter-row">
-            <label>אזור הימצאות
-              <select value={zone} onChange={e => { setZone(e.target.value); setPage(1); }}>
-                <option value="">כל האזורים</option>
-                {(boot.zones || []).map((z: any) => <option key={z.id} value={z.id}>📍 {z.he}</option>)}
-              </select></label>
-            <label>מצב תפיסה
-              <select value={caught} onChange={e => { setCaught(e.target.value); setPage(1); }}>
-                <option value="">הכול</option><option value="yes">✓ נתפסו</option>
-                <option value="no">טרם נתפסו</option>
-              </select></label>
-            <label>מיון
-              <select value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}>
-                <option value="id">לפי מספר</option><option value="bst">לפי עוצמה</option>
-                <option value="speed">לפי מהירות</option>
-              </select></label>
+            <FancySelect label="אזור" icon="target" value={zone}
+              onChange={(v: string) => { setZone(v); setPage(1); }}
+              options={[{ value: '', label: 'כל האזורים' },
+                ...(boot.zones || []).map((z: any) => ({ value: z.id, label: z.he }))]} />
+            <FancySelect label="תפיסה" icon="check" value={caught}
+              onChange={(v: string) => { setCaught(v); setPage(1); }}
+              options={[{ value: '', label: 'הכול' }, { value: 'yes', label: '✓ נתפסו' },
+                { value: 'no', label: 'טרם נתפסו' }]} />
+            <FancySelect label="מיון" icon="bolt" value={sort}
+              onChange={(v: string) => { setSort(v); setPage(1); }}
+              options={[{ value: 'id', label: 'לפי מספר' }, { value: 'bst', label: 'לפי עוצמה' },
+                { value: 'speed', label: 'לפי מהירות' }]} />
           </div>
         </section>
       )}
@@ -756,7 +749,7 @@ export function PokedexView({ ctx, wiki }: any) {
                       background: detail.species.base[k] >= g.avg[k] ? 'linear-gradient(90deg,#2fbf71,#3ddc84)' : 'linear-gradient(90deg,#e6a700,#ffb020)' }} /></div>
                     <b>{detail.species.base[k]}</b>
                     <span className="muted">{detail.species.base[k] >= g.avg[k] ? '▲' : '▼'} ממוצע {g.avg[k]}</span>
-                    {detail.guide && <span className="guide-perfect" title="מושלם ברמה 100 (IV 31, עם הטבע המומלץ)">💎 {detail.guide.perfect100.withNature[k]}</span>}</div>
+                    {detail.guide && <span className="guide-perfect" title="מושלם ברמה 100 (IV 31, עם המצב המומלץ)">💎 {detail.guide.perfect100.withNature[k]}</span>}</div>
                 ))}
               </div>
               <h4>🔗 שרשרת התפתחות ודרישות</h4>
@@ -1495,11 +1488,9 @@ export function MoveMasterView({ ctx }: any) {
               <button key={id} className={`chip btn-chip ${filter === id ? 'active' : ''}`} onClick={() => setFilter(id)}>{label}</button>
             ))}
           </div>
-          <select value={sort} onChange={e => setSort(e.target.value)} aria-label="מיון מהלכים">
-            <option value="level">מיון: רמת לימוד</option>
-            <option value="power">מיון: עוצמה</option>
-            <option value="name">מיון: שם</option>
-          </select>
+          <FancySelect label="מיון" icon="sword" value={sort} onChange={setSort} options={[
+            { value: 'level', label: 'רמת לימוד' }, { value: 'power', label: 'עוצמה' },
+            { value: 'name', label: 'שם' }]} />
         </div>
         {!detailReady && <p className="muted center">טוען את ספריית המהלכים…</p>}
         {detailReady && visible.length === 0 && <Empty icon="search" text="אין מהלכים שמתאימים לחיפוש או לסינון הזה" />}
@@ -1599,7 +1590,7 @@ export function PowerCalcView({ ctx }: any) {
                     <span className="muted">טווח {calc(k, 0)}–{calc(k, 31)}</span></div>
                 ))}
               </div>
-              <p className="muted">החישוב לפי נוסחת המשחק (בסיס + IV + רמה), בלי תיקון טבע.</p>
+              <p className="muted">החישוב לפי נוסחת המשחק (בסיס + IV + רמה), בלי תיקון מצב.</p>
             </div>
           </div>
         ) : <p className="muted">המין לא נמצא במאגר עדיין (הסנכרון רץ ברקע).</p>}

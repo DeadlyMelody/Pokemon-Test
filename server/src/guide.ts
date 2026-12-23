@@ -134,7 +134,7 @@ export function evYield(sp: any) {
 
 export function recommendedNature(sp: any) {
   const b = sp.base;
-  let id = 'hardy', reason = 'סטטים מאוזנים — טבע ניטרלי לא פוגע באף סטט';
+  let id = 'hardy', reason = 'סטטים מאוזנים — מצב ניטרלי לא פוגע באף סטט';
   if (b.atk >= b.spa + 10) {
     id = b.spe >= 90 ? 'jolly' : 'adamant';
     reason = b.spe >= 90 ? 'תוקף פיזי מהיר — מהירות נוספת עוזרת להכות ראשון'
@@ -152,7 +152,8 @@ export function recommendedNature(sp: any) {
     reason = 'המהירות היא הסטט הבולט שלו — כדאי למקסם אותה';
   }
   const nat: any = NATURES[id] || {};
-  return { id, he: nat.he || id, up: nat.up || null, down: nat.down || null, reason };
+  const en = id.replace(/^./, (c: string) => c.toUpperCase());
+  return { id, en, he: en, up: nat.up || null, down: nat.down || null, reason };
 }
 
 export function typeMatchups(types: string[]) {

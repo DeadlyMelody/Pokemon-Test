@@ -315,7 +315,7 @@ function AuthScreen({ onDone, say }: any) {
           <h1>עולם פוקימון שלם,<br />בעברית, בדפדפן.</h1>
           <div className="auth-features">
             <span><ThemeIcon name="battle" size={26} /> קרבות ותפיסה ב־8 אזורים</span>
-            <span><ThemeIcon name="pokedex" size={26} /> כל 1,025 המינים עם IV וטבע</span>
+            <span><ThemeIcon name="pokedex" size={26} /> כל 1,025 המינים עם IV ומצב</span>
             <span><ThemeIcon name="gyms" size={26} /> מכונים, ליגה ו־PvP מול שחקנים</span>
             <span><ThemeIcon name="chat" size={26} /> שוק, מסחר, צ׳אט ופורום אמיתיים</span>
           </div>

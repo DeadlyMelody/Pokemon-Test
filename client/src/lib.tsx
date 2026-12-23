@@ -83,6 +83,29 @@ export const ITEM_SPRITE: any = Object.fromEntries(
   .map(s => [s, itemSprite(s)]).concat([['berry', itemSprite('oran-berry')], ['berry-seed', itemSprite('oran-berry')],
    ['juice', itemSprite('lemonade')], ['egg', itemSprite('lucky-egg')], ['winter-cookie', itemSprite('casteliacone')]]));
 export const itemIcon = (id: string) => ITEM_SPRITE[id] || '🎒';
+// How a pokemon was obtained (origin column): ball item id, egg, starter,
+// admin grant, or '' for legacy rows whose origin was never recorded.
+export const ORIGIN_INFO: any = {
+  'poke-ball': ['poke-ball', 'נלכד בפוקדור רגיל (Poké Ball)'],
+  'great-ball': ['great-ball', 'נלכד ב־Great Ball'],
+  'ultra-ball': ['ultra-ball', 'נלכד ב־Ultra Ball'],
+  'master-ball': ['master-ball', 'נלכד ב־Master Ball'],
+  egg: ['lucky-egg', 'בקע מביצה'],
+  starter: ['premier-ball', 'פוקימון התחלתי'],
+  admin: ['cherish-ball', 'הוענק על ידי המנהל'],
+};
+export function OriginBadge({ p, className = '' }: any) {
+  const origin = String(p?.origin || '');
+  const info = ORIGIN_INFO[origin]
+    || (origin.endsWith('-ball') ? [origin, `נלכד ב־${capName(origin)}`] : null);
+  const label = info ? info[1] : 'מקור לא ידוע';
+  return (
+    <span className={`origin-badge ${info ? '' : 'unknown'} ${className}`} title={label} aria-label={label}>
+      <img src={itemSprite(info ? info[0] : 'poke-ball')} alt="" loading="lazy"
+        onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+    </span>
+  );
+}
 export const capName = (s: string) => (s || '').split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 export const parseTs = (ts: any) => { const n = Number(ts); return Number.isFinite(n) && n > 0 ? n : 0; };
 export const fmtDate = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleDateString('he-IL') : '—'; };
@@ -296,6 +319,57 @@ export function ExpBar({ p }: any) {
     {isMax && <span className="exp-max-tag">MAX</span>}
   </>);
 }
+// Themed search box + dropdown (no generic white browser controls).
+export function SearchBox({ value, onChange, placeholder, className = '' }: any) {
+  return (
+    <label className={`search-box ${className}`}>
+      <Icon name="search" size={18} />
+      <input value={value} placeholder={placeholder} dir="auto" lang="he"
+        onChange={e => onChange(e.target.value)} />
+      {value && <button type="button" className="search-box-clear" aria-label="נקה חיפוש"
+        onClick={() => onChange('')}>✕</button>}
+    </label>
+  );
+}
+export function FancySelect({ value, onChange, options, label, icon = 'sparkle', className = '' }: any) {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<any>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const close = (e: any) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const esc = (e: any) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const current = options.find((o: any) => String(o.value) === String(value)) || options[0];
+  return (
+    <span className={`fancy-select ${open ? 'open' : ''} ${className}`} ref={ref}>
+      <button type="button" className="fancy-select-btn" aria-haspopup="listbox" aria-expanded={open}
+        aria-label={label || current?.label} onClick={() => setOpen(!open)}>
+        <span className="fancy-select-ico"><Icon name={icon} size={15} /></span>
+        {label && <small>{label}</small>}
+        <b>{current?.label}</b>
+        <span className="fancy-select-chev" aria-hidden>▾</span>
+      </button>
+      {open && (
+        <span className="fancy-select-menu" role="listbox">
+          {options.map((o: any) => (
+            <button key={String(o.value)} type="button" role="option"
+              aria-selected={String(o.value) === String(value)}
+              className={String(o.value) === String(value) ? 'active' : ''}
+              style={o.color ? { ['--opt' as any]: o.color } : undefined}
+              onClick={() => { onChange(o.value); setOpen(false); }}>
+              {o.color && <i className="fancy-select-dot" aria-hidden />}
+              {o.label}
+              {String(o.value) === String(value) && <Icon name="check" size={14} />}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
 export function GradeBadge({ grade, pct }: any) {
   return <span className={`grade g-${grade}`}>{grade}{pct != null ? <> · <Ltr>{pct}%</Ltr></> : ''}</span>;
 }
@@ -311,6 +385,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
       <div className="poke-art" style={{ background: `radial-gradient(90% 90% at 50% 18%, #ffffffd9, transparent 58%), linear-gradient(160deg, ${c}, ${c2}99 58%, #10204a)` }}>
         <span className="poke-art-ring" aria-hidden />
         {p.shiny && <span className="poke-sparkles" aria-hidden><i /><i /><i /><i /></span>}
+        <OriginBadge p={p} className="poke-card-origin" />
         <div className="poke-card-top">
           <span className="poke-lvl">Lv.{p.level}</span>
           <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />

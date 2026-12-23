@@ -155,7 +155,8 @@ export function serializeInstance(r: any, species: any) {
     id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
     nickname: r.nickname, level, xp: Math.max(0, Math.min(Number(r.xp) || 0, xpNext)), xpNext,
     hp: Math.max(0, Math.min(Number(r.hp) || 0, stats.hp)), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
-    nature: r.nature, natureHe: NATURES[r.nature]?.he || r.nature,
+    nature: r.nature, natureEn: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()),
+    natureHe: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()), origin: r.origin || '',
     natureUp: NATURES[r.nature]?.up || null, natureDown: NATURES[r.nature]?.down || null, happiness: r.happiness,
     shiny: !!r.shiny, location: r.location, slot: r.slot, moves: parse(r.moves, []),
     // Remaining PP per move (battle engine persists it in move_pp; a move
@@ -244,10 +245,11 @@ export async function createInstance(userId: string, speciesId: number, level: n
   const teamCount = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [userId]);
   const location = opts.location || (Number(teamCount?.c || 0) < 6 ? 'team' : 'pc');
   const id = uid();
-  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,evs,nature,happiness,shiny,location,slot,moves,caught_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  const origin = /^[a-z0-9-]{1,40}$/.test(String(opts.origin || '')) ? String(opts.origin) : '';
+  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,evs,nature,happiness,shiny,location,slot,moves,caught_at,origin)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, userId, speciesId, opts.nickname || '', level, xpForLevel(level), stats.hp, JSON.stringify(ivs), JSON.stringify(evs), nature,
-     opts.happiness ?? 70, opts.shiny ? 1 : 0, location, Number(teamCount?.c || 0), JSON.stringify(movesAtLevel(sp, level)), now()]);
+     opts.happiness ?? 70, opts.shiny ? 1 : 0, location, Number(teamCount?.c || 0), JSON.stringify(movesAtLevel(sp, level)), now(), origin]);
   return loadInstance(id);
 }
 

@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TypeBadges, confirmDialog, promptDialog } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect } from './lib';
 
 const TABS: any[] = [
   ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
@@ -168,12 +168,12 @@ function Items({ ctx }: any) {
         <button className="btn small primary" onClick={() => setForm({ ...EMPTY_ITEM, isNew: true })}>＋ פריט חדש</button>
       }>קטלוג החנות ({data.items.length})</SectionTitle>
       <div className="admin-filter-row">
-        <input className="admin-search" placeholder="חיפוש פריט / מהלך…" value={search}
-          onChange={e => { setSearch(e.target.value); setPage(1); }} />
-        <select value={catFilter} onChange={e => { setCatFilter(e.target.value); setPage(1); }}>
-          <option value="all">כל הקטגוריות</option>
-          {categories.map((c: any) => <option key={c} value={c}>{c === 'tm' ? 'TM · דור IX' : c}</option>)}
-        </select>
+        <SearchBox value={search} placeholder="חיפוש פריט / מהלך…"
+          onChange={(v: string) => { setSearch(v); setPage(1); }} />
+        <FancySelect label="קטגוריה" icon="bag" value={catFilter}
+          onChange={(v: string) => { setCatFilter(v); setPage(1); }}
+          options={[{ value: 'all', label: 'כל הקטגוריות' },
+            ...categories.map((c: any) => ({ value: c, label: c === 'tm' ? 'TM · דור IX' : c }))]} />
       </div>
       <Pager page={safePage} pages={pages} total={filtered.length} perPage={ITEMS_PER_PAGE} setPage={setPage} />
       <div className="admin-table-wrap"><table className="admin-table">
@@ -658,23 +658,21 @@ function SpeciesAdmin({ ctx }: any) {
       }>ניהול פוקימונים ({fmt(data.total)})</SectionTitle>
       <p className="muted" style={EXPLAIN}>עריכת מיקום, נדירות, סטטים וכל השאר — נשמר כשכבה מעל נתוני PokeAPI ולא נדרס בסנכרון. מין חדש שתיצור יופיע בפוקיפדיה ובקרבות השדה לפי המיקום שתקבע.</p>
       <div className="admin-filter-row">
-        <input className="admin-search" placeholder="חיפוש שם / מספר…" value={search}
-          onChange={e => { setSearch(e.target.value); setPage(1); }} />
-        <select value={gen} onChange={e => { setGen(e.target.value); setPage(1); }}>
-          <option value="">כל המחוזות</option>
-          {Object.entries(meta.regions).map(([g, name]: any) => <option key={g} value={g}>{name}</option>)}
-        </select>
-        <select value={type} onChange={e => { setType(e.target.value); setPage(1); }}>
-          <option value="">כל הטיפוסים</option>
-          {meta.types.map((t: string) => <option key={t} value={t}>{TYPE_HE[t] || t}</option>)}
-        </select>
-        <select value={filter} onChange={e => { setFilter(e.target.value); setPage(1); }}>
-          <option value="all">הכול</option>
-          <option value="custom">מותאמים אישית</option>
-          <option value="edited">ערוכים</option>
-          <option value="hidden">מוסתרים</option>
-          <option value="nowild">לא בטבע</option>
-        </select>
+        <SearchBox value={search} placeholder="חיפוש שם / מספר…"
+          onChange={(v: string) => { setSearch(v); setPage(1); }} />
+        <FancySelect label="מחוז" icon="target" value={gen}
+          onChange={(v: string) => { setGen(v); setPage(1); }}
+          options={[{ value: '', label: 'כל המחוזות' },
+            ...Object.entries(meta.regions).map(([g, name]: any) => ({ value: g, label: name }))]} />
+        <FancySelect label="טיפוס" icon="sparkle" value={type}
+          onChange={(v: string) => { setType(v); setPage(1); }}
+          options={[{ value: '', label: 'כל הטיפוסים' },
+            ...meta.types.map((t: string) => ({ value: t, label: TYPE_HE[t] || t, color: TYPE_COLOR[t] }))]} />
+        <FancySelect label="סינון" icon="check" value={filter}
+          onChange={(v: string) => { setFilter(v); setPage(1); }}
+          options={[{ value: 'all', label: 'הכול' }, { value: 'custom', label: 'מותאמים אישית' },
+            { value: 'edited', label: 'ערוכים' }, { value: 'hidden', label: 'מוסתרים' },
+            { value: 'nowild', label: 'לא בטבע' }]} />
       </div>
       <Pager page={data.page} pages={data.pages} total={data.total} perPage={18} setPage={setPage} />
       <div className="admin-table-wrap"><table className="admin-table">

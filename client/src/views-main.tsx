@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog, StatusTags, statusTagsOf } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog, StatusTags, statusTagsOf } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 
@@ -41,7 +41,7 @@ export function Home({ ctx }: any) {
   const next = steps.find(s => !s.done);
   const tiles: any[] = [
     ['battle','קרבות שדה','8 אזורים, תפיסה ושייני','#3ddc84', artwork(1)],
-    ['team','הצוות ו-PC','IV, טבע, אושר והתפתחויות','#ff5a3c', artwork(25)],
+    ['team','הצוות ו-PC','IV, מצב, אושר והתפתחויות','#ff5a3c', artwork(25)],
     ['center','פוקי־סנטר','ריפוי מלא וחינם','#ff6eb4', artwork(113)],
     ['shop','פוקי־מארט','כדורים, שיקויים ואבנים','#ffb020', itemSprite('poke-ball')],
     ['gyms','מכונים וליגה','8 תגים, Elite Four ואלוף','#4da3ff', artwork(95)],
@@ -1524,7 +1524,7 @@ export function TeamView({ ctx }: any) {
   const avgIv = data.team.length ? Math.round(data.team.reduce((s: number, p: any) => s + p.ivPercent, 0) / data.team.length) : 0;
   return (
     <div className="team-page">
-      <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, טבע, אושר והתפתחויות">
+      <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, מצב, אושר והתפתחויות">
         <span className="page-head-chip"><Icon name="team" size={15} /> שישייה {data.team.length}/6</span>
         <span className="page-head-chip"><Icon name="bag" size={15} /> PC · {data.pc.length}</span>
         {shinyCount > 0 && <span className="page-head-chip gold"><Icon name="sparkle" size={15} /> {shinyCount} שייני</span>}
@@ -1539,7 +1539,7 @@ export function TeamView({ ctx }: any) {
             <span><small>IV ממוצע</small><b dir="ltr">{avgIv}%</b></span>
           </div>
         </div>
-        <p className="team-hint"><Icon name="target" size={15} /> לחץ על פוקימון לפרטים מלאים — IV, EV, טבע, מהלכים והתפתחות</p>
+        <p className="team-hint"><Icon name="target" size={15} /> לחץ על פוקימון לפרטים מלאים — IV, EV, מצב, מהלכים והתפתחות</p>
         <div className="poke-grid team-grid">
           {data.team.map((p: any, i: number) => (
             <PokeCard key={p.id} p={cappedXp(p)} onClick={() => setSelected(p.id)}>
@@ -1564,19 +1564,26 @@ export function TeamView({ ctx }: any) {
           </div>
         </div>
         <div className="pc-toolbar">
-          <label className="pc-search">
-            <Icon name="search" size={17} />
-            <input placeholder="חיפוש שם / מספר…" value={search} onChange={e => setSearch(e.target.value)} />
-            {search && <button className="pc-search-clear" onClick={() => setSearch('')} aria-label="נקה חיפוש">✕</button>}
-          </label>
-          <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="סינון לפי טיפוס">
-            <option value="all">כל הטיפוסים</option><option value="shiny">שייני בלבד</option><option value="fainted">מעולפים</option>
-            {Object.keys(TYPE_HE).map(t => <option key={t} value={t}>{TYPE_HE[t]}</option>)}
-          </select>
-          <select value={sort} onChange={e => setSort(e.target.value)} aria-label="מיון">
-            <option value="caught">מיון: נתפס לאחרונה</option><option value="level">מיון: רמה</option>
-            <option value="iv">מיון: IV</option><option value="name">מיון: שם</option>
-          </select>
+          <div className="pc-toolbar-top">
+            <SearchBox value={search} onChange={setSearch} placeholder="חיפוש שם / מספר…" />
+            <FancySelect label="מיון" icon="target" value={sort} onChange={setSort} options={[
+              { value: 'caught', label: 'נתפס לאחרונה' }, { value: 'level', label: 'רמה' },
+              { value: 'iv', label: 'IV' }, { value: 'name', label: 'שם' }]} />
+          </div>
+          <div className="pc-type-chips" role="group" aria-label="סינון לפי טיפוס">
+            {[['all', 'הכול', '#2f7fe0'], ['shiny', '✨ שייני', '#e6a700'], ['fainted', 'מעולפים', '#d63a2a']]
+              .map(([id, label, color]: any) => (
+                <button key={id} className={`pc-type-chip ${filter === id ? 'active' : ''}`}
+                  style={{ ['--type' as any]: color }} onClick={() => setFilter(id)}>
+                  <i aria-hidden />{label}</button>
+              ))}
+            {Object.keys(TYPE_HE).map(t => (
+              <button key={t} className={`pc-type-chip ${filter === t ? 'active' : ''}`}
+                style={{ ['--type' as any]: TYPE_COLOR[t] }}
+                onClick={() => setFilter(filter === t ? 'all' : t)}>
+                <i aria-hidden />{TYPE_HE[t]}</button>
+            ))}
+          </div>
         </div>
         {checked.size > 0 && (
           <div className="pc-bulk-bar">
@@ -1633,6 +1640,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   return (
     <Modal title={`${pname(p)}${p.shiny ? ' ✨' : ''} · רמה ${p.level}`} onClose={close} wide className="poke-detail-modal">
       <div className="pd-hero" style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}>
+        <OriginBadge p={p} className="pd-origin" />
         <span className="pd-hero-ring" aria-hidden />
         {p.shiny && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
         <div className="pd-hero-art">
@@ -1649,7 +1657,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           <h3 className="pd-name">{pname(p)}{p.nickname && <small> · {capName(p.name)}</small>}</h3>
           <TypeBadges types={p.types} />
           <div className="pd-facts">
-            <span><Icon name="sparkle" size={14} /> טבע {p.natureHe}{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
+            <span><Icon name="sparkle" size={14} /> מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi>{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
             <span><Icon name="heart" size={14} /> {mood.label}</span>
             <span><Icon name="target" size={14} /> נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
             <span><Icon name="bolt" size={14} /> סך סטטים <b dir="ltr">{fmt(totalStats)}</b></span>
@@ -1674,9 +1682,9 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
             <h4><Icon name="star" size={17} /> IV — פוטנציאל</h4>
             <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
           </div>
-          <p className="nature-note"><b>טבע: {p.natureHe}</b>{p.natureUp
-            ? <> — מגביר את <b className="stat-up">{STAT_HE[p.natureUp]} ב־10% ▲</b> ומפחית את <b className="stat-down">{STAT_HE[p.natureDown]} ב־10% ▼</b>. הטבע נקבע בלידה/תפיסה ומשפיע על הסטטים הסופיים.</>
-            : ' — טבע ניטרלי, בלי בונוס או קנס לסטטים.'}</p>
+          <p className="nature-note"><b>מצב: <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi></b>{p.natureUp
+            ? <> — מגביר את <b className="stat-up">{STAT_HE[p.natureUp]} ב־10% ▲</b> ומפחית את <b className="stat-down">{STAT_HE[p.natureDown]} ב־10% ▼</b>. המצב נקבע בלידה/תפיסה ומשפיע על הסטטים הסופיים.</>
+            : ' — מצב ניטרלי, בלי בונוס או קנס לסטטים.'}</p>
           <div className="iv-bars">
             {Object.keys(STAT_HE).map(k => (
               <div key={k} className="iv-row">
@@ -1881,7 +1889,7 @@ export function EvTrainingView({ ctx }: any) {
           <div>
             <h3>{pname(p)} · רמה {p.level}</h3>
             <TypeBadges types={p.types} />
-            <p className="muted">טבע {p.natureHe} · <bdi dir="ltr">IV {p.ivPercent}% ({p.ivGrade})</bdi> · אימון עולה <bdi dir="ltr">160</bdi> כסף ל־<bdi dir="ltr">+4 EV</bdi></p>
+            <p className="muted">מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi> · <bdi dir="ltr">IV {p.ivPercent}% ({p.ivGrade})</bdi> · אימון עולה <bdi dir="ltr">160</bdi> כסף ל־<bdi dir="ltr">+4 EV</bdi></p>
             <p className="muted">יתרה: <b><bdi dir="ltr">{fmt(boot.user.silver)}</bdi></b> כסף · <b><bdi dir="ltr">{fmt(boot.user.gold)}</bdi></b> זהב</p>
           </div>
         </div>

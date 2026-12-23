@@ -4,7 +4,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
   TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
   trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon,
-  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
+  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar } from './lib';
 
 // ---------------- Market ----------------
 export function MarketView({ ctx }: any) {
@@ -66,11 +66,10 @@ export function MarketView({ ctx }: any) {
         )}
       </section>
       <div className="row wrap toolbar">
-        <input placeholder="🔍 חיפוש פוקימון / מוכר…" value={search} onChange={e => setSearch(e.target.value)} />
-        <select value={sort} onChange={e => setSort(e.target.value)}>
-          <option value="new">החדשות ביותר</option><option value="cheap">הזולות ביותר</option>
-          <option value="iv">IV גבוה</option><option value="level">רמה גבוהה</option>
-        </select>
+        <SearchBox value={search} onChange={setSearch} placeholder="חיפוש פוקימון / מוכר…" />
+        <FancySelect label="מיון" icon="target" value={sort} onChange={setSort} options={[
+          { value: 'new', label: 'החדשות ביותר' }, { value: 'cheap', label: 'הזולות ביותר' },
+          { value: 'iv', label: 'IV גבוה' }, { value: 'level', label: 'רמה גבוהה' }]} />
         <label className="check-label"><input type="checkbox" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} /> רק המודעות שלי</label>
         <span className="muted">{listings.length} מודעות · היתרה שלך {fmt(boot.user.silver)}🪙</span>
       </div>
@@ -81,7 +80,7 @@ export function MarketView({ ctx }: any) {
             {l.pokemon ? <>
               <img src={l.pokemon.sprite} alt="" />
               <div className="poke-name">{pname(l.pokemon)} {l.pokemon.shiny ? '✨' : ''}</div>
-              <div className="muted">רמה {l.pokemon.level} · {l.pokemon.natureHe}</div>
+              <div className="muted">רמה {l.pokemon.level} · מצב <bdi dir="ltr">{l.pokemon.natureEn || l.pokemon.natureHe}</bdi></div>
               <GradeBadge grade={l.pokemon.ivGrade} pct={l.pokemon.ivPercent} />
               <TypeBadges types={l.pokemon.types} />
               <HpBar hp={l.pokemon.hp} max={l.pokemon.maxHp} />

@@ -369,7 +369,7 @@ app.post('/api/starter', auth, wrap(async (req: any, res: any) => {
   const speciesId = Number(req.body.speciesId);
   const valid = Object.values(STARTERS).flat().includes(speciesId);
   if (!valid) return res.status(400).json({ error: 'בחירה לא תקינה' });
-  const created = await createInstance(req.user.id, speciesId, 5, { happiness: 90 });
+  const created = await createInstance(req.user.id, speciesId, 5, { happiness: 90, origin: 'starter' });
   res.json({ pokemon: created!.pub });
 }));
 
@@ -1286,7 +1286,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const statusBonus = opp.status === 'sleep' || opp.status === 'freeze' ? 2 : opp.status ? 1.5 : 1;
     const chance = Math.min(1, ((sp.captureRate / 255) * hpFactor * (ball.power || 1) * statusBonus) * 2.6);
     if (Math.random() < chance) {
-      const created = await createInstance(req.user.id, opp.speciesId, opp.level, { shiny: opp.shiny });
+      const created = await createInstance(req.user.id, opp.speciesId, opp.level, { shiny: opp.shiny, origin: itemId });
       await bumpStat(req.user.id, 'catches', 1);
       b.log.push(`🎉 תפסת את ${displayName(opp)}!`);
       if (opp.shiny || sp.legendary) await systemChat(`✨ ${req.user.trainer_name} תפס ${displayName(opp)}${opp.shiny ? ' שייני' : ''} ברמה ${opp.level}!`);
@@ -1916,7 +1916,7 @@ app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
     const wanted = Number(String(row.crop).split(':')[1] || 0);
     const species = (await loadAllSpecies()).filter((s: any) => !s.legendary);
     const speciesId = wanted && await getSpecies(wanted) ? wanted : pick(species).id;
-    const created = await createInstance(req.user.id, speciesId, 1, { happiness: 120 });
+    const created = await createInstance(req.user.id, speciesId, 1, { happiness: 120, origin: 'egg' });
     return res.json({ ok: true, hatched: created!.pub });
   }
   const berryId = BERRY_GROW[row.crop] ? row.crop : 'oran-berry';
@@ -2620,7 +2620,7 @@ app.post('/api/admin/users/:id/grant-pokemon', ...admin, wrap(async (req: any, r
     ? Object.fromEntries(STAT_KEYS.map(k => [k, Math.max(0, Math.min(31, Math.round(clampInt(req.body.ivPercent, 0, 100, 50) / 100 * 31) + rand(-2, 2)))]))
     : undefined;
   const created = await createInstance(u.id, speciesId, level, {
-    shiny: !!req.body.shiny, happiness: clampInt(req.body.happiness, 0, 255, 90), ivs,
+    shiny: !!req.body.shiny, happiness: clampInt(req.body.happiness, 0, 255, 90), ivs, origin: 'admin',
   });
   await notify(u.id, `🎁 קיבלת מהמנהל: ${sp.name} רמה ${level}${req.body.shiny ? ' שייני ✨' : ''}!`);
   await adminLog(req, 'pokemon.grant', u.username, `${sp.name} #${speciesId} Lv.${level}${req.body.shiny ? ' shiny' : ''}`);
@@ -2755,7 +2755,7 @@ app.post('/api/admin/grant', ...admin, wrap(async (req: any, res: any) => {
     const ivs = b.pokemon.ivPercent != null
       ? Object.fromEntries(STAT_KEYS.map(k => [k, Math.max(0, Math.min(31, Math.round(clampInt(b.pokemon.ivPercent, 0, 100, 50) / 100 * 31) + rand(-2, 2)))]))
       : undefined;
-    const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs });
+    const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs, origin: 'admin' });
     grantedPokemon = created!.pub;
     summary.push(`🎁 ${sp.name} Lv.${level}${b.pokemon.shiny ? ' ✨' : ''}`);
   }
@@ -3085,7 +3085,7 @@ async function seedNews() {
   const items = [
     ['ברוכים הבאים לעולם!', 'המשחק העצמאי עלה לאוויר: חשבונות אמיתיים, שוק בין שחקנים, מסחר, צ׳אט ופורום. בהצלחה, מאמנים!'],
     ['אירוע חורף 2026 ❄', 'אספו מתנת שלג יומית, צברו ממתקים ופנקו את הצוות בעוגיות חורף.'],
-    ['טיפ: IV וטבע', 'בדקו את ה־IV והטבע של כל פוקימון במסך הצוות — דרגה S היא נדירה ויקרה בשוק!'],
+    ['טיפ: IV ומצב', 'בדקו את ה־IV והמצב של כל פוקימון במסך הצוות — דרגה S היא נדירה ויקרה בשוק!'],
   ];
   for (const [title, body] of items)
     await run('INSERT INTO news (id,title,body,created_at) VALUES (?,?,?,?)', [uid(), title, body, now()]);
