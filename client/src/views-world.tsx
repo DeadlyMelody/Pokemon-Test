@@ -553,11 +553,21 @@ export function PokedexView({ ctx, wiki }: any) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detail, setDetail] = useState<any>(null);
   const [showGlobal, setShowGlobal] = useState(false);
-  const load = () => {
-    const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, rarity, form, obtain, page: String(page) });
-    api('/api/species?' + params).then(setData).catch((e: any) => say(e.message));
-  };
-  useEffect(load, [q, type, gen, caught, sort, zone, rarity, form, obtain, page]);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    // Debounce typing; keep the previous grid on screen while loading
+    // instead of blanking to "טוען פוקידקס…" on every keystroke/filter.
+    let alive = true;
+    const t = setTimeout(() => {
+      const params = new URLSearchParams({ search: q, type, gen, caught, sort, zone, rarity, form, obtain, page: String(page) });
+      setLoading(true);
+      api('/api/species?' + params)
+        .then((d: any) => { if (alive) setData(d); })
+        .catch((e: any) => { if (alive) say(e.message); })
+        .finally(() => { if (alive) setLoading(false); });
+    }, q ? 300 : 0);
+    return () => { alive = false; clearTimeout(t); };
+  }, [q, type, gen, caught, sort, zone, rarity, form, obtain, page]);
   const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message); } };
   const activeFilters = [q, type, gen, zone, rarity, form, obtain, caught].filter(Boolean).length;
   const clearFilters = () => {
@@ -702,8 +712,8 @@ export function PokedexView({ ctx, wiki }: any) {
         </section>
       )}
 
-      <p className="muted dex-count">{data.total} תוצאות{activeFilters ? ` · ${activeFilters} מסננים פעילים` : ''}</p>
-      <div className="dex-grid2">
+      <p className="muted dex-count">{data.total} תוצאות{activeFilters ? ` · ${activeFilters} מסננים פעילים` : ''}{loading ? ' · מעדכן…' : ''}</p>
+      <div className="dex-grid2" style={loading ? { opacity: .55, transition: 'opacity .15s' } : undefined}>
         {data.items.map((s: any) => {
           const c = TYPE_COLOR[(s.types || [])[0]] || '#4da3ff';
           return (
@@ -715,7 +725,7 @@ export function PokedexView({ ctx, wiki }: any) {
                 {s.form && <span className="dex-form-tag">{s.form === 'primal' ? '🌋 Primal' : '✨ Mega'}</span>}
                 {!s.form && s.legendary && <span className="dex-form-tag">👑</span>}
                 {s.caught && <span className="dex-caught-tag" title="נתפס">✓</span>}
-                <img src={s.artwork || s.sprite} alt={formName(s)} loading="lazy"
+                <img src={s.artwork || s.sprite} alt={formName(s)} loading="lazy" decoding="async"
                   onError={(e: any) => { e.currentTarget.src = s.sprite; }} />
               </span>
               <span className="dex-card2-body">

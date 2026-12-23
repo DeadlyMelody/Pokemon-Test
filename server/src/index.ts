@@ -21,8 +21,25 @@ import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, obtainMethods, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
+import { getSpeciesIndex, warmSpeciesIndex } from './species-index.js';
+import zlib from 'node:zlib';
 
 const app = express();
+// gzip JSON responses (Pokedex/bootstrap payloads shrink ~85% on the wire).
+app.use((req: any, res: any, next: any) => {
+  if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+  const send = res.send.bind(res);
+  res.send = (body: any) => {
+    if (typeof body === 'string' && body.length > 1024
+      && String(res.getHeader('Content-Type') || '').includes('json')) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.removeHeader('Content-Length');
+      return send(zlib.gzipSync(body));
+    }
+    return send(body);
+  };
+  next();
+});
 app.use(express.json({ limit: '2.5mb' })); // rich posts may carry one compressed image
 const SECRET = process.env.SESSION_SECRET || 'dev-secret-change-me';
 const PORT = Number(process.env.PORT || 3000);
@@ -263,50 +280,31 @@ const formSprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sp
 const formArtwork = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 app.get('/api/species', auth, wrap(async (req: any, res: any) => {
   const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '', rarity = '', form = '', obtain = '' } = req.query;
-  const rows = await q('SELECT * FROM species_cache ORDER BY id');
-  const owned = new Set((await q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id])).map((r: any) => r.species_id));
-  const allSpecies = rows.map(serializeSpecies);
-  const baseList = allSpecies.map((s: any) => ({ ...s, caught: owned.has(s.id), zones: speciesZones(s), region: REGIONS[s.generation] || '', rarity: rarityKey(s), rarityHe: rarityLabel(s), obtain: obtainMethods(s, allSpecies), form: '' }));
-  const byBase = new Map(baseList.map((s: any) => [s.id, s]));
-  // Mega / Primal forms ride on their base species (region, rarity, zones),
-  // with the form's own types/stats/sprites from PokeAPI.
-  const formList = SPECIAL_FORMS.filter(f => byBase.has(f.baseId)).map(f => {
-    const b = byBase.get(f.baseId);
-    return { ...b, id: f.formId, baseId: f.baseId, name: f.name, form: f.kind,
-      types: f.types, base: f.base, bst: Object.values(f.base).reduce((a: number, n: any) => a + n, 0),
-      sprite: formSprite(f.formId), spriteShiny: formSprite(f.formId), artwork: formArtwork(f.formId),
-      caught: owned.has(f.baseId), zones: [] as string[], obtain: ['nowild'] };
-  });
-  let list = form === 'mega' || form === 'primal' ? formList.filter((s: any) => s.form === form)
-    : form === 'all' ? [...baseList, ...formList] : baseList;
+  // Precomputed slim index (see species-index.ts) — no DB scan, no
+  // obtain-method recomputation per request.
+  const [idx, ownedRows] = await Promise.all([
+    getSpeciesIndex(),
+    q('SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id]),
+  ]);
+  const owned = new Set(ownedRows.map((r: any) => Number(r.species_id)));
+  const isCaught = (s: any) => owned.has(s.baseId || s.id);
+  let list = form === 'mega' || form === 'primal' ? idx.formList.filter((s: any) => s.form === form)
+    : form === 'all' ? [...idx.baseList, ...idx.formList] : idx.baseList;
   if (search) list = list.filter((s: any) => s.name.includes(String(search).toLowerCase().replace(/\s+/g, '-')) || s.hebrew.includes(search) || String(s.id) === search || String(s.baseId || '') === search);
   if (type) list = list.filter((s: any) => s.types.includes(type));
   if (gen) list = list.filter((s: any) => s.generation === Number(gen));
   if (zone) list = list.filter((s: any) => s.zones.includes(String(zone)));
   if (rarity) list = list.filter((s: any) => s.rarity === String(rarity));
   if (obtain) list = list.filter((s: any) => (s.obtain || []).includes(String(obtain)));
-  if (caught === 'yes') list = list.filter((s: any) => s.caught);
-  if (caught === 'no') list = list.filter((s: any) => !s.caught);
-  if (sort === 'bst') list.sort((a: any, b: any) => b.bst - a.bst);
-  if (sort === 'speed') list.sort((a: any, b: any) => b.base.spe - a.base.spe);
+  if (caught === 'yes') list = list.filter(isCaught);
+  if (caught === 'no') list = list.filter((s: any) => !isCaught(s));
+  if (sort === 'bst') list = [...list].sort((a: any, b: any) => b.bst - a.bst);
+  if (sort === 'speed') list = [...list].sort((a: any, b: any) => b.base.spe - a.base.spe);
   const per = 60, p = Math.max(1, Number(page));
-  const all = rows.map(serializeSpecies);
-  const avg = (k: string) => Math.round(all.reduce((s: number, x: any) => s + (k === 'bst' ? x.bst : x.base[k] || 0), 0) / Math.max(1, all.length));
   res.json({
     total: list.length, page: p, pages: Math.ceil(list.length / per),
-    items: list.slice((p - 1) * per, p * per),
-    global: {
-      count: all.length, avgBst: avg('bst'),
-      avg: Object.fromEntries(STAT_KEYS.map(k => [k, avg(k)])),
-      strongest: [...all].sort((a: any, b: any) => b.bst - a.bst)[0],
-      fastest: [...all].sort((a: any, b: any) => b.base.spe - a.base.spe)[0],
-      tankiest: [...all].sort((a: any, b: any) => (b.base.hp + b.base.def + b.base.spd) - (a.base.hp + a.base.def + a.base.spd))[0],
-      typeCounts: all.reduce((acc: any, s: any) => { for (const t of s.types) acc[t] = (acc[t] || 0) + 1; return acc; }, {}),
-      genCounts: all.reduce((acc: any, s: any) => { acc[s.generation] = (acc[s.generation] || 0) + 1; return acc; }, {}),
-      caughtCount: owned.size,
-      megaCount: SPECIAL_FORMS.filter(f => f.kind === 'mega').length,
-      primalCount: SPECIAL_FORMS.filter(f => f.kind === 'primal').length,
-    },
+    items: list.slice((p - 1) * per, p * per).map((s: any) => ({ ...s, caught: isCaught(s) })),
+    global: { ...idx.global, caughtCount: owned.size },
   });
 }));
 app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
@@ -321,7 +319,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
     bst: Object.values(formDef.base).reduce((a: number, n: any) => a + n, 0),
     sprite: formSprite(formDef.formId), spriteShiny: formSprite(formDef.formId),
     artwork: formArtwork(formDef.formId) } : { ...baseSp, form: '' };
-  const all = (await q('SELECT * FROM species_cache')).map(serializeSpecies);
+  const all = (await getSpeciesIndex()).all;
   const rank = [...all].sort((a: any, b: any) => b.bst - a.bst).findIndex((s: any) => s.id === (sp.baseId || sp.id)) + 1;
   const byId = new Map(all.map((s: any) => [s.id, s]));
   const chainIds = new Set<number>([sp.baseId || sp.id]);
@@ -342,8 +340,8 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
     frontier = next;
   }
   const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
-  const moves = [];
-  for (const l of sp.learnset.slice(0, 40)) moves.push({ ...l, ...(await getMove(l.move)) });
+  const moves = await Promise.all(sp.learnset.slice(0, 40)
+    .map(async (l: any) => ({ ...l, ...(await getMove(l.move)) })));
   // ---- guide page data, computed from the real mechanics ----
   const baseId = sp.baseId || sp.id;
   const rates = await getRates();
@@ -354,15 +352,14 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const items = await getItems();
   const balls = Object.values(items).filter((i: any) => i.kind === 'ball' && i.active !== false)
     .sort((a: any, b: any) => (a.power || 1) - (b.power || 1));
-  const tmMoves = [];
-  for (const item of Object.values(items).filter((i: any) => i.kind === 'tm' && i.active !== false && i.move)) {
-    const moveDef = await getMove(item.move);
-    const compatible = sp.learnset.some((l: any) => l.move === item.move)
-      || sp.types.includes(moveDef.type) || moveDef.type === 'normal';
-    if (compatible) tmMoves.push({ itemId: item.id, he: item.he, en: item.en, sprite: item.sprite,
+  const tmItems = Object.values(items).filter((i: any) => i.kind === 'tm' && i.active !== false && i.move);
+  const tmDefs = await Promise.all(tmItems.map((i: any) => getMove(i.move)));
+  const tmMoves = tmItems.map((item: any, i: number) => ({ item, moveDef: tmDefs[i] }))
+    .filter(({ item, moveDef }: any) => sp.learnset.some((l: any) => l.move === item.move)
+      || sp.types.includes(moveDef.type) || moveDef.type === 'normal')
+    .map(({ item, moveDef }: any) => ({ itemId: item.id, he: item.he, en: item.en, sprite: item.sprite,
       price: item.price, gold: item.gold || 0, reusable: !!item.reusable, move: item.move,
-      type: moveDef.type, power: moveDef.power, accuracy: moveDef.accuracy, pp: moveDef.pp, cls: moveDef.cls });
-  }
+      type: moveDef.type, power: moveDef.power, accuracy: moveDef.accuracy, pp: moveDef.pp, cls: moveDef.cls }));
   tmMoves.sort((a: any, b: any) => (b.power || 0) - (a.power || 0));
   const mine = await one(`SELECT COUNT(*) AS c, MAX(level) AS best, SUM(shiny) AS shinies
     FROM pokemon_instances WHERE user_id=? AND species_id=?`, [req.user.id, baseId]);
@@ -2167,6 +2164,7 @@ async function main() {
   await seedNews();
   console.log(`[db] ${usingPostgres ? 'PostgreSQL' : 'SQLite'} ready${seeded ? `, seeded ${seeded} species locally` : ''}`);
   app.listen(PORT, () => console.log(`[server] listening on http://localhost:${PORT}`));
+  warmSpeciesIndex();
   if (process.env.SYNC_ON_START !== 'false') {
     syncAllSpecies().catch(e => console.error('[pokeapi] sync failed', e));
   }

@@ -119,9 +119,13 @@ export async function syncAllSpecies(log = console.log) {
   log('[pokeapi] sync complete');
 }
 
+const moveMemCache = new Map<string, any>();
 export async function getMove(name: string) {
+  if (moveMemCache.has(name)) return moveMemCache.get(name);
   const cached = await one('SELECT * FROM moves_cache WHERE name=?', [name]);
-  if (cached && (cached.synced_at > 0 || MOVES[name])) return normalizeMove(cached);
+  if (cached && (cached.synced_at > 0 || MOVES[name])) {
+    const m = normalizeMove(cached); moveMemCache.set(name, m); return m;
+  }
   try {
     const m = await fetchJson(`${API}/move/${name}`);
     const row = {
@@ -134,7 +138,7 @@ export async function getMove(name: string) {
       accuracy=excluded.accuracy,pp=excluded.pp,damage_class=excluded.damage_class,ailment=excluded.ailment,
       drain=excluded.drain,healing=excluded.healing,synced_at=excluded.synced_at`,
       [row.name, row.type, row.power, row.accuracy, row.pp, row.damage_class, row.ailment, row.drain, row.healing, now()]);
-    return normalizeMove(row);
+    const m2 = normalizeMove(row); moveMemCache.set(name, m2); return m2;
   } catch {
     if (MOVES[name]) return MOVES[name];
     return { name, type: 'normal', power: 40, accuracy: 100, pp: 20, cls: 'physical' };
