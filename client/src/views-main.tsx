@@ -142,7 +142,7 @@ export function Home({ ctx }: any) {
               <button key={n.id} className="home-news-item" onClick={() => go('news')}
                 style={{ display: 'flex', alignItems: 'center', gap: 14, textAlign: 'start' }}>
                 <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
-                  <span className="home-news-date">{i === 0 ? 'חדש · ' : ''}{fmtDate(n.created_at)}</span>
+                  <span className="home-news-date">{i === 0 ? 'חדש · ' : ''}{fmtDate(n.created_at)} · 💬 {n.comments || 0} תגובות</span>
                   <b>{n.title}</b>
                   <small>{richTextOf(n.body).slice(0, 140) || 'לחץ לקריאת העדכון המלא ←'}</small>
                 </span>
@@ -479,7 +479,9 @@ export function BattleView({ ctx }: any) {
   const ballsLeftNow = (caughtJustNow = false) => boot.inventory
     .filter((i: any) => i.kind === 'ball')
     .reduce((sum: number, i: any) => sum + i.qty, 0) - (caughtJustNow ? 1 : 0);
+  const [zap, setZap] = useState(false);
   const toggleFast = () => {
+    setZap(true); setTimeout(() => setZap(false), 480);
     if (fast) { setFast(false); stopChain('השרשרת נעצרה'); return; }
     setFast(true);
     // Arming mid-battle: the chain picks up from this battle's zone/range.
@@ -501,7 +503,7 @@ export function BattleView({ ctx }: any) {
       setChainBoth(freshChain(battle.zone?.id || zone, battle.levelLow ?? levelLow));
   }, [fast, battle?.kind]);
   const speedButton = (className = '') => (
-    <button type="button" className={`battle-speed-btn speed-${fast ? 2 : 1} ${className}`} onClick={toggleFast}
+    <button type="button" className={`battle-speed-btn speed-${fast ? 2 : 1} ${fast ? 'fast-on' : ''} ${zap ? 'zap' : ''} ${className}`} onClick={toggleFast}
       aria-pressed={fast}
       aria-label={fast ? 'מצב מהיר פעיל — לחיצה עוצרת את שרשרת הקרבות' : 'הפעל מצב מהיר ושרשרת קרבות שדה'}
       title={fast ? 'מהיר פעיל: קרב הבא מתחיל אוטומטית. לחיצה לעצירה' : 'מהיר: אנימציות מהירות ושרשרת קרבות שדה אוטומטית'}>
@@ -866,11 +868,6 @@ export function BattleView({ ctx }: any) {
         )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
         {speedButton('in-arena')}
-        {fast && battle.kind === 'wild' && chain && (
-          <div className="chain-chip" role="status">
-            ⚡ שרשרת{chain.count > 0 ? `: ${chain.count} קרבות · +${fmt(chain.silver)} כסף · +${fmt(chain.xp)} XP` : ' פעילה'}
-            <button type="button" onClick={() => { setFast(false); stopChain('השרשרת נעצרה'); }}>⏹ עצור</button>
-          </div>)}
         <div className="fighter player" dir="rtl">
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)}{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>

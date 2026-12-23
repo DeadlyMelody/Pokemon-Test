@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 
@@ -1164,28 +1164,108 @@ export function TownView({ ctx }: any) {
 
 // ---------------- News / Winter / MoveMaster / PowerCalc / Workshop ----------------
 export function NewsView({ ctx }: any) {
+  const { boot, say, openProfile } = ctx;
+  const isAdmin = !!boot?.user?.isAdmin;
   const [news, setNews] = useState<any[]>([]);
-  useEffect(() => { api('/api/news').then(r => setNews(r.news)).catch(() => {}); }, []);
+  const [openPost, setOpenPost] = useState<any>(null);
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api('/api/news').then(r => setNews(r.news)).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const open = async (id: string) => {
+    try { setOpenPost(await api('/api/news/' + id)); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    catch (e: any) { say(e.message); }
+  };
+  const refreshPost = () => openPost && open(openPost.post.id);
+  const sendReply = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api(`/api/news/${openPost.post.id}/comments`, { body: { body: reply } });
+      setReply(''); say('💬 התגובה פורסמה'); refreshPost(); load();
+    } catch (e: any) { say(e.message); }
+    setBusy(false);
+  };
+  const deleteComment = async (c: any) => {
+    if (!confirm('למחוק את התגובה?')) return;
+    try {
+      await api(`/api/news/comments/${c.id}`, { method: 'DELETE' });
+      say('התגובה נמחקה'); refreshPost(); load();
+    } catch (e: any) { say(e.message); }
+  };
+  if (openPost) {
+    const n = openPost.post;
+    return (
+      <div>
+        <section className="card news-full">
+          <button className="link-btn" onClick={() => { setOpenPost(null); load(); }}>← חזרה לחדשות</button>
+          <div className="news-post-head">
+            <span className="news-tag">📰 עדכון{n.pinned ? ' · 📌 מוצמד' : ''}</span>
+            <time>{fmtDate(n.created_at)}</time>
+          </div>
+          <h2 className="news-full-title">{n.title}</h2>
+          <RichBody html={n.body} className="news-full-body" />
+          <div className="news-comments-head">
+            <h3>💬 תגובות ({openPost.comments.length})</h3>
+          </div>
+          {openPost.comments.length === 0 &&
+            <p className="muted news-no-comments">עדיין אין תגובות — היה הראשון להגיב!</p>}
+          {openPost.comments.map((c: any) => (
+            <div key={c.id} className="post news-comment">
+              <button className="profile-link" title="לפרופיל" onClick={() => c.account && openProfile(c.account)}>
+                <ProfileAvatar boot={boot} user={c} size={38} /></button>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <button className="profile-link" onClick={() => c.account && openProfile(c.account)}><b>{c.username}</b></button>
+                {c.isAdmin && <span className="role-tag admin">אדמין</span>}
+                {' '}<small className="muted">{timeAgo(c.created_at)}</small>
+                <RichBody html={c.body} />
+                {(c.mine || isAdmin) && (
+                  <div className="row wrap forum-admin-bar">
+                    <button className="btn small danger" onClick={() => deleteComment(c)}>🗑️ מחק תגובה</button>
+                  </div>)}
+              </div>
+            </div>
+          ))}
+          {n.locked && !isAdmin
+            ? <div className="locked-note">🔒 הפוסט נעול לתגובות על ידי המנהל.</div>
+            : <>
+              {n.locked && <div className="locked-note">🔒 הפוסט נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+              <RichEditor value={reply} placeholder="כתוב תגובה מעוצבת…"
+                minHeight={90} onChange={setReply} />
+              <button className="btn primary" style={{ marginTop: 8 }}
+                disabled={busy || (!richTextOf(reply) && !/<img/i.test(reply))} onClick={sendReply}>
+                {busy ? 'שולח…' : 'שלח תגובה'}</button>
+            </>}
+        </section>
+      </div>
+    );
+  }
   return (
     <div>
       <section className="card news-hero">
         <div><PageHead theme="news" title="חדשות העולם" sub="עדכונים, אירועים והכרזות מההנהלה" />
-          <p>עדכונים, אירועים וטיפים מצוות המשחק — הכול במקום אחד.</p></div>
+          <p>עדכונים, אירועים וטיפים מצוות המשחק — לחץ על פוסט כדי לקרוא ולהגיב.</p></div>
         <span className="news-hero-icon">🗞️</span>
       </section>
       <div className="news-grid">
         {news.map((n, i) => (
-          <article key={n.id} className={`card news-post ${i === 0 ? 'latest' : ''}`}>
+          <article key={n.id} className={`card news-post news-post-clickable ${i === 0 ? 'latest' : ''}`}
+            role="button" tabIndex={0} onClick={() => open(n.id)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n.id); } }}>
             <div className="news-post-head">
-              <span className="news-tag">{i === 0 ? '🆕 הכי חדש' : '📰 עדכון'}</span>
+              <span className="news-tag">{i === 0 ? '🆕 הכי חדש' : '📰 עדכון'}{n.pinned ? ' · 📌' : ''}</span>
               <time>{fmtDate(n.created_at)}</time>
             </div>
             <h3>{n.title}</h3>
-            <RichBody html={n.body} />
+            <p className="news-excerpt">{n.preview || richTextOf(n.body).slice(0, 220)}</p>
+            <div className="news-post-foot">
+              <span className="news-comments-count">💬 {n.comments || 0} תגובות</span>
+              <span className="news-open-link">פתח פוסט ←</span>
+            </div>
           </article>
         ))}
       </div>
-      {news.length === 0 && <Empty icon="📰" text="אין חדשות עדיין" />}
+      {news.length === 0 && <Empty icon="news" text="אין חדשות עדיין" />}
     </div>
   );
 }

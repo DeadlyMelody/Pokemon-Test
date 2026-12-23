@@ -3144,3 +3144,101 @@ html { scroll-padding-bottom: 190px; }
   .move-btn { padding: 11px 12px; } .move-name { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .battle-arena::after { animation: none; } }
+
+/* ============================================================
+   News comments + gradient-strip leak + modal overflow fixes
+   (2026-12-23)
+   ============================================================ */
+
+/* Gradient top strip stays inside the rounded container:
+   inset from both corners instead of spanning edge to edge. */
+.card::before, .pd-panel::before {
+  inset: 0 20px auto; height: 4px; border-radius: 0 0 6px 6px;
+}
+.news-post, .home-news, .news-full { overflow: hidden; }
+
+/* ---- news: clickable cards, full post, comments ---- */
+.news-post-clickable { cursor: pointer; transition: transform .15s, box-shadow .15s, border-color .15s; }
+.news-post-clickable:hover, .news-post-clickable:focus-visible {
+  transform: translateY(-3px); border-color: rgba(242,100,48,.55);
+  box-shadow: 0 18px 38px rgba(20,70,140,.24); outline: none;
+}
+.news-excerpt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+  overflow: hidden; margin: 0; line-height: 1.65; color: var(--ink2); font-weight: 600; }
+.news-post-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  margin-top: auto; padding-top: 10px; border-top: 1.5px dashed rgba(47,127,224,.28); }
+.news-comments-count { font-weight: 900; color: #2f7fe0; font-size: 13.5px;
+  background: linear-gradient(160deg,#eaf4ff,#fff); border: 1.5px solid rgba(47,127,224,.3);
+  border-radius: 999px; padding: 3px 12px; }
+.news-open-link { font-weight: 900; color: var(--accent); font-size: 14px; }
+.news-full { display: grid; gap: 10px; align-content: start; }
+.news-full-title { margin: 0; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.2; overflow-wrap: anywhere; }
+.news-full-body { font-size: 16.5px; line-height: 1.75; }
+.news-comments-head { margin-top: 14px; padding-top: 14px;
+  border-top: 2px dashed rgba(47,127,224,.3); }
+.news-comments-head h3 { margin: 0; font-size: 19px; }
+.news-no-comments { font-weight: 750; }
+.news-comment { align-items: flex-start; }
+.news-comment .role-tag { margin-inline-start: 6px; vertical-align: 2px; }
+
+/* ---- modals: never scroll sideways, at any width ---- */
+.modal { max-width: calc(100vw - 24px); box-sizing: border-box; overflow-x: hidden; }
+.modal-body { overflow-x: hidden; min-width: 0; }
+.modal-body img, .modal-body video, .modal-body table { max-width: 100%; }
+.modal-body table { display: block; overflow-x: auto; }
+.poke-detail-modal { width: min(940px, calc(100vw - 24px)); }
+
+/* Pokemon detail: panels shrink/stack, bars stay inside */
+.pd-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.pd-panel { min-width: 0; overflow: hidden; }
+.pd-hero { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); }
+.iv-row { grid-template-columns: 108px minmax(0, 1fr) 46px 150px; }
+.ev-row { grid-template-columns: 108px minmax(0, 1fr) 64px 170px; }
+.ev-total-row { grid-template-columns: 108px minmax(0, 1fr) 64px; }
+.iv-row > *, .ev-row > *, .ev-total-row > * { min-width: 0; }
+.pd-panel .iv-row { grid-template-columns: 78px minmax(36px, 1fr) 44px 94px;
+  gap: 7px; font-size: 12.5px; }
+.pd-panel .iv-row .muted { line-height: 1.3; overflow-wrap: anywhere; }
+.pd-panel .ev-row, .pd-panel .ev-total-row {
+  grid-template-columns: 78px minmax(36px, 1fr) 58px; gap: 7px; font-size: 12.5px; }
+.chain-row, .evo-row { flex-wrap: wrap; min-width: 0; }
+@media (max-width: 860px) {
+  .pd-grid { grid-template-columns: minmax(0, 1fr); }
+  .pd-hero { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .modal-body { padding: 12px 13px 16px; }
+  .pd-panel { padding: 13px 12px; }
+  .pd-panel .iv-row { grid-template-columns: 64px minmax(28px, 1fr) 40px 74px;
+    gap: 6px; font-size: 11.5px; }
+  .pd-panel .ev-row, .pd-panel .ev-total-row {
+    grid-template-columns: 64px minmax(28px, 1fr) 52px; gap: 6px; font-size: 11.5px; }
+  .iv-row { grid-template-columns: 84px minmax(0, 1fr) 42px; }
+  .ev-row { grid-template-columns: 84px minmax(0, 1fr) 56px; }
+  .pd-moves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .news-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Fast button: lively active state + click zap (chain chip removed) */
+.battle-speed-btn.fast-on { animation: fastPulse 1.6s ease-in-out infinite; }
+.battle-speed-btn.fast-on .battle-speed-bolt { animation: boltWiggle 1.6s ease-in-out infinite; display: inline-block; }
+.battle-speed-btn.zap { animation: fastZap .45s cubic-bezier(.2,1.6,.4,1); }
+.battle-speed-btn.zap .battle-speed-bolt { animation: boltZap .45s ease-out; display: inline-block; }
+@keyframes fastPulse {
+  0%,100% { box-shadow: 0 8px 22px rgba(242,100,48,.45), 0 0 0 0 rgba(255,176,32,.55); }
+  50% { box-shadow: 0 10px 26px rgba(242,100,48,.6), 0 0 0 7px rgba(255,176,32,0); }
+}
+@keyframes boltWiggle { 0%,100% { transform: rotate(-6deg) scale(1); } 50% { transform: rotate(8deg) scale(1.18); } }
+@keyframes fastZap {
+  0% { transform: scale(.9); } 45% { transform: scale(1.14) translateY(-3px); }
+  70% { transform: scale(.98); } 100% { transform: scale(1); }
+}
+@keyframes boltZap {
+  0% { transform: scale(1) rotate(0); filter: drop-shadow(0 0 0 rgba(255,209,102,0)); }
+  40% { transform: scale(1.7) rotate(-18deg); filter: drop-shadow(0 0 14px rgba(255,209,102,1)); }
+  100% { transform: scale(1) rotate(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .battle-speed-btn.fast-on, .battle-speed-btn.zap,
+  .battle-speed-btn .battle-speed-bolt { animation: none !important; }
+}

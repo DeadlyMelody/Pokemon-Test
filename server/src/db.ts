@@ -160,6 +160,11 @@ CREATE TABLE IF NOT EXISTS news (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL,
   locked INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, edited_at BIGINT DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS news_comments (
+  id TEXT PRIMARY KEY, news_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  username TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_news_comments_news ON news_comments(news_id, created_at);
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, body TEXT NOT NULL,
   read INTEGER DEFAULT 0, created_at BIGINT NOT NULL

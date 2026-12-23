@@ -1488,8 +1488,54 @@ app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.body.pokemonId]);
   res.json({ ok: true, moves });
 }));
+const newsPub = (n: any) => ({ ...n, body: sanitizeRich(n.body),
+  locked: !!Number(n.locked), pinned: !!Number(n.pinned),
+  comments: Number(n.comments || 0), preview: richPlainText(n.body).slice(0, 220) });
 app.get('/api/news', auth, wrap(async (_req: any, res: any) => {
-  res.json({ news: (await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 20')).map((n: any) => ({ ...n, body: sanitizeRich(n.body) })) });
+  const rows = await q(`SELECT n.*,
+      (SELECT COUNT(*) FROM news_comments c WHERE c.news_id=n.id) AS comments
+    FROM news n ORDER BY n.pinned DESC, n.created_at DESC LIMIT 20`);
+  res.json({ news: rows.map(newsPub) });
+}));
+app.get('/api/news/:id', auth, wrap(async (req: any, res: any) => {
+  const post = await one(`SELECT n.*,
+      (SELECT COUNT(*) FROM news_comments c WHERE c.news_id=n.id) AS comments
+    FROM news n WHERE n.id=?`, [req.params.id]);
+  if (!post) return res.status(404).json({ error: 'הפוסט לא נמצא' });
+  const comments = await q(`SELECT c.*, u.username AS account, u.profile_pic, u.profile_frame,
+      u.trainer_avatar, u.is_admin, u.level AS user_level
+    FROM news_comments c LEFT JOIN users u ON u.id=c.user_id
+    WHERE c.news_id=? ORDER BY c.created_at`, [req.params.id]);
+  res.json({ post: newsPub(post),
+    comments: comments.map((c: any) => ({ ...c, body: sanitizeRich(c.body),
+      isAdmin: Number(c.is_admin) === 1, mine: c.user_id === req.user.id })) });
+}));
+app.post('/api/news/:id/comments', auth, wrap(async (req: any, res: any) => {
+  if (Number(req.user.muted_until || 0) > now())
+    return res.status(403).json({ error: 'הושתקת מהתגובות' });
+  const post = await one('SELECT * FROM news WHERE id=?', [req.params.id]);
+  if (!post) return res.status(404).json({ error: 'הפוסט לא נמצא' });
+  if (Number(post.locked) && !Number(req.user.is_admin))
+    return res.status(403).json({ error: '🔒 הפוסט נעול לתגובות על ידי המנהל' });
+  const raw = String(req.body.body || '');
+  if (!richPlainText(raw).trim() && !/<img/i.test(raw))
+    return res.status(400).json({ error: 'תגובה ריקה' });
+  const body = (await moderateRich(req.user, 'news', raw)).body;
+  const id = uid();
+  await run('INSERT INTO news_comments (id,news_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+    [id, req.params.id, req.user.id, req.user.trainer_name, body, now()]);
+  res.json({ ok: true, id });
+}));
+app.delete('/api/news/comments/:id', auth, wrap(async (req: any, res: any) => {
+  const comment = await one('SELECT * FROM news_comments WHERE id=?', [req.params.id]);
+  if (!comment) return res.status(404).json({ error: 'התגובה לא נמצאה' });
+  const isAdmin = Number(req.user.is_admin) === 1;
+  if (comment.user_id !== req.user.id && !isAdmin)
+    return res.status(403).json({ error: 'אפשר למחוק רק תגובה שלך' });
+  await run('DELETE FROM news_comments WHERE id=?', [req.params.id]);
+  if (isAdmin && comment.user_id !== req.user.id)
+    await adminLog(req, 'news.comment.delete', comment.username, richPlainText(comment.body).slice(0, 120));
+  res.json({ ok: true });
 }));
 app.get('/api/notifications', auth, wrap(async (req: any, res: any) => {
   const per = Math.max(1, Math.min(50, Number(req.query.per) || 15));
@@ -1986,6 +2032,7 @@ app.delete('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => 
   await run('DELETE FROM market_listings WHERE seller_id=? OR buyer_id=?', [id, id]);
   await run('DELETE FROM trades WHERE from_user=? OR to_user=?', [id, id]);
   await run('DELETE FROM messages WHERE from_user=? OR to_user=?', [id, id]);
+  await run('DELETE FROM news_comments WHERE user_id=?', [id]);
   await run('DELETE FROM forum_posts WHERE user_id=?', [id]);
   await run('DELETE FROM forum_threads WHERE user_id=?', [id]);
   await run('DELETE FROM chat_messages WHERE user_id=?', [id]);
@@ -2332,6 +2379,7 @@ app.put('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) 
   res.json({ ok: true });
 }));
 app.delete('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+  await run('DELETE FROM news_comments WHERE news_id=?', [req.params.id]);
   await run('DELETE FROM news WHERE id=?', [req.params.id]);
   await adminLog(req, 'news.delete', req.params.id, '');
   res.json({ ok: true });
