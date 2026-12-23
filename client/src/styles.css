@@ -3399,8 +3399,11 @@ html { scroll-padding-bottom: 190px; }
 @keyframes ailmentIconBob { 0%,100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(-2.5px) rotate(6deg); } }
 .ailment-turns { background: rgba(10,22,64,.55); border-radius: 999px; padding: 0 7px;
   font-size: 11.5px; line-height: 1.55; }
-/* Fixed + JS-clamped inside arena/window (see AilmentChips.place): never
-   cut by the arena's overflow:hidden, whichever side the fighter is on. */
+/* Portalled to <body> + fixed + JS-clamped inside arena/window (see
+   AilmentChips.place). The portal matters: .fighter-info's
+   backdrop-filter would otherwise become the containing block for this
+   fixed tip, throwing it outside the arena where overflow:hidden clips
+   it entirely — hover showed nothing. */
 .ailment-tip { position: fixed; left: 8px; top: 8px; z-index: 165;
   width: min(270px, calc(100vw - 16px)); display: grid; gap: 5px; padding: 12px 14px; border-radius: 17px;
   background: linear-gradient(160deg, rgba(10,22,64,.97), rgba(27,52,128,.95));
@@ -3415,9 +3418,10 @@ html { scroll-padding-bottom: 190px; }
 .ailment-tip.above::before { top: auto; bottom: -8px;
   border-top: none; border-left: none;
   border-bottom: 1.5px solid var(--ail); border-right: 1.5px solid var(--ail); }
-/* Shown only via .open, which JS sets together with the clamped position,
+/* Shown only via .open on the tip itself (it lives in a <body> portal,
+   outside the chip), which JS sets together with the clamped position,
    so it never flashes at an unclamped spot. */
-.ailment-chip.open .ailment-tip { opacity: 1; visibility: visible; transform: none; }
+.ailment-tip.open { opacity: 1; visibility: visible; transform: none; }
 .ailment-tip b { display: flex; align-items: center; gap: 7px; font-size: 16px; color: #fff; }
 .ailment-tip b svg { color: var(--ail); filter: drop-shadow(0 0 7px var(--ail)); }
 .ailment-tip b em { margin-inline-start: auto; font-style: normal; font-size: 12px; font-weight: 950;

@@ -1,5 +1,6 @@
 // Home, battle, team/PC, center screens.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
@@ -543,11 +544,16 @@ function AilmentChips({ fighter, battle, side }: any) {
   const openedAt = useRef(0);
   const list = ailmentsOf(fighter, battle, side);
   const listKey = list.map((a: any) => a.type).join(',');
-  // Smart placement: the tip is position:fixed (escapes the arena's
-  // overflow:hidden), centred on the chip, then clamped inside both the
-  // arena and the window — so the opponent's tip on the right flips
-  // leftwards instead of being cut at the arena edge, on mobile too.
-  // Flips above the chip when there is no room below.
+  // Smart placement: the tip is portalled to <body> and position:fixed.
+  // The portal is essential — .fighter-info has backdrop-filter, which
+  // makes it the containing block for fixed descendants, so a tip left
+  // inside the card gets viewport coordinates applied relative to the
+  // card and lands outside the arena, clipped by its overflow:hidden
+  // (hover showed nothing at all). From <body>, fixed really is the
+  // viewport: centred on the chip, then clamped inside both the arena
+  // and the window — so the opponent's tip on the right flips leftwards
+  // instead of being cut at the arena edge, on mobile too. Flips above
+  // the chip when there is no room below.
   const place = (type: string) => {
     const chip = chipRefs.current[type];
     const tip = tipRefs.current[type];
@@ -610,15 +616,18 @@ function AilmentChips({ fighter, battle, side }: any) {
               <span>{meta.he}</span>
               {a.turnsRemaining != null && <span className="ailment-turns" dir="ltr">×{a.turnsRemaining}</span>}
             </button>
-            <span className={`ailment-tip ${pos?.above ? 'above' : ''}`} role="tooltip" dir="rtl"
-              ref={(el: any) => { tipRefs.current[a.type] = el; }}
-              style={pos?.type === a.type
-                ? { left: pos.left, top: pos.top, ['--tip-arrow' as any]: `${pos.arrow}px` }
-                : undefined}>
-              <b><AilmentIcon type={a.type} size={17} /> {meta.he}
-                {a.turnsRemaining != null && <em>נותרו {a.turnsRemaining} {a.turnsRemaining === 1 ? 'תור' : 'תורות'}</em>}</b>
-              {lines.map((l: string, i: number) => <span key={i}>{l}</span>)}
-            </span>
+            {createPortal(
+              <span className={`ailment-tip ${isOpen ? 'open' : ''} ${pos?.type === a.type && pos?.above ? 'above' : ''}`}
+                role="tooltip" dir="rtl"
+                ref={(el: any) => { tipRefs.current[a.type] = el; }}
+                style={{ ['--ail' as any]: meta.color, ['--ail-deep' as any]: meta.deep,
+                  ...(pos?.type === a.type
+                    ? { left: pos.left, top: pos.top, ['--tip-arrow' as any]: `${pos.arrow}px` }
+                    : {}) }}>
+                <b><AilmentIcon type={a.type} size={17} /> {meta.he}
+                  {a.turnsRemaining != null && <em>נותרו {a.turnsRemaining} {a.turnsRemaining === 1 ? 'תור' : 'תורות'}</em>}</b>
+                {lines.map((l: string, i: number) => <span key={i}>{l}</span>)}
+              </span>, document.body)}
           </span>
         );
       })}
