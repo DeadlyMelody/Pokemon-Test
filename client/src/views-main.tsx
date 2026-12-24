@@ -1571,7 +1571,7 @@ export function BattleView({ ctx }: any) {
               <AilmentChips fighter={active} battle={battle} side="player" />
             </div>
             <HpBar hp={active.hp} max={active.maxHp} big />
-            <ExpBar p={active} />
+            <ExpBar p={active} hideMaxTag />
           </div>
           <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
             {anim === 'hurt-player' && <span className="impact-burst" aria-hidden />}
