@@ -36,7 +36,7 @@ export function Home({ ctx }: any) {
   const safeCatchPage = Math.min(catchPage, catchPages);
   const shownCatches = catches.slice((safeCatchPage - 1) * CATCH_PER_PAGE, safeCatchPage * CATCH_PER_PAGE);
   const kpis: any[] = [
-    { id: 'pokedex', color: '#d63a2a', img: artwork(151), value: `${boot.caughtCount ?? '—'} / 1025`,
+    { id: 'pokedex', color: '#d63a2a', img: artwork(151), value: `${boot.caughtCount != null ? fmt(boot.caughtCount) : '—'} / ${fmt(1025)}`,
       label: 'מינים בפוקידקס', sub: 'אסוף את כולם', pct: ((boot.caughtCount || 0) / 1025) * 100 },
     { id: 'gyms', color: '#ffb020', img: itemSprite('gold-bottle-cap'), value: `${u.badges.length} / 72`,
       label: 'תגי מכון', sub: '9 ליגות ואלופים', pct: (u.badges.length / 72) * 100 },
@@ -93,10 +93,10 @@ export function Home({ ctx }: any) {
             <div className="progress gold" dir="ltr"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
           </div>
           <div className="stat-pills">
-            <span><Icon name="book" size={16} /> {boot.caughtCount ?? '—'}<small>פוקידקס</small></span>
+            <span><Icon name="book" size={16} /> {boot.caughtCount != null ? fmt(boot.caughtCount) : '—'}<small>פוקידקס</small></span>
             <span><Icon name="badge" size={16} /> {u.badges.length}/72<small>תגים</small></span>
-            <span><Icon name="trophy" size={16} /> {u.stats.wins || 0}<small>ניצחונות</small></span>
-            <span><Icon name="target" size={16} /> {u.stats.catches || 0}<small>תפיסות</small></span>
+            <span><Icon name="trophy" size={16} /> {fmt(u.stats.wins || 0)}<small>ניצחונות</small></span>
+            <span><Icon name="target" size={16} /> {fmt(u.stats.catches || 0)}<small>תפיסות</small></span>
           </div>
           {ace && <div className="ace-line" onClick={() => go('team')}>
             <b><Icon name="star" size={15} /> {pname(ace)}{ace.shiny ? ' · שייני' : ''}</b>
@@ -119,14 +119,29 @@ export function Home({ ctx }: any) {
         </div>
         <div className="stage-pills">
           <span className="pill money"><CurrencyIcon kind="silver" size={19} /> {fmt(u.silver)}</span>
-          <span className="pill money gold"><CurrencyIcon kind="gold" size={19} /> {u.gold}</span>
-          <span className="pill money candy"><CurrencyIcon kind="candy" size={19} /> {u.candies}</span>
+          <span className="pill money gold"><CurrencyIcon kind="gold" size={19} /> {fmt(u.gold)}</span>
+          <span className="pill money candy"><CurrencyIcon kind="candy" size={19} /> {fmt(u.candies)}</span>
           <div className="stage-icons">
             <button title="הודעות" onClick={() => go('messages')}><Icon name="mail" size={20} />{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}</button>
             <button title="פרס יומי" onClick={() => go('town')}><Icon name="gift" size={20} />{boot.dailyAvailable && <em className="count-tag">!</em>}</button>
             <button title="משימות" onClick={() => go('town')}><Icon name="list" size={20} /></button>
             <button title="התראות" onClick={() => ctx.openNotifications?.()}><Icon name="bell" size={20} />
               {(boot.notifications || []).some((n: any) => !n.read) && <em className="count-tag">{(boot.notifications || []).filter((n: any) => !n.read).length}</em>}</button>
+          </div>
+          <div className="stage-status">
+            {boot.clock && (() => { const c = gameClockNow(boot.clock); return (
+              <button className="stage-status-chip" onClick={() => go('regions')}>
+                <img src={itemSprite(c.isNight ? 'moon-stone' : 'sun-stone')} alt="" />
+                <span><b>{c.label} · {c.isNight ? 'לילה' : 'יום'}</b><small>{c.isNight ? 'Dusk Ball ×3' : 'מפגשים בשדה'}</small></span>
+              </button>); })()}
+            {w && <button className="stage-status-chip" onClick={() => go('battle')}>
+              <span className="stage-status-dot" style={{ background: TYPE_COLOR[w.type] }} />
+              <span><b>{w.he}</b><small>{TYPE_HE[w.type]} +20% היום</small></span>
+            </button>}
+            <button className="stage-status-chip" onClick={() => go('pvp')}>
+              <span className="online-dot" />
+              <span><b>{fmt(boot.online || 0)} מחוברים</b><small>אתגר שחקן לקרב</small></span>
+            </button>
           </div>
         </div>
         <button className="cta-arena" onClick={() => go('battle')}>אתגר לקרב זירה</button>
