@@ -3408,8 +3408,8 @@ app.get('/api/players', auth, wrap(async (req: any, res: any) => {
     const all = await userPokemon(u.id);
     players.push({ id: u.id, trainer_name: u.trainer_name, level: u.level,
       online: u.last_seen > now() - 10 * 60 * 1000,
-      team: team.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types })),
-      pokemon: all.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types, location: p.location })) });
+      team: team.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types, legendary: p.legendary, mythical: p.mythical })),
+      pokemon: all.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types, legendary: p.legendary, mythical: p.mythical, location: p.location })) });
   }
   res.json({ players });
 }));

@@ -585,18 +585,45 @@ export function FancySelect({ value, onChange, options, label, icon = 'sparkle',
 export function GradeBadge({ grade, pct }: any) {
   return <span className={`grade g-${grade}`}>{grade}{pct != null ? <> · <Ltr>{pct}%</Ltr></> : ''}</span>;
 }
+// Legendary/mythical frame tier for cards: gold crown for legendary,
+// purple for mythical. Based on the real species flags from the server.
+export const legendTier = (p: any): 'legendary' | 'mythical' | '' =>
+  p?.mythical ? 'mythical' : p?.legendary ? 'legendary' : '';
+export function LegendCrown({ p, className = '' }: any) {
+  const tier = legendTier(p);
+  if (!tier) return null;
+  return (
+    <span className={`legend-crown tier-${tier} ${className}`}
+      title={tier === 'mythical' ? 'מיתולוגי' : 'אגדי'}
+      aria-label={tier === 'mythical' ? 'מיתולוגי' : 'אגדי'}>
+      <Icon name={tier === 'mythical' ? 'sparkle' : 'crown'} size={15} />
+    </span>
+  );
+}
+export function LegendTag({ p }: any) {
+  const tier = legendTier(p);
+  if (!tier) return null;
+  return (
+    <span className={`legend-tag tier-${tier}`}>
+      <Icon name={tier === 'mythical' ? 'sparkle' : 'crown'} size={12} />
+      {tier === 'mythical' ? 'מיתולוגי' : 'אגדי'}
+    </span>
+  );
+}
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
   const mainType = (p.types || [])[0];
   const secondType = (p.types || [])[1];
   const c = TYPE_COLOR[mainType] || '#4da3ff';
   const c2 = TYPE_COLOR[secondType] || c;
+  const tier = legendTier(p);
   return (
-    <div className={`poke-card ${p.shiny ? 'shiny' : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
+    <div className={`poke-card ${p.shiny ? 'shiny' : ''} ${tier ? `legend-frame tier-${tier}` : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
       style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}
       onClick={onClick} role={onClick ? 'button' : undefined}>
-      <div className="poke-art" style={{ background: `radial-gradient(90% 90% at 50% 18%, #ffffffd9, transparent 58%), linear-gradient(160deg, ${c}, ${c2}99 58%, #10204a)` }}>
+      <div className="poke-art" style={tier ? undefined : { background: `radial-gradient(90% 90% at 50% 18%, #ffffffd9, transparent 58%), linear-gradient(160deg, ${c}, ${c2}99 58%, #10204a)` }}>
         <span className="poke-art-ring" aria-hidden />
-        {p.shiny && <span className="poke-sparkles" aria-hidden><i /><i /><i /><i /></span>}
+        {(p.shiny || tier) && <span className="poke-sparkles" aria-hidden><i /><i /><i /><i /></span>}
+        <LegendCrown p={p} />
         <OriginBadge p={p} className="poke-card-origin" />
         <div className="poke-card-top">
           <span className="poke-lvl">Lv.{p.level}</span>
@@ -608,6 +635,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
       <div className="poke-name-strip">
         <span className="poke-name">{pname(p)}</span>
         <GenderBadge gender={p.gender} />
+        <LegendTag p={p} />
         {p.shiny && <span className="shiny-tag" title="שייני"><Icon name="sparkle" size={13} /> שייני</span>}
       </div>
       <div className="poke-card-body">

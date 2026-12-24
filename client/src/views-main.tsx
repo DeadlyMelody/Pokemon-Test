@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { visibleAlertBanner } from './alert-banner';
@@ -2135,11 +2135,12 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   const totalStats = (Object.values(p.stats || {}) as any[]).reduce((a: number, v: any) => a + Number(v || 0), 0);
   const clsHe: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
   return (
-    <Modal title={`${pname(p)}${p.shiny ? ' · שייני' : ''} · רמה ${p.level}`} onClose={close} wide className="poke-detail-modal">
+    <Modal title={`${pname(p)}${p.shiny ? ' · שייני' : ''} · רמה ${p.level}`} onClose={close} wide className={`poke-detail-modal ${legendTier(p) ? `legend-frame tier-${legendTier(p)}` : ''}`}>
       <div className="pd-hero" style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}>
         <OriginBadge p={p} className="pd-origin" />
+        <LegendCrown p={p} className="pd-legend-crown" />
         <span className="pd-hero-ring" aria-hidden />
-        {p.shiny && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
+        {(p.shiny || legendTier(p)) && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
         <div className="pd-hero-art">
           <PokeImg p={p} alt={pname(p)} />
           <span className="pd-hero-shadow" aria-hidden />
@@ -2148,6 +2149,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           <div className="pd-hero-top">
             <span className="pd-dex" dir="ltr">#{String(p.speciesId).padStart(4, '0')}</span>
             <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
+            <LegendTag p={p} />
             {p.shiny && <span className="shiny-tag"><Icon name="sparkle" size={13} /> שייני</span>}
           </div>
           <h3 className="pd-name">{pname(p)}{p.nickname && <small> · {capName(p.name)}</small>}</h3>

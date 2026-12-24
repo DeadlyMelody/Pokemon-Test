@@ -161,6 +161,7 @@ export function serializeInstance(r: any, species: any) {
   const xpNext = xpCapForLevel(level);
   return {
     id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
+    legendary: !!species.legendary, mythical: !!species.mythical,
     nickname: r.nickname, level, xp: Math.max(0, Math.min(Number(r.xp) || 0, xpNext)), xpNext,
     hp: Math.max(0, Math.min(Number(r.hp) || 0, stats.hp)), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
     nature: r.nature, natureEn: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()),
