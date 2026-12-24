@@ -513,9 +513,9 @@ export function HpBar({ hp, max, big }: any) {
     </div>
   );
 }
-export function ExpBar({ p }: any) {
+export function ExpBar({ p, hideMaxTag }: any) {
   // Displayed EXP is capped at the level maximum — never above it. At the
-  // cap (or level 100) the bar is full and labelled MAX.
+  // cap (or level 100) the bar is full and labelled MAX (unless hidden).
   const next = Math.max(1, Number(p?.xpNext) || 1);
   const raw = Math.max(0, Number(p?.xp) || 0);
   const cur = Math.min(raw, next);
@@ -528,7 +528,7 @@ export function ExpBar({ p }: any) {
       title={isMax ? `EXP ${fmt(cur)} · MAX` : `EXP ${fmt(cur)}/${fmt(next)}`}
       aria-label={isMax ? 'EXP מקסימלי' : `EXP ${cur} מתוך ${next}`}>
       <i style={{ width: pct + '%' }} /></div>
-    {isMax && <span className="exp-max-tag">MAX</span>}
+    {isMax && !hideMaxTag && <span className="exp-max-tag">MAX</span>}
   </>);
 }
 // Themed search box + dropdown (no generic white browser controls).
