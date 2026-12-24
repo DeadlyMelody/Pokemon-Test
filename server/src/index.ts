@@ -29,6 +29,7 @@ import { sanitizeRich, richPlainText } from './richtext.js';
 import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
+import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
@@ -1740,11 +1741,22 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   };
   // Every field-battle drop also lands in notifications (with the item
   // sprite), not only the battle log/toast — the bell is the record.
-  const notifyDrop = async (drop: string) => {
-    const it = await getItem(drop);
-    await notify(req.user.id,
-      `💎 מצאת בקרב שדה: ${it?.he || drop} ×1 — נוסף לתיק!`, 'drops',
-      it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${drop}.png`);
+  // ONE notification listing every reward the battle paid (silver/gold/
+  // candies/items/badge/catch) — money drops were missing from the bell.
+  const notifyBattleRewards = async (r: { silver?: number; gold?: number; candies?: number;
+      itemIds?: (string | null)[]; badge?: string | null; caughtName?: string | null }) => {
+    const items = [];
+    let image = '';
+    for (const id of r.itemIds || []) {
+      if (!id) continue;
+      const it = await getItem(id);
+      items.push({ he: it?.he || id, qty: 1 });
+      if (!image) image = it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${id}.png`;
+    }
+    const body = battleRewardBody(b.kind, { ...r, items });
+    if (!body) return;
+    if (!image) image = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${(r.gold || 0) > 0 ? 'star-piece' : (r.candies || 0) > 0 ? 'rare-candy' : 'nugget'}.png`;
+    await notify(req.user.id, body, battleRewardKind(b.kind), image);
   };
   // Apricorns drop from wild battles (workshop material).
   const apricornDrop = async (): Promise<string | null> => {
@@ -1754,7 +1766,6 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const drop = APRICORNS[Math.floor(Math.random() * APRICORNS.length)].id;
     await giveItem(req.user.id, drop, 1);
     b.log.push(`🌰 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
-    await notifyDrop(drop);
     return drop;
   };
   // Mega stones / primal orbs / plates / form items / evolution items
@@ -1784,8 +1795,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
         const drop = pool[Math.floor(Math.random() * pool.length)];
         await giveItem(req.user.id, drop, 1);
         b.log.push(`💎 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
-        await notifyDrop(drop);
-        return drop;
+            return drop;
       }
     }
     return null;
@@ -1899,6 +1909,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const xpEvents = await grantXp(b.activeId, catchXp);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
+      await notifyBattleRewards({ itemIds: [fDrop, drop], caughtName: displayName(opp) });
       return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
         apricornDrop: drop, formDrop: fDrop, drops: await dropDetail([fDrop, drop]),
         // The exact ball that caught it (also stored as caught.origin),
@@ -2064,6 +2075,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       b.log.push(`ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
+      await notifyBattleRewards({ silver: rewardSilver, itemIds: [fDrop, drop], badge });
       return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop, formDrop: fDrop,
         drops: await dropDetail([fDrop, drop]),
         trainerLevel: level, trainerLevelUp: level > u.level,
@@ -5122,8 +5134,8 @@ async function finishLive(row: any, state: any, winnerId: string, reason: string
   for (const [uid2, result, oppName] of [[winnerId, 'won', loserName], [loserId, 'lost', winnerName]] as any)
     await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), uid2, 'pvp', `PvP חי מול ${oppName}`, result, now()]);
-  await notify(winnerId, `🏆 ניצחת בקרב PvP חי מול ${loserName}! פרס: ${cfg.pvpWinSilver} כסף${cfg.pvpWinGold ? ` ו־${cfg.pvpWinGold} זהב` : ''}`, 'pvp');
-  await notify(loserId, `⚔️ הפסדת בקרב PvP חי מול ${winnerName}. פרס ניחומים: ${cfg.pvpLoseSilver} כסף`, 'pvp');
+  await notify(winnerId, `🏆 ניצחת בקרב PvP חי מול ${loserName}! פרס: ${cfg.pvpWinSilver} כסף${cfg.pvpWinGold ? ` ו־${cfg.pvpWinGold} זהב` : ''}`, 'pvp', 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/nugget.png');
+  await notify(loserId, `⚔️ הפסדת בקרב PvP חי מול ${winnerName}. פרס ניחומים: ${cfg.pvpLoseSilver} כסף`, 'pvp', 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/nugget.png');
   await systemChat(`⚔️ ${winnerName} ניצח את ${loserName} בקרב PvP חי!`).catch(() => {});
 }
 function liveCombatant(f: any): Combatant {
