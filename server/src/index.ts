@@ -1601,6 +1601,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const drop = await apricornDrop();
       return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
         apricornDrop: drop,
+        // The exact ball that caught it (also stored as caught.origin),
+        // so the result screen can show that ball's real sprite.
+        catchBall: itemId,
         itemId, itemQty: await itemQty(req.user.id, itemId) });
     }
     b.log.push(`${displayName(opp)} פרץ מהכדור!`);

@@ -2477,6 +2477,9 @@ button.chat-avatar { cursor: pointer; padding: 0; }
   background: #fff; border: 3px solid #fff; box-shadow: 0 16px 32px rgba(16,32,74,.35);
   animation: purchaseCheck .55s .2s cubic-bezier(.2,1.6,.4,1) backwards; }
 .battle-result-badge { color: #e6a700; background: linear-gradient(145deg, #fff8df, #ffe9ad); }
+/* Real sprite of the ball that caught it, filling the disc. */
+.battle-result-ball img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated;
+  filter: drop-shadow(0 6px 8px rgba(16,32,74,.35)); }
 .battle-result-ace { position: absolute; bottom: 4px; inset-inline-start: calc(50% - 132px);
   width: 86px; height: 86px; object-fit: contain;
   filter: drop-shadow(0 14px 16px rgba(16,32,74,.4)); animation: floaty 2.2s .3s ease-in-out infinite; }

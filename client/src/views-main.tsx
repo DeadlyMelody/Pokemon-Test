@@ -488,6 +488,10 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
   const opp = result.opponent || result.caught;
   const caught = result.caught;
   const hero = caught || opp;
+  // The real ball that caught it: server sends catchBall (and stores it
+  // as caught.origin); fall back to origin, then a plain Poke Ball.
+  const catchBall = String(result.catchBall || caught?.origin || '');
+  const catchBallId = catchBall.endsWith('-ball') ? catchBall : 'poke-ball';
   const levelUps = (result.xpEvents || []).filter((e: string) => e.startsWith('level:')).map((e: string) => e.split(':')[1]);
   const evolved = (result.xpEvents || []).some((e: string) => e.startsWith('evolved:'));
   const evEntries = Object.entries(result.ev || {}).filter(([, v]: any) => Number(v) > 0);
@@ -503,7 +507,11 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
         {hero && <img className={`battle-result-art ${r === 'won' ? 'fainted-art' : ''} ${r === 'lost' ? 'dim-art' : ''}`}
           src={hero.artwork || artwork(hero.speciesId)} alt={pname(hero)}
           onError={(e: any) => { e.target.src = hero.sprite; }} />}
-        {r === 'caught' && <span className="battle-result-ball"><Pokeball size={54} /></span>}
+        {r === 'caught' && (
+          <span className="battle-result-ball" title={`נלכד ב־${capName(catchBallId)}`}>
+            <img src={itemImage(null, catchBallId)} alt={capName(catchBallId)}
+              onError={(e: any) => { e.currentTarget.src = itemSprite('poke-ball'); }} />
+          </span>)}
         {r === 'won' && <span className="battle-result-badge"><Icon name="trophy" size={30} /></span>}
         {result.activeAfter && r !== 'lost' && (
           <img className="battle-result-ace" src={result.activeAfter.artwork || result.activeAfter.sprite}
