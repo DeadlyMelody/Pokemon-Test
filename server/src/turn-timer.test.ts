@@ -30,3 +30,16 @@ test('flee cost percent of silver', () => {
   assert.deepEqual(sanitizeFlee({ costPct: 99 }), { costPct: 50 });
   assert.deepEqual(sanitizeFlee(null), { costPct: 5 });
 });
+
+import { sanitizeLossPenalty, lossCharge, DEFAULT_LOSS_PENALTY } from './settings.js';
+test('loss penalty defaults, clamps and never below zero balance', () => {
+  assert.deepEqual(sanitizeLossPenalty(null), DEFAULT_LOSS_PENALTY);
+  assert.deepEqual(sanitizeLossPenalty({ silver: 250 }), { silver: 250 });
+  assert.deepEqual(sanitizeLossPenalty({ silver: -5 }), { silver: 0 });
+  assert.deepEqual(sanitizeLossPenalty({ silver: 99999999 }), { silver: 1000000 });
+  assert.deepEqual(sanitizeLossPenalty({ silver: 'x' }), { silver: 100 });
+  assert.equal(lossCharge(10000, 100), 100);
+  assert.equal(lossCharge(40, 100), 40);
+  assert.equal(lossCharge(0, 100), 0);
+  assert.equal(lossCharge(10000, 0), 0);
+});
