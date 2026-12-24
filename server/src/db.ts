@@ -439,6 +439,12 @@ export async function migrate() {
     // Round-3: pokemon gender, species gender rate (PokeAPI gender_rate:
     // -1 genderless, 0..8 female eighths), farm watering flag.
     ['pokemon_instances', 'gender', "TEXT DEFAULT ''"],
+    // Evolution consent: pending_evo = JSON {to,from,level} awaiting the
+    // player's approve/refuse; evo_refused = JSON [speciesIds] refused
+    // forever; form_id = permanent form change (mega/primal/plate/...).
+    ['pokemon_instances', 'pending_evo', "TEXT DEFAULT ''"],
+    ['pokemon_instances', 'evo_refused', "TEXT DEFAULT '[]'"],
+    ['pokemon_instances', 'form_id', 'INTEGER DEFAULT 0'],
     ['species_cache', 'gender_rate', 'INTEGER'],
     ['farm_plots', 'watered', 'INTEGER DEFAULT 0'],
     // Round-4: forum category/views/last activity; multi-component trades
