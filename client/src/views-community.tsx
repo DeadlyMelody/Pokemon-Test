@@ -4,7 +4,7 @@ import { NOTIF_KIND_HE, GuidePager } from './views-round2';
 import {
   api, TYPE_HE, pname, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag,
-  avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
+  avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PokeNerdsLogo, CurrencyIcon,
   itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE } from './lib';
 
 
@@ -2006,6 +2006,16 @@ function TrainerCard({ ctx }: any) {
     g.fillStyle = '#10204a'; g.fillRect(682, 122, 156, 16);
     g.beginPath(); g.arc(760, 130, 24, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
     g.lineWidth = 7; g.strokeStyle = '#10204a'; g.stroke();
+    // golden nerd glasses (the PokeNerds logo) above the title
+    g.strokeStyle = '#ffd75e'; g.lineWidth = 7; g.lineCap = 'round';
+    g.fillStyle = 'rgba(255,215,94,.16)';
+    for (const gx of [428, 516]) {
+      g.beginPath(); g.roundRect(gx, 26, 62, 42, 15); g.fill(); g.stroke();
+    }
+    g.beginPath(); g.moveTo(490, 38); g.quadraticCurveTo(503, 28, 516, 38); g.stroke();
+    g.beginPath(); g.moveTo(428, 36); g.lineTo(416, 27); g.moveTo(578, 36); g.lineTo(590, 27); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(442, 60); g.lineTo(462, 34); g.moveTo(530, 60); g.lineTo(550, 34); g.stroke();
     g.textAlign = 'right'; g.fillStyle = '#f7d02c';
     g.font = '900 34px system-ui, sans-serif';
     g.fillText('PokeNerds · כרטיס מאמן', 840, 84);
@@ -2042,7 +2052,7 @@ function TrainerCard({ ctx }: any) {
               </span>))}
           </div>
         </div>
-        <Pokeball size={86} />
+        <PokeNerdsLogo mark />
       </div>
       <div className="row tight r4-action-grid">
         <button className="btn primary" onClick={share}><Icon name="compass" size={15} /> שתף כרטיס</button>

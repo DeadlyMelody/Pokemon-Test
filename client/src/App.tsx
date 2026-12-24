@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import { useEffect, useRef, useState } from 'react';
-import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg } from './lib';
+import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, PokeNerdsLogo } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -167,9 +167,7 @@ export default function App() {
       <header className="topnav r5-topnav">
         <span className="topnav-sparkles" aria-hidden><i /><i /><i /><i /></span>
         <button className="logo r5-logo" onClick={() => go('home')} aria-label="PokeNerds — עמוד ראשי">
-          <span className="logo-disc"><Pokeball size={30} /></span>
-          <span className="logo-text"><span className="logo-name" dir="ltr">Poke<b>Nerds</b></span>
-            <small>עולם המאמנים</small></span>
+          <PokeNerdsLogo />
         </button>
         <nav className="topnav-links" aria-label="ניווט ראשי">
           {TOPNAV.map(([id, label]: any) => (
@@ -542,9 +540,7 @@ function AuthScreen({ onDone, say }: any) {
           <span className="auth-hero-ghost" aria-hidden><img src={artwork(6)} alt="" /></span>
           <span className="auth-kicker"><Icon name="sparkle" size={14} /> משחק מעריצים בעברית · חינם בדפדפן</span>
           <div className="logo big r5-auth-logo">
-            <span className="logo-disc big-disc"><Pokeball size={46} /></span>
-            <span className="logo-text"><span className="logo-name" dir="ltr">Poke<b>Nerds</b></span>
-              <small>עולם המאמנים</small></span>
+            <PokeNerdsLogo />
           </div>
           <h1>עולם פוקימון שלם,<br />בעברית, בדפדפן.</h1>
           <p className="auth-hero-sub">תפוס, אמן והילחם עם כל 1,025 המינים — מכונים, ליגה, שוק, מסחר וצ׳אט עם מאמנים אמיתיים.</p>

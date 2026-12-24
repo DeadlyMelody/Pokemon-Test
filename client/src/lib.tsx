@@ -1010,6 +1010,45 @@ export function Pokeball({ size = 56, spinning }: any) {
   return <span className={`pokeball ${spinning ? 'spin' : ''}`} style={{ width: size, height: size }} />;
 }
 
+// PokeNerds logo (chosen direction: clean wordmark, golden nerd glasses
+// perched above the letters, navy/gold theme). One component everywhere:
+// topbar, auth, trainer card. `mark` renders the glasses alone in a disc.
+export function PokeNerdsGlasses({ className = '' }: any) {
+  return (
+    <svg className={`pn-glasses ${className}`} viewBox="0 0 132 52" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="pn-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffe9a8" />
+          <stop offset=".45" stopColor="#ffd75e" />
+          <stop offset="1" stopColor="#ff8a3c" />
+        </linearGradient>
+      </defs>
+      <g fill="rgba(255,215,94,.14)" stroke="url(#pn-gold)" strokeWidth="6" strokeLinecap="round">
+        <rect x="10" y="12" width="46" height="34" rx="13" />
+        <rect x="76" y="12" width="46" height="34" rx="13" />
+        <path d="M56 22q10-8 20 0" fill="none" />
+        <path d="M10 20 2 13M122 20l8-7" fill="none" />
+      </g>
+      <path d="M20 40 38 18M86 40l18-22" stroke="rgba(255,255,255,.75)" strokeWidth="5" strokeLinecap="round" />
+      <path d="M118 2l1.8 4.6L124.5 8l-4.7 1.6L118 14l-1.8-4.4L111.5 8l4.7-1.4z" fill="#ffe9a8" />
+    </svg>
+  );
+}
+
+export function PokeNerdsLogo({ mark = false, className = '' }: any) {
+  if (mark) return (
+    <span className={`pn-logo-mark ${className}`} role="img" aria-label="PokeNerds">
+      <PokeNerdsGlasses />
+    </span>
+  );
+  return (
+    <span className={`pn-logo ${className}`} dir="ltr" role="img" aria-label="PokeNerds">
+      <PokeNerdsGlasses />
+      <span className="pn-wordmark">Poke<b>Nerds</b></span>
+    </span>
+  );
+}
+
 // ---------------- Rich text (forum / news) ----------------
 // Stored HTML is sanitized on the server (allowlist); RichBody renders it.
 export const richTextOf = (html: string) => {

@@ -1,0 +1,30 @@
+/* PokeNerds logo: clean wordmark, golden nerd glasses above the letters. */
+.pn-logo { position: relative; display: inline-grid; justify-items: center;
+  line-height: 1; padding-top: .8em; font-size: 20px; }
+.pn-logo .pn-glasses { position: absolute; top: 0; left: 50%; width: 2.35em;
+  transform: translateX(-50%) rotate(-4deg);
+  filter: drop-shadow(0 3px 7px rgba(255,150,32,.55));
+  transition: transform .3s cubic-bezier(.2,.8,.25,1.4); }
+.pn-wordmark { font-size: 1em; font-weight: 900; letter-spacing: .2px; color: #fff;
+  text-shadow: 0 2px 12px rgba(0,0,0,.45); white-space: nowrap; }
+.pn-wordmark b { background: linear-gradient(92deg, #ffd75e, #ff8a3c);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+.r5-logo:hover .pn-glasses, .r5-auth-logo:hover .pn-glasses {
+  transform: translateX(-50%) rotate(3deg) translateY(-2px); }
+.r5-logo .pn-logo { font-size: 19px; }
+.r5-auth-logo .pn-logo { font-size: 38px; }
+.pn-logo-mark { display: grid; place-items: center; width: 92px; height: 92px;
+  border-radius: 50%; flex-shrink: 0;
+  background: radial-gradient(circle at 35% 28%, #1b4a8a, #10265c 62%, #081236);
+  border: 2.5px solid rgba(255,217,122,.95);
+  box-shadow: 0 14px 32px rgba(8,18,54,.5), 0 0 0 5px rgba(255,176,32,.16),
+    inset 0 1px 0 rgba(255,255,255,.35); }
+.pn-logo-mark .pn-glasses { width: 76%; transform: rotate(-4deg);
+  filter: drop-shadow(0 4px 9px rgba(255,150,32,.6)); }
+@media (max-width: 640px) {
+  .trainer-card-visual .pn-logo-mark { display: none; }
+  .r5-auth-logo .pn-logo { font-size: 30px; }
+}
+@media (max-width: 480px) {
+  .r5-logo .pn-logo { font-size: 16px; }
+}
