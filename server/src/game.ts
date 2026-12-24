@@ -49,7 +49,12 @@ export function computeStats(base: any, ivs: any, nature: string, level: number,
   for (const k of STAT_KEYS) {
     const b = base[k] ?? 50, iv = ivs[k] ?? 15;
     const ev = Math.floor(Math.min(EV_PER_STAT, Math.max(0, Number(evs?.[k]) || 0)) / 4);
-    if (k === 'hp') out.hp = Math.floor(((2 * b + iv + ev) * level) / 100) + level + 10;
+    // Shedinja (the only species with base HP 1): HP is always exactly 1,
+    // at every level and regardless of IVs/EVs/nature, as in the games.
+    // Every HP path (instance, wild/gym fighter, PvP snapshot, guide
+    // perfect stats) goes through here, so maxHp can never exceed 1.
+    if (k === 'hp') out.hp = b === 1 ? 1
+      : Math.floor(((2 * b + iv + ev) * level) / 100) + level + 10;
     else {
       let v = Math.floor(((2 * b + iv + ev) * level) / 100) + 5;
       if (nat.up === k) v = Math.floor(v * 1.1);
