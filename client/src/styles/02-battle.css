@@ -375,11 +375,14 @@ button.empty-slot:hover .empty-slot-ball { opacity: .85; filter: none; }
 .pc-bulk-release { display: inline-flex; align-items: center; gap: 6px; font-weight: 900;
   background: rgba(214,58,42,.1); }
 .pc-bulk-release:hover { background: linear-gradient(135deg, #d63a2a, #f26430); color: #fff; border-color: transparent; }
-.pc-card-actions { display: flex; gap: 7px; align-items: stretch; }
+/* PC cards in a row share one height, actions pinned to the bottom.
+   No per-card release button — releasing is only via the bulk bar
+   ("שחרר נבחרים") that appears above the grid when pokemon are checked */
+.pc-wrap { display: flex; }
+.pc-wrap .poke-card { flex: 1; display: flex; flex-direction: column; }
+.pc-wrap .poke-card-body { flex: 1; display: flex; flex-direction: column; }
+.pc-card-actions { display: flex; gap: 7px; align-items: stretch; margin-top: auto; }
 .pc-card-actions .poke-move-btn { flex: 1; min-width: 0; }
-.pc-card-release { display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  font-weight: 900; white-space: nowrap; }
-.pc-card-release:hover { background: linear-gradient(135deg, #d63a2a, #f26430); color: #fff; border-color: transparent; }
 .pc-wrap.checked .poke-card { outline: 3.5px solid var(--accent); outline-offset: -3.5px; }
 .pc-check { top: 42px; background: rgba(255,255,255,.94); border-radius: 11px; padding: 4px;
   display: grid; place-items: center; transition: transform .14s, background .14s; }

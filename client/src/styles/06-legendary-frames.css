@@ -74,13 +74,6 @@
   color: var(--ink); opacity: 1;
 }
 .pc-card-actions .poke-move-btn:disabled { opacity: .55; }
-.pc-card-actions .pc-card-release {
-  background: #fff; color: var(--red);
-  border-color: rgba(214,58,42,.4); opacity: 1;
-}
-.pc-card-actions .pc-card-release:hover {
-  background: linear-gradient(135deg, #d63a2a, #f26430); color: #fff; border-color: transparent;
-}
 
 /* crown badge on the art, stacked under the origin ball (physical left,
    clear of the level/grade row) */

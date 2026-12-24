@@ -2126,10 +2126,6 @@ export function TeamView({ ctx }: any) {
                   <button className="btn small poke-move-btn" disabled={data.team.length >= 6}
                     onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
                     <Icon name="swap" size={14} /> {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
-                  <button className="btn small ghost danger pc-card-release" title={`שחרר את ${pname(p)} לטבע`}
-                    aria-label={`שחרר את ${pname(p)} לטבע`}
-                    onClick={e => { e.stopPropagation(); releaseMany([p]); }}>
-                    <Icon name="alert" size={14} /> שחרר</button>
                 </div>
               </PokeCard>
             </div>
