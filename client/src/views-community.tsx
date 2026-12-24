@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NOTIF_KIND_HE, GuidePager } from './views-round2';
 import {
   api, TYPE_HE, pname, fmt, timeAgo,
-  TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag,
+  TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, HoloLayers, holoHandlers,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
   itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE } from './lib';
 
@@ -252,7 +252,9 @@ export function MarketView({ ctx }: any) {
           const cat = l.pokemon ? (TYPE_COLOR[(l.pokemon.types || [])[0]] || '#f7d02c') : '#f7d02c';
           return (
           <article key={l.id} className={`r3-living r4-listing ${l.pokemon?.shiny ? 'shiny' : ''} ${legendTier(l.pokemon) ? `legend-frame tier-${legendTier(l.pokemon)}` : ''} ${l.mine ? 'mine' : ''}`}
-            style={{ ['--cat' as any]: cat, animationDelay: `${Math.min(idx, 11) * 45}ms` }}>
+            style={{ ['--cat' as any]: cat, animationDelay: `${Math.min(idx, 11) * 45}ms` }}
+            {...(legendTier(l.pokemon) ? holoHandlers : {})}>
+            <HoloLayers p={l.pokemon} />
             {l.mine && <span className="r3-ribbon">המודעה שלי</span>}
             {l.pokemon?.shiny && !l.mine && <span className="r3-ribbon gold-ribbon">שייני</span>}
             {l.pokemon ? <>
@@ -398,7 +400,9 @@ export function TradeView({ ctx }: any) {
   const request = partner?.pokemon.find((p: any) => p.id === requestId);
   const sideCard = (title: string, p: any, silverAmt: number, goldAmt = 0, items: any[] = [], tone = 'give') => (
     <div className={`trade-side r4-trade-side ${tone} ${legendTier(p) ? `legend-frame tier-${legendTier(p)}` : ''}`}
-      style={{ ['--cat' as any]: p ? (TYPE_COLOR[(p.types || [])[0]] || '#b06ee8') : '#b06ee8' }}>
+      style={{ ['--cat' as any]: p ? (TYPE_COLOR[(p.types || [])[0]] || '#b06ee8') : '#b06ee8' }}
+      {...(legendTier(p) ? holoHandlers : {})}>
+      <HoloLayers p={p} />
       <span className="r4-trade-side-title">{title}</span>
       {p ? <>
         <div className="r4-trade-stage">

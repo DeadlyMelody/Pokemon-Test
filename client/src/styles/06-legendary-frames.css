@@ -1,6 +1,11 @@
-/* ---- legendary / mythical holographic card frames ----
-   Gold for legendary, purple for mythical: animated holo border, inner
-   filigree frame, sparkles, crown badge and a special art backdrop.
+/* ---- legendary / mythical TRUE holographic TCG frames ----
+   Gold for legendary, purple for mythical. Real foil behaviour:
+   - spectral rainbow sheen over the WHOLE card, shifting with the
+     pointer (--mx/--my from holoHandlers in lib.tsx) and drifting
+     on its own when idle
+   - star glitter that parallaxes against the pointer
+   - a glare hotspot that follows the pointer + a periodic shine sweep
+   - gentle 3D tilt toward the pointer (--rx/--ry)
    Applies to PokeCard (team/PC/home/switch), market listings, trade
    sides and the pokemon detail modal via .legend-frame.tier-*. */
 
@@ -9,6 +14,10 @@
   --leg-glow: rgba(255, 176, 32, .55);
   --leg-art: radial-gradient(90% 90% at 50% 12%, #fffbe9d9, transparent 58%),
     linear-gradient(160deg, #ffd75e, #ffb020b3 46%, #b06ee8 82%, #10204a);
+  /* holo pointer state (holoHandlers writes these) */
+  --mx: 50%; --my: 50%; --rx: 0deg; --ry: 0deg; --o: 0; --hyp: 0;
+  --rainbow: linear-gradient(115deg,
+    #ff004c, #ff8a00, #ffee00, #00e676, #00b0ff, #7c4dff, #ff00e5, #ff004c);
 }
 .legend-frame.tier-mythical {
   --leg-a: #b06ee8; --leg-b: #ecd9ff; --leg-c: #ff6eb4; --leg-deep: #4a1d7a;
@@ -17,17 +26,22 @@
     linear-gradient(160deg, #d9b8ff, #b06ee8b3 46%, #ff6eb4 82%, #1c0d3d);
 }
 
-/* card shell: holographic animated border + glow */
+/* card shell: spectral animated border + glow + pointer tilt */
 .poke-card.legend-frame, .r4-listing.legend-frame, .r4-trade-side.legend-frame {
   border: 3px solid transparent;
   background:
     linear-gradient(#fff, #fff) padding-box,
-    linear-gradient(130deg, var(--leg-a), var(--leg-b) 28%, var(--leg-c) 52%, var(--leg-b) 76%, var(--leg-a)) border-box;
-  background-size: auto, 280% 280%;
-  animation: legendHolo 7s ease-in-out infinite, cardIn .45s cubic-bezier(.2,.8,.25,1) both;
+    var(--rainbow) border-box;
+  background-size: auto, 320% 320%;
+  animation: legendHolo 6s ease-in-out infinite, cardIn .45s cubic-bezier(.2,.8,.25,1) both;
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--leg-a) 65%, #fff),
     0 16px 38px var(--leg-glow), var(--shadow-sm);
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform .35s ease, box-shadow .2s ease;
+  will-change: transform;
 }
+.poke-card.legend-frame:hover, .r4-listing.legend-frame:hover,
+.r4-trade-side.legend-frame:hover { transition: transform .08s linear, box-shadow .2s ease; }
 @keyframes legendHolo {
   0%, 100% { background-position: 0 0, 0% 50%; }
   50% { background-position: 0 0, 100% 50%; }
@@ -46,12 +60,101 @@
 }
 /* trade side already uses ::before as its top strip — tint it instead */
 .r4-trade-side.legend-frame::before {
-  background: linear-gradient(90deg, var(--leg-a), var(--leg-b), var(--leg-c), var(--leg-a));
-  background-size: 280% 100%; animation: legendHolo 7s ease-in-out infinite;
+  background: var(--rainbow);
+  background-size: 320% 100%; animation: legendHolo 6s ease-in-out infinite;
 }
 /* selected outline stays visible above the frame */
 .poke-card.legend-frame.selected { outline: 3px solid var(--accent); outline-offset: -6px; }
 .pc-wrap.checked .poke-card.legend-frame { outline-offset: -6px; }
+
+/* ===== foil layers over the whole card (HoloLayers in lib.tsx) ===== */
+.holo-foil, .holo-stars, .holo-glare {
+  position: absolute; inset: 0; z-index: 6; pointer-events: none;
+  border-radius: inherit; overflow: hidden;
+}
+/* spectral rainbow sheen: diagonal bands + pointer-centred bloom.
+   Idle: bands drift on their own. Hover: position locks to pointer. */
+.holo-foil {
+  background:
+    radial-gradient(60% 50% at var(--mx) var(--my),
+      rgba(255,255,255,.85), rgba(255,255,255,0) 70%),
+    repeating-linear-gradient(115deg,
+      #ff004c 0%, #ff8a00 8%, #ffee00 16%, #00e676 24%,
+      #00b0ff 32%, #7c4dff 40%, #ff00e5 48%, #ff004c 56%);
+  background-size: 160% 160%, 220% 220%;
+  background-position: var(--mx) var(--my), 0% 50%;
+  mix-blend-mode: color-dodge;
+  filter: saturate(1.6) brightness(.92);
+  opacity: calc(.34 + var(--o) * .42);
+  animation: holoDrift 7s ease-in-out infinite;
+  transition: opacity .3s ease;
+}
+.legend-frame:hover .holo-foil {
+  animation-play-state: paused;
+  background-position: var(--mx) var(--my),
+    calc(var(--mx) * 1.6) calc(var(--my) * 1.6);
+}
+@keyframes holoDrift {
+  0%, 100% { background-position: 50% 50%, 0% 50%; }
+  50% { background-position: 50% 50%, 100% 50%; }
+}
+/* star glitter: two dot fields parallaxing opposite the pointer,
+   twinkling via opacity; brighter while hovering */
+.holo-stars {
+  background-image:
+    radial-gradient(circle, #fff 1.2px, transparent 1.8px),
+    radial-gradient(circle, #ffe9a8 1px, transparent 1.6px),
+    radial-gradient(circle, #b8fbff .9px, transparent 1.5px);
+  background-size: 74px 74px, 52px 52px, 96px 96px;
+  background-position:
+    calc(var(--mx) * -.35) calc(var(--my) * -.35),
+    calc(var(--mx) * .5) calc(var(--my) * .5),
+    calc(var(--mx) * -.7) calc(var(--my) * -.7);
+  mix-blend-mode: screen;
+  opacity: calc(.5 + var(--o) * .5);
+  animation: holoTwinkle 2.6s ease-in-out infinite;
+}
+@keyframes holoTwinkle {
+  0%, 100% { filter: brightness(.75); }
+  50% { filter: brightness(1.5); }
+}
+/* glare hotspot following the pointer + periodic shine sweep */
+.holo-glare {
+  background:
+    radial-gradient(42% 34% at var(--mx) var(--my),
+      rgba(255,255,255,.95), rgba(255,255,255,.28) 42%, transparent 72%);
+  mix-blend-mode: overlay;
+  opacity: calc(.25 + var(--o) * .75);
+  transition: opacity .3s ease;
+}
+.holo-glare::after {
+  content: ''; position: absolute; inset: -40%;
+  background: linear-gradient(105deg, transparent 42%,
+    rgba(255,255,255,.55) 50%, transparent 58%);
+  transform: translateX(-70%) rotate(.001deg);
+  animation: holoSweep 4.8s ease-in-out infinite;
+}
+@keyframes holoSweep {
+  0%, 55% { transform: translateX(-70%); }
+  85%, 100% { transform: translateX(70%); }
+}
+
+/* PC card buttons: exactly as before the frames/shrink rounds — solid
+   original backgrounds, above the foil, never washed out by it */
+.pc-card-actions { position: relative; z-index: 8; }
+.pc-card-actions .poke-move-btn {
+  background: linear-gradient(160deg, #fff, color-mix(in srgb, var(--type, #4da3ff) 14%, #fff));
+  border-color: color-mix(in srgb, var(--type, #4da3ff) 42%, #fff);
+  color: var(--ink); opacity: 1;
+}
+.pc-card-actions .poke-move-btn:disabled { opacity: .55; }
+.pc-card-actions .pc-card-release {
+  background: #fff; color: var(--red);
+  border-color: rgba(214,58,42,.4); opacity: 1;
+}
+.pc-card-actions .pc-card-release:hover {
+  background: linear-gradient(135deg, #d63a2a, #f26430); color: #fff; border-color: transparent;
+}
 
 /* special art backdrop + stronger ring/sparkles */
 .poke-card.legend-frame .poke-art,
@@ -61,10 +164,10 @@
   border-color: color-mix(in srgb, var(--leg-b) 85%, transparent);
   background: radial-gradient(50% 50% at 50% 50%, rgba(255, 255, 255, .62), transparent 72%);
 }
-.legend-frame .poke-sparkles i { background: var(--leg-b); width: 11px; height: 11px;
-  filter: drop-shadow(0 0 7px var(--leg-glow)); }
+.legend-frame .poke-sparkles i { background: #fff; width: 13px; height: 13px;
+  filter: drop-shadow(0 0 8px var(--leg-glow)) drop-shadow(0 0 3px #fff); }
 .legend-frame .poke-sparkles i:nth-child(2),
-.legend-frame .poke-sparkles i:nth-child(3) { width: 8px; height: 8px; }
+.legend-frame .poke-sparkles i:nth-child(3) { width: 9px; height: 9px; }
 
 /* name strip + body tint */
 .poke-card.legend-frame .poke-name-strip {
@@ -78,7 +181,7 @@
 /* crown badge on the art, stacked under the origin ball (physical left,
    clear of the level/grade row) */
 .legend-crown {
-  position: absolute; top: 42px; left: 8px; z-index: 5;
+  position: absolute; top: 42px; left: 8px; z-index: 7;
   width: 30px; height: 30px; border-radius: 50%;
   display: grid; place-items: center; color: var(--leg-deep, #7a4d00);
   background: radial-gradient(120% 120% at 32% 24%, #fff, var(--leg-b, #ffe9a8) 46%, var(--leg-a, #ffb020));
@@ -107,14 +210,14 @@
 .legend-tag.tier-mythical { --leg-a: #c99aff; --leg-b: #f0e2ff; --leg-deep: #4a1d7a;
   --leg-glow: rgba(176, 110, 232, .5); }
 
-/* detail modal: holo frame around the whole dialog + hero backdrop */
+/* detail modal: spectral frame around the whole dialog + hero backdrop */
 .modal.legend-frame {
   border: 3px solid transparent;
   background:
     linear-gradient(rgba(255, 255, 255, .97), rgba(255, 255, 255, .97)) padding-box,
-    linear-gradient(130deg, var(--leg-a), var(--leg-b) 28%, var(--leg-c) 52%, var(--leg-b) 76%, var(--leg-a)) border-box;
-  background-size: auto, 280% 280%;
-  animation: legendHolo 7s ease-in-out infinite;
+    var(--rainbow) border-box;
+  background-size: auto, 320% 320%;
+  animation: legendHolo 6s ease-in-out infinite;
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--leg-a) 65%, #fff),
     0 34px 90px var(--leg-glow);
 }
@@ -122,11 +225,13 @@
   box-shadow: 0 22px 44px var(--leg-glow), inset 0 1px 0 rgba(255, 255, 255, .6),
     inset 0 0 0 1.5px color-mix(in srgb, var(--leg-b) 70%, transparent); }
 .modal.legend-frame .pd-hero::after {
-  background: linear-gradient(90deg, var(--leg-a), var(--leg-b), var(--leg-c), transparent 92%); }
+  background: var(--rainbow); background-size: 320% 100%;
+  animation: legendHolo 6s ease-in-out infinite; }
 .pd-legend-crown { top: 14px; left: auto; right: 14px; width: 40px; height: 40px; }
 .pd-legend-crown .svg-icon { width: 21px; height: 21px; }
 
 @media (prefers-reduced-motion: reduce) {
   .poke-card.legend-frame, .r4-listing.legend-frame, .r4-trade-side.legend-frame::before,
-  .modal.legend-frame, .legend-crown { animation: none; }
+  .modal.legend-frame, .legend-crown, .holo-foil, .holo-stars, .holo-glare::after { animation: none; }
+  .poke-card.legend-frame, .r4-listing.legend-frame, .r4-trade-side.legend-frame { transform: none; }
 }

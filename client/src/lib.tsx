@@ -600,6 +600,43 @@ export function LegendCrown({ p, className = '' }: any) {
     </span>
   );
 }
+// True TCG-style holo: pointer position drives the spectral foil, glare
+// and a gentle 3D tilt through CSS vars (--mx/--my/--rx/--ry/--o) read
+// by 06-legendary-frames.css. Idle cards still shimmer via CSS animation.
+export const holoHandlers = {
+  onPointerMove: (e: any) => {
+    const el = e.currentTarget as HTMLElement;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const px = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const py = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    el.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+    el.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+    el.style.setProperty('--rx', `${((0.5 - py) * 10).toFixed(2)}deg`);
+    el.style.setProperty('--ry', `${((px - 0.5) * 12).toFixed(2)}deg`);
+    el.style.setProperty('--hyp', Math.hypot(px - 0.5, py - 0.5).toFixed(3));
+    el.style.setProperty('--o', '1');
+  },
+  onPointerLeave: (e: any) => {
+    const el = e.currentTarget as HTMLElement;
+    el.style.setProperty('--mx', '50%');
+    el.style.setProperty('--my', '50%');
+    el.style.setProperty('--rx', '0deg');
+    el.style.setProperty('--ry', '0deg');
+    el.style.setProperty('--hyp', '0');
+    el.style.setProperty('--o', '0');
+  },
+};
+// Foil layers over the whole card: rainbow spectral sheen, star glitter
+// and a moving glare. Rendered only on legendary/mythical cards.
+export function HoloLayers({ p }: any) {
+  if (!legendTier(p)) return null;
+  return (<>
+    <span className="holo-foil" aria-hidden />
+    <span className="holo-stars" aria-hidden />
+    <span className="holo-glare" aria-hidden />
+  </>);
+}
 export function LegendTag({ p }: any) {
   const tier = legendTier(p);
   if (!tier) return null;
@@ -619,7 +656,9 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
   return (
     <div className={`poke-card ${p.shiny ? 'shiny' : ''} ${tier ? `legend-frame tier-${tier}` : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
       style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}
+      {...(tier ? holoHandlers : {})}
       onClick={onClick} role={onClick ? 'button' : undefined}>
+      <HoloLayers p={p} />
       <div className="poke-art" style={tier ? undefined : { background: `radial-gradient(90% 90% at 50% 18%, #ffffffd9, transparent 58%), linear-gradient(160deg, ${c}, ${c2}99 58%, #10204a)` }}>
         <span className="poke-art-ring" aria-hidden />
         {(p.shiny || tier) && <span className="poke-sparkles" aria-hidden><i /><i /><i /><i /></span>}
