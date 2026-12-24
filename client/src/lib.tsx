@@ -136,6 +136,21 @@ export const sprite = (id: number, shiny = false) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 export const artwork = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+// The player's Pokemon is shown from behind in battle, facing the foe,
+// like in the games. Only canonical species (1–1025) have a trustworthy
+// back sprite: admin-made custom species start at 10001, where the
+// PokeAPI repo serves unrelated form sprites, so those keep their front.
+export const backSprite = (id: number, shiny = false) =>
+  id >= 1 && id <= 1025
+    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
+    : '';
+export const playerBattleSprite = (p: any) =>
+  backSprite(Number(p?.speciesId) || 0, !!p?.shiny) || p?.artwork || p?.sprite || sprite(Number(p?.speciesId) || 0, !!p?.shiny);
+// If the back sprite 404s, fall back to the front artwork/sprite once.
+export const battleSpriteFallback = (e: any, p: any) => {
+  const img = e.currentTarget;
+  if (img.src.includes('/pokemon/back/')) img.src = p?.artwork || p?.sprite || sprite(Number(p?.speciesId) || 0, !!p?.shiny);
+};
 export const moveHe = (m: string) => capName(m || '');
 export const fmt = (n: number) => (n ?? 0).toLocaleString('he-IL');
 // Decimal display without float artifacts (0.010000000000000009 -> "0.01"):

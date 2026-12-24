@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, playerBattleSprite, battleSpriteFallback,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
@@ -1507,8 +1507,8 @@ export function BattleView({ ctx }: any) {
             {(active.volatile?.reflectTurns > 0 || active.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${active.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${active.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
-            <img className="battle-sprite" src={active.artwork || active.sprite} alt={pname(active)}
-              onError={(e: any) => { e.target.src = active.sprite; }} />
+            <img className="battle-sprite battle-sprite-back" src={playerBattleSprite(active)} alt={pname(active)}
+              onError={(e: any) => battleSpriteFallback(e, active)} />
             <div className="platform" aria-hidden />
           </div>
         </div>
