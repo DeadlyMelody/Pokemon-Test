@@ -403,3 +403,33 @@ export function fleeChance(playerSpe: number, oppSpe: number,
 }
 export const fleeCost = (silver: number, costPct: number) =>
   Math.max(0, Math.floor(Math.max(0, silver) * costPct / 100));
+
+// ---------- Battle loss penalty (admin-tunable) ----------
+// When the whole team faints and the battle is lost, a flat Silver
+// amount is charged (default 100), never below a zero balance.
+// Admin can retune or zero it as the economy evolves.
+export interface LossPenaltyConfig { silver: number }
+export const DEFAULT_LOSS_PENALTY: LossPenaltyConfig = { silver: 100 };
+export function sanitizeLossPenalty(input: any): LossPenaltyConfig {
+  const n = Number(input?.silver);
+  return { silver: Number.isFinite(n) ? Math.max(0, Math.min(1000000, Math.round(n))) : DEFAULT_LOSS_PENALTY.silver };
+}
+let lossPenaltyCache: LossPenaltyConfig | null = null;
+export async function getLossPenaltyConfig(): Promise<LossPenaltyConfig> {
+  if (lossPenaltyCache) return lossPenaltyCache;
+  const row = await one("SELECT value FROM game_settings WHERE key='loss_penalty'");
+  lossPenaltyCache = row ? sanitizeLossPenalty(parse(row.value, {})) : { ...DEFAULT_LOSS_PENALTY };
+  return lossPenaltyCache;
+}
+export async function setLossPenaltyConfig(cfg: any): Promise<LossPenaltyConfig> {
+  const clean = sanitizeLossPenalty(cfg);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('loss_penalty',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(clean), now()]);
+  lossPenaltyCache = clean;
+  return clean;
+}
+// Actual charge: the configured amount, capped at the balance so
+// Silver never goes negative.
+export const lossCharge = (silver: number, amount: number) =>
+  Math.max(0, Math.min(Math.max(0, Math.floor(silver) || 0), Math.max(0, Math.round(amount) || 0)));
