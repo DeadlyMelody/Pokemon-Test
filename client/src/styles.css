@@ -439,7 +439,6 @@ button.empty-slot:hover { background: rgba(16,32,74,.85); color: #cfe4ff; }
 .fighter-info .hpbar { background: rgba(255,255,255,.22); }
 .fighter-info .hpbar span { color: #fff; text-shadow: 0 1px 3px rgba(10,22,64,.8); }
 .fighter-info .expbar { background: rgba(255,255,255,.22); }
-.catch-hint { color: #ffd166; font-weight: 800; }
 .sprite-wrap { position: relative; text-align: center; margin-top: 2px; }
 .battle-sprite { width: 215px; height: 215px; object-fit: contain; position: relative; z-index: 2;
   filter: drop-shadow(0 18px 16px rgba(10,22,64,.4)); animation: bob 2.7s ease-in-out infinite; }
@@ -3784,9 +3783,6 @@ html { scroll-padding-bottom: 190px; }
 .battle-item-txt { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .battle-item-txt b { font-size: 16.5px; font-weight: 950; }
 .battle-item-txt small { font-size: 12.5px; font-weight: 750; color: #5a6d9e; line-height: 1.4; }
-.battle-item-meta { display: grid; justify-items: center; gap: 1px; flex: none; }
-.battle-item-power { font-size: 18px; font-weight: 950; color: #b23c10; }
-.battle-item-meta small { font-size: 11px; font-weight: 850; color: #5a6d9e; }
 .battle-item-qty { position: absolute; top: -8px; inset-inline-end: 12px; padding: 2px 11px;
   border-radius: 999px; font-size: 13px; font-weight: 950; color: #fff;
   background: linear-gradient(135deg, #f26430, #ffb020);
@@ -3914,7 +3910,6 @@ html { scroll-padding-bottom: 190px; }
 .battle-v3 .fighter-info .type { padding: 1.5px 9px; font-size: 11.5px; }
 .battle-v3 .fighter-info .hpbar { height: 14px; }
 .battle-v3 .fighter-info .expbar { height: 5px; margin-top: 4px; }
-.battle-v3 .catch-hint { font-size: 12px; }
 .battle-v3 .ailment-btn { padding: 2.5px 9px 2.5px 6px; font-size: 11.5px; }
 .battle-v3 .ailment-icon { width: 18px; height: 18px; }
 .battle-v3 .battle-sprite { width: clamp(150px, 24vh, 246px); height: clamp(150px, 24vh, 246px); }
@@ -3971,7 +3966,6 @@ html { scroll-padding-bottom: 190px; }
 .battle-v3 .battle-item-disc { width: 46px; height: 46px; }
 .battle-v3 .battle-item-txt b { font-size: 14.5px; }
 .battle-v3 .battle-item-txt small { font-size: 11.5px; }
-.battle-v3 .battle-item-power { font-size: 15.5px; }
 
 /* Tall screens: breathe a little, still one screen */
 @media (min-height: 940px) and (min-width: 861px) {
@@ -4479,7 +4473,6 @@ select { appearance: none; -webkit-appearance: none; cursor: pointer; font-weigh
   .battle-v3 .battle-ui-v5 .move-stats { display: grid; }
   .battle-v3 .battle-ui-v5 .move-meter { display: none; }
   .battle-v3 .fighter-info .expbar { display: none; }
-  .battle-v3 .catch-hint { display: none; }
 }
 
 /* Distinct badge silhouettes */
@@ -8308,7 +8301,7 @@ body { overflow-x: clip; }
   box-sizing: border-box;
   overflow: hidden;
   display: grid;
-  /* title / types+statuses / HP / EXP-or-catch-hint: every row is
+  /* title / types+statuses / HP / EXP: every row is
      reserved at a fixed height whether its content exists or not,
      so statuses can never push, shrink or cover the HP bar. */
   grid-template-rows: 26px 28px 18px 20px;
@@ -8336,7 +8329,7 @@ body { overflow-x: clip; }
   white-space: nowrap; padding: 2px 8px 2px 5px; font-size: 11.5px;
 }
 .battle-v3 .fighter-info .ailment-icon { width: 18px; height: 18px; flex: none; }
-/* HP always fully visible above the EXP/catch row. */
+/* HP always fully visible above the EXP row. */
 .battle-v3 .fighter-info .hpbar {
   height: 18px; min-height: 18px; margin: 0; align-self: center;
   position: relative; z-index: 2; flex: none;
@@ -8356,11 +8349,6 @@ body { overflow-x: clip; }
   margin: 0; padding: 0 7px; border-radius: 999px;
   background: linear-gradient(135deg, #ffd75e, #ffb020); color: #5c3a00;
   font-size: 10px; font-weight: 950; line-height: 16px;
-}
-.battle-v3 .fighter-info .catch-hint {
-  height: 20px; line-height: 20px; align-self: center;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  color: #ffe08a; text-shadow: 0 1px 3px rgba(0,0,0,.65);
 }
 
 /* ---- 2: switch panel fully inside the deck, internal scroll ---- */
@@ -8585,7 +8573,6 @@ body { overflow-x: clip; }
   .battle-v3 .fighter-info { grid-template-rows: 23px 25px 16px 18px; row-gap: 3px; padding: 8px 12px; }
   .battle-v3 .fighter-info .row.tight { height: 25px; }
   .battle-v3 .fighter-info .hpbar { height: 16px; min-height: 16px; }
-  .battle-v3 .fighter-info .catch-hint { height: 18px; line-height: 18px; }
 }
 @media (max-width: 860px) {
   .battle-v3 { height: auto; overflow: visible; }
@@ -8596,7 +8583,6 @@ body { overflow-x: clip; }
   .battle-v3 .fighter-info .row-between { height: 23px; }
   .battle-v3 .fighter-info .row.tight { height: 25px; }
   .battle-v3 .fighter-info .hpbar { height: 16px; min-height: 16px; }
-  .battle-v3 .fighter-info .catch-hint { height: 18px; line-height: 18px; font-size: 11px; }
   .battle-v3 .fighter-info .exp-max-tag { bottom: 12px; inset-inline-end: 12px; }
   .battle-v3 .battle-arena { height: clamp(252px, 34svh, 330px); }
   .battle-v3 .fighter.opponent .sprite-wrap { padding-bottom: clamp(16px, 3.5svh, 34px); }
