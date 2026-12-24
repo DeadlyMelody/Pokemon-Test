@@ -8129,23 +8129,22 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   }
 }
 
-/* Natural-size sprite scaling (owner request): Showdown ani GIFs are
-   cropped to each species, so natural sizes vary wildly (Pikachu 60px,
-   Kyogre 234px wide). Stretching every sprite into one fixed box made
-   small species pixelate (~3.5x) while big ones stayed sharp. Instead
-   every battle/card sprite renders at ONE moderate factor of its
-   natural size, capped by the stage: relative species sizes survive,
-   small Pokemon stay crisp, big ones still dominate. Player foreground
-   factor > foe factor keeps the player nearer the camera. */
+/* Natural-size sprite scaling (owner request): PokeAPI other/showdown
+   GIFs are cropped to each species, so natural sizes vary wildly
+   (Pikachu 60px front / 65px back, Kyogre 234px wide, Charizard back
+   172px). Like the reference site, sprites render close to natural
+   size (player x1.9 foreground, foe x1.55) capped by the stage, so
+   small species stay crisp instead of pixelating from a 3.5x stretch
+   and big ones still dominate. */
 .battle-v3 .fighter.player .battle-sprite-back {
-  --back-scale: 2.2;
+  --back-scale: 1.9;
   width: calc(var(--nat-w, 96) * var(--back-scale) * 1px);
   height: auto;
   max-width: min(340px, 44vw);
   max-height: clamp(200px, 32vh, 300px);
 }
 .battle-v3 .fighter.opponent .battle-sprite {
-  --foe-scale: 1.8;
+  --foe-scale: 1.55;
   width: calc(var(--nat-w, 96) * var(--foe-scale) * 1px);
   height: auto;
   max-width: min(320px, 42vw);
@@ -8155,67 +8154,67 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 }
 @media (max-height: 820px) and (min-width: 861px) {
   .battle-v3 .fighter.player .battle-sprite-back {
-    --back-scale: 1.95;
+    --back-scale: 1.7;
     max-height: min(248px, 34vh);
   }
   .battle-v3 .fighter.opponent .battle-sprite {
-    --foe-scale: 1.6;
+    --foe-scale: 1.4;
     max-height: min(218px, 30vh);
   }
 }
 @media (max-height: 700px) and (min-width: 861px) {
   .battle-v3 .fighter.player .battle-sprite-back {
-    --back-scale: 1.75;
+    --back-scale: 1.55;
     max-height: min(208px, 32vh);
   }
   .battle-v3 .fighter.opponent .battle-sprite {
-    --foe-scale: 1.45;
+    --foe-scale: 1.3;
     max-height: min(186px, 28vh);
   }
 }
 @media (max-width: 860px) {
   .battle-v3 .fighter.player .battle-sprite-back {
-    --back-scale: 1.7;
+    --back-scale: 1.5;
     max-width: 46vw;
     max-height: clamp(132px, 22dvh, 196px);
   }
   .battle-v3 .fighter.opponent .battle-sprite {
-    --foe-scale: 1.4;
+    --foe-scale: 1.25;
     max-width: 44vw;
     max-height: clamp(116px, 19dvh, 170px);
   }
 }
 /* Live PvP stage: same natural factor, foe a touch smaller than player. */
 .live-fighter .r4-fighter-stage img {
-  width: calc(var(--nat-w, 96) * 1.5 * 1px);
+  width: calc(var(--nat-w, 96) * 1.35 * 1px);
   height: auto;
   max-width: min(220px, 92%);
   max-height: 178px;
   object-fit: contain;
 }
 .live-fighter .r4-fighter-stage img.back-sprite {
-  --back-scale: 1.8;
+  --back-scale: 1.6;
   width: calc(var(--nat-w, 96) * var(--back-scale) * 1px);
   max-width: min(236px, 92%);
   max-height: 196px;
 }
 @media (max-width: 720px) {
   .live-fighter .r4-fighter-stage img {
-    width: calc(var(--nat-w, 96) * 1.3 * 1px);
+    width: calc(var(--nat-w, 96) * 1.2 * 1px);
     max-height: 148px;
   }
   .live-fighter .r4-fighter-stage img.back-sprite {
-    --back-scale: 1.55;
+    --back-scale: 1.4;
     width: calc(var(--nat-w, 96) * var(--back-scale) * 1px);
     max-height: 158px;
   }
 }
-/* Cards: fixed-height art box, width from natural size x1.55, so
+/* Cards: fixed-height art box, width from natural size x1.35, so
    object-fit contain lands on the same moderate factor (capped by the
    card for wide/large species) instead of stretching small sprites
    to the full 128px height. */
 .poke-art img {
-  width: calc(var(--nat-w, 96) * 1.55 * 1px);
+  width: calc(var(--nat-w, 96) * 1.35 * 1px);
   max-width: 100%;
   height: 128px;
   margin-inline: auto;

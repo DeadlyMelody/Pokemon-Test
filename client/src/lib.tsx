@@ -137,14 +137,15 @@ export const sprite = (id: number, shiny = false) =>
 export const artwork = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 // Animated Showdown sprites everywhere a Pokemon is represented (chosen by
-// the owner from the reference site's showdown/93.gif style): the smooth
-// XY-era "ani" GIFs from Pokemon Showdown's own sprite CDN — front for the
-// foe/cards/pokedex, back for the player's fighter, shiny + female variants.
-// Fallback chain per Pokemon: ani -> Gen V animated -> Gen V static ->
-// official artwork -> PokeAPI sprite, so species Showdown has not animated
-// yet (some Gen IX DLC / future Paradox) still render. Only canonical
-// species (1-1025) use Showdown: admin custom species (10001+) and forms
-// keep their own artwork/sprite, never a stranger's sprite.
+// the owner from the reference site's showdown/93.gif style): PokeAPI's
+// other/showdown GIF set (front/back/shiny/female by numeric id, incl.
+// Mega/Primal form ids) — front for the foe/cards/pokedex, back for the
+// player's fighter. Fallback chain per Pokemon: PokeAPI showdown ->
+// Showdown ani -> Gen V animated -> Gen V static -> official artwork ->
+// PokeAPI sprite, so species missing from the set (some Gen IX DLC) still
+// render. Only canonical species (1-1025) and Mega/Primal forms use it:
+// admin custom species (10001+) keep their own artwork/sprite, never a
+// stranger's sprite.
 export const backSprite = (id: number, shiny = false) =>
   id >= 1 && id <= 1025
     ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
@@ -163,24 +164,36 @@ export const showdownAni = (name: string, opts: { back?: boolean; shiny?: boolea
 };
 export const showdownBackSprite = (name: string, shiny = false, female = false) =>
   showdownAni(name, { back: true, shiny, female });
+// PokeAPI other/showdown GIFs by id: front {id}.gif, back back/{id}.gif,
+// shiny shiny/ + back/shiny/, female female/ + back/female/ (+shiny/female).
+const POKEAPI_SHOWDOWN = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown';
+export const pokeapiShowdown = (id: number, opts: { back?: boolean; shiny?: boolean; female?: boolean } = {}) =>
+  `${POKEAPI_SHOWDOWN}/${opts.back ? 'back/' : ''}${opts.shiny ? 'shiny/' : ''}${opts.female ? 'female/' : ''}${id}.gif`;
+const isMegaPrimal = (p: any) => /-(mega|primal)(-|$)/.test(String(p?.name || ''));
 export function pokemonSpriteCandidates(p: any, back = false): string[] {
   const id = Number(p?.speciesId ?? p?.species_id ?? p?.id) || 0;
   const canonical = id >= 1 && id <= 1025;
+  const form = id > 1025 && isMegaPrimal(p);
   const out: string[] = [];
   const push = (src: any) => { if (src && !out.includes(src)) out.push(src); };
-  if (canonical && p?.name) {
+  if (canonical || form) {
+    const shiny = !!p.shiny;
+    if (p.gender === 'female') push(pokeapiShowdown(id, { back, shiny, female: true }));
+    push(pokeapiShowdown(id, { back, shiny }));
+  }
+  if ((canonical || form) && p?.name) {
     const slug = showdownSlug(p.name);
     const shiny = !!p.shiny;
     if (p.gender === 'female') push(showdownAni(p.name, { back, shiny, female: true }));
     push(showdownAni(p.name, { back, shiny }));
     push(`${SD}/gen5ani${back ? '-back' : ''}${shiny ? '-shiny' : ''}/${slug}.gif`);
     push(`${SD}/gen5${back ? '-back' : ''}${shiny ? '-shiny' : ''}/${slug}.png`);
-    if (back) push(backSprite(id, shiny));
+    if (back && canonical) push(backSprite(id, shiny));
   }
   push(p?.artwork);
-  if (canonical) push(artwork(id));
+  if (canonical || form) push(artwork(id));
   push(p?.sprite);
-  if (canonical) push(sprite(id, !!p?.shiny));
+  if (canonical || form) push(sprite(id, !!p?.shiny));
   return out;
 }
 export const playerBattleSpriteCandidates = (p: any) => pokemonSpriteCandidates(p, true);
@@ -613,7 +626,8 @@ export const itemImage = (item: any, id?: string): string => {
 };
 export const pokemonImage = (p: any): string => {
   const id = Number(p?.speciesId ?? p?.species_id ?? p?.id);
-  if (id >= 1 && id <= 1025 && p?.name) return showdownAni(p.name, { shiny: !!p.shiny });
+  if ((id >= 1 && id <= 1025) || (id > 1025 && isMegaPrimal(p)))
+    return pokeapiShowdown(id, { shiny: !!p.shiny, female: p?.gender === 'female' });
   return p?.artwork || (id > 0 ? artwork(id) : '');
 };
 // Showdown sprite slugs that differ from our leader ids (404 otherwise:
