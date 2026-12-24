@@ -29,7 +29,7 @@ export async function seedLocalSpecies() {
 }
 
 async function fetchJson(url: string) {
-  const r = await fetch(url, { headers: { 'User-Agent': 'pokemon-battle-standalone/1.0' } });
+  const r = await fetch(url, { headers: { 'User-Agent': 'pokenerds/1.0' } });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.json();
 }

@@ -166,9 +166,9 @@ export default function App() {
       <MusicEngine enabled={boot.round2?.musicEnabled !== false && u.settings?.music !== false} />
       <header className="topnav r5-topnav">
         <span className="topnav-sparkles" aria-hidden><i /><i /><i /><i /></span>
-        <button className="logo r5-logo" onClick={() => go('home')} aria-label="Pokémon Battle — עמוד ראשי">
+        <button className="logo r5-logo" onClick={() => go('home')} aria-label="PokeNerds — עמוד ראשי">
           <span className="logo-disc"><Pokeball size={30} /></span>
-          <span className="logo-text"><span className="logo-name" dir="ltr">Pokémon<b> Battle</b></span>
+          <span className="logo-text"><span className="logo-name" dir="ltr">Poke<b>Nerds</b></span>
             <small>עולם המאמנים</small></span>
         </button>
         <nav className="topnav-links" aria-label="ניווט ראשי">
@@ -543,7 +543,7 @@ function AuthScreen({ onDone, say }: any) {
           <span className="auth-kicker"><Icon name="sparkle" size={14} /> משחק מעריצים בעברית · חינם בדפדפן</span>
           <div className="logo big r5-auth-logo">
             <span className="logo-disc big-disc"><Pokeball size={46} /></span>
-            <span className="logo-text"><span className="logo-name" dir="ltr">Pokémon<b> Battle</b></span>
+            <span className="logo-text"><span className="logo-name" dir="ltr">Poke<b>Nerds</b></span>
               <small>עולם המאמנים</small></span>
           </div>
           <h1>עולם פוקימון שלם,<br />בעברית, בדפדפן.</h1>

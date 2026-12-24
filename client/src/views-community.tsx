@@ -1980,7 +1980,7 @@ function TrainerCard({ ctx }: any) {
       + (u.title ? ` · תואר: ${u.title}` : ''),
     `פוקידקס ${boot.caughtCount ?? 0}/1025 · ${u.stats?.wins || 0} ניצחונות`
       + (boot.guild ? ` · קבוצה: ${boot.guild.name}` : ''),
-    `בואו לאתגר אותי ב־Pokémon Battle: ${url}`,
+    `בואו לאתגר אותי ב־PokeNerds: ${url}`,
   ].join('\n');
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); say('כרטיס המאמן הועתק — הדבק בכל מקום'); }
@@ -1988,7 +1988,7 @@ function TrainerCard({ ctx }: any) {
   };
   const share = async () => {
     if ((navigator as any).share) {
-      try { await (navigator as any).share({ title: `כרטיס המאמן של ${u.trainerName}`, text, url }); return; }
+      try { await (navigator as any).share({ title: `PokeNerds · כרטיס המאמן של ${u.trainerName}`, text, url }); return; }
       catch { /* user cancelled / unsupported payload */ }
     }
     copy();
@@ -2008,7 +2008,7 @@ function TrainerCard({ ctx }: any) {
     g.lineWidth = 7; g.strokeStyle = '#10204a'; g.stroke();
     g.textAlign = 'right'; g.fillStyle = '#f7d02c';
     g.font = '900 34px system-ui, sans-serif';
-    g.fillText('Pokémon Battle · כרטיס מאמן', 840, 84);
+    g.fillText('PokeNerds · כרטיס מאמן', 840, 84);
     g.fillStyle = '#fff'; g.font = '900 64px system-ui, sans-serif';
     g.fillText(u.trainerName, 840, 190);
     g.font = '700 34px system-ui, sans-serif'; g.fillStyle = '#cfe6ff';
@@ -2019,7 +2019,7 @@ function TrainerCard({ ctx }: any) {
     g.font = '600 27px system-ui, sans-serif'; g.fillStyle = '#ffe9a8';
     g.fillText((boot.team || []).map((p: any) => pname(p)).join(' · ') || '', 840, 452);
     const a = document.createElement('a');
-    a.download = `trainer-card-${u.username}.png`;
+    a.download = `pokenerds-trainer-card-${u.username}.png`;
     a.href = c.toDataURL('image/png'); a.click();
     say('כרטיס המאמן ירד כתמונה 🎴');
   };
@@ -2028,7 +2028,7 @@ function TrainerCard({ ctx }: any) {
       <Head icon="profile" color="#f26430" sub="שתף את המאמן שלך עם העולם">כרטיס מאמן לשיתוף</Head>
       <div className="trainer-card-visual">
         <div className="trainer-card-main">
-          <small>Pokémon Battle · כרטיס מאמן</small>
+          <small>PokeNerds · כרטיס מאמן</small>
           <h3>{u.trainerName} <span>@{u.username}</span></h3>
           <p>דרגה {u.level} · {u.region} · תגים {u.badges.length}/72
             {u.title ? ` · ${u.title}` : ''}</p>

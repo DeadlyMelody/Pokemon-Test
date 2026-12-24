@@ -1,4 +1,4 @@
-// Pokemon Battle — standalone server (Express + PostgreSQL/SQLite).
+// PokeNerds — standalone server (Express + PostgreSQL/SQLite).
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
@@ -5898,10 +5898,12 @@ if (clientDir) {
 }
 async function seedNews() {
   await run("UPDATE news SET title=REPLACE(title,'טבעות','טבע'), body=REPLACE(body,'טבעות','טבע')");
+  await run("UPDATE news SET title=REPLACE(REPLACE(title,'Pokémon Battle','PokeNerds'),'Pokemon Battle','PokeNerds'), body=REPLACE(REPLACE(body,'Pokémon Battle','PokeNerds'),'Pokemon Battle','PokeNerds')");
+  await run("UPDATE news SET title='ברוכים הבאים ל־PokeNerds!' WHERE title='ברוכים הבאים לעולם!'");
   const c = await one('SELECT COUNT(*) AS c FROM news');
   if (Number(c.c) > 0) return;
   const items = [
-    ['ברוכים הבאים לעולם!', 'המשחק העצמאי עלה לאוויר: חשבונות אמיתיים, שוק בין שחקנים, מסחר, צ׳אט ופורום. בהצלחה, מאמנים!'],
+    ['ברוכים הבאים ל־PokeNerds!', 'המשחק העצמאי עלה לאוויר: חשבונות אמיתיים, שוק בין שחקנים, מסחר, צ׳אט ופורום. בהצלחה, מאמנים!'],
     ['אירוע חורף 2026 ❄', 'אספו מתנת שלג יומית, צברו ממתקים ופנקו את הצוות בעוגיות חורף.'],
     ['טיפ: IV ומצב', 'בדקו את ה־IV והמצב של כל פוקימון במסך הצוות — דרגה S היא נדירה ויקרה בשוק!'],
   ];

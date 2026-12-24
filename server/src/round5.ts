@@ -69,7 +69,7 @@ export function trainerShareText(u: {
   if (u.wins != null) extra.push(`${u.wins} ניצחונות`);
   if (u.guildName) extra.push(`קבוצה: ${u.guildName}`);
   if (extra.length) lines.push(extra.join(' · '));
-  lines.push(`בואו לאתגר אותי ב־Pokémon Battle: ${u.url}`);
+  lines.push(`בואו לאתגר אותי ב־PokeNerds: ${u.url}`);
   return lines.join('\n');
 }
 
