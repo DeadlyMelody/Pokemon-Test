@@ -13,7 +13,7 @@ export interface TrainerCharacter {
   id: string; label: string; imageUrl: string; active: boolean; sort: number;
 }
 
-export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm', 'vitamin', 'material', 'held'];
+export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm', 'vitamin', 'material', 'held', 'form'];
 const KIND_ICON: Record<string, string> = {
   ball: '🔴', heal: '🧪', revive: '💎', cure: '🌿', candy: '🍬',
   stone: '💎', seed: '🌱', food: '🍓', egg: '🥚', tm: '💿', vitamin: '💊',
