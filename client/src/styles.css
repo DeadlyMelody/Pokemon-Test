@@ -7903,23 +7903,29 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 }
 
 /* The profile card belongs inside the stage's glass container.
-   The glass reaches further right than before (inset right 4%
-   instead of 12%) so the card and trainer sit comfortably with
-   balanced gutters, while the currency pills / icon buttons and
-   the arena CTA on the left stay clear of it.
+   The glass now reaches almost to the stage's right edge (14px
+   outer gutter) so the card and trainer sit comfortably with
+   small balanced gutters, while the currency pills / icon buttons
+   and the arena CTA on the left stay clear of it.
    Keep a 14px inner gutter on the glass's right side and cap the
-   card to the glass width (66% of the stage) minus both gutters.
-   The stage itself stays at its original 430px height. */
-.home2 .stage-glass { inset: 18px 4% 18px 30%; }
+   card to the glass width (70% of the stage minus 14px) minus
+   both inner gutters. The stage stays at its original 430px. */
+.home2 .stage-glass { inset: 18px 14px 18px 30%; }
 .home2 .profile-panel {
-  top: 24px;
+  /* Full glass height minus equal 14px inner gutters top/bottom
+     (glass inset is 18px, so 32px from the stage edges), with the
+     content spread over the whole height — no dead space below. */
+  top: 32px;
   inset-inline-start: auto;
-  right: calc(4% + 14px);
-  width: min(332px, calc(66% - 28px));
-  max-width: calc(66% - 28px);
-  max-height: calc(100% - 48px);
+  right: 28px;
+  width: min(332px, calc(70% - 42px));
+  max-width: calc(70% - 42px);
+  height: calc(100% - 64px);
+  max-height: calc(100% - 64px);
+  justify-content: space-between;
   animation: none;
 }
+.home2 .profile-panel .trainer-picker { margin-top: auto; }
 /* With the wider glass the trainer and buddy move back toward
    the centre, still clear of the card on the right. */
 .home2 .stage-trainer { transform: translateX(-78%); }
@@ -7930,9 +7936,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
     position: relative;
     top: auto;
     right: auto;
-    width: min(332px, calc(66% - 28px));
-    max-width: calc(66% - 28px);
-    margin: 32px calc(4% + 14px) 32px auto;
+    width: min(332px, calc(70% - 42px));
+    max-width: calc(70% - 42px);
+    height: auto;
+    margin: 32px 28px 32px auto;
   }
 }
 @media (max-width: 860px) {
@@ -7942,7 +7949,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   .home2 .profile-panel {
     width: auto;
     max-width: none;
-    margin: 14px 10px 18px;
+    height: auto;
+    margin: 28px 24px 18px;
   }
   .home2 .stage-buddy { left: 54%; }
 }
