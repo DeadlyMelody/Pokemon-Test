@@ -1464,6 +1464,9 @@ function GameSettings({ ctx }: any) {
             ['farmHelperDays','עוזר — ימים'],['farmHelperYieldBonusPct','עוזר — בונוס תפוקה %'],
             ['apricornGrowMinutes','עץ אפריקורן — דקות'],['apricornYield','עץ אפריקורן — תפוקה'],
             ['battleApricornChancePct','סיכוי אפריקורן מקרב %'],
+            ['megaStoneDropPct','סיכוי אבן מגה בקרב שדה %'],['primalDropPct','סיכוי אבן פרימל %'],
+            ['plateDropPct','סיכוי לוח Arceus %'],['formItemDropPct','סיכוי חפץ צורה %'],
+            ['evoItemDropPct','סיכוי חפץ התפתחות %'],
           ].map(([k, label]: any) => (
             <label key={k}>{label}{' '}
               <input type="number" min={0} step={k === 'farmHelperDays' ? 0.5 : 1} style={{ width: 110 }}
