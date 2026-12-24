@@ -1,4 +1,5 @@
 import { TM_CATALOG } from './tm-catalog.js';
+import { FORM_CHANGES } from './form-changes.js';
 
 // Static game data: type chart, natures, items, moves, zones, gyms and a
 // local species seed (fallback until the full PokeAPI sync completes).
@@ -205,6 +206,33 @@ export const ITEMS: Record<string, ItemDef> = {
   'oval-stone': I('אבן סגלגלה','Oval Stone','oval-stone',3000,'held','החזקה ביום: Happiny→Chansey'),
   'razor-claw': I('טופר חד','Razor Claw','razor-claw',3000,'held','החזקה בלילה: Sneasel→Weavile'),
   'razor-fang': I('ניב חד','Razor Fang','razor-fang',3000,'held','החזקה בלילה: Gligar→Gliscor'),
+  // Evolution items (use-item / held) — every canonical one from the audit.
+  'sweet-apple': I('תפוח מתוק','Sweet Apple','sweet-apple',3000,'stone','Applin→Appletun'),
+  'tart-apple': I('תפוח חמצמץ','Tart Apple','tart-apple',3000,'stone','Applin→Flapple'),
+  'syrupy-apple': I('תפוח סירופי','Syrupy Apple','syrupy-apple',3000,'stone','Applin→Dipplin'),
+  'galarica-cuff': I('אזיק גלריקה','Galarica Cuff','galarica-cuff',3000,'stone','Slowpoke (Galar)→Slowbro'),
+  'galarica-wreath': I('זר גלריקה','Galarica Wreath','galarica-wreath',3000,'stone','Slowpoke (Galar)→Slowking'),
+  'auspicious-armor': I('שריון מבורך','Auspicious Armor','auspicious-armor',3000,'stone','Charcadet→Armarouge'),
+  'malicious-armor': I('שריון זדוני','Malicious Armor','malicious-armor',3000,'stone','Charcadet→Ceruledge'),
+  'scroll-of-darkness': I('מגילת החושך','Scroll of Darkness','scroll-of-darkness',5000,'stone','Kubfu→Urshifu (מכה אחת)'),
+  'scroll-of-waters': I('מגילת המים','Scroll of Waters','scroll-of-waters',5000,'stone','Kubfu→Urshifu (מכות רצופות)'),
+  'unremarkable-teacup': I('ספל פשוט','Unremarkable Teacup','unremarkable-teacup',3000,'stone','Poltchageist→Sinistcha'),
+  'masterpiece-teacup': I('ספל מופת','Masterpiece Teacup','masterpiece-teacup',5000,'stone','Poltchageist→Sinistcha (מופת)'),
+  'chipped-pot': I('קומקום סדוק','Chipped Pot','chipped-pot',3000,'stone','Sinistea→Polteageist'),
+  'cracked-pot': I('קומקום שבור','Cracked Pot','cracked-pot',3000,'stone','Sinistea→Polteageist'),
+  'black-augurite': I('אוגוריט שחור','Black Augurite','black-augurite',3000,'stone','Scyther→Kleavor'),
+  'peat-block': I('גוש כבול','Peat Block','peat-block',3000,'stone','Ursaring→Ursaluna (ירח מלא)'),
+  'metal-alloy': I('סגסוגת מתכת','Metal Alloy','metal-alloy',3000,'stone','Duraludon→Archaludon'),
+  'linking-cord': I('חוט קישור','Linking Cord','linking-cord',3000,'stone','מפתח פוקימוני החלפה בלי החלפה'),
+  'deep-sea-tooth': I('שן מעמקים','Deep Sea Tooth','deep-sea-tooth',3000,'held','החזקה בהחלפה: Clamperl→Huntail'),
+  'deep-sea-scale': I('קשקש מעמקים','Deep Sea Scale','deep-sea-scale',3000,'held','החזקה בהחלפה: Clamperl→Gorebyss'),
+  'strawberry-sweet': I('ממתק תות','Strawberry Sweet','strawberry-sweet',1500,'stone','Milcery→Alcremie'),
+  'love-sweet': I('ממתק אהבה','Love Sweet','love-sweet',1500,'stone','Milcery→Alcremie'),
+  'berry-sweet': I('ממתק פרי','Berry Sweet','berry-sweet',1500,'stone','Milcery→Alcremie'),
+  'clover-sweet': I('ממתק תלתן','Clover Sweet','clover-sweet',1500,'stone','Milcery→Alcremie'),
+  'flower-sweet': I('ממתק פרח','Flower Sweet','flower-sweet',1500,'stone','Milcery→Alcremie'),
+  'star-sweet': I('ממתק כוכב','Star Sweet','star-sweet',1500,'stone','Milcery→Alcremie'),
+  'ribbon-sweet': I('ממתק סרט','Ribbon Sweet','ribbon-sweet',1500,'stone','Milcery→Alcremie'),
 };
 
 // Canonical Generation IX TMs (TM001–TM229, Scarlet/Violet + DLC; Gen IX
@@ -221,6 +249,15 @@ export const TM_ITEMS: Record<string, ItemDef> = Object.fromEntries(TM_CATALOG.m
   } satisfies ItemDef,
 ]));
 Object.assign(ITEMS, TM_ITEMS);
+// Form-change items (mega stones, primal orbs, Arceus plates, masks…):
+// found in field battles, never sold in the shop (hidden).
+for (const fc of FORM_CHANGES) {
+  if (!ITEMS[fc.itemId]) ITEMS[fc.itemId] = {
+    he: fc.itemHe, en: fc.itemEn, sprite: itemSprite(fc.itemId),
+    price: 0, kind: 'form', hidden: true,
+    desc: `משנה צורה לצמיתות: ${fc.formName.replace(/-/g, ' ')}`,
+  };
+}
 export const BERRIES = ['oran-berry','sitrus-berry','pecha-berry','cheri-berry','rawst-berry','aspear-berry','leppa-berry','lum-berry'];
 
 export const ZONES: any[] = [
