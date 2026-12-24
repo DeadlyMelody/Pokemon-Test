@@ -7876,13 +7876,28 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .xp-head small { font-weight: 700; }
 .xp-line .progress { direction: ltr; }
 
-/* Home trainer picker: panel always fits inside the stage card */
-.home2 .stage { min-height: 548px; }
+/* Home stage keeps its original 430px height; the profile panel is
+   compacted to fit inside it instead of stretching the stage. */
+.home2 .stage { min-height: 430px; }
 .home2 .profile-panel { box-sizing: border-box; max-height: calc(100% - 32px);
-  display: flex; flex-direction: column; padding-bottom: 16px; }
-.home2 .trainer-picker { flex: none; margin-top: 11px; }
-.home2 .trainer-picker button { height: 54px; min-width: 0; }
+  display: flex; flex-direction: column; padding: 12px 15px; }
+.home2 .profile-panel h3 { font-size: 19px; line-height: 1.15; margin-bottom: 0; }
+.home2 .home-greet { font-size: 12.5px; line-height: 1.25; margin-top: 0; }
+.home2 .home-meta-chips { flex-wrap: nowrap; gap: 4px; margin-top: 6px; }
+.home2 .home-meta-chip { padding: 3px 7px; font-size: 11px; gap: 3px; }
+.home2 .home-meta-chip .theme-icon, .home2 .home-meta-chip svg { width: 11px; height: 11px; }
+.home2 .xp-line { margin-top: 7px; gap: 3px; font-size: 12px; }
+.home2 .xp-head { flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
+.home2 .xp-head small { font-size: 11px; }
+.home2 .xp-line .progress { height: 10px; }
+.home2 .stat-pills { gap: 6px; margin-top: 8px; }
+.home2 .stat-pills span { padding: 7px 3px; font-size: 14px; border-radius: 12px; }
+.home2 .ace-line { margin-top: 9px; padding: 8px 11px; gap: 1px; font-size: 13px; }
+.home2 .ace-line .hpbar { height: 15px; }
+.home2 .trainer-picker { flex: none; gap: 6px; margin-top: 8px; }
+.home2 .trainer-picker button { height: 52px; min-width: 0; border-radius: 11px; }
 @media (max-width: 1100px) {
   .home2 .stage { min-height: 0; padding-bottom: 14px; }
   .home2 .profile-panel { max-height: none; margin-bottom: 0; }
+  .home2 .home-meta-chips { flex-wrap: wrap; }
 }
