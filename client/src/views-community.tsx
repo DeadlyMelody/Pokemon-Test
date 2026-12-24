@@ -179,7 +179,15 @@ export function MarketView({ ctx }: any) {
           </div>
         ))}
       </div>
-      {listings.length === 0 && <Empty icon="🏪" text="אין מודעות מתאימות — פרסם את הראשונה בבסטה שלך!" />}
+      {listings.length === 0 && (
+        <Empty icon="store" text="השוק ריק כרגע — היה הראשון לפרסם מודעה בבסטה שלך, או צא לתפוס פוקימון למכירה.">
+          <span className="row wrap center">
+            <button className="btn primary" onClick={() =>
+              document.querySelector('.stall-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+              פרסם מודעה ראשונה</button>
+            <button className="btn" onClick={() => ctx.go('battle')}>צא לקרבות שדה</button>
+          </span>
+        </Empty>)}
     </div>
   );
 }
@@ -666,7 +674,10 @@ export function PvpView({ ctx }: any) {
         </section>
       )}
       <SectionTitle icon="🟢">מחוברים עכשיו — אתגר לקרב חי</SectionTitle>
-      {(live?.players || []).length === 0 && <Empty icon="👥" text="אין שחקנים מחוברים אחרים כרגע — נסה PvP אסינכרוני למטה" />}
+      {(live?.players || []).length === 0 && (
+        <Empty icon="vs" text="אין שחקנים מחוברים אחרים כרגע לקרב חי — אבל אפשר לאתגר צוות שמור של שחקן אמיתי מיד.">
+          <button className="btn primary" onClick={() => startAsync()}>🎲 מצא יריב אסינכרוני עכשיו</button>
+        </Empty>)}
       <div className="tiles gym-tiles">
         {(live?.players || []).map((p: any) => (
           <section key={p.id} className="card gym-card">

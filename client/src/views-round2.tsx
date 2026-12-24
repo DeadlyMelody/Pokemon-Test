@@ -230,8 +230,19 @@ export function GuideView({ ctx }: any) {
       regions: data.regions.filter((r: any) => match(r.id, r.he, r.desc)),
       gyms: data.gyms.filter((g: any) => match(g.he, g.en, g.badge, g.region)),
       achievements: data.achievements.filter((a: any) => match(a.he, a.title, a.category)),
+      types: (data.types || []).filter((t: any) => match(t, TYPE_HE[t])),
+      farm: (data.farm?.berries || []).filter((b: any) => match(b.id, 'חווה', 'מדגרה', 'ביצה')),
     };
   }, [data, query]);
+  useEffect(() => {
+    if (!hits) return;
+    const order = ['articles', 'items', 'moves', 'types', 'natures', 'regions', 'gyms', 'achievements', 'farm'];
+    if (tab !== 'species' && !(hits as any)[tab]?.length) {
+      const first = order.find(id => (hits as any)[id]?.length);
+      if (first) setTab(first);
+    }
+  }, [hits]); // eslint-disable-line react-hooks/exhaustive-deps
+  const noHits = !!hits && Object.values(hits).every((l: any) => !l.length);
   return (
     <div>
       <PageHead theme="wiki" title="מדריך ופוקיפדיה"
@@ -245,17 +256,22 @@ export function GuideView({ ctx }: any) {
               <button key={id} className={`chip btn-chip ${tab === id ? 'active' : ''}`}
                 onClick={() => setTab(id)}>
                 {GUIDE_TABS.find(t => t[0] === id)?.[1]} ({list.length})</button>))}
-            {Object.values(hits).every((l: any) => !l.length) &&
-              <span className="muted">לא נמצא במדריך — נסה מילה אחרת, או חפש מין בלשונית המינים</span>}
+            {noHits &&
+              <span className="muted">לא נמצאו תוצאות ל״{q.trim()}״ במדריך — נסה מילה אחרת, או חפש מין בלשונית המינים</span>}
           </div>)}
       </div>
       <div className="tabs">
         {GUIDE_TABS.map(([id, label]: any) => (
           <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>))}
       </div>
+      {noHits && tab !== 'species' && (
+        <section className="card"><Empty icon="search"
+          text={`אין תוצאות ל״${q.trim()}״ — נסה שם בעברית או באנגלית, או נקה את החיפוש.`}>
+          <button className="btn primary" onClick={() => setQ('')}>נקה חיפוש</button>
+        </Empty></section>)}
       {tab === 'species' && <PokedexView ctx={ctx} wiki />}
       {!data && tab !== 'species' && <p className="muted center">טוען מדריך…</p>}
-      {data && tab === 'articles' && (
+      {data && !noHits && tab === 'articles' && (
         openArticle ? (
           <section className="card">
             <button className="link-btn" onClick={() => setOpenArticle(null)}>← כל המאמרים</button>
@@ -271,7 +287,7 @@ export function GuideView({ ctx }: any) {
                 <span className="tile-arrow">←</span>
               </button>))}
           </div>))}
-      {data && tab === 'items' && (
+      {data && !noHits && tab === 'items' && (
         <section className="card">
           <SectionTitle icon="bag">קטלוג הפריטים ({(hits?.items || data.items).length})</SectionTitle>
           <div className="guide-grid">
@@ -286,9 +302,9 @@ export function GuideView({ ctx }: any) {
               </div>))}
           </div>
         </section>)}
-      {data && tab === 'moves' && <GuideMoves moves={hits?.moves || data.moves} query={query} />}
-      {data && tab === 'types' && <GuideTypes chart={data.typeChart} types={data.types} />}
-      {data && tab === 'natures' && (
+      {data && !noHits && tab === 'moves' && <GuideMoves moves={hits?.moves || data.moves} query={query} />}
+      {data && !noHits && tab === 'types' && <GuideTypes chart={data.typeChart} types={data.types} />}
+      {data && !noHits && tab === 'natures' && (
         <section className="card">
           <SectionTitle icon="sparkle">25 המצבים (Natures)</SectionTitle>
           <p className="muted">מצב מחזק סטטיסטיקה אחת ב־10% ומחליש אחרת ב־10%. חמישה מצבים ניטרליים.</p>
@@ -302,7 +318,7 @@ export function GuideView({ ctx }: any) {
               </div>))}
           </div>
         </section>)}
-      {data && tab === 'regions' && (
+      {data && !noHits && tab === 'regions' && (
         <div className="tiles region-tiles">
           {(hits?.regions || data.regions).map((r: any) => (
             <button key={r.id} className="tile region-card" style={{ ['--region' as any]: r.color }}
@@ -313,7 +329,7 @@ export function GuideView({ ctx }: any) {
               <span className="tile-arrow">←</span>
             </button>))}
         </div>)}
-      {data && tab === 'gyms' && (
+      {data && !noHits && tab === 'gyms' && (
         <section className="card">
           <SectionTitle icon="badge">72 המכונים והליגות</SectionTitle>
           {data.regions.map((r: any) => {
@@ -335,7 +351,7 @@ export function GuideView({ ctx }: any) {
               </div>);
           })}
         </section>)}
-      {data && tab === 'achievements' && (
+      {data && !noHits && tab === 'achievements' && (
         <section className="card">
           <SectionTitle icon="trophy" action={
             <button className="link-btn" onClick={() => go('achievements')}>ההישגים שלי ←</button>}>
@@ -349,7 +365,7 @@ export function GuideView({ ctx }: any) {
               </div>))}
           </div>
         </section>)}
-      {data && tab === 'farm' && (
+      {data && !noHits && tab === 'farm' && (
         <section className="card">
           <SectionTitle icon="sprout">החווה והמדגרה</SectionTitle>
           <p className="guide-para">{data.farm.plots} חלקות שתילה. שותלים זרע או פרי, משקים כדי לקצר זמן,
@@ -592,12 +608,12 @@ export function SettingsView({ ctx }: any) {
   return (
     <div>
       <PageHead theme="profile" title="הגדרות" sub="חשבון, פרטיות, התראות, תצוגה וחסימות" />
-      <div className="grid" style={{ gap: 16 }}>
+      <div className="settings-grid">
         <section className="card">
           <SectionTitle icon="profile">שם מאמן ושם משתמש</SectionTitle>
           <div className="settings-row">
             <label>שם מאמן (לתצוגה)
-              <input value={trainerName} maxLength={30} dir="auto" lang="he"
+              <input value={trainerName} maxLength={30} dir="auto" lang="he" placeholder={data.user.trainerName}
                 onChange={e => setTrainerName(e.target.value)} /></label>
             <button className="btn primary" disabled={busy === 'name'} onClick={() => act('name', async () => {
               const r = await api('/api/settings/trainer-name', { body: { trainerName } });
@@ -607,7 +623,7 @@ export function SettingsView({ ctx }: any) {
           <div className="settings-row">
             <label>שם משתמש חדש (להתחברות) — עולה {data.usernameChangeGold} זהב
               <input value={username} maxLength={20} dir="ltr"
-                placeholder={data.user.username} onChange={e => setUsername(e.target.value)} /></label>
+                placeholder={`הנוכחי: ${data.user.username}`} autoComplete="username" onChange={e => setUsername(e.target.value)} /></label>
             <button className="btn" disabled={busy === 'username' || !username}
               onClick={() => act('username', async () => {
                 if (!await confirmDialog(
@@ -624,13 +640,13 @@ export function SettingsView({ ctx }: any) {
           <SectionTitle icon="shield">סיסמה</SectionTitle>
           <div className="settings-row">
             <label>סיסמה נוכחית
-              <input type="password" value={pw.current} autoComplete="current-password"
+              <input type="password" value={pw.current} autoComplete="current-password" placeholder="••••••••"
                 onChange={e => setPw({ ...pw, current: e.target.value })} /></label>
             <label>סיסמה חדשה
-              <input type="password" value={pw.next} autoComplete="new-password"
+              <input type="password" value={pw.next} autoComplete="new-password" placeholder="לפחות 6 תווים"
                 onChange={e => setPw({ ...pw, next: e.target.value })} /></label>
             <label>אישור סיסמה חדשה
-              <input type="password" value={pw.confirm} autoComplete="new-password"
+              <input type="password" value={pw.confirm} autoComplete="new-password" placeholder="חזור על הסיסמה החדשה"
                 onChange={e => setPw({ ...pw, confirm: e.target.value })} /></label>
             <button className="btn primary" disabled={busy === 'pw'} onClick={() => act('pw', async () => {
               if (pw.next !== pw.confirm) throw new Error('הסיסמאות החדשות לא תואמות');
@@ -726,7 +742,7 @@ export function SettingsView({ ctx }: any) {
             לאישור, הזן את הסיסמה.</p>
           <div className="settings-row">
             <label>סיסמה לאישור מחיקה
-              <input type="password" value={deletePw} autoComplete="current-password"
+              <input type="password" value={deletePw} autoComplete="current-password" placeholder="••••••••"
                 onChange={e => setDeletePw(e.target.value)} /></label>
             <button className="btn danger" disabled={busy === 'delete' || !deletePw}
               onClick={() => act('delete', async () => {

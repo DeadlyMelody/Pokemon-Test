@@ -482,7 +482,14 @@ export function ItemIcon({ item, id, size }: any) {
     onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />;
   return <>{item?.icon || '🎒'}</>;
 }
-export const trainerSprite = (slug: string) => `https://play.pokemonshowdown.com/sprites/trainers/${slug}.png`;
+// Showdown sprite slugs that differ from our leader ids (404 otherwise:
+// lt-surge, lorelei, agatha, champion have no plain sprite).
+const TRAINER_SPRITE_SLUG: any = {
+  'lt-surge': 'ltsurge', lorelei: 'lorelei-gen1', agatha: 'agatha-gen1',
+  champion: 'blue', 'larry-elite': 'larry',
+};
+export const trainerSprite = (slug: string) =>
+  `https://play.pokemonshowdown.com/sprites/trainers/${TRAINER_SPRITE_SLUG[slug] || slug}.png`;
 // Game clock: one game day = two real hours, anchored to epoch like the
 // server (expansion.ts gameClock), so client and server always agree.
 export function gameClockNow(clockCfg?: any, at = Date.now()) {
@@ -494,12 +501,26 @@ export function gameClockNow(clockCfg?: any, at = Date.now()) {
   return { enabled, hour, minute, isNight,
     label: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
 }
-export function BadgeIcon({ slug, owned, size = 40, color }: any) {
+// Every badge gets its own silhouette (shape class hashed from the gym
+// seed, so same-slug badges in different regions still differ) plus a
+// two-tone gradient — never 72 identical circles.
+const BADGE_SHAPES = 8;
+export function BadgeIcon({ slug, owned, size = 40, color, seed }: any) {
   const colors: any = { 'boulder-badge':'#b08968','cascade-badge':'#4da3ff','thunder-badge':'#f7d02c','rainbow-badge':'#7ac74c',
     'soul-badge':'#a33ea1','marsh-badge':'#f95587','volcano-badge':'#ee8130','earth-badge':'#a8a77a' };
-  return <span className={`css-badge ${owned ? 'owned' : 'not-owned'}`} title={slug}
+  const key = String(seed || slug || '');
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  const shape = hash % BADGE_SHAPES;
+  const base = color || colors[slug] || '#888';
+  return <span className={`css-badge badge-shape-${shape} ${owned ? 'owned' : 'not-owned'}`} title={slug}
     aria-label={owned ? 'תג שנרכש' : 'תג טרם נרכש'}
-    style={{ width: size, height: size, background: owned ? `radial-gradient(circle at 35% 30%, #fff8, transparent 45%), ${color || colors[slug] || '#888'}` : '#cbd5e1' }} />;
+    style={{ width: size, height: size,
+      background: owned
+        ? `radial-gradient(circle at 35% 30%, #fff9, transparent 48%), linear-gradient(145deg, ${base}, color-mix(in srgb, ${base} 55%, #10204a))`
+        : 'linear-gradient(145deg, #dbe4f2, #aebbd2)' }}>
+    <i aria-hidden />
+  </span>;
 }
 export function SectionTitle({ icon, children, action }: any) {
   // `icon` may be an Icon name; legacy emoji strings are intentionally not

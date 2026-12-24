@@ -31,7 +31,8 @@ import { REGION_DEFS, regionDef, ALL_GYMS, gymsOfRegion, LEAGUES, ALL_LEAGUE, ba
   DEFAULT_EXPANSION, sanitizeExpansion, BOOST_KINDS, BOOST_HE, boostPrice } from './expansion.js';
 import { Volatile, Combatant, defaultVolatile, ensureVolatile, tryApplyAilment, applyNamedVolatile,
   applyStatChanges, preMoveCheck, endTurnResiduals, flinchChance, statusImmune, stageMult,
-  accuracyMult, effectiveSpeed as combatantSpeed, ailmentsDetail, statusTagsOf, STATUS_HE } from './ailments.js';
+  accuracyMult, effectiveSpeed as combatantSpeed, ailmentsDetail, statusTagsOf, STATUS_HE,
+  PROTECT_MOVES, SCREEN_MOVES, tryProtect, tryScreen, tryWorrySeed, isProtectedFrom } from './ailments.js';
 import { DEFAULT_ROUND3, sanitizeRound3, APRICORNS, APRICORN_IDS, RECIPES,
   recipeById, craftMinutes, recipeSilver, recipeEnabled, pcCapacity, pcHasRoom,
   rollGender, sanitizeGender, oppositeGenders, GENDER_HE, relearnableMoves,
@@ -925,7 +926,9 @@ function clearPlayerVolatile(b: Battle) {
   // Switching out clears every volatile (confusion, curse, leech seed,
   // trap, infatuation, taunt…) and stat stages; major status stays with
   // the member, but the badly-poisoned counter resets.
-  b.playerVolatile = defaultVolatile(); b.playerStages = defaultStages();
+  const keepScreens = { reflectTurns: ensureVolatile(b.playerVolatile).reflectTurns,
+    lightScreenTurns: ensureVolatile(b.playerVolatile).lightScreenTurns };
+  b.playerVolatile = { ...defaultVolatile(), ...keepScreens }; b.playerStages = defaultStages();
   const st = b.playerStates?.[b.activeId];
   if (st) st.toxicCounter = 0;
 }
@@ -962,6 +965,18 @@ const MOVE_OVERRIDES: Record<string, any> = {
   'snore': { type: 'normal', power: 50, accuracy: 100, pp: 15, cls: 'special', ailment: '', flinchChance: 30 },
   'fake-out': { type: 'normal', power: 40, accuracy: 100, pp: 10, cls: 'physical', ailment: '', flinchChance: 100, priority: 3 },
   'toxic': { type: 'poison', power: null, accuracy: 90, pp: 10, cls: 'status', ailment: 'poison' },
+  'protect': { type: 'normal', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'detect': { type: 'fighting', power: null, accuracy: null, pp: 5, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'kings-shield': { type: 'steel', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'spiky-shield': { type: 'grass', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'baneful-bunker': { type: 'poison', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'obstruct': { type: 'dark', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'silk-trap': { type: 'bug', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'burning-bulwark': { type: 'fire', power: null, accuracy: null, pp: 10, cls: 'status', ailment: '', target: 'user', priority: 4 },
+  'reflect': { type: 'psychic', power: null, accuracy: null, pp: 20, cls: 'status', ailment: '', target: 'user' },
+  'light-screen': { type: 'psychic', power: null, accuracy: null, pp: 30, cls: 'status', ailment: '', target: 'user' },
+  'aurora-veil': { type: 'ice', power: null, accuracy: null, pp: 20, cls: 'status', ailment: '', target: 'user' },
+  'worry-seed': { type: 'grass', power: null, accuracy: 100, pp: 10, cls: 'status', ailment: '' },
 };
 async function moveDef(name: string) {
   const base = await getMove(name);
@@ -1037,7 +1052,7 @@ async function battleView(userId: string, b: Battle) {
     opponentVolatile: oppCombatant?.volatile || null,
     playerAilments: ailmentsDetail(playerCombatant),
     opponentAilments: oppCombatant ? ailmentsDetail(oppCombatant) : [],
-    inventory: await inventory(userId),
+    inventory: await inventory(userId), team: await userPokemon(userId, 'team'),
     log: b.log.slice(-12), canCatch: b.kind === 'wild',
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
     turn: b.turn || 0, clock: await clockNow(),
@@ -1188,9 +1203,14 @@ async function damageCalc(attacker: any, defender: any, moveName: string, weathe
   const weather = weatherType === move.type ? 1.2 : 1;
   const crit = Math.random() < 1 / 16;
   const base = (((2 * attacker.level / 5 + 2) * move.power * atk / def) / 50 + 2);
+  // Reflect halves physical, Light Screen halves special; crits ignore.
+  const screened = !crit && ((move.cls === 'special'
+    ? (defender.volatile?.lightScreenTurns || 0) > 0
+    : (defender.volatile?.reflectTurns || 0) > 0));
   const dmg = eff === 0 ? 0
-    : Math.max(1, Math.floor(base * stab * eff * weather * (crit ? 1.5 : 1) * (0.85 + Math.random() * 0.15)));
-  return { dmg, move, missed: false, eff, crit };
+    : Math.max(1, Math.floor(base * stab * eff * weather * (crit ? 1.5 : 1)
+      * (screened ? 0.5 : 1) * (0.85 + Math.random() * 0.15)));
+  return { dmg, move, missed: false, eff, crit, screened };
 }
 const displayName = (f: any) => f.name;
 // One side of a battle, abstracting the player's DB-backed pokemon and the
@@ -1266,7 +1286,10 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   const executeMove = async (attacker: Side, defender: Side, moveName: string,
     deductPp: (md: any) => Promise<boolean>,
     opts: { defenderMoved?: boolean; bypassPrecheck?: boolean } = {}): Promise<void> => {
-    if (attacker.hp <= 0) return;
+    if (attacker.hp <= 0) {
+      b.log.push(`${attacker.name} התעלף ולא הספיק להשתמש ב־${moveName}.`);
+      return;
+    }
     // Encore forces a repeat of the encored move.
     if (!opts.bypassPrecheck && attacker.volatile.encoreTurns > 0 && attacker.volatile.encoreMove
       && moveName !== attacker.volatile.encoreMove) {
@@ -1283,6 +1306,15 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     }
     if (!(await deductPp(md))) { b.log.push(`ל${attacker.name} אין PP למהלך ${moveName}!`); return; }
     attacker.volatile.lastMove = moveName;
+    if (PROTECT_MOVES.has(moveName)) {
+      logEvents(tryProtect(attacker, moveName).events);
+      attacker.sync(); return;
+    }
+    attacker.volatile.protectStreak = 0; // any other move resets the streak
+    if (SCREEN_MOVES[moveName]) {
+      logEvents(tryScreen(attacker, moveName).events);
+      attacker.sync(); return;
+    }
 
     if (moveName === 'sleep-talk') {
       const choices = attacker.moves.filter(m => m !== 'sleep-talk');
@@ -1339,9 +1371,19 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       attacker.sync();
       return;
     }
+    if (!selfTarget && isProtectedFrom(defender, moveName)) {
+      b.log.push(`${attacker.name} השתמש ב־${moveName} — אבל ${defender.name} הגן על עצמו!`);
+      attacker.sync(); defender.sync();
+      return;
+    }
+    if (moveName === 'worry-seed') {
+      logEvents(tryWorrySeed(attacker, defender).events);
+      attacker.sync(); defender.sync();
+      return;
+    }
     if (r.dmg > 0) {
       await defender.setHp(defender.hp - r.dmg);
-      b.log.push(`${attacker.name} השתמש ב־${moveName} ועשה ${r.dmg} נזק${r.crit ? ' (קריטי!)' : ''}${r.eff > 1 ? ' — סופר אפקטיבי!' : r.eff < 1 ? ' — לא ממש אפקטיבי…' : ''}`);
+      b.log.push(`${attacker.name} השתמש ב־${moveName} ועשה ${r.dmg} נזק${r.crit ? ' (קריטי!)' : ''}${r.eff > 1 ? ' — סופר אפקטיבי!' : r.eff < 1 ? ' — לא ממש אפקטיבי…' : ''}${r.screened ? ' (המסך הפחית את הנזק)' : ''}`);
       // A damaging fire move thaws a frozen defender.
       if (md.type === 'fire' && defender.status === 'freeze' && defender.hp > 0) {
         defender.status = '';
@@ -1708,6 +1750,10 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
+    const prevScreens = { reflectTurns: ensureVolatile(b.opponents[b.idx - 1]?.volatile).reflectTurns,
+      lightScreenTurns: ensureVolatile(b.opponents[b.idx - 1]?.volatile).lightScreenTurns };
+    const nextFoe = ensureFighter(b.opponents[b.idx]);
+    nextFoe.volatile = { ...ensureVolatile(nextFoe.volatile), ...prevScreens };
     b.log.push(`היריב שולח את ${displayName(b.opponents[b.idx])}!`);
     // The active may have fainted to residual/curse damage on the same
     // turn the opponent fell: send the next healthy member (or lose).
@@ -4656,6 +4702,15 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
   if (curPp <= 0) { log(`ל${atk.name} אין PP למהלך ${moveName}!`); return; }
   atk.pp[moveName] = curPp - 1;
   atk.volatile.lastMove = moveName;
+  if (PROTECT_MOVES.has(moveName)) {
+    tryProtect(liveCombatant(atk), moveName).events.forEach(e => log(e.text));
+    return;
+  }
+  atk.volatile.protectStreak = 0;
+  if (SCREEN_MOVES[moveName]) {
+    tryScreen(liveCombatant(atk), moveName).events.forEach(e => log(e.text));
+    return;
+  }
   if (moveName === 'rest') {
     if (atk.hp >= atk.maxHp) { log(`${atk.name} כבר ב־HP מלא — rest נכשל.`); return; }
     atk.hp = atk.maxHp; atk.status = 'sleep'; atk.sleepTurns = 2; atk.toxicCounter = 0;
@@ -4684,9 +4739,16 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
   if (r.eff === 0 && !selfTarget && !effExempt.includes(moveName)) {
     log(`${atk.name} השתמש ב־${moveName} — אין השפעה על ${def.name}!`); return;
   }
+  if (!selfTarget && isProtectedFrom(liveCombatant(def), moveName)) {
+    log(`${atk.name} השתמש ב־${moveName} — אבל ${def.name} הגן על עצמו!`); return;
+  }
+  if (moveName === 'worry-seed') {
+    tryWorrySeed(liveCombatant(atk), liveCombatant(def)).events.forEach(e => log(e.text));
+    return;
+  }
   if (r.dmg > 0) {
     def.hp = Math.max(0, def.hp - r.dmg);
-    log(`${atk.name} השתמש ב־${moveName} ועשה ${r.dmg} נזק${r.crit ? ' (קריטי!)' : ''}${r.eff > 1 ? ' — סופר אפקטיבי!' : r.eff < 1 ? ' — לא ממש אפקטיבי…' : ''}`);
+    log(`${atk.name} השתמש ב־${moveName} ועשה ${r.dmg} נזק${r.crit ? ' (קריטי!)' : ''}${r.eff > 1 ? ' — סופר אפקטיבי!' : r.eff < 1 ? ' — לא ממש אפקטיבי…' : ''}${r.screened ? ' (המסך הפחית את הנזק)' : ''}`);
     if (md.type === 'fire' && def.status === 'freeze' && def.hp > 0) {
       def.status = ''; log(`${def.name} הפשיר מהאש!`);
     }
@@ -4720,7 +4782,14 @@ async function applyLiveSwitch(state: any, side: any, index: number) {
   const target = side.team[index];
   if (!target || target.hp <= 0 || index === side.active) return false;
   const out = liveActive(side);
-  if (out) { out.volatile = defaultVolatile(); out.stages = defaultStages(); out.toxicCounter = 0; }
+  if (out) {
+    const keep = { reflectTurns: ensureVolatile(out.volatile).reflectTurns,
+      lightScreenTurns: ensureVolatile(out.volatile).lightScreenTurns };
+    out.volatile = { ...defaultVolatile(), ...keep };
+    out.stages = defaultStages(); out.toxicCounter = 0;
+    const incoming = side.team[index];
+    incoming.volatile = { ...ensureVolatile(incoming.volatile), ...keep };
+  }
   side.active = index;
   state.log.push(`${side.name} שולח את ${target.name}!`);
   return true;
@@ -4782,7 +4851,10 @@ async function resolveLiveTurn(row: any, state: any) {
     || (Math.random() < 0.5 ? -1 : 1));
   for (const { side } of withPriority) {
     const foe = sides.find(s => s !== side)!;
-    if (liveActive(side).hp <= 0) continue;
+    if (liveActive(side).hp <= 0) {
+      state.log.push(`${liveActive(side).name} התעלף ולא הספיק להשתמש ב־${side.choice.move}.`);
+      continue;
+    }
     await executeLiveMove(state, side, foe, side.choice.move, moved.has(foe.userId));
     moved.add(side.userId);
     if (liveAlive(foe).length === 0 || liveAlive(side).length === 0) break;

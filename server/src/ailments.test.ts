@@ -6,6 +6,7 @@ import {
   Combatant, defaultVolatile, tryApplyAilment, applyNamedVolatile,
   applyStatChanges, preMoveCheck, endTurnResiduals, ailmentChance,
   flinchChance, statChance, statusImmune, effectiveSpeed, ailmentsDetail,
+  tryProtect, isProtectedFrom, tryScreen, tryWorrySeed, activeAbility,
 } from './ailments.js';
 
 const mk = (over: Partial<Combatant> = {}): Combatant => ({
@@ -218,4 +219,49 @@ test('ailmentsDetail exposes every active volatile for the UI', () => {
   c.volatile.confusionTurns = 3; c.volatile.leechSeed = true; c.volatile.tauntTurns = 2;
   const types = ailmentsDetail(c).map(a => a.type);
   assert.deepEqual(types, ['paralysis', 'confusion', 'leech-seed', 'taunt']);
+});
+
+// ---------- protect / screens / worry seed (live-check fixes) ----------
+test('protect shields one turn, consecutive use can fail, feint pierces', () => {
+  const c = mk();
+  assert.equal(tryProtect(c, 'protect', seq(0.99)).success, true); // first use always
+  assert.equal(c.volatile.protectedTurn, true);
+  assert.equal(isProtectedFrom(c, 'tackle'), true);
+  assert.equal(isProtectedFrom(c, 'thunder-wave'), true);
+  assert.equal(isProtectedFrom(c, 'feint'), false);
+  endTurnResiduals(c, true);
+  assert.equal(c.volatile.protectedTurn, false); // shield ends with the turn
+  assert.equal(c.volatile.protectStreak, 1);
+  // Second consecutive use: 1/3 chance — rng 0.5 fails and resets streak.
+  assert.equal(tryProtect(c, 'detect', seq(0.5)).success, false);
+  assert.equal(c.volatile.protectStreak, 0);
+  assert.equal(tryProtect(c, 'detect', seq(0.1)).success, true);
+  const types = ailmentsDetail(c).map(a => a.type);
+  assert.ok(types.includes('protect'));
+});
+test('reflect/light-screen last 5 turns, re-use fails, detail exposes them', () => {
+  const c = mk();
+  assert.equal(tryScreen(c, 'reflect').success, true);
+  assert.equal(c.volatile.reflectTurns, 5);
+  assert.equal(tryScreen(c, 'reflect').success, false);
+  assert.equal(tryScreen(c, 'light-screen').success, true);
+  const types = ailmentsDetail(c).map(a => a.type);
+  assert.ok(types.includes('reflect') && types.includes('light-screen'));
+  for (let i = 0; i < 5; i++) endTurnResiduals(c, true);
+  assert.equal(c.volatile.reflectTurns, 0);
+  assert.equal(c.volatile.lightScreenTurns, 0);
+  const veil = mk();
+  assert.equal(tryScreen(veil, 'aurora-veil').success, true);
+  assert.equal(veil.volatile.reflectTurns, 5);
+  assert.equal(veil.volatile.lightScreenTurns, 5);
+});
+test('worry seed sets Insomnia, wakes sleeper, fails on immune abilities', () => {
+  const foe = mk({ abilities: ['levitate'], status: 'sleep', sleepTurns: 2 });
+  const r = tryWorrySeed(mk(), foe);
+  assert.equal(r.success, true);
+  assert.equal(activeAbility(foe), 'insomnia');
+  assert.equal(foe.status, '');
+  assert.ok(r.events.some(e => e.text.includes('Insomnia')));
+  assert.equal(tryWorrySeed(mk(), foe).success, false); // already insomnia
+  assert.equal(tryWorrySeed(mk(), mk({ abilities: ['truant'] })).success, false);
 });

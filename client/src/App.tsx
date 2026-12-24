@@ -52,10 +52,27 @@ export default function App() {
   // profile and dialogs all read it, so it is refreshed after actions and
   // on navigation. A transient failure must not log the player out — only
   // a real 401 does.
-  const refresh = async () => {
+  const refresh = async (source: string = 'action') => {
     try {
+      const prev = bootRef.current?.user;
       const data = await api('/api/bootstrap');
       bootRef.current = data; setBoot(data);
+      // Passive income (market sale, trade, PvP prize, transfer) lands
+      // while the player is elsewhere; the 90s/nav refresh then shows a
+      // balance jump with no explanation. Announce increases that this
+      // refresh merely *revealed* (not ones from the player's own action,
+      // which already toasts its reward).
+      if (prev && data?.user && (source === 'auto' || source === 'nav')) {
+        const dSilver = (data.user.silver || 0) - (prev.silver || 0);
+        const dGold = (data.user.gold || 0) - (prev.gold || 0);
+        const parts = [
+          dSilver > 0 ? `+${fmt(dSilver)} כסף` : '',
+          dGold > 0 ? `+${fmt(dGold)} זהב` : '',
+        ].filter(Boolean);
+        if (parts.length)
+          toast(`💰 התקבלו ${parts.join(' ו־')} — מכירה, פרס או העברה נכנסו לחשבון`, 'success',
+            { key: 'passive-income' });
+      }
       return data;
     } catch (e: any) {
       if (e?.status === 401 || bootRef.current === undefined) {
@@ -75,12 +92,12 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     const t = setInterval(() => setNowTick(Date.now()), 20000);
-    const t2 = setInterval(() => { if (bootRef.current) refresh(); }, 90000);
+    const t2 = setInterval(() => { if (bootRef.current) refresh('auto'); }, 90000);
     return () => { clearInterval(t); clearInterval(t2); window.removeEventListener('keydown', onKey); };
   }, []);
   const go = (v: string) => {
     setView(v); setSidebarOpen(false); window.scrollTo(0, 0);
-    if (bootRef.current) refresh(); // keep level/money in sync everywhere
+    if (bootRef.current) refresh('nav'); // keep level/money in sync everywhere
   };
   const openNews = (id: any) => { setNewsPostId(id); go('news'); };
   // Remember where a battle was started (trainers arena / gyms / PvP) so

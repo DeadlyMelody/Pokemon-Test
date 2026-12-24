@@ -169,7 +169,7 @@ export function Home({ ctx }: any) {
                 title={`${pname(p)} · ${moodOf(p).label}`} onClick={() => go('team')}>
                 <span className="mood-bubble"><Icon name="heart" size={12} /></span>
                 <img src={p.sprite} alt={pname(p)} />
-                <small>{pname(p)}</small>
+                <small className="heal-name" dir="ltr">{pname(p)}</small>
               </div>
             ))}
           </div>
@@ -427,6 +427,9 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
           <b>רמה {levelUps[levelUps.length - 1]}</b><small>{pname(result.activeAfter)} עלה רמה!</small></span>}
         {evolved && <span className="reward-chip gold"><Icon name="sparkle" size={26} /><b>התפתחות!</b><small>הפוקימון שלך התפתח</small></span>}
         {result.trainerLevelUp && <span className="reward-chip gold"><Icon name="star" size={26} /><b>דרגת מאמן {result.trainerLevel}</b><small>טווחי שדה חדשים נפתחו</small></span>}
+        {result.activeAfter && <span className="reward-chip"><Icon name="heart" size={24} />
+          <b dir="ltr">{result.activeAfter.hp}/{result.activeAfter.maxHp} HP</b>
+          <small>{pname(result.activeAfter)} — HP שנותר</small></span>}
       </div>
       {(result.log || []).length > 0 && (
         <div className="battle-result-log">
@@ -533,6 +536,10 @@ const AILMENT_META: any = {
   'heal-block': { he: 'חסום ריפוי', color: '#e05299', deep: '#5e1038' },
   torment:   { he: 'מיוסר',  color: '#7a5af8', deep: '#2c1a5e' },
   silence:   { he: 'מושתק',  color: '#607d8b', deep: '#263238' },
+  protect:   { he: 'מוגן',   color: '#57b6ff', deep: '#123a6e' },
+  reflect:   { he: 'Reflect', color: '#f95587', deep: '#6e1230' },
+  'light-screen': { he: 'Light Screen', color: '#ffd75e', deep: '#7a5200' },
+  ability:   { he: 'יכולת',  color: '#7ac74c', deep: '#245c14' },
 };
 function AilmentIcon({ type, size = 15 }: any) {
   const paths: any = {
@@ -584,6 +591,10 @@ const ailmentDetail = (a: any, name: string) => {
     case 'heal-block': return ['אי אפשר להתרפא ממהלכים או פריטים.', turns];
     case 'torment': return ['לא יכול להשתמש באותו מהלך פעמיים ברצף.', 'החלפת פוקימון מסיימת זאת.'];
     case 'silence': return ['מהלכי קול חסומים.', turns];
+    case 'protect': return ['מוגן לגמרי מפני מתקפות בתור הזה.', 'שימוש רצוף עלול להיכשל.'];
+    case 'reflect': return ['נזק ממתקפות פיזיות חצוי.', turns];
+    case 'light-screen': return ['נזק ממתקפות מיוחדות חצוי.', turns];
+    case 'ability': return [`היכולת הפעילה: ${a.ability || ''} (worry-seed).`, 'החלפת פוקימון מחזירה את היכולת המקורית.'];
     default: return ['אפקט סטטוס פעיל.'];
   }
 };
@@ -1001,7 +1012,8 @@ export function BattleView({ ctx }: any) {
           setResult(res);
           if (next) setChainBoth(next);
           else if (chainRef.current && battle.kind !== 'wild') stopChain('');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          setTimeout(() => document.querySelector('.battle-result')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
         }
       }
     } catch (e: any) {
@@ -1243,8 +1255,10 @@ export function BattleView({ ctx }: any) {
   }
 
   const opp = battle.opponent, active = battle.active;
-  const balls = boot.inventory.filter((i: any) => i.kind === 'ball');
-  const items = boot.inventory.filter((i: any) => ['heal', 'cure', 'revive'].includes(i.kind));
+  const invNow = battle.inventory?.length ? battle.inventory : boot.inventory;
+  const balls = invNow.filter((i: any) => i.kind === 'ball');
+  const items = invNow.filter((i: any) => ['heal', 'cure', 'revive'].includes(i.kind));
+  const teamNow = battle.team?.length ? battle.team : boot.team;
   const zoneBg = zoneBgStyle(battle.zone?.id || 'meadow');
   const catchChance = battle.canCatch
     ? Math.min(100, Math.round(((3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp)) * 100)) : 0;
@@ -1297,6 +1311,9 @@ export function BattleView({ ctx }: any) {
           <div className={`sprite-wrap ${anim === 'lunge-player' ? 'lunge' : ''} ${anim === 'hurt-player' ? 'hurt' : ''}`}>
             {anim === 'hurt-player' && <span className="impact-burst" aria-hidden />}
             <AilmentAura fighter={active} battle={battle} side="player" />
+            {(active.volatile?.reflectTurns > 0 || active.volatile?.lightScreenTurns > 0) && (
+              <span className={`screen-shield ${active.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${active.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
+                title="מסך מגן פעיל" aria-hidden />)}
             <img className="battle-sprite" src={active.artwork || active.sprite} alt={pname(active)}
               onError={(e: any) => { e.target.src = active.sprite; }} />
             <div className="platform" aria-hidden />
@@ -1317,6 +1334,9 @@ export function BattleView({ ctx }: any) {
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
             {anim === 'catching' && <span className="throw-ball"><Pokeball size={44} spinning /></span>}
             <AilmentAura fighter={opp} battle={battle} side="opponent" />
+            {(opp.volatile?.reflectTurns > 0 || opp.volatile?.lightScreenTurns > 0) && (
+              <span className={`screen-shield ${opp.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${opp.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
+                title="מסך מגן פעיל" aria-hidden />)}
             <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
               src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
               onError={(e: any) => { e.target.src = opp.sprite; }} />
@@ -1451,7 +1471,7 @@ export function BattleView({ ctx }: any) {
           <div className="battle-panel">
             <p className="battle-panel-hint"><Icon name="swap" size={16} /> החלפת לוחם צורכת תור. בלבול מתנקה בהחלפה, סטטוס קבוע נשאר.</p>
             <div className="poke-grid small-grid battle-switch-grid">
-              {boot.team.map((p0: any) => {
+              {teamNow.map((p0: any) => {
                 const p = p0.id === active.id
                   ? { ...p0, hp: active.hp, maxHp: active.maxHp, level: active.level,
                       xp: active.xp, xpNext: active.xpNext, status: active.status,

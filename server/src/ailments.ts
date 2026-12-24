@@ -15,6 +15,8 @@ export interface Volatile {
   perishTurns: number; ingrain: boolean; silenceTurns: number;
   tauntTurns: number; encoreMove: string; encoreTurns: number;
   flinch: boolean; identified: boolean; activeTurns: number; lastMove: string;
+  protectedTurn: boolean; protectStreak: number;
+  reflectTurns: number; lightScreenTurns: number; abilityOverride: string;
 }
 export const defaultVolatile = (): Volatile => ({
   confusionTurns: 0, cursed: false, leechSeed: false, trapTurns: 0,
@@ -23,6 +25,8 @@ export const defaultVolatile = (): Volatile => ({
   perishTurns: 0, ingrain: false, silenceTurns: 0, tauntTurns: 0,
   encoreMove: '', encoreTurns: 0, flinch: false, identified: false,
   activeTurns: 0, lastMove: '',
+  protectedTurn: false, protectStreak: 0,
+  reflectTurns: 0, lightScreenTurns: 0, abilityOverride: '',
 });
 export const ensureVolatile = (v?: Partial<Volatile> | null): Volatile =>
   ({ ...defaultVolatile(), ...(v || {}) });
@@ -113,7 +117,61 @@ export function normalizeAilment(move: any): string {
   return a;
 }
 
-export const activeAbility = (c: Combatant) => (c.abilities || [])[0] || '';
+export const activeAbility = (c: Combatant) => c.volatile?.abilityOverride || (c.abilities || [])[0] || '';
+
+// Protect-family moves: full shield for the turn, priority +4, and the
+// success chance drops with consecutive use (1, 1/3, 1/9, …). Feint and
+// friends pierce the shield; self-target moves are unaffected.
+export const PROTECT_MOVES = new Set(['protect', 'detect', 'kings-shield', 'spiky-shield',
+  'baneful-bunker', 'obstruct', 'silk-trap', 'burning-bulwark']);
+export const PROTECT_PIERCE_MOVES = new Set(['feint', 'hyperspace-hole', 'hyperspace-fury', 'phantom-force', 'shadow-force']);
+export const SCREEN_MOVES: Record<string, 'reflect' | 'light-screen' | 'both'> = {
+  reflect: 'reflect', 'light-screen': 'light-screen', 'aurora-veil': 'both',
+};
+export function tryProtect(c: Combatant, moveName: string, rng: () => number = Math.random):
+  { success: boolean; events: AilmentEvent[] } {
+  const chance = 1 / Math.pow(3, c.volatile.protectStreak || 0);
+  if (rng() >= chance) {
+    c.volatile.protectStreak = 0; c.volatile.protectedTurn = false;
+    return { success: false, events: [ev('protect', `${c.name} השתמש ב־${moveName} — אבל ההגנה נכשלה!`)] };
+  }
+  c.volatile.protectedTurn = true;
+  c.volatile.protectStreak = (c.volatile.protectStreak || 0) + 1;
+  return { success: true, events: [ev('protect', `${c.name} הגן על עצמו עם ${moveName}!`)] };
+}
+export const isProtectedFrom = (defender: Combatant, moveName: string) =>
+  !!defender.volatile?.protectedTurn && !PROTECT_PIERCE_MOVES.has(moveName);
+// Reflect / Light Screen / Aurora Veil: 5 turns, halved damage of the
+// matching class (crits ignore screens, handled in damageCalc).
+export function tryScreen(c: Combatant, moveName: string):
+  { success: boolean; events: AilmentEvent[] } {
+  const kind = SCREEN_MOVES[moveName];
+  if (!kind) return { success: false, events: [] };
+  const v = c.volatile;
+  const wantReflect = kind === 'reflect' || kind === 'both';
+  const wantLight = kind === 'light-screen' || kind === 'both';
+  if ((wantReflect && v.reflectTurns > 0) || (wantLight && v.lightScreenTurns > 0))
+    return { success: false, events: [ev('screen', `${c.name} השתמש ב־${moveName} — אבל המסך כבר פעיל, המהלך נכשל.`)] };
+  const events: AilmentEvent[] = [];
+  if (wantReflect) { v.reflectTurns = 5; events.push(ev('reflect', `מסך Reflect מגן על ${c.name} מפני מתקפות פיזיות!`)); }
+  if (wantLight) { v.lightScreenTurns = 5; events.push(ev('light-screen', `מסך Light Screen מגן על ${c.name} מפני מתקפות מיוחדות!`)); }
+  return { success: true, events };
+}
+// Worry Seed: target ability becomes Insomnia (and sleep is cured).
+export function tryWorrySeed(attacker: Combatant, defender: Combatant):
+  { success: boolean; events: AilmentEvent[] } {
+  const ability = activeAbility(defender);
+  if (ability === 'insomnia' || ability === 'truant' || ability === 'multitype'
+    || ability === 'zen-mode' || ability === 'comatose')
+    return { success: false, events: [ev('fail', `${attacker.name} השתמש ב־worry-seed — אבל זה לא עבד על ${defender.name}!`)] };
+  defender.volatile.abilityOverride = 'insomnia';
+  const events = [ev('worry-seed', `היכולת של ${defender.name} הפכה ל־Insomnia בגלל worry-seed!`)];
+  if (defender.status === 'sleep') {
+    defender.status = ''; defender.sleepTurns = 0; defender.volatile.nightmare = false;
+    events.push(ev('sleep', `${defender.name} התעורר!`));
+  }
+  return { success: true, events };
+}
 
 const ABILITY_IMMUNE: Record<string, string[]> = {
   paralysis: ['limber'],
@@ -476,7 +534,12 @@ export function endTurnResiduals(c: Combatant, opponentAlive: boolean): AilmentE
       if (k === 'encoreTurns') v.encoreMove = '';
     }
   }
+  if (v.reflectTurns > 0 && --v.reflectTurns === 0 && c.hp > 0)
+    events.push(ev('reflect', `מסך ה־Reflect של ${c.name} התפוגג.`));
+  if (v.lightScreenTurns > 0 && --v.lightScreenTurns === 0 && c.hp > 0)
+    events.push(ev('light-screen', `מסך ה־Light Screen של ${c.name} התפוגג.`));
   v.flinch = false;
+  v.protectedTurn = false;
   v.activeTurns++;
   return events;
 }
@@ -510,6 +573,10 @@ export function ailmentsDetail(c: Combatant) {
   if (v.healBlockTurns > 0) out.push({ type: 'heal-block', turnsRemaining: v.healBlockTurns, until: 'turns' });
   if (v.torment) out.push({ type: 'torment', turnsRemaining: null, until: 'switch' });
   if (v.silenceTurns > 0) out.push({ type: 'silence', turnsRemaining: v.silenceTurns, until: 'turns' });
+  if (v.protectedTurn) out.push({ type: 'protect', turnsRemaining: 1, until: 'turns' });
+  if (v.reflectTurns > 0) out.push({ type: 'reflect', turnsRemaining: v.reflectTurns, until: 'turns' });
+  if (v.lightScreenTurns > 0) out.push({ type: 'light-screen', turnsRemaining: v.lightScreenTurns, until: 'turns' });
+  if (v.abilityOverride) out.push({ type: 'ability', turnsRemaining: null, until: 'switch', ability: v.abilityOverride });
   return out;
 }
 export const statusTagsOf = (c: Combatant) => ailmentsDetail(c).map(a => a.type);

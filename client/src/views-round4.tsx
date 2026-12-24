@@ -251,7 +251,7 @@ export function GuildsView({ ctx }: any) {
           </section>
         )}
         {!myGuild && (
-          <section className="card">
+          <section className="card guild-create">
             <SectionTitle icon="🛡️">ייסד קבוצה חדשה — {data.createGold}⭐ זהב</SectionTitle>
             <div className="row wrap">
               <input placeholder="שם הקבוצה" value={form.name} maxLength={30}
@@ -280,7 +280,13 @@ export function GuildsView({ ctx }: any) {
           </section>
         )}
         <SectionTitle icon="🏆">לוח הקבוצות</SectionTitle>
-        {(data.guilds || []).length === 0 && <Empty icon="🛡️" text="אין קבוצות עדיין — ייסד את הראשונה!" />}
+        {(data.guilds || []).length === 0 && (
+        <Empty icon="shield" text="עוד אין קבוצות בעולם — ייסד את הראשונה, הזמן חברים ובנה קופה משותפת.">
+          <button className="btn primary" onClick={() => {
+            const el = document.querySelector('.guild-create input, .guild-create') as HTMLElement;
+            el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.focus?.();
+          }}>ייסד קבוצה ראשונה</button>
+        </Empty>)}
         <div className="tiles gym-tiles">
           {(data.guilds || []).map((guild: any, i: number) => (
             <section key={guild.id} className={`card gym-card guild-card banner-${guild.banner}`}>

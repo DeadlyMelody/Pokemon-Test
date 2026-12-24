@@ -4384,3 +4384,115 @@ select { appearance: none; -webkit-appearance: none; cursor: pointer; font-weigh
   .trainer-card-main h3 { font-size: 24px; }
   .trainer-card-visual .pokeball { display: none; }
 }
+
+/* ============================================================
+   Live-check fixes round (2026-12-24): short battle layout,
+   screens shield, badge shapes, settings, center, home, toast
+   ============================================================ */
+/* Screen shield visual (Reflect / Light Screen) around the sprite */
+.sprite-wrap { position: relative; }
+.screen-shield { position: absolute; inset: 4% 6%; z-index: 3; pointer-events: none;
+  border-radius: 46% 46% 48% 48% / 58% 58% 42% 42%;
+  border: 2.5px solid rgba(255,255,255,.75);
+  animation: screenPulse 2.2s ease-in-out infinite; }
+.screen-shield.reflect { background: radial-gradient(ellipse at 50% 40%, rgba(249,85,135,.10), rgba(249,85,135,.34) 78%, rgba(249,85,135,.5));
+  box-shadow: 0 0 26px rgba(249,85,135,.65), inset 0 0 22px rgba(249,85,135,.5); }
+.screen-shield.light { background: radial-gradient(ellipse at 50% 40%, rgba(255,215,94,.10), rgba(255,215,94,.34) 78%, rgba(255,215,94,.5));
+  box-shadow: 0 0 26px rgba(255,215,94,.7), inset 0 0 22px rgba(255,215,94,.55); }
+.screen-shield.reflect.light { background: radial-gradient(ellipse at 50% 40%, rgba(255,255,255,.12), rgba(249,85,135,.3) 55%, rgba(255,215,94,.45));
+  box-shadow: 0 0 30px rgba(255,176,32,.75), inset 0 0 24px rgba(249,85,135,.5); }
+@keyframes screenPulse { 50% { opacity: .72; transform: scale(1.025); } }
+/* Confusion aura: stronger orbiting stars, readable at a glance */
+.ailment-aura .aura-confusion i { font-size: 19px; color: #ffe45e;
+  text-shadow: 0 0 8px rgba(255,176,32,.95), 0 2px 4px rgba(10,22,64,.7); }
+
+/* Battle at short heights (1288x718 class): name plates and move
+   cards must never clip. Fighter column is capped to arena height,
+   sprite shrinks first, info plate keeps its full height. */
+@media (min-width: 861px) and (max-height: 820px) {
+  .battle-v3 { --battle-deck-row: 188px; }
+  .battle-v3 .battle-arena { min-height: 0; }
+  .battle-v3 .fighter { max-height: calc(100% - 14px); display: flex; flex-direction: column; }
+  .battle-v3 .fighter.player { bottom: 8px; }
+  .battle-v3 .fighter.opponent { bottom: clamp(30px, 6vh, 64px); }
+  .battle-v3 .fighter-info { flex: none; padding: 7px 11px 8px; }
+  .battle-v3 .fighter-info b { font-size: 15px; line-height: 1.25; }
+  .battle-v3 .fighter-info .row.tight { margin: 2px 0 4px; }
+  .battle-v3 .sprite-wrap { flex: 1 1 auto; min-height: 0; display: grid; place-items: end center; }
+  .battle-v3 .battle-sprite { width: auto; height: min(24vh, 100%); max-height: 100%; }
+  .battle-v3 .fighter.opponent .battle-sprite { width: auto; height: min(20.5vh, 100%); }
+  .battle-v3 .battle-ui-v5 .move-btn { padding: 8px 12px 9px; gap: 6px; overflow: visible; }
+  .battle-v3 .battle-ui-v5 .move-name { font-size: 15.5px; line-height: 1.2; }
+  .battle-v3 .battle-ui-v5 .move-orb { width: 31px; height: 31px; }
+  .battle-v3 .battle-ui-v5 .move-stats { padding: 5px 9px; }
+  .battle-v3 .battle-ui-v5 .move-stat b { font-size: 13.5px; line-height: 1.25; }
+  .battle-v3 .battle-tabs button { padding: 6px 10px; }
+}
+@media (min-width: 861px) and (max-height: 700px) {
+  .battle-v3 { --battle-deck-row: 168px; }
+  .battle-v3 .battle-ui-v5 .move-stats { display: grid; }
+  .battle-v3 .battle-ui-v5 .move-meter { display: none; }
+  .battle-v3 .fighter-info .expbar { display: none; }
+  .battle-v3 .catch-hint { display: none; }
+}
+
+/* Distinct badge silhouettes */
+.css-badge { position: relative; display: inline-grid; place-items: center; flex-shrink: 0; }
+.css-badge i { width: 42%; height: 42%; border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #fff, rgba(255,255,255,.25) 70%);
+  box-shadow: inset 0 -2px 4px rgba(10,22,64,.35); }
+.badge-shape-0 { clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); }
+.badge-shape-1 { clip-path: polygon(50% 0, 100% 38%, 81% 100%, 19% 100%, 0 38%); }
+.badge-shape-2 { border-radius: 50%; }
+.badge-shape-3 { clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.badge-shape-4 { clip-path: polygon(50% 0, 62% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 38% 35%); }
+.badge-shape-5 { border-radius: 26% 26% 50% 50% / 20% 20% 60% 60%; }
+.badge-shape-6 { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.badge-shape-7 { border-radius: 18%; transform: rotate(45deg) scale(.82); }
+.badge-shape-7 i { transform: rotate(-45deg); }
+/* Gym text wrapping + region picker (Paldea tab always reachable) */
+.gym-name, .gym-sub { overflow-wrap: anywhere; line-height: 1.45; }
+.region-picker { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.region-chip { flex: 1 1 104px; min-width: 0; }
+.region-chip span, .region-chip small { white-space: nowrap; }
+@media (max-width: 640px) { .region-chip { flex-basis: calc(33.333% - 6px); } }
+
+/* Settings: full-width cards, inputs fill their row */
+.settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.settings-grid > .card { width: 100%; min-width: 0; }
+.settings-row label { flex: 1 1 220px; min-width: 0; }
+.settings-row input, .settings-row select { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Poke-center: sprite and name never overlap */
+.heal-slot { overflow: hidden; }
+.heal-slot img { max-width: 100%; }
+.heal-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-weight: 850; line-height: 1.3; }
+.nurse-row .nurse-sprite, .nurse-row .chansey-sprite { flex-shrink: 0; }
+
+/* Home cards at narrow widths: wrap, never clip */
+.home-wrap .tiles { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.home-wrap .tile { min-width: 0; }
+.home-wrap .tile b, .home-wrap .tile small { overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .stage { min-height: 0; }
+  .profile-panel { position: relative; inset: auto; margin: 14px; width: auto; max-width: none; }
+  .stage-trainer { opacity: .35; }
+}
+@media (max-width: 640px) {
+  .stat-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage-pills { flex-wrap: wrap; }
+}
+
+/* Toasts sit below the topbar, never over page titles */
+.toast-stack { top: 74px; bottom: auto; }
+@keyframes promptIn { from { opacity: 0; transform: translateY(-16px) scale(.95); } }
+
+/* Sidebar Pikachu (team icon) was washed out on the pale disc:
+   saturate + deepen the disc behind theme icons in the drawer. */
+.drawer .theme-icon, .dock .theme-icon {
+  background: radial-gradient(90% 90% at 32% 24%, #fff,
+    color-mix(in srgb, var(--theme) 52%, #fff) 58%,
+    color-mix(in srgb, var(--theme) 82%, #10204a)); }
+.drawer .theme-icon img, .dock .theme-icon img {
+  filter: saturate(1.35) contrast(1.08) drop-shadow(0 4px 5px rgba(10,22,64,.45)); }

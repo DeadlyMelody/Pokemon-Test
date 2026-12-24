@@ -537,7 +537,7 @@ export function GymsView({ ctx }: any) {
           {gyms.map((g: any) => (
             <span key={g.id} className={`badge-slot ${badgeOwned(badges, g.id) ? 'owned' : ''}`}
               title={`${g.badge} · ${g.badgeEn}`}>
-              <BadgeIcon slug={g.badgeSlug} owned={badgeOwned(badges, g.id)} size={42} color={TYPE_COLOR[g.type]} />
+              <BadgeIcon slug={g.badgeSlug} seed={g.id} owned={badgeOwned(badges, g.id)} size={42} color={TYPE_COLOR[g.type]} />
               <small>{g.badge.replace('תג ', '')}</small>
             </span>
           ))}
@@ -553,10 +553,10 @@ export function GymsView({ ctx }: any) {
               <div className="row-between">
                 <img className="leader-portrait" src={trainerSprite(g.leader)} alt={g.he} loading="lazy"
                   onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
-                <BadgeIcon slug={g.badgeSlug} owned={owned} size={36} color={TYPE_COLOR[g.type]} />
+                <BadgeIcon slug={g.badgeSlug} seed={g.id} owned={owned} size={36} color={TYPE_COLOR[g.type]} />
                 <TypeBadges types={[g.type]} /></div>
-              <b>מכון {g.he} · <span dir="ltr">{g.en}</span>{locked ? ' 🔒' : ''}{owned ? ' ✅' : ''}</b>
-              <small className="muted">{g.badge} · <span dir="ltr">{g.badgeEn}</span> · פרס 1,500 כסף</small>
+              <b className="gym-name">מכון {g.he} · <span dir="ltr">{g.en}</span>{locked ? ' 🔒' : ''}{owned ? ' ✅' : ''}</b>
+              <small className="muted gym-sub">{g.badge} · <span dir="ltr">{g.badgeEn}</span> · פרס 1,500 כסף</small>
               <FighterPreview team={g.team} />
               <button className="btn primary" disabled={locked} onClick={() => start('/api/battle/gym', { gymId: g.id })}>
                 {!here ? `טוס ל${region} כדי להילחם` : locked ? `נצח קודם את ${gyms[i - 1].he}` : owned ? 'קרב חוזר' : 'הילחם על התג'}</button>
