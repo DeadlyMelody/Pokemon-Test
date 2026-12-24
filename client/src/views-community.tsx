@@ -692,7 +692,7 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
         <b><Icon name="vs" size={20} /> קרב PvP חי מול {foe?.name}</b>
         <span className="chip">{battle.rulesHe}</span>
         <span className="chip">תור {battle.turn}</span>
-        {!finished && <span className={`chip timer-chip ${remain <= 10 ? 'urgent' : ''}`}>
+        {!finished && battle.deadline > 0 && <span className={`chip timer-chip ${remain <= 10 ? 'urgent' : ''}`}>
           <Icon name="bolt" size={13} /> {remain} שנ׳ לבחירה</span>}
       </div>
       <div className="live-arena r4-live-arena" dir="ltr">
