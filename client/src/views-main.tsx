@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { visibleAlertBanner } from './alert-banner';
@@ -19,6 +19,7 @@ const cappedXp = (p: any) => {
 
 export function Home({ ctx }: any) {
   const { boot, go, refresh, say } = ctx;
+  const clock = useGameClock(boot.clock);
   const u = boot.user;
   const ace = [...boot.team].sort((a: any, b: any) => b.level - a.level || b.ivPercent - a.ivPercent)[0];
   const [rarity, setRarity] = useState('all');
@@ -130,14 +131,14 @@ export function Home({ ctx }: any) {
               {(boot.notifications || []).some((n: any) => !n.read) && <em className="count-tag">{(boot.notifications || []).filter((n: any) => !n.read).length}</em>}</button>
           </div>
           <div className="stage-status">
-            {boot.clock && (() => { const c = gameClockNow(boot.clock); return (
+            {boot.clock && (() => { const c = clock; return (
               <button className="stage-status-chip" onClick={() => go('regions')}>
                 <img src={itemSprite(c.isNight ? 'moon-stone' : 'sun-stone')} alt="" />
                 <span><b>{c.label} · {c.isNight ? 'לילה' : 'יום'}</b><small>{c.isNight ? 'Dusk Ball ×3' : 'מפגשים בשדה'}</small></span>
               </button>); })()}
             {w && <button className="stage-status-chip" onClick={() => go('battle')}>
-              <span className="stage-status-dot" style={{ background: TYPE_COLOR[w.type] }} />
-              <span><b>{w.he}</b><small>{TYPE_HE[w.type]} +20% היום</small></span>
+              <span className="stage-status-dot" style={{ background: TYPE_COLOR[w.bonusType || w.type] }} />
+              <span><b>{w.he}</b><small>{TYPE_HE[w.bonusType || w.type]} +{weatherBonusPct(w)}% היום</small></span>
             </button>}
             <button className="stage-status-chip" onClick={() => go('pvp')}>
               <span className="online-dot" />
@@ -186,7 +187,7 @@ export function Home({ ctx }: any) {
 
       <div className="home-grid">
       <div className="home-main">
-        {boot.clock && (() => { const c = gameClockNow(boot.clock); return (
+        {boot.clock && (() => { const c = clock; return (
           <section className={`weather-card clock-home ${c.isNight ? 'night' : ''}`} onClick={() => go('regions')} role="button">
             <span className="weather-disc"><img src={itemSprite(c.isNight ? 'moon-stone' : 'sun-stone')} alt="" /></span>
             <div><b>שעון המשחק {c.label} · {c.isNight ? 'לילה' : 'יום'}</b>
@@ -200,8 +201,8 @@ export function Home({ ctx }: any) {
               ({ water: 'mystic-water', fire: 'fire-stone', grass: 'leaf-stone', electric: 'thunder-stone',
                  ice: 'never-melt-ice', rock: 'hard-stone', ground: 'soft-sand', flying: 'sharp-beak' } as any)[w.type]
               || 'mystic-water')} alt="" /></span>
-            <div><b>מזג האוויר היום: {w.he}</b><small>{w.desc} · בכל האזורים</small></div>
-            <span className="type" style={{ background: TYPE_COLOR[w.type] }}>{TYPE_HE[w.type]} +20%</span>
+            <div><b>מזג האוויר היום: {w.he}</b><small>מהלכי {TYPE_HE[w.bonusType || w.type]} חזקים ב־{weatherBonusPct(w)}%{w.zoneId ? ` · באזור ${boot.zones.find((z: any) => z.id === w.zoneId)?.he || w.zoneId}` : ' בקרבות שדה'} · לכל אזור מזג משלו</small></div>
+            <span className="type" style={{ background: TYPE_COLOR[w.bonusType || w.type] }}>{TYPE_HE[w.bonusType || w.type]} +{weatherBonusPct(w)}%</span>
           </section>
         )}
 
@@ -402,13 +403,16 @@ const LOG_ICON: any = { poison: 'drop', burn: 'flame', paralysis: 'bolt', sleep:
   faint: 'trophy', level: 'star', switch: 'swap', run: 'compass', miss: 'shield',
   crit: 'bolt', hit: 'sword', info: 'info' };
 function LogText({ text, names }: any) {
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const uniq = [...new Set((names || []).filter(Boolean))];
-  const re = new RegExp(`(${uniq.map(esc).join('|')}|[a-z][a-z]+(?:-[a-z]+)+)`, 'gi');
-  const parts = String(text).split(re).filter((p: string) => p !== '');
-  return <>{parts.map((p: string, i: number) =>
-    (uniq.some((n: string) => n.toLowerCase() === p.toLowerCase()) || /^[a-z][a-z]+(-[a-z]+)+$/i.test(p))
-      ? <b key={i} className="log-name" dir="ltr">{p}</b> : <span key={i}>{p}</span>)}</>;
+  const clean = cleanBattleLog(text, names || []);
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const uniq = [...new Set((names || []).filter(Boolean)
+    .map((n: string) => /^[a-z][a-z0-9-]*$/i.test(n) ? capName(n.toLowerCase()) : n))];
+  if (!uniq.length) return <>{clean}</>;
+  const re = new RegExp(`(${uniq.map(esc).join('|')})`, 'gi');
+  const parts = clean.split(re).filter((x: string) => x !== '');
+  return <>{parts.map((x: string, i: number) =>
+    uniq.some((n: string) => n.toLowerCase() === x.toLowerCase())
+      ? <b key={i} className="log-name" dir="ltr">{x}</b> : <span key={i}>{x}</span>)}</>;
 }
 const AILMENT_HE: any = { burn: 'לשרוף', paralysis: 'לשתק', poison: 'להרעיל', sleep: 'להרדים', freeze: 'להקפיא', confusion: 'לבלבל',
   'leech-seed': 'לזרוע זרעי יניקה ב', trap: 'ללכוד את', infatuation: 'להאהיב את', nightmare: 'להכניס לסיוט את',
@@ -465,12 +469,13 @@ function MoveTip({ tip, opp, active, onClose }: any) {
         <span><small>PP</small><b>{m.pp || '—'}</b></span>
       </div>
       <p className="move-tip-effect">{moveEffectText(m)}</p>
+      {!isStatusMove(m) && (
       <div className="move-tip-rows">
         <span className={`move-tip-eff ${eff > 1 ? 'good' : eff < 1 ? 'bad' : ''}`}>
           נגד {pname(opp)}: <b dir="ltr">×{eff}</b> · {effText}
         </span>
         {m.stab && <span className="move-tip-stab"><Icon name="star" size={14} /> STAB — אותו סוג כמו {pname(active)}: נזק ×1.5</span>}
-      </div>
+      </div>)}
     </div>
   );
 }
@@ -483,7 +488,7 @@ function Confetti({ count = 22 }: any) {
     ))}
   </div>;
 }
-function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, onStopChain }: any) {
+function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, fast, onStopChain }: any) {
   const r = result.result;
   const opp = result.opponent || result.caught;
   const caught = result.caught;
@@ -495,6 +500,10 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
   const levelUps = (result.xpEvents || []).filter((e: string) => e.startsWith('level:')).map((e: string) => e.split(':')[1]);
   const evolved = (result.xpEvents || []).some((e: string) => e.startsWith('evolved:'));
   const evEntries = Object.entries(result.ev || {}).filter(([, v]: any) => Number(v) > 0);
+  // EXP is always shown on a win/catch, under whichever field name the
+  // server sent it (xpGain today; expGain/xp/exp tolerated).
+  const expGain = Number(result.xpGain ?? result.expGain ?? result.xp ?? result.exp ?? result.experience ?? 0) || 0;
+  const logNames = [pname(opp), pname(result.activeAfter), opp?.name, result.activeAfter?.name].filter(Boolean);
   const title = r === 'won' ? 'ניצחת!' : r === 'caught' ? `תפסת את ${pname(caught)}!`
     : r === 'lost' ? 'הצוות התעלף…' : 'ברחת בשלום';
   const sub = r === 'won' ? `${pname(opp)} התעלף — קרב מצוין, מאמן!`
@@ -503,28 +512,33 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
   return (
     <section className={`battle-result ${r}`}>
       {(r === 'won' || r === 'caught') && <Confetti />}
-      <div className="battle-result-hero">
+      <div className="battle-result-hero"
+        style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+          gap: 14, flexWrap: 'wrap', minHeight: 0, paddingTop: 8 }}>
+        {result.activeAfter && r !== 'lost' && (
+          <PokeImg p={result.activeAfter} className="battle-result-ace"
+            style={{ position: 'relative', inset: 'auto', flex: '0 1 auto', maxWidth: '28%' }}
+            alt={pname(result.activeAfter)} title={pname(result.activeAfter)} />)}
         {hero && <PokeImg p={hero} className={`battle-result-art ${r === 'won' ? 'fainted-art' : ''} ${r === 'lost' ? 'dim-art' : ''}`}
-          alt={pname(hero)} />}
+          style={{ flex: '0 1 auto', maxWidth: '52%' }} alt={pname(hero)} />}
         {r === 'caught' && (
-          <span className="battle-result-ball" title={`נלכד ב־${capName(catchBallId)}`}>
+          <span className="battle-result-ball" title={`נלכד ב־${capName(catchBallId)}`}
+            style={{ position: 'relative', inset: 'auto', flex: 'none' }}>
             <img src={itemImage(null, catchBallId)} alt={capName(catchBallId)}
               onError={(e: any) => { e.currentTarget.src = itemSprite('poke-ball'); }} />
           </span>)}
-        {r === 'won' && <span className="battle-result-badge"><Icon name="trophy" size={30} /></span>}
-        {result.activeAfter && r !== 'lost' && (
-          <PokeImg p={result.activeAfter} className="battle-result-ace"
-            alt={pname(result.activeAfter)} title={pname(result.activeAfter)} />)}
+        {r === 'won' && <span className="battle-result-badge"
+          style={{ position: 'relative', inset: 'auto', flex: 'none' }}><Icon name="trophy" size={30} /></span>}
       </div>
       <h3>{title}</h3>
       <p className="battle-result-sub">{sub}</p>
-      <div className="battle-rewards">
+      <div className="battle-rewards" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         {result.rewardSilver > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">+{fmt(result.rewardSilver)}</b><small>כסף</small></span>}
-        {result.xpGain > 0 && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} /><b dir="ltr">+{fmt(result.xpGain)}</b><small>XP לצוות</small></span>}
+        {(r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} /><b dir="ltr">+{fmt(expGain)} EXP</b><small>{result.activeAfter?.xpNext ? `${pname(result.activeAfter)} · EXP ${fmt(Math.min(result.activeAfter.xp || 0, result.activeAfter.xpNext))}/${fmt(result.activeAfter.xpNext)}` : 'EXP לצוות'}</small></span>}
         {(r === 'won' || r === 'caught') && evEntries.map(([k, v]: any) => (
           <span key={k} className="reward-chip"><img src={itemSprite('macho-brace')} alt="" width={26} height={26} />
             <b dir="ltr">+{v} EV</b><small>{STAT_HE[k] || k}</small></span>))}
-        {result.badge && <span className="reward-chip gold"><Icon name="badge" size={26} /><b>{result.badge}</b><small>תג מכון חדש!</small></span>}
+        {result.badge && <span className="reward-chip gold"><Icon name="badge" size={26} /><b>{/^[a-z][a-z0-9-]*$/.test(String(result.badge)) ? capName(String(result.badge)) : result.badge}</b><small>תג מכון חדש!</small></span>}
         {levelUps.length > 0 && <span className="reward-chip gold"><img src={itemSprite('rare-candy')} alt="" width={26} height={26} />
           <b>רמה {levelUps[levelUps.length - 1]}</b><small>{pname(result.activeAfter)} עלה רמה!</small></span>}
         {evolved && <span className="reward-chip gold"><Icon name="sparkle" size={26} /><b>התפתחות!</b><small>הפוקימון שלך התפתח</small></span>}
@@ -535,16 +549,16 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
       </div>
       {(result.log || []).length > 0 && (
         <div className="battle-result-log">
-          {result.log.slice(-5).map((l: string, i: number) => <div key={i}><i aria-hidden />{l}</div>)}
+          {result.log.map((l: string, i: number) => <div key={i}><i aria-hidden /><span><LogText text={l} names={logNames} /></span></div>)}
         </div>)}
-      {chain && chain.count > 0 && (
+      {fast && r !== 'fled' && chain && chain.count > 0 && (
         <div className="chain-summary" role="status">
           {result.fieldBattleNumber && <span>קרב שדה #{fmt(result.fieldBattleNumber)} בסך הכול</span>}
           <span>⚡ שרשרת מהירה: {chain.count} קרבות</span>
           <span>🏆 {chain.wins} ניצחונות</span>
           <span>🔴 {chain.caught} נתפסו</span>
           <span dir="ltr">+{fmt(chain.silver)} כסף</span>
-          <span dir="ltr">+{fmt(chain.xp)} XP</span>
+          <span dir="ltr">+{fmt(chain.xp)} EXP</span>
           {chain.stoppedReason && <b>{chain.stoppedReason}</b>}
         </div>)}
       <div className="battle-result-actions">
@@ -832,6 +846,79 @@ function AilmentAura({ fighter, battle, side }: any) {
   );
 }
 
+// Forced replacement after a faint: support every field shape the server
+// may send, plus the plain signal (active at 0 HP with a healthy teammate).
+function battleNeedsSwitch(b: any): boolean {
+  if (!b?.active) return false;
+  if (b.needSwitch || b.mustSwitch || b.switchRequired || b.awaitingSwitch
+    || b.forcedSwitch || b.phase === 'switch' || b.me?.needsSwitch) return true;
+  const team = b.team?.length ? b.team : [];
+  return b.active.hp <= 0 && team.some((p: any) => p.id !== b.active.id && p.hp > 0);
+}
+// Capture math mirrors the server exactly:
+//   chance = min(1, captureRate/255 * hpFactor * ballMult * statusBonus * 2.6)
+//   hpFactor = (3*maxHp - 2*hp) / (3*maxHp); sleep/freeze x2, other status x1.5.
+const MOON_EVOLVERS = new Set([35, 39, 300, 517]);
+const ULTRA_BEASTS = new Set([793, 794, 795, 796, 797, 798, 799, 803, 804, 805, 806]);
+function ballMultiplierClient(ball: any, battle: any, opp: any, active: any, isNight: boolean): number {
+  const serverMult = Number(ball?.effectivePower ?? ball?.multiplier ?? ball?.mult ?? ball?.ballMultiplier);
+  if (Number.isFinite(serverMult) && serverMult > 0) return serverMult;
+  const id = ball?.itemId || ball?.id || '';
+  const base = Number(ball?.power) || 1;
+  const turn = Number(battle?.turn) || 0;
+  const zone = battle?.zone?.id || '';
+  const types = opp?.types || [];
+  switch (id) {
+    case 'master-ball': return 255;
+    case 'dusk-ball': return (isNight || zone === 'cave' || zone === 'haunted') ? 3 : 1;
+    case 'quick-ball': return turn === 0 ? 5 : 1;
+    case 'timer-ball': return Math.min(4, 1 + turn * 0.3);
+    case 'repeat-ball': return (battle?.alreadyCaught || opp?.alreadyCaught || opp?.caught) ? 3.5 : 1;
+    case 'nest-ball': return Math.max(1, (41 - (opp?.level || 1)) / 10);
+    case 'net-ball': return types.includes('water') || types.includes('bug') ? 3.5 : 1;
+    case 'dive-ball': return types.includes('water') || zone === 'lake' || zone === 'beach' ? 3.5 : 1;
+    case 'lure-ball': return zone === 'lake' || zone === 'beach' ? 4 : 1;
+    case 'moon-ball': return MOON_EVOLVERS.has(opp?.speciesId) ? 4 : 1;
+    case 'fast-ball': return (opp?.base?.spe || opp?.baseSpeed || 0) >= 100 ? 4 : 1;
+    case 'heavy-ball': {
+      const kg = (opp?.weight || opp?.weightHg || 0) / 10;
+      return kg >= 300 ? 4 : kg >= 200 ? 3 : kg >= 100 ? 2 : 1;
+    }
+    case 'level-ball': {
+      const mine = active?.level || 1, theirs = opp?.level || 1;
+      return mine >= theirs * 4 ? 8 : mine >= theirs * 2 ? 4 : mine > theirs ? 2 : 1;
+    }
+    case 'love-ball': {
+      const opposite = (active?.gender === 'male' && opp?.gender === 'female')
+        || (active?.gender === 'female' && opp?.gender === 'male');
+      return active?.speciesId === opp?.speciesId && opposite ? 8 : 1;
+    }
+    case 'dream-ball': return opp?.status === 'sleep' ? 4 : 1;
+    case 'beast-ball': return ULTRA_BEASTS.has(opp?.speciesId) ? 5 : 0.1;
+    case 'sport-ball': case 'safari-ball': case 'park-ball': return 1.5;
+    case 'luxury-ball': case 'friend-ball': case 'heal-ball':
+    case 'premier-ball': case 'cherish-ball': return 1;
+    default: return base;
+  }
+}
+function captureChanceClient(captureRate: number, opp: any, ballMult: number, statusBonus: number): number {
+  const maxHp = Math.max(1, Number(opp?.maxHp) || 1);
+  const hp = Math.max(0, Math.min(maxHp, Number(opp?.hp) || 0));
+  const hpFactor = (3 * maxHp - 2 * hp) / (3 * maxHp);
+  return Math.min(1, ((captureRate / 255) * hpFactor * ballMult * statusBonus) * 2.6);
+}
+const fmtChance = (frac: number) => {
+  const pct = Math.max(0, Math.min(100, frac * 100));
+  return pct >= 99.95 ? '100' : pct < 10 ? String(Math.round(pct * 10) / 10) : String(Math.round(pct));
+};
+const fmtMult = (n: number) => String(Math.round(n * 100) / 100);
+// Preserve the page scroll position across a battle start/end render.
+const restoreScroll = (y: number) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  }));
+};
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -870,6 +957,37 @@ export function BattleView({ ctx }: any) {
   });
   useEffect(() => { localStorage.setItem(`battleFast:${boot.user.username}`, fast ? '1' : '0'); }, [fast]);
   const battleSpeed = fast ? 2.5 : 1;
+  // Live game clock (1s tick, server-anchored): night/day + label in the
+  // arena always match the toolbar clock.
+  const clock = useGameClock(boot.clock || battle?.clock);
+  // Capture meter needs the species captureRate when the battle payload
+  // does not carry it: fetch it once per species (cached), never guess 33%.
+  const [speciesRate, setSpeciesRate] = useState<any>(null);
+  const rateCache = useRef<any>({});
+  useEffect(() => {
+    const opp = battle?.opponent;
+    if (!battle?.canCatch || !opp?.speciesId) return;
+    if (opp.captureRate != null || battle.captureRate != null) return;
+    if (rateCache.current[opp.speciesId] != null) {
+      setSpeciesRate({ id: opp.speciesId, rate: rateCache.current[opp.speciesId] }); return;
+    }
+    let live = true;
+    api(`/api/species/${opp.speciesId}`).then(r => {
+      const rate = Number(r.species?.captureRate);
+      if (live && Number.isFinite(rate)) {
+        rateCache.current[opp.speciesId] = rate;
+        setSpeciesRate({ id: opp.speciesId, rate });
+      }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [battle?.canCatch, battle?.opponent?.speciesId, battle?.opponent?.captureRate, battle?.captureRate]);
+  // Capture sequence timing: phases run on their own clock (not gated on
+  // API latency) and fast mode is capped so the suck-in + 3 wiggles stay
+  // clearly visible. Inline animationDuration matches these exactly.
+  const [catchSeq, setCatchSeq] = useState(0);
+  const catchSpeed = Math.min(battleSpeed, 1.5);
+  const catchMs = { throw: 1050 / catchSpeed, wiggle: 1260 / catchSpeed,
+    success: 680 / catchSpeed, fail: 620 / catchSpeed };
   const [chain, setChain] = useState<any>(null);
   const chainRef = useRef<any>(null);
   const startRef = useRef<any>(null);
@@ -939,12 +1057,14 @@ export function BattleView({ ctx }: any) {
     // the next battle instead of leaving the big result panel blocking.
     else if (!battle && result?.kind === 'wild' && (result.result === 'won' || result.result === 'caught')) {
       const next = advanceChain(chainRef.current, result, result.zone || zone, levelLow,
-        ballsLeftNow(result.result === 'caught', result.inventory));
+        ballsLeftNow(result.result === 'caught', result.inventory), result._chainKey || '');
       setChainBoth(next);
       if (next.pending) {
         // Re-enter the arena we just left so the transition happens there,
-        // not on the field screen.
+        // not on the field screen. Scroll position is preserved.
+        const y = window.scrollY;
         if (lastBattleRef.current) setBattle(lastBattleRef.current);
+        restoreScroll(y);
         rollChain(next, result);
       }
     }
@@ -962,7 +1082,7 @@ export function BattleView({ ctx }: any) {
       title={fast ? 'מהיר פעיל: קרב הבא מתחיל אוטומטית. לחיצה לעצירה' : 'מהיר: אנימציות מהירות ושרשרת קרבות שדה אוטומטית'}>
       <span className="battle-speed-bolt" aria-hidden>⚡</span>
       <span>{fast ? 'מהיר פעיל' : 'מהיר'}</span>
-      {chain?.count > 0 && <span className="battle-speed-pips" aria-hidden><i className="on" /></span>}
+      {fast && chain?.count > 0 && <span className="battle-speed-pips" aria-hidden><i className="on" /></span>}
     </button>
   );
   const [zoneSpecies, setZoneSpecies] = useState<any>(null);
@@ -1019,12 +1139,22 @@ export function BattleView({ ctx }: any) {
     setTip({ m, x, y: above ? rect.top - 10 : rect.bottom + 10, above, pinned });
   };
   const logRef = useRef<HTMLDivElement>(null);
+  const logStickRef = useRef(true);
+  useEffect(() => { logStickRef.current = true; }, [battle?.id]);
   useEffect(() => {
-    const el = logRef.current; if (!el) return;
+    const el = logRef.current; if (!el || !logStickRef.current) return;
     const raf = requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: fast ? 'auto' : 'smooth' }));
     return () => cancelAnimationFrame(raf);
   }, [battle?.log?.length, battle?.log?.[battle.log.length - 1], battleSpeed, tab]);
-  useEffect(() => { setTab('moves'); }, [battle?.active?.id]);
+  // Switch panel: a faint that needs a replacement opens it (and locks
+  // the other actions below); once a healthy fighter is in — voluntary
+  // switch or chosen replacement — it closes back to moves.
+  const needSwitchNow = battleNeedsSwitch(battle);
+  useEffect(() => {
+    if (!battle) return;
+    setTab(needSwitchNow ? 'switch' : 'moves');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [battle?.id, battle?.active?.id, needSwitchNow]);
   // Safety net: with מהיר on, a won/caught wild battle must NEVER sit on
   // the result panel waiting for a "קרב שדה נוסף" click — whatever path
   // dropped the chain (remount, silent cancel), roll straight on. An
@@ -1038,10 +1168,12 @@ export function BattleView({ ctx }: any) {
     if (autoRolledFor.current === result) return;
     autoRolledFor.current = result;
     const next = advanceChain(chainRef.current, result, result.zone || zone, levelLow,
-      ballsLeftNow(result.result === 'caught', result.inventory));
+      ballsLeftNow(result.result === 'caught', result.inventory), result._chainKey || '');
     setChainBoth(next);
     if (next.pending) {
+      const y = window.scrollY;
       if (lastBattleRef.current) setBattle(lastBattleRef.current);
+      restoreScroll(y);
       rollChain(next, result);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1051,6 +1183,7 @@ export function BattleView({ ctx }: any) {
     // A chain roll starts while the finishing act() still holds busy; it
     // takes ownership of busy instead of bouncing off the guard.
     if (busyRef.current && !fromChain) return false;
+    const scrollY = window.scrollY;
     setBusy(true); setTip(null);
     // Chained battles stay in the arena: no searching panel, result kept
     // for the summary overlay, no scroll.
@@ -1063,15 +1196,15 @@ export function BattleView({ ctx }: any) {
         setBusy(false);
         return false;
       }
-      if (fromChain) { skipIntroRef.current = true; setTab('moves'); }
+      if (fromChain) skipIntroRef.current = true;
+      setTab(battleNeedsSwitch(r.battle) ? 'switch' : 'moves');
       setBattle(r.battle);
+      restoreScroll(scrollY);
       // A rare encounter stops the fast chain cold so it is never rolled
       // past: fast turns off, the battle stays on screen to play manually.
       const alertStop = r.battle?.alert?.stopChain && path === '/api/battle/wild';
       if (!fromChain) {
-        // Land on the arena, not the top of the page.
-        setTimeout(() => document.querySelector('.battle-arena')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+        // Battle start preserves the scroll position — no jump to arena/top.
         // Entering a field battle with מהיר on arms the automatic chain —
         // unless a rare encounter just appeared and must not be skipped.
         if (alertStop) {
@@ -1114,49 +1247,66 @@ export function BattleView({ ctx }: any) {
   const act = async (body: any) => {
     if (busyRef.current || !battle) return;
     const battleId = battle.id;
+    const scrollY = window.scrollY;
     let rolling = false; // chain takes over busy; don't clear it below
     setBusy(true); setTip(null);
     const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
     if (body.action === 'move') setAnim('lunge-player');
-    const catchStartedAt = Date.now();
     if (body.action === 'catch') {
       const ball = [...(battle.inventory || []), ...(boot.inventory || [])]
         .find((i: any) => i.itemId === body.itemId);
       setThrownBall(ball || { itemId: body.itemId });
+      setCatchSeq(n => n + 1);
       setAnim('catching');
     }
     try {
-      const r = await api('/api/battle/action', { body: { ...body, battleId } });
+      // Capture sequence runs on its own timeline in parallel with the
+      // request: throw + suck-in, then 3 visible wiggles, then success
+      // click / breakout. A slow API can no longer leave the ball frozen
+      // mid-sequence or skip the wiggles; the result is applied only
+      // after the sequence, so HP/log never spoil it.
+      let r: any; let apiError: any = null;
+      const apiPromise = api('/api/battle/action', { body: { ...body, battleId } })
+        .then((v: any) => { r = v; }).catch((e: any) => { apiError = e; });
       if (body.action === 'catch') {
-        // Full capture sequence with the thrown ball's real sprite:
-        // throw + suck-in, three wiggles on the ground, then the click
-        // of success or the breakout on failure. The server result is
-        // applied only after the sequence, so HP/log never spoil it.
-        const wait = (ms: number) => new Promise(res => setTimeout(res, ms / battleSpeed));
-        const throwLeft = 1050 - (Date.now() - catchStartedAt) * battleSpeed;
-        if (throwLeft > 0) await wait(throwLeft);
+        const wait = (ms: number) => new Promise(res => setTimeout(res, ms));
+        await wait(catchMs.throw);
         setAnim('catch-wiggle');
-        await wait(1080);
+        await wait(catchMs.wiggle);
+        await apiPromise;
+        if (apiError) {
+          setAnim('catch-fail');
+          await wait(catchMs.fail);
+          setThrownBall(null);
+          throw apiError;
+        }
         setAnim(r.result === 'caught' ? 'catch-success' : 'catch-fail');
-        await wait(r.result === 'caught' ? 680 : 620);
+        await wait(r.result === 'caught' ? catchMs.success : catchMs.fail);
         setThrownBall(null);
+      } else {
+        await apiPromise;
+        if (apiError) throw apiError;
       }
       if (r.battle) {
         setBattle(r.battle);
+        // Panel closes after a switch / chosen replacement; a fresh faint
+        // that still needs a replacement keeps/opens it.
+        if (body.action === 'switch' || battleNeedsSwitch(r.battle))
+          setTab(battleNeedsSwitch(r.battle) ? 'switch' : 'moves');
         if (['catch', 'item', 'switch'].includes(body.action)) refresh();
         if (r.battle.opponent.hp < prevOppHp && r.battle.opponent.speciesId === prevOppId) setAnim('hurt-opp');
         else if (r.battle.active.hp < prevMyHp) setAnim('hurt-player');
         else setAnim('');
       } else {
         setAnim('');
-        const res = { ...r, zone: battle.zone?.id || zone };
+        const res = { ...r, zone: battle.zone?.id || zone, _chainKey: battleId };
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
         // Lost / fled / out of balls come back not-pending and stop below.
         const next = fast && battle.kind === 'wild'
           ? advanceChain(chainRef.current, r,
               battle.zone?.id || zone, battle.levelLow ?? levelLow,
-              ballsLeftNow(r.result === 'caught', r.inventory))
+              ballsLeftNow(r.result === 'caught', r.inventory), battleId)
           : null;
         if (next?.pending) {
           // Fast mode skips the result panel, so the toast carries the
@@ -1177,12 +1327,13 @@ export function BattleView({ ctx }: any) {
           rollChain(next, res);
         } else {
           await refresh();
+          setTab('moves');
           setBattle(null);
           setResult(res);
           if (next) setChainBoth(next);
           else if (chainRef.current && battle.kind !== 'wild') stopChain('');
-          setTimeout(() => document.querySelector('.battle-result')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+          // Battle end preserves the scroll position — no jump.
+          restoreScroll(scrollY);
         }
       }
     } catch (e: any) {
@@ -1198,6 +1349,12 @@ export function BattleView({ ctx }: any) {
           setBattle(null); stopChain(''); refresh();
           say('הקרב הסתיים בשרת — אפשר להתחיל קרב חדש', 'warn');
         }
+      } else if (/כמעט מלא|HP מלא/.test(e.message || '')) {
+        const a = battle.active;
+        say(a.hp >= a.maxHp
+          ? `ה־HP של ${pname(a)} כבר מלא: ${a.hp}/${a.maxHp} — הפריט לא נוצל`
+          : `ה־HP של ${pname(a)} לא מלא: ${a.hp}/${a.maxHp} (חסרים ${a.maxHp - a.hp}) — הפריט לא נוצל כדי לא לבזבז אותו`,
+          'error');
       } else say(e.message, 'error');
     }
     setTimeout(() => setAnim(''), 650 / battleSpeed);
@@ -1224,7 +1381,7 @@ export function BattleView({ ctx }: any) {
             <div className="field-hero-chips">
               <span><Icon name="paw" size={15} /> <bdi dir="ltr">{boot.zones.length}</bdi> אזורים</span>
               <span><Icon name="sparkle" size={15} /> שייני <bdi dir="ltr">1/256</bdi></span>
-              {boot.weather && <span>{boot.weather.he} · {TYPE_HE[boot.weather.type]} <bdi dir="ltr">+20%</bdi></span>}
+              {boot.weather && <span>{boot.weather.he} · {TYPE_HE[boot.weather.bonusType || boot.weather.type]} <bdi dir="ltr">+{weatherBonusPct(boot.weather)}%</bdi></span>}
               <span><Icon name="heart" size={15} /> <bdi dir="ltr">{healthy}/{boot.team.length}</bdi> כשירים לקרב</span>
               <span><img src={itemSprite('poke-ball')} alt="" width={17} height={17} /> <bdi dir="ltr">{ballsQty}</bdi> כדורים בתיק</span>
               <span><Icon name="trophy" size={15} /> קרבות שדה מצטבר: <bdi dir="ltr">{fmt(boot.fieldBattles?.total || 0)}</bdi>
@@ -1278,7 +1435,7 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         {result && !searching && !chain?.pending && (
-          <BattleResult result={result} busy={busy} chain={chain}
+          <BattleResult result={result} busy={busy} chain={chain} fast={fast}
             onStopChain={() => stopChain('השרשרת נעצרה')}
             onNext={() => { stopChain(''); start('/api/battle/wild', { zone: result.zone || zone, levelLow }); }}
             onHome={() => { stopChain(''); setResult(null); go('home'); }}
@@ -1326,7 +1483,7 @@ export function BattleView({ ctx }: any) {
                   <small className="field-tagline" style={{ lineHeight: 1.5 }}>{tagline}</small>
                   <span className="field-meta" style={{ rowGap: 4, lineHeight: 1.45 }}>
                     <span>{z.premium ? (locked ? 'רק למאמני VIP' : 'כל מיני המחוז · פתוח לך') : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : 'פתוח לקרב'}</span>
-                    <span>{z.premium ? 'כל הטיפוסים' : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : <>{TYPE_HE[z.weather]} <bdi dir="ltr">+20%</bdi></>}</span>
+                    <span>{z.premium ? 'כל הטיפוסים' : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : (() => { const zw = zoneWeather(boot, z); return zw ? <>{zw.he} · {TYPE_HE[zw.bonusType || zw.type]} <bdi dir="ltr">+{weatherBonusPct(zw)}%</bdi></> : 'מזג אוויר יומי'; })()}</span>
                   </span>
                   {z.premium
                     ? <span className="types"><span className="type premium-type">כל הטיפוסים · כל המחוז</span></span>
@@ -1354,7 +1511,7 @@ export function BattleView({ ctx }: any) {
             <div className="field-brief-stats">
               <span><small>טווח רמות נבחר</small><b><bdi dir="ltr">{levelLow}–{levelHigh}</bdi></b></span>
               <span><small>קושי</small><b><bdi dir="ltr">{difficulty(sel, selIdx)}/5</bdi></b></span>
-              <span><small>{sel.premium ? 'מי נמצא כאן' : 'בונוס מזג אוויר'}</small><b>{sel.premium ? 'כל מיני המחוז' : <>{TYPE_HE[sel.weather]} <bdi dir="ltr">+20%</bdi></>}</b></span>
+              <span><small>{sel.premium ? 'מי נמצא כאן' : 'בונוס מזג אוויר'}</small><b>{sel.premium ? 'כל מיני המחוז' : (() => { const zw = zoneWeather(boot, sel); return zw ? <>{zw.he} · {TYPE_HE[zw.bonusType || zw.type]} <bdi dir="ltr">+{weatherBonusPct(zw)}%</bdi></> : 'מזג אוויר יומי'; })()}</b></span>
               <span><small>שייני</small><b><bdi dir="ltr">1/256</bdi></b></span>
               <span><small>אגדי</small><b>{sel.premium ? 'כל אגדיי המחוז' : 'סיכוי קטן'}</b></span>
             </div>
@@ -1442,19 +1599,59 @@ export function BattleView({ ctx }: any) {
   const items = invNow.filter((i: any) => ['heal', 'cure', 'revive'].includes(i.kind));
   const teamNow = battle.team?.length ? battle.team : boot.team;
   const zoneBg = zoneBgStyle(battle.zone?.id || 'meadow');
-  const catchChance = battle.canCatch
-    ? Math.min(100, Math.round(((3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp)) * 100)) : 0;
+  const needSwitch = needSwitchNow;
+  // Capture meter: server-computed chance when the payload carries one
+  // (battle/opponent/ball fields), otherwise the exact server formula
+  // from captureRate + HP + ball multiplier + status bonus. Never a
+  // fixed 33% at full HP.
+  const statusBonus = Number(battle.capture?.statusBonus)
+    || (opp.status === 'sleep' || opp.status === 'freeze' ? 2
+      : ['paralysis', 'poison', 'badly-poisoned', 'burn'].includes(opp.status) ? 1.5 : 1);
+  const captureRate = Number(battle.capture?.captureRate ?? opp.captureRate ?? battle.captureRate
+    ?? opp.species?.captureRate
+    ?? (speciesRate?.id === opp.speciesId ? speciesRate.rate : NaN));
+  const serverBalls: any[] = battle.capture?.balls || [];
+  const nightForBall = clock.isNight && clock.nightEffects !== false;
+  const ballChance = (b: any): number | null => {
+    const sb = serverBalls.find((x: any) => x.itemId === b?.itemId || x.id === b?.itemId);
+    const serverChance = Number(sb?.chancePercent ?? sb?.chance
+      ?? b?.captureChance ?? b?.catchChance ?? b?.chancePercent ?? b?.chance);
+    if (Number.isFinite(serverChance) && serverChance >= 0)
+      return serverChance > 1 ? Math.min(1, serverChance / 100) : serverChance;
+    if (!Number.isFinite(captureRate)) return null;
+    return captureChanceClient(captureRate, opp,
+      ballMultiplierClient(b, battle, opp, active, nightForBall), statusBonus);
+  };
+  const serverMeter = Number(battle.captureChance ?? battle.catchChance
+    ?? opp.captureChance ?? opp.catchChance ?? battle.capture?.chance);
+  const ballChances = balls.map((b: any) => {
+    const sb = serverBalls.find((x: any) => x.itemId === b.itemId || x.id === b.itemId);
+    return { ball: b, chance: ballChance(b),
+      mult: Number(sb?.ballMultiplier) || ballMultiplierClient(b, battle, opp, active, nightForBall) };
+  });
+  const bestBall = ballChances.filter(x => x.chance != null)
+    .sort((a, b) => (b.chance || 0) - (a.chance || 0))[0];
+  const meterChance: number | null = !battle.canCatch ? null
+    : Number.isFinite(serverMeter) && serverMeter >= 0
+      ? (serverMeter > 1 ? Math.min(1, serverMeter / 100) : serverMeter)
+      : bestBall ? bestBall.chance
+      : Number.isFinite(captureRate)
+        ? captureChanceClient(captureRate, opp, 1, statusBonus) : null;
+  const meterLabel = meterChance == null ? 'מחשב…'
+    : `${fmtChance(meterChance)}%`;
+  const logNames = [pname(active), pname(opp), active.name, opp.name,
+    ...teamNow.map((x: any) => x.name)].filter(Boolean);
   return (
     <div className="battle-speed-scope battle-v3" style={{ ['--battle-speed' as any]: battleSpeed }}>
       <div className="row-between wrap battle-head">
         <h2>{battle.label}</h2>
         <div className="chips">
           {battle.opponentsTotal > 1 && <span className="chip">יריבים שנותרו: {battle.opponentsLeft}/{battle.opponentsTotal}</span>}
-          {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he}</span>}
+          {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he} · {TYPE_HE[battle.weather.bonusType || battle.weather.type]} <bdi dir="ltr">+{weatherBonusPct(battle.weather)}%</bdi></span>}
           {battle.rewardSilver > 0 && <span className="chip">פרס: {fmt(battle.rewardSilver)} כסף</span>}
           {battle.fieldBattleNumber && <span className="chip">⚔️ קרב שדה #{fmt(battle.fieldBattleNumber)}</span>}
           {battle.alert && <span className="chip legendary-chip">👑 {battle.alert.tierHe}{battle.alert.shiny && battle.alert.tier !== 'shiny' ? ' שייני' : ''}</span>}
-          {battle.clock && <span className="chip">{battle.clock.isNight ? '🌙' : '☀️'} {battle.clock.label} · תור {(battle.turn || 0) + 1}</span>}
+          {(battle.clock || boot.clock) && clock.enabled && <span className="chip">{clock.isNight ? '🌙 לילה' : '☀️ יום'} <bdi dir="ltr">{clock.label}</bdi> · תור {(battle.turn || 0) + 1}</span>}
         </div>
       </div>
       {battle.opponentsPreview?.length > 1 && (
@@ -1492,8 +1689,17 @@ export function BattleView({ ctx }: any) {
             <button type="button" aria-label="סגור התראה" onClick={() => setAlertBanner(null)}>✕</button>
           </div>
         )}
-        <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
+        <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
         {speedButton('in-arena')}
+        {fast && battle.kind === 'wild' && chain && (
+          <span className="chain-chip" dir="rtl" role="status">
+            <span>⚡ שרשרת מהירה · קרב {chain.count + 1}</span>
+            <span>🏆 {chain.wins}</span>
+            <span>🔴 {chain.caught}</span>
+            <span dir="ltr">+{fmt(chain.silver)} כסף</span>
+            <span dir="ltr">+{fmt(chain.xp)} EXP</span>
+            <button type="button" onClick={toggleFast}>עצור</button>
+          </span>)}
         <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)} <GenderBadge gender={active.gender} />{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
@@ -1521,26 +1727,35 @@ export function BattleView({ ctx }: any) {
               <AilmentChips fighter={opp} battle={battle} side="opponent" />
             </div>
             <HpBar hp={opp.hp} max={opp.maxHp} big />
-            {battle.canCatch && <small className="catch-hint">מד תפיסה: {catchChance}%
-              {ailmentsOf(opp, battle, 'opponent').length ? ' + בונוס סטטוס' : ''}</small>}
+            {battle.canCatch && <small className="catch-hint">מד תפיסה: <bdi dir="ltr">{meterLabel}</bdi>
+              {bestBall ? ` (${bestBall.ball.he} ×${fmtMult(bestBall.mult)})` : ''}
+              {statusBonus > 1 ? ` · סטטוס ×${fmtMult(statusBonus)}` : ''}
+              {Number.isFinite(captureRate) ? ` · שיעור ${captureRate}/255` : ''}</small>}
           </div>
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
             {thrownBall && anim.startsWith('catch') && (
-              <span className={`throw-ball phase-${anim}`} role="img"
-                aria-label={thrownBall.en || capName(thrownBall.itemId)}>
+              <span key={`${catchSeq}-${anim}`} className={`throw-ball phase-${anim}`} role="img"
+                aria-label={thrownBall.en || capName(thrownBall.itemId)}
+                style={{ width: 96, height: 96, marginLeft: -21,
+                  animationDuration: `${anim === 'catching' ? catchMs.throw
+                    : anim === 'catch-wiggle' ? catchMs.wiggle
+                    : anim === 'catch-success' ? catchMs.success : catchMs.fail}ms` }}>
                 <img src={itemImage(thrownBall, thrownBall.itemId)}
+                  style={{ width: 96, height: 96 }}
                   alt={thrownBall.en || capName(thrownBall.itemId)}
                   onError={(e: any) => { e.currentTarget.src = itemSprite('poke-ball'); }} />
-                {anim === 'catch-success' && <><i className="catch-star s1" aria-hidden>✦</i>
-                  <i className="catch-star s2" aria-hidden>✦</i>
-                  <i className="catch-star s3" aria-hidden>✦</i></>}
+                {anim === 'catch-success' && <><i className="catch-star s1" aria-hidden style={{ animationDuration: `${catchMs.success}ms` }}>✦</i>
+                  <i className="catch-star s2" aria-hidden style={{ animationDuration: `${catchMs.success}ms` }}>✦</i>
+                  <i className="catch-star s3" aria-hidden style={{ animationDuration: `${catchMs.success}ms` }}>✦</i></>}
               </span>)}
             <AilmentAura fighter={opp} battle={battle} side="opponent" />
             {(opp.volatile?.reflectTurns > 0 || opp.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${opp.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${opp.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
             <PokeImg p={opp} className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${['catching', 'catch-wiggle', 'catch-success'].includes(anim) ? 'sucked' : ''} ${anim === 'catch-fail' ? 'breakout' : ''}`}
+              style={anim === 'catching' ? { animationDuration: `${catchMs.throw}ms` }
+                : anim === 'catch-fail' ? { animationDuration: `${catchMs.fail}ms` } : undefined}
               alt={pname(opp)} />
             <div className="platform foe" aria-hidden />
           </div>
@@ -1549,27 +1764,27 @@ export function BattleView({ ctx }: any) {
 
       <section className="card battle-controls battle-ui-v5">
         <div className="battle-tabs" role="tablist" aria-label="פעולות קרב">
-          <button role="tab" aria-selected={tab === 'moves'} className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>
+          <button role="tab" aria-selected={tab === 'moves'} disabled={needSwitch} className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>
             <span className="tab-ico moves"><Icon name="sword" size={19} /></span>
             <span className="tab-txt"><b>מהלכים</b><small>בחר מתקפה</small></span>
           </button>
           {battle.canCatch && (
-            <button role="tab" aria-selected={tab === 'balls'} className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>
+            <button role="tab" aria-selected={tab === 'balls'} disabled={needSwitch} className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>
               <span className="tab-ico balls"><img src={itemSprite('poke-ball')} alt="" /></span>
               <span className="tab-txt"><b>כדורים</b><small>נסה לתפוס</small></span>
               <span className="tab-count" dir="ltr">×{balls.reduce((s: number, b: any) => s + (b.qty || 0), 0)}</span>
             </button>)}
-          <button role="tab" aria-selected={tab === 'items'} className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>
+          <button role="tab" aria-selected={tab === 'items'} disabled={needSwitch} className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>
             <span className="tab-ico items"><Icon name="bag" size={19} /></span>
             <span className="tab-txt"><b>פריטים</b><small>ריפוי ותמיכה</small></span>
             <span className="tab-count" dir="ltr">×{items.reduce((s: number, b: any) => s + (b.qty || 0), 0)}</span>
           </button>
           <button role="tab" aria-selected={tab === 'switch'} className={tab === 'switch' ? 'active' : ''} onClick={() => setTab('switch')}>
             <span className="tab-ico switch"><Icon name="swap" size={19} /></span>
-            <span className="tab-txt"><b>החלפה</b><small>החלף לוחם</small></span>
+            <span className="tab-txt"><b>החלפה</b><small>{needSwitch ? 'בחר מחליף!' : 'החלף לוחם'}</small></span>
           </button>
           {battle.canCatch && (
-            <button className="run-btn" disabled={busy} onClick={() => act({ action: 'run' })}>
+            <button className="run-btn" disabled={busy || needSwitch} onClick={() => act({ action: 'run' })}>
               <span className="tab-ico run"><Icon name="compass" size={19} /></span>
               <span className="tab-txt"><b>ברח</b><small>סיים קרב</small></span>
             </button>)}
@@ -1578,7 +1793,7 @@ export function BattleView({ ctx }: any) {
           <div className="move-grid">
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
               <div key={m.name} className="move-wrap">
-                <button className={`move-btn ${m.pp === 0 ? 'pp-empty' : ''}`} disabled={busy || m.pp === 0}
+                <button className={`move-btn ${m.pp === 0 ? 'pp-empty' : ''}`} disabled={busy || needSwitch || m.pp === 0}
                   style={{ ['--move' as any]: TYPE_COLOR[m.type] || '#888',
                     background: `linear-gradient(120deg, ${(TYPE_COLOR[m.type] || '#888')}38, #ffffff 55%, ${(TYPE_COLOR[m.type] || '#888')}22)` }}
                   onMouseEnter={(e: any) => { if (!tip?.pinned) showTip(e, m); }}
@@ -1602,12 +1817,12 @@ export function BattleView({ ctx }: any) {
                       <span className="move-sub">
                         {m.type && <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>}
                         <span className="move-cls">{CLS_HE[m.cls] || 'מהלך'}</span>
-                        {m.stab && <span className="stab"><Icon name="star" size={12} /> STAB ×1.5</span>}
+                        {m.stab && !isStatusMove(m) && <span className="stab"><Icon name="star" size={12} /> STAB ×1.5</span>}
                       </span>
                     </span>
-                    {m.eff > 1 && <span className="eff-tag good" dir="ltr">×{m.eff}</span>}
-                    {m.eff != null && m.eff > 0 && m.eff < 1 && <span className="eff-tag bad" dir="ltr">×{m.eff}</span>}
-                    {m.eff === 0 && <span className="eff-tag bad" dir="ltr">×0</span>}
+                    {!isStatusMove(m) && m.eff > 1 && <span className="eff-tag good" dir="ltr">×{m.eff}</span>}
+                    {!isStatusMove(m) && m.eff != null && m.eff > 0 && m.eff < 1 && <span className="eff-tag bad" dir="ltr">×{m.eff}</span>}
+                    {!isStatusMove(m) && m.eff === 0 && <span className="eff-tag bad" dir="ltr">×0</span>}
                   </span>
                   <span className="move-stats">
                     <span className="move-stat">
@@ -1639,14 +1854,21 @@ export function BattleView({ ctx }: any) {
         )}
         {tab === 'balls' && (
           <div className="battle-panel">
-            <p className="battle-panel-hint"><Icon name="target" size={16} /> מד תפיסה נוכחי <b dir="ltr">{catchChance}%</b> — החלש את {pname(opp)} וגרום לסטטוס כדי לשפר סיכויים. זריקה צורכת תור.</p>
+            <p className="battle-panel-hint"><Icon name="target" size={16} /> מד תפיסה נוכחי <b dir="ltr">{meterLabel}</b>
+              {bestBall ? <> עם {bestBall.ball.he} (כדור <bdi dir="ltr">×{fmtMult(bestBall.mult)}</bdi>)</> : ''}
+              {statusBonus > 1 ? <> · בונוס סטטוס <bdi dir="ltr">×{fmtMult(statusBonus)}</bdi></> : ' · בלי בונוס סטטוס'}
+              {Number.isFinite(captureRate) ? <> · שיעור תפיסה <bdi dir="ltr">{captureRate}/255</bdi></> : ''}
+              {' '}— החלש את {pname(opp)} וגרום לסטטוס כדי לשפר סיכויים. זריקה צורכת תור.</p>
             <div className="battle-item-grid">
-              {balls.map((b: any) => (
-                <button key={b.itemId} className="battle-item-card ball" disabled={busy} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
+              {ballChances.map(({ ball: b, chance, mult }: any) => (
+                <button key={b.itemId} className="battle-item-card ball" disabled={busy || needSwitch} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
                   <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small>
-                    <small className="ball-desc">{b.desc}</small></span>
-                  <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">×{b.power}</span><small>בסיס</small></span>
+                    <small className="ball-desc">{b.desc}</small>
+                    <small>סיכוי תפיסה <bdi dir="ltr">{chance == null ? 'מחשב…' : `${fmtChance(chance)}%`}</bdi>
+                      {' '}· כדור <bdi dir="ltr">×{fmtMult(mult)}</bdi>
+                      {statusBonus > 1 ? <> · סטטוס <bdi dir="ltr">×{fmtMult(statusBonus)}</bdi></> : ''}</small></span>
+                  <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">{chance == null ? '…' : `${fmtChance(chance)}%`}</span><small>סיכוי</small></span>
                   <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
                 </button>
               ))}
@@ -1659,7 +1881,7 @@ export function BattleView({ ctx }: any) {
             <p className="battle-panel-hint"><Icon name="heart" size={16} /> שימוש בפריט צורך תור — היריב יתקוף אחריך.</p>
             <div className="battle-item-grid">
               {items.map((b: any) => (
-                <button key={b.itemId} className="battle-item-card item" disabled={busy || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
+                <button key={b.itemId} className="battle-item-card item" disabled={busy || needSwitch || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
                   <span className="battle-item-txt"><b>{b.he}</b><small>{b.desc || b.en}</small></span>
                   <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
@@ -1671,7 +1893,9 @@ export function BattleView({ ctx }: any) {
         )}
         {tab === 'switch' && (
           <div className="battle-panel">
-            <p className="battle-panel-hint"><Icon name="swap" size={16} /> החלפת לוחם צורכת תור. בלבול מתנקה בהחלפה, סטטוס קבוע נשאר.</p>
+            <p className="battle-panel-hint"><Icon name="swap" size={16} /> {needSwitch
+              ? `${pname(active)} התעלף — בחר מחליף כדי להמשיך בקרב.`
+              : 'החלפת לוחם צורכת תור. בלבול מתנקה בהחלפה, סטטוס קבוע נשאר.'}</p>
             <div className="poke-grid small-grid battle-switch-grid">
               {teamNow.map((p0: any) => {
                 const p = p0.id === active.id
@@ -1696,7 +1920,9 @@ export function BattleView({ ctx }: any) {
             <span><Icon name="list" size={16} /> יומן קרב</span>
             <small dir="ltr">{(battle.log || []).length}</small>
           </div>
-          <div className="battle-log" ref={logRef} aria-live="polite">
+          <div className="battle-log" ref={logRef} aria-live="polite"
+            onScroll={e => { const el = e.currentTarget;
+              logStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
             {(battle.log || []).length === 0 && <div className="log-empty">הקרב התחיל — בחר מהלך!</div>}
             {(battle.log || []).map((l: string, i: number) => {
               const kind = logKindOf(l);
@@ -1705,7 +1931,7 @@ export function BattleView({ ctx }: any) {
                 <div key={i} className={`log-line log-${kind} ${last ? 'last' : ''}`}>
                   <span className="log-ico" aria-hidden><Icon name={LOG_ICON[kind] || 'info'} size={15} /></span>
                   <span className="log-txt">
-                    <LogText text={l} names={[pname(active), pname(opp), active.name, opp.name]} />
+                    <LogText text={l} names={logNames} />
                   </span>
                   {last && <span className="log-now">עכשיו</span>}
                 </div>
@@ -2098,7 +2324,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           {p.moves.map((m: string) => {
             const d = moveDetails.find((x: any) => x.move === m);
             const mc = TYPE_COLOR[d?.type] || '#7b8db0';
-            const stab = d?.type && (p.types || []).includes(d.type);
+            const stab = d?.type && d?.power > 0 && (p.types || []).includes(d.type);
             return (
               <div key={m} className="pd-move" style={{ ['--move' as any]: mc }}>
                 <div className="pd-move-top">
@@ -2338,22 +2564,35 @@ export function EvTrainingView({ ctx }: any) {
 export function CenterView({ ctx }: any) {
   const { boot, say, refresh, go } = ctx;
   const [healing, setHealing] = useState(false);
-  const [healed, setHealed] = useState(false);
+  const [healedTeam, setHealedTeam] = useState<any[] | null>(null);
   const needHeal = boot.team.some((p: any) => p.hp < p.maxHp);
   const heal = async () => {
-    setHealing(true); setHealed(false);
+    const beforeHp = boot.team.reduce((n: number, p: any) => n + Math.max(0, p.hp), 0);
+    const beforeMax = boot.team.reduce((n: number, p: any) => n + Math.max(1, p.maxHp), 0);
+    setHealing(true); setHealedTeam(null);
     await new Promise(r => setTimeout(r, 1600));
     try {
-      await api('/api/heal', { body: {} });
-      await refresh();
-      setHealed(true); say('הצוות רופא במלואו!', 'success',
-        { key: 'heal', image: itemSprite('full-restore') });
+      const r = await api('/api/heal', { body: {} });
+      const data = await refresh();
+      const team = r.team || data?.team || boot.team;
+      setHealedTeam(team);
+      const afterHp = team.reduce((n: number, p: any) => n + Math.max(0, p.hp), 0);
+      const afterMax = team.reduce((n: number, p: any) => n + Math.max(1, p.maxHp), 0);
+      // Exact numbers: "מלא" only when HP really is full after healing.
+      say(afterHp >= afterMax
+        ? (beforeHp >= beforeMax
+          ? `הצוות כבר היה ב־HP מלא: ${fmt(afterHp)}/${fmt(afterMax)}`
+          : `הצוות רופא ל־HP מלא: ${fmt(afterHp)}/${fmt(afterMax)} (+${fmt(afterHp - beforeHp)})`)
+        : `הצוות רופא חלקית: HP ${fmt(afterHp)}/${fmt(afterMax)} (+${fmt(Math.max(0, afterHp - beforeHp))})`,
+        'success', { key: 'heal', image: itemSprite('full-restore') });
     } catch (e: any) { say(e.message, 'error'); }
     setHealing(false);
   };
-  const teamHp = boot.team.reduce((n: number, p: any) => n + Math.max(0, p.hp), 0);
-  const teamMaxHp = boot.team.reduce((n: number, p: any) => n + Math.max(1, p.maxHp), 0);
-  const fainted = boot.team.filter((p: any) => p.hp <= 0).length;
+  const healed = !!healedTeam && healedTeam.every((p: any) => p.hp >= p.maxHp);
+  const displayTeam = healedTeam || boot.team;
+  const teamHp = displayTeam.reduce((n: number, p: any) => n + Math.max(0, p.hp), 0);
+  const teamMaxHp = displayTeam.reduce((n: number, p: any) => n + Math.max(1, p.maxHp), 0);
+  const fainted = displayTeam.filter((p: any) => p.hp <= 0).length;
   return (
     <div className="r3-page">
       <PageHero theme="center" color="#ff6eb4" kicker="פוקי־סנטר"
@@ -2378,15 +2617,15 @@ export function CenterView({ ctx }: any) {
           <img className="chansey-sprite" src={artwork(113)} alt="Chansey" />
         </div>
         <div className="heal-machine">
-          {boot.team.map((p: any) => (
+          {displayTeam.map((p: any) => (
             <div key={p.id} className={`heal-slot r3-heal-slot ${healing ? 'healing' : ''} ${p.hp <= 0 && !healed ? 'fainted' : ''}`}
               style={{ ['--cat' as any]: TYPE_COLOR[(p.types || [])[0]] || '#ff6eb4' }}>
               <Pokeball size={40} spinning={healing} />
               <PokeImg p={p} alt={pname(p)} />
               <small>{pname(p)} · Lv.{p.level}</small>
-              <HpBar hp={healed ? p.maxHp : p.hp} max={p.maxHp} />
+              <HpBar hp={p.hp} max={p.maxHp} />
               <span className={`r3-heal-state ${healed || p.hp >= p.maxHp ? 'ok' : p.hp <= 0 ? 'bad' : 'hurt'}`}>
-                {healing ? 'מרפא…' : healed || p.hp >= p.maxHp ? 'בריא מלא' : p.hp <= 0 ? 'מעולף' : 'פצוע'}</span>
+                {healing ? 'מרפא…' : p.hp >= p.maxHp ? `בריא מלא ${p.hp}/${p.maxHp}` : p.hp <= 0 ? 'מעולף' : `פצוע ${p.hp}/${p.maxHp}`}</span>
             </div>
           ))}
           {Array.from({ length: Math.max(0, 6 - boot.team.length) }).map((_, i) => (
@@ -2399,8 +2638,8 @@ export function CenterView({ ctx }: any) {
         <div className="r3-center-hp">
           <span><Icon name="heart" size={15} /> HP כולל של הצוות</span>
           <div className="progress r3-bar" aria-hidden>
-            <i style={{ width: Math.min(100, teamMaxHp ? (healed ? 100 : teamHp / teamMaxHp * 100) : 100) + '%' }} /></div>
-          <b dir="ltr">{healed ? 100 : Math.round(teamMaxHp ? teamHp / teamMaxHp * 100 : 100)}%</b>
+            <i style={{ width: Math.min(100, teamMaxHp ? teamHp / teamMaxHp * 100 : 100) + '%' }} /></div>
+          <b dir="ltr">{Math.round(teamMaxHp ? teamHp / teamMaxHp * 100 : 100)}% · {fmt(teamHp)}/{fmt(teamMaxHp)}</b>
         </div>
         <button className="btn primary big-btn r3-heal-cta" disabled={healing} onClick={heal}>
           <Icon name="heart" size={18} /> {healing ? 'מרפא…' : 'רפא את כל הצוות (חינם)'}
