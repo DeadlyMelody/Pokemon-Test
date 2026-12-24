@@ -23,7 +23,8 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   currentDailyPeriod, previousDailyDay,
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert,
   getTurnTimerConfig, setTurnTimerConfig, sanitizeTurnTimer, turnDeadline,
-  getFleeConfig, setFleeConfig, sanitizeFlee, fleeChance, fleeCost } from './settings.js';
+  getFleeConfig, setFleeConfig, sanitizeFlee, fleeChance, fleeCost,
+  getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
@@ -1650,6 +1651,19 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
 
   const finish = async (result: string, extra: any = {}) => {
     battles.delete(req.user.id);
+    // Loss penalty: whole team fainted -> flat Silver charge (admin-set,
+    // default 100), capped at the balance so it never goes negative.
+    // Charged here once, centrally, for every 'lost' path.
+    if (result === 'lost' && extra.lossPenalty === undefined) {
+      const cfg = await getLossPenaltyConfig();
+      const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
+      const charge = lossCharge(Number(u?.silver) || 0, cfg.silver);
+      if (charge > 0) await addCurrency(req.user.id, 'silver', -charge);
+      extra = { ...extra, lossPenalty: charge, lossPenaltyConfigured: cfg.silver };
+      b.log.push(charge > 0
+        ? `הפסדת בקרב — שילמת ${charge} כסף.`
+        : 'הפסדת בקרב.');
+    }
     await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), req.user.id, b.kind, b.label, result, now()]);
     const opponent = { speciesId: opp.speciesId, name: opp.name, hebrew: opp.hebrew, types: opp.types,
@@ -4301,7 +4315,8 @@ app.delete('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: an
 
 app.get('/api/admin/config', auth, adminOnly, wrap(async (_req: any, res: any) => {
   res.json({ config: await gameConfig(), quests: QUESTS, bannedWords: await bannedWords(),
-    dailyReset: await currentDailyPeriod(), turnTimer: await getTurnTimerConfig(), flee: await getFleeConfig() });
+    dailyReset: await currentDailyPeriod(), turnTimer: await getTurnTimerConfig(), flee: await getFleeConfig(),
+    lossPenalty: await getLossPenaltyConfig() });
 }));
 app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) => {
   const cur = await gameConfig();
@@ -4348,6 +4363,11 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
     flee = await setFleeConfig(sanitizeFlee(req.body.flee));
     await adminLog(req, 'flee.update', 'flee_cost', `costPct=${flee.costPct}`);
   }
+  let lossPenalty = await getLossPenaltyConfig();
+  if (req.body.lossPenalty && typeof req.body.lossPenalty === 'object') {
+    lossPenalty = await setLossPenaltyConfig(sanitizeLossPenalty(req.body.lossPenalty));
+    await adminLog(req, 'loss_penalty.update', 'loss_penalty', `silver=${lossPenalty.silver}`);
+  }
   let dailyReset = await currentDailyPeriod();
   if (req.body.dailyReset && typeof req.body.dailyReset === 'object') {
     const saved = await setDailyResetConfig(sanitizeDailyReset(req.body.dailyReset));
@@ -4356,7 +4376,7 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
       `שעת איפוס יומית גלובלית: ${dailyResetTime(saved)} שעון ישראל`);
   }
   await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
-  res.json({ ok: true, config: next, dailyReset, turnTimer, flee });
+  res.json({ ok: true, config: next, dailyReset, turnTimer, flee, lossPenalty });
 }));
 app.get('/api/admin/moderation', auth, adminOnly, wrap(async (_req: any, res: any) => {
   const events = await q('SELECT * FROM moderation_events ORDER BY created_at DESC LIMIT 100');
