@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag } from './lib';
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, convertMegaStone, GENERIC_MEGA_STONE_ID } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { visibleAlertBanner } from './alert-banner';
@@ -2374,14 +2374,26 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           {p.formName && <small className="muted">צורה נוכחית: {capName(p.formName)} (קבועה)</small>}
           {(p.formOptions || []).map((f: any, i: number) => {
             const qty = (boot.inventory || []).find((x: any) => x.itemId === f.itemId)?.qty || 0;
+            const genericQty = (boot.inventory || [])
+              .find((x: any) => x.itemId === GENERIC_MEGA_STONE_ID)?.qty || 0;
             const current = p.formId === f.formId;
             return (
               <div key={i} className="evo-row">
                 <span className="evo-art"><img src={itemSprite(f.itemId)} alt="" /></span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b>{capName(f.formName)}</b>
-                  <small className="muted"> {f.itemHe} · בתיק: {qty} · נמצא בקרבות שדה</small>
+                  <small className="muted"> {f.itemHe} · בתיק: {qty}
+                    {f.kind === 'mega'
+                      ? ` · אבן מגה כללית בתיק: ${genericQty} (נמצאת בקרבות שדה, מומרת לאבן הזו)`
+                      : ' · נמצא בקרבות שדה'}</small>
                 </div>
+                {f.kind === 'mega' && !current && genericQty > 0 && (
+                  <button className="btn small"
+                    onClick={async () => {
+                      if (await convertMegaStone(say, null, f)) await act(async () => ({}));
+                    }}>
+                    המר אבן כללית ל{f.itemHe}</button>
+                )}
                 <button className="btn small primary" disabled={!qty || current}
                   onClick={() => act(() => api(`/api/pokemon/${p.id}/use-form-item`,
                     { body: { itemId: f.itemId, formId: f.formId } }))}>

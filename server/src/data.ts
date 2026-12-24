@@ -1,5 +1,5 @@
 import { TM_CATALOG } from './tm-catalog.js';
-import { FORM_CHANGES } from './form-changes.js';
+import { FORM_CHANGES, GENERIC_MEGA_STONE_ID } from './form-changes.js';
 
 // Static game data: type chart, natures, items, moves, zones, gyms and a
 // local species seed (fallback until the full PokeAPI sync completes).
@@ -251,6 +251,13 @@ export const TM_ITEMS: Record<string, ItemDef> = Object.fromEntries(TM_CATALOG.m
 Object.assign(ITEMS, TM_ITEMS);
 // Form-change items (mega stones, primal orbs, Arceus plates, masks…):
 // found in field battles, never sold in the shop (hidden).
+// The generic mega stone is the only mega drop; convert it in the bag
+// into the specific stone of the pokemon you want to mega-evolve.
+ITEMS[GENERIC_MEGA_STONE_ID] = {
+  he: 'אבן מגה כללית', en: 'Mega Stone', sprite: itemSprite('key-stone'),
+  price: 0, kind: 'form', hidden: true,
+  desc: 'אבן מגה גולמית — המר אותה בתיק לאבן המגה של הפוקימון שתרצה לפתח',
+};
 for (const fc of FORM_CHANGES) {
   if (!ITEMS[fc.itemId]) ITEMS[fc.itemId] = {
     he: fc.itemHe, en: fc.itemEn, sprite: itemSprite(fc.itemId),

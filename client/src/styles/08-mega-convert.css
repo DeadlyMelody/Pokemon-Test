@@ -1,0 +1,34 @@
+/* Generic mega stone conversion picker (bag + pokemon details). */
+.mega-convert-note { margin: 0 0 12px; line-height: 1.6; }
+.mega-convert-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px; margin-top: 14px; max-height: 56vh; overflow-y: auto; padding: 2px;
+}
+.mega-convert-card {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 12px 8px 10px; border-radius: 16px; cursor: pointer; text-align: center;
+  border: 2px solid rgba(212, 160, 23, .45);
+  background: linear-gradient(165deg, #fff8e1, #ffe9a8 55%, #fff3cf);
+  color: #4a3503; font: inherit; transition: transform .15s, box-shadow .15s, border-color .15s;
+}
+.mega-convert-card:hover:not(:disabled) {
+  transform: translateY(-2px); border-color: #d4a017;
+  box-shadow: 0 8px 20px rgba(212, 160, 23, .35);
+}
+.mega-convert-card:disabled { opacity: .55; cursor: default; }
+.mega-convert-card b { font-size: 13px; line-height: 1.3; }
+.mega-convert-card small { color: #8a6d1f; font-size: 11px; }
+.mega-convert-art {
+  position: relative; display: grid; place-items: center;
+  width: 84px; height: 84px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #ffffff 0 34%, rgba(255, 213, 79, .55) 72%, rgba(212, 160, 23, .25));
+  box-shadow: inset 0 0 0 2px rgba(212, 160, 23, .35);
+}
+.mega-convert-poke {
+  position: absolute; width: 74px; height: 74px; object-fit: contain;
+  opacity: .92; filter: drop-shadow(0 3px 4px rgba(74, 53, 3, .3));
+}
+.mega-convert-art .item-sprite {
+  position: absolute; inset-inline-end: 2px; bottom: 2px;
+  filter: drop-shadow(0 2px 3px rgba(74, 53, 3, .45));
+}

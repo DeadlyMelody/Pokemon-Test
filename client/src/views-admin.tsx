@@ -1292,14 +1292,15 @@ function GameSettings({ ctx }: any) {
       <section className="card" style={{ border: '2px solid #d4a017', boxShadow: '0 0 0 3px rgba(212,160,23,.18)' }}>
         <SectionTitle icon="crown">דרופים מקרבות שדה — אבני מגה וצורות</SectionTitle>
         <p className="muted" style={EXPLAIN}>
-          הסיכוי (באחוזים) שקרב שדה יפיל חפץ נדיר בסיום הקרב. אבני מגה מפתחות פוקימון
-          לצורת Mega לצמיתות, אבני פרימל ל־Primal, לוחות Arceus משנים את טיפוסו, חפצי צורה
+          הסיכוי (באחוזים) שקרב שדה יפיל חפץ נדיר בסיום הקרב. אבן מגה כללית אחת
+          נופלת בקרבות שדה, והשחקן ממיר אותה בתיק לאבן המגה הספציפית של הפוקימון
+          שירצה לפתח לצורת Mega לצמיתות. אבני פרימל ל־Primal, לוחות Arceus משנים את טיפוסו, חפצי צורה
           משנים צורה (למשל Deoxys, Rotom, מסכות Ogerpon), וחפצי התפתחות מפתחים פוקימונים
           שדורשים חפץ. החפצים האלה לא נמכרים בחנות — רק נמצאים בקרבות שדה.
           0 = כבוי. נשמר עם כפתור השמירה למטה ונכנס לתוקף מיד.
         </p>
         <div className="row wrap" style={{ gap: 18 }}>
-          {[['megaStoneDropPct','💎 סיכוי אבן מגה %'],['primalDropPct','🔥 סיכוי אבן פרימל %'],
+          {[['megaStoneDropPct','💎 סיכוי אבן מגה כללית %'],['primalDropPct','🔥 סיכוי אבן פרימל %'],
             ['plateDropPct','✨ סיכוי לוח Arceus %'],['formItemDropPct','🎭 סיכוי חפץ צורה %'],
             ['evoItemDropPct','🧬 סיכוי חפץ התפתחות %'],
           ].map(([k, label]: any) => (

@@ -839,6 +839,67 @@ export function Modal({ title, onClose, children, wide, className = '' }: any) {
       </div>
     </div>, document.body);
 }
+// Generic mega stone conversion: field battles drop ONE generic stone;
+// the player picks which specific mega stone it becomes (generic is
+// consumed, replaced by the specific stone). Shared by bag + pokemon
+// details so both flows look and behave the same.
+export const GENERIC_MEGA_STONE_ID = 'mega-stone';
+export async function convertMegaStone(say: any, refresh: any, stone: any) {
+  const ok = await confirmDialog(
+    `להמיר אבן מגה כללית אחת ל${stone.itemHe || stone.he}? האבן הכללית תיצרך ותוחלף באבן הזו.`,
+    { title: 'המרת אבן מגה', confirmText: 'המר עכשיו' });
+  if (!ok) return false;
+  try {
+    const r = await api('/api/items/convert-mega-stone', { body: { itemId: stone.itemId } });
+    await refresh?.();
+    say(`האבן הכללית הומרה ל${r.he}! נשארו ${r.genericQty} אבנים כלליות בתיק.`,
+      'success', { image: r.sprite || itemImage(null, r.itemId), imageAlt: r.en || r.he });
+    return true;
+  } catch (e: any) { say(e.message, 'error'); return false; }
+}
+export function MegaStoneConvertModal({ say, refresh, onClose }: any) {
+  const [stones, setStones] = React.useState<any[] | null>(null);
+  const [genericQty, setGenericQty] = React.useState(0);
+  const [search, setSearch] = React.useState('');
+  const [busy, setBusy] = React.useState('');
+  React.useEffect(() => {
+    api('/api/items/mega-stones')
+      .then((d: any) => { setStones(d.stones || []); setGenericQty(d.genericQty || 0); })
+      .catch((e: any) => { say(e.message, 'error'); onClose(); });
+  }, []);
+  const visible = (stones || []).filter((s: any) => !search
+    || s.itemHe.includes(search) || s.itemEn.toLowerCase().includes(search.toLowerCase())
+    || s.formName.includes(search.toLowerCase()));
+  return (
+    <Modal title="המרת אבן מגה כללית" onClose={onClose} wide>
+      <p className="muted mega-convert-note">
+        יש לך <b>{genericQty}</b> אבני מגה כלליות. בחר את אבן המגה של הפוקימון
+        שתרצה לפתח — אבן כללית אחת תיצרך ותוחלף באבן שבחרת.
+      </p>
+      <SearchBox value={search} onChange={setSearch} placeholder="חיפוש אבן מגה (למשל Charizard)…" />
+      {!stones ? <p className="muted">טוען אבנים…</p> : (
+        <div className="mega-convert-grid">
+          {visible.map((s: any) => (
+            <button key={s.itemId} className="mega-convert-card" disabled={!!busy || genericQty < 1}
+              onClick={async () => {
+                setBusy(s.itemId);
+                if (await convertMegaStone(say, refresh, s)) onClose();
+                setBusy('');
+              }}>
+              <span className="mega-convert-art">
+                <img className="mega-convert-poke" src={sprite(s.speciesId)} alt="" loading="lazy" />
+                <ItemIcon item={{ itemId: s.itemId, sprite: s.sprite, en: s.itemEn }} size={44} />
+              </span>
+              <b>{s.itemHe}</b>
+              <small dir="ltr">{s.itemEn}</small>
+            </button>
+          ))}
+          {visible.length === 0 && <p className="muted">לא נמצאה אבן מגה כזו.</p>}
+        </div>
+      )}
+    </Modal>
+  );
+}
 // ---------------- Unified prompts: toast / confirm / prompt ----------------
 // ONE style for every popup in the game (shop, trade, notifications, errors,
 // successes, delete/reset confirmations): navy glass, gold frame, theme icon,

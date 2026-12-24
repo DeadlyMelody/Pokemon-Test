@@ -30,7 +30,7 @@ import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-serv
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
-import { FORM_CHANGES, formChangesForItem } from './form-changes.js';
+import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
@@ -818,6 +818,26 @@ app.post('/api/pokemon/:id/use-form-item', auth, wrap(async (req: any, res: any)
   await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, req.params.id]);
   const final = await loadInstance(req.params.id);
   res.json({ ok: true, formName: fc.formName, pokemon: final!.pub });
+}));
+// Generic mega stone: list every specific stone it can become, and
+// convert one generic stone into the chosen specific stone (consumed
+// and replaced). Specific stones already owned are untouched.
+app.get('/api/items/mega-stones', auth, wrap(async (req: any, res: any) => {
+  const items = await getItems();
+  res.json({ genericQty: await itemQty(req.user.id, GENERIC_MEGA_STONE_ID),
+    stones: MEGA_STONES.map(s => ({ ...s, sprite: items[s.itemId]?.sprite || '' })) });
+}));
+app.post('/api/items/convert-mega-stone', auth, wrap(async (req: any, res: any) => {
+  const target = megaStoneConversion(String(req.body?.itemId || ''));
+  if (!target) return res.status(400).json({ error: 'בחר אבן מגה ספציפית להמרה' });
+  if (!(await takeItem(req.user.id, GENERIC_MEGA_STONE_ID)))
+    return res.status(400).json({ error: 'אין אבן מגה כללית בתיק' });
+  await giveItem(req.user.id, target.itemId, 1);
+  const item = await getItem(target.itemId);
+  res.json({ ok: true, itemId: target.itemId, he: item?.he || target.itemHe,
+    en: item?.en || target.itemEn, sprite: item?.sprite || '',
+    genericQty: await itemQty(req.user.id, GENERIC_MEGA_STONE_ID),
+    inventory: await inventory(req.user.id) });
 }));
 // ---------- EV training ----------
 export const EV_TRAIN = { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 };
@@ -1742,7 +1762,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (b.kind !== 'wild') return null;
     const cfg3 = await round3Cfg();
     const pools: [number, string[]][] = [
-      [cfg3.megaStoneDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'mega').map(f => f.itemId))]],
+      // Mega drops are always the one generic stone; the player converts
+      // it into the specific stone they want (see /api/items/convert-mega-stone).
+      [cfg3.megaStoneDropPct, [GENERIC_MEGA_STONE_ID]],
       [cfg3.primalDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'primal').map(f => f.itemId))]],
       [cfg3.plateDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'plate').map(f => f.itemId))]],
       [cfg3.formItemDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'form').map(f => f.itemId))]],

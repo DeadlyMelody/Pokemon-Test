@@ -2,7 +2,7 @@
 // move master, power calc, workshop screens.
 import { useEffect, useState } from 'react';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg } from './lib';
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 import { NEWS_CAT_HE, GuidePager } from './views-round2';
@@ -23,6 +23,7 @@ export function ShopView({ ctx, tab }: any) {
   const [search, setSearch] = useState('');
   const [allPokemon, setAllPokemon] = useState<any[] | null>(null);
   const [teachState, setTeachState] = useState<any>(null);
+  const [megaConvert, setMegaConvert] = useState(false);
   useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
   useEffect(() => { setPage(1); }, [mode, cat, search]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false && !i.hidden);
@@ -248,6 +249,7 @@ export function ShopView({ ctx, tab }: any) {
                     {usable(i)
                       ? <button className="shop-buy-btn wide" onClick={() => openUse(i)}>{i.kind === 'tm' ? 'למד מהלך' : 'השתמש'}</button>
                       : i.kind === 'ball' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('battle')}>לקרב תפיסה</button>
+                      : i.itemId === GENERIC_MEGA_STONE_ID ? <button className="shop-buy-btn wide" onClick={() => setMegaConvert(true)}>המר לאבן מגה לבחירתך</button>
                       : i.kind === 'form' ? <button className="shop-buy-btn wide" onClick={() => go('team')}>לצוות · שינוי צורה</button>
                       : i.kind === 'stone' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('team')}>לצוות</button>
                       : i.kind === 'material' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('workshop')}>לסדנה</button>
@@ -277,6 +279,9 @@ export function ShopView({ ctx, tab }: any) {
         </section>
       )}
 
+      {megaConvert && (
+        <MegaStoneConvertModal say={say} refresh={refresh} onClose={() => setMegaConvert(false)} />
+      )}
       {useItem && (
         <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => { setUseItem(null); setTeachState(null); }} wide={useItem.kind === 'tm'}>
           {teachState?.warning && (

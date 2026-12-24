@@ -231,6 +231,23 @@ export const formChangesForSpecies = (speciesId: number): FormChange[] =>
 export const formChangesForItem = (itemId: string): FormChange[] =>
   FORM_CHANGES_BY_ITEM[itemId] ?? [];
 
+/** The one generic mega stone that drops in field battles. Specific mega
+ *  stones no longer drop: the player converts a generic stone into the
+ *  specific stone of the pokemon they want to mega-evolve (the generic
+ *  stone is consumed and replaced by the specific one). Specific stones
+ *  already owned stay usable as before. */
+export const GENERIC_MEGA_STONE_ID = 'mega-stone';
+/** Every specific mega stone a generic stone can become (unique by item). */
+export const MEGA_STONES: { itemId: string; itemEn: string; itemHe: string;
+  speciesId: number; formName: string }[] =
+  [...new Map(FORM_CHANGES.filter(f => f.kind === 'mega')
+    .map(f => [f.itemId, { itemId: f.itemId, itemEn: f.itemEn, itemHe: f.itemHe,
+      speciesId: f.speciesId, formName: f.formName }])).values()];
+/** Conversion target lookup; null for anything that is not a specific
+ *  mega stone (primal orbs, plates, the generic stone itself, junk). */
+export const megaStoneConversion = (targetItemId: string) =>
+  MEGA_STONES.find(s => s.itemId === targetItemId) ?? null;
+
 /** Form changes that are NOT item-driven — documented so they are not
  *  re-added here by mistake. `how` is the canonical trigger. */
 export const NON_ITEM_FORMS: { formName: string; how: string }[] = [
