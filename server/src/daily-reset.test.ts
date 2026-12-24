@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyPeriod, previousDailyDay, sanitizeDailyReset } from './settings';
+import { dailyPeriod, previousDailyDay, sanitizeDailyReset,
+  effectiveRates, boostedRates, sanitizeRates, capLegendaryWeight,
+  DEFAULT_RATES } from './settings';
 
 test('daily reset: midnight Israel boundary', () => {
   const before = dailyPeriod(0, 0, Date.UTC(2026, 11, 24, 21, 59)); // 23:59 IST
@@ -46,4 +48,55 @@ test('daily reset: sanitize clamps and parses resetTime', () => {
 test('daily reset: previous period day crosses month and year', () => {
   assert.equal(previousDailyDay('2026-03-01'), '2026-02-28');
   assert.equal(previousDailyDay('2027-01-01'), '2026-12-31');
+});
+
+test('luck boost: percentages sum to exactly 100 including common', () => {
+  const sum = (r: any) => Math.round(
+    (r.common + r.uncommon + r.rare + r.veryRare + r.legendary) * 100) / 100;
+  for (const mult of [1, 1.25, 1.5, 2, 3, 10]) {
+    const eff = effectiveRates(boostedRates(DEFAULT_RATES, mult));
+    assert.equal(sum(eff), 100, `mult ${mult}`);
+    assert.ok(eff.common > 0, 'common is part of the sum');
+  }
+  // Boosting shrinks common's share and grows every rare tier.
+  const base = effectiveRates(DEFAULT_RATES);
+  const boosted = effectiveRates(boostedRates(DEFAULT_RATES, 2));
+  assert.equal(base.common, 60);
+  assert.ok(boosted.common < base.common);
+  assert.ok(boosted.legendary > base.legendary);
+  // Awkward weights still land on exactly 100.00, never 99.99/100.01.
+  for (const rates of [
+    { common: 1, uncommon: 1, rare: 1, veryRare: 1, legendary: 1, shiny: 0 },
+    { common: 33.333, uncommon: 17.777, rare: 9.111, veryRare: 3.333, legendary: 0.777, shiny: 0 },
+    { common: 0, uncommon: 0, rare: 0, veryRare: 0, legendary: 0, shiny: 5 },
+    { common: 100, uncommon: 0, rare: 0, veryRare: 0, legendary: 0, shiny: 0 },
+  ]) assert.equal(sum(effectiveRates(rates as any)), 100);
+  // Shiny stays a separate direct percentage, outside the 100.
+  assert.equal(effectiveRates(DEFAULT_RATES).shiny, DEFAULT_RATES.shiny);
+});
+
+test('luck boost: legendary is never more common than a rare tier', () => {
+  // Admin weights that would make legendary the most common rare tier
+  // are capped in sanitize, in boosting, and in effective percentages.
+  const wild = { common: 10, uncommon: 5, rare: 4, veryRare: 3, legendary: 90, shiny: 0 };
+  assert.equal(sanitizeRates(wild).legendary, 3);
+  assert.equal(capLegendaryWeight(wild as any).legendary, 3);
+  for (const mult of [1, 2, 10]) {
+    const boosted = boostedRates(wild as any, mult);
+    assert.ok(boosted.legendary <= boosted.uncommon);
+    assert.ok(boosted.legendary <= boosted.rare);
+    assert.ok(boosted.legendary <= boosted.veryRare);
+    const eff = effectiveRates(boosted);
+    assert.ok(eff.legendary <= eff.uncommon);
+    assert.ok(eff.legendary <= eff.rare);
+    assert.ok(eff.legendary <= eff.veryRare);
+  }
+  // Default boosted legendary stays the rarest tier.
+  const eff = effectiveRates(boostedRates(DEFAULT_RATES, 2));
+  assert.ok(eff.legendary < eff.veryRare && eff.veryRare < eff.rare
+    && eff.rare < eff.uncommon && eff.uncommon < eff.common);
+  // A switched-off intermediate tier does not zero out legendary.
+  const noVeryRare = sanitizeRates(
+    { common: 60, uncommon: 25, rare: 10, veryRare: 0, legendary: 1, shiny: 0 });
+  assert.equal(noVeryRare.legendary, 1);
 });
