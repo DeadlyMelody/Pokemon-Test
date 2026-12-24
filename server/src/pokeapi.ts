@@ -1,7 +1,7 @@
 // PokeAPI integration: local seed fallback + full background sync of all
 // 1,025 species into species_cache (stats, types, abilities, learnsets,
 // evolution chains with requirements, sprites).
-import { q, one, run, now } from './db.js';
+import { one, run, now } from './db.js';
 import { SPECIES_SEED, learnsetFor, spriteUrl, artworkUrl, MOVES } from './data.js';
 
 const API = 'https://pokeapi.co/api/v2';

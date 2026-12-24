@@ -4,7 +4,7 @@
 // per species — ~1.4s locally, several seconds on the free tier) on EVERY
 // request: every keystroke, filter and page change. Now the heavy work
 // happens once per data change; requests filter a precomputed slim list.
-import { q, one } from './db.js';
+import { one } from './db.js';
 import { loadAllSpecies, STAT_KEYS } from './game.js';
 import { REGIONS, speciesZones } from './data.js';
 import { rarityKey, rarityLabel, obtainMethods } from './guide.js';

@@ -1,3 +1,5 @@
+import { censorText } from './moderation.js';
+
 // Rich-text sanitizer for forum threads / news posts.
 // Allowlist-based: only safe formatting tags survive, styles are filtered
 // property-by-property, links/images are scheme-checked, and anything
@@ -180,20 +182,36 @@ export function richPlainText(html: string): string {
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// Censor banned words inside text nodes only, so URLs/base64 stay intact.
+// Censor banned words in the visible text. Text nodes are concatenated
+// (with a space at tag boundaries) so a word split across formatting tags
+// ("<b>ז</b>ין") is still caught, then the censor marks are mapped back
+// into the nodes they came from. URLs/base64 in attributes stay intact.
 export function censorRichText(html: string, words: string[]): { html: string; matched: string[] } {
-  const matched: string[] = [];
   const parts = html.split(/(<[^>]*>)/g);
-  const out = parts.map(part => {
+  // Build the plain-text view plus a map from plain offset -> (part, offset).
+  let plain = '';
+  const plainStart: number[] = [];
+  parts.forEach(part => {
+    plainStart.push(plain.length);
+    plain += part.startsWith('<') ? ' ' : part;
+  });
+  const { matched, spans } = censorText(plain, words);
+  if (!matched.length) return { html, matched };
+  const drop = new Set<number>();
+  const starAt = new Map<number, string>();
+  for (const span of spans) {
+    starAt.set(span.start, '***');
+    for (let k = span.start; k < span.end; k++) drop.add(k);
+  }
+  const out = parts.map((part, pi) => {
     if (part.startsWith('<')) return part;
-    let text = part;
-    for (const w of words) {
-      if (!w) continue;
-      const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(esc, 'gi');
-      if (re.test(text)) { matched.push(w); text = text.replace(re, '***'); }
+    let text = '';
+    for (let k = 0; k < part.length; k++) {
+      const plainIdx = plainStart[pi] + k;
+      if (starAt.has(plainIdx)) text += starAt.get(plainIdx);
+      if (!drop.has(plainIdx)) text += part[k];
     }
     return text;
-  }).join('');
-  return { html: out, matched };
+  });
+  return { html: out.join(''), matched };
 }
