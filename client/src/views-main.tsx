@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, playerBattleSprite, battleSpriteFallback,
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, PlayerBattleSprite,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
@@ -609,7 +609,7 @@ function LuckPanel({ luck }: any) {
             {luck.multiplier > 1 && <small className="luck-base">במקום <bdi dir="ltr">{luck.baseChances?.[id]}%</bdi></small>}
           </span>))}
       </div>
-      <p className="luck-note">הבוסט מכפיל את סיכויי הנדיר ומעלה במפגשי שדה, ומתאפס כל יום בשעה {String(luck.resetHour).padStart(2, '0')}:00.</p>
+      <p className="luck-note">הבוסט מכפיל את סיכויי הנדיר ומעלה במפגשי שדה, ומתאפס עם האיפוס היומי הגלובלי בשעה <bdi dir="ltr">{luck.resetTime || `${String(luck.resetHour).padStart(2, '0')}:${String(luck.resetMinute || 0).padStart(2, '0')}`}</bdi> שעון ישראל.</p>
     </section>
   );
 }
@@ -1228,9 +1228,12 @@ export function BattleView({ ctx }: any) {
               {boot.weather && <span>{boot.weather.he} · {TYPE_HE[boot.weather.type]} <bdi dir="ltr">+20%</bdi></span>}
               <span><Icon name="heart" size={15} /> <bdi dir="ltr">{healthy}/{boot.team.length}</bdi> כשירים לקרב</span>
               <span><img src={itemSprite('poke-ball')} alt="" width={17} height={17} /> <bdi dir="ltr">{ballsQty}</bdi> כדורים בתיק</span>
-              <span><Icon name="trophy" size={15} /> קרבות שדה: <bdi dir="ltr">{fmt(boot.fieldBattles?.total || 0)}</bdi>
+              <span><Icon name="trophy" size={15} /> קרבות שדה מצטבר: <bdi dir="ltr">{fmt(boot.fieldBattles?.total || 0)}</bdi>
                 {' '}· ניצחונות <bdi dir="ltr">{fmt(boot.fieldBattles?.wins || 0)}</bdi>
                 {' '}· תפיסות <bdi dir="ltr">{fmt(boot.fieldBattles?.caught || 0)}</bdi></span>
+              <span><Icon name="sun" size={15} /> היום: <bdi dir="ltr">{fmt(boot.fieldBattles?.todayTotal || 0)}</bdi> קרבות
+                {' '}· <bdi dir="ltr">{fmt(boot.fieldBattles?.todayWins || 0)}</bdi> ניצחונות
+                {' '}· <bdi dir="ltr">{fmt(boot.fieldBattles?.todayCaught || 0)}</bdi> תפיסות</span>
             </div>
           </div>
           <div className="field-hero-cta">
@@ -1507,8 +1510,7 @@ export function BattleView({ ctx }: any) {
             {(active.volatile?.reflectTurns > 0 || active.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${active.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${active.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
-            <img className="battle-sprite battle-sprite-back" src={playerBattleSprite(active)} alt={pname(active)}
-              onError={(e: any) => battleSpriteFallback(e, active)} />
+            <PlayerBattleSprite p={active} className="battle-sprite battle-sprite-back" alt={pname(active)} />
             <div className="platform" aria-hidden />
           </div>
         </div>
@@ -1720,6 +1722,22 @@ export function BattleView({ ctx }: any) {
 }
 
 // ---------------- Team / PC ----------------
+// Release toast copy for the catch ball(s) handed back to the bag. The
+// toast shows the first returned ball's sprite; the text lists every type
+// with its count (e.g. "הוחזרו לתיק: אולטרה־בול ×3 · מאסטר־בול ×1").
+function returnedBallsToast(boot: any, returnedBalls: any[]) {
+  const balls = (returnedBalls || []).filter((b: any) => b?.itemId && Number(b.qty) > 0);
+  if (!balls.length) return null;
+  const label = (b: any) => boot?.items?.[b.itemId]?.he || b.he || b.en || capName(b.itemId);
+  const text = balls.map((b: any) => `${label(b)} ×${fmt(Number(b.qty))}`).join(' · ');
+  const first = balls[0];
+  return {
+    text: balls.length === 1 && Number(first.qty) === 1
+      ? `הוחזר לתיק: ${text}` : `הוחזרו לתיק: ${text}`,
+    image: itemImage(boot?.items?.[first.itemId] || first, first.itemId),
+    imageAlt: label(first),
+  };
+}
 export function TeamView({ ctx }: any) {
   const { say, refresh, boot, go } = ctx;
   const [data, setData] = useState<any>(null);
@@ -1769,9 +1787,16 @@ export function TeamView({ ctx }: any) {
   const releaseMany = async (list: any[]) => {
     if (!list.length) return;
     const shiny = list.filter((p: any) => p.shiny);
+    const expectedBalls = new Map<string, number>();
+    for (const p of list)
+      if (p.origin && boot.items?.[p.origin]?.kind === 'ball')
+        expectedBalls.set(p.origin, (expectedBalls.get(p.origin) || 0) + 1);
+    const expectedText = [...expectedBalls.entries()]
+      .map(([itemId, qty]) => `${boot.items[itemId]?.he || capName(itemId)} ×${qty}`).join(' · ');
     const ok = await confirmDialog(
       `לשחרר ${list.length === 1 ? `את ${pname(list[0])}` : `${list.length} פוקימונים`} לטבע?\n` +
       'אי אפשר לבטל — הם יימחקו לצמיתות מהחשבון.' +
+      (expectedText ? `\nהכדורים שיוחזרו לתיק: ${expectedText}` : '') +
       (shiny.length ? `\nשים לב: ${shiny.length === 1 ? 'אחד מהם שייני' : `${shiny.length} מהם שייני`}!` : ''),
       { title: 'שחרור לטבע', confirmText: list.length === 1 ? 'שחרר לטבע' : `שחרר ${list.length} לטבע`,
         danger: true, image: pokemonImage(list[0]),
@@ -1785,8 +1810,13 @@ export function TeamView({ ctx }: any) {
     if (selected && gone.has(selected)) setSelected(null);
     if (r.releasedCount) {
       const first = list.find((p: any) => gone.has(p.id)) || list[0];
-      say(r.releasedCount === 1 ? `${pname(first)} שוחרר לטבע` : `${r.releasedCount} פוקימונים שוחררו לטבע`,
-        'success', { image: pokemonImage(first), imageAlt: pname(first) });
+      const returned = returnedBallsToast(boot, r.returnedBalls);
+      const releasedText = r.releasedCount === 1
+        ? `${pname(first)} שוחרר לטבע` : `${r.releasedCount} פוקימונים שוחררו לטבע`;
+      say(returned ? `${releasedText} · ${returned.text}` : releasedText, 'success',
+        returned
+          ? { image: returned.image, imageAlt: returned.imageAlt }
+          : { image: pokemonImage(first), imageAlt: pname(first) });
     }
     if (r.skipped?.length)
       say(`${r.skipped.length} לא שוחררו: ${r.skipped[0].reason}`, 'warn');
@@ -1934,8 +1964,16 @@ export function TeamView({ ctx }: any) {
         <PokemonDetail p={detail} boot={boot} act={act} say={say} close={() => setSelected(null)}
           onRelease={async () => {
             const r = await act(() => api(`/api/pokemon/${detail.id}/release`, { body: {} }));
-            if (r) { say(`${pname(detail)} שוחרר לטבע`, 'success',
-              { image: pokemonImage(detail), imageAlt: pname(detail) }); setSelected(null); }
+            if (r) {
+              const returned = returnedBallsToast(boot, r.returnedBalls);
+              say(returned
+                ? `${pname(detail)} שוחרר לטבע · ${returned.text}`
+                : `${pname(detail)} שוחרר לטבע`, 'success',
+                returned
+                  ? { image: returned.image, imageAlt: returned.imageAlt }
+                  : { image: pokemonImage(detail), imageAlt: pname(detail) });
+              setSelected(null);
+            }
           }} />
       )}
     </div>

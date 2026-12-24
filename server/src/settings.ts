@@ -78,11 +78,63 @@ export function rollTier(rates: EncounterRates, available: Set<string>): string 
   return order[order.length - 1];
 }
 
+// ---------- Global daily reset (one Israel-time clock for the whole game) ----------
+// Every daily system reads this period: Luck Boost encounters, daily quest
+// progress/claims, daily reward + streak, wheel, winter gift, premium daily
+// bonus, daily weather and the reset countdown. Lifetime counters (field
+// battles, wins, catches, achievements, collections) never reset.
+export interface DailyResetConfig { resetHour: number; resetMinute: number }
+export const DEFAULT_DAILY_RESET: DailyResetConfig = { resetHour: 0, resetMinute: 0 };
+export const DAILY_RESET_TIMEZONE = 'Asia/Jerusalem';
+export function sanitizeDailyReset(input: any): DailyResetConfig {
+  let hour = Number(input?.resetHour);
+  let minute = Number(input?.resetMinute);
+  const time = String(input?.resetTime || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (time) { hour = Number(time[1]); minute = Number(time[2]); }
+  return {
+    resetHour: Number.isFinite(hour) ? Math.max(0, Math.min(23, Math.round(hour))) : 0,
+    resetMinute: Number.isFinite(minute) ? Math.max(0, Math.min(59, Math.round(minute))) : 0,
+  };
+}
+export const dailyResetTime = (cfg: DailyResetConfig) =>
+  `${String(cfg.resetHour).padStart(2, '0')}:${String(cfg.resetMinute).padStart(2, '0')}`;
+let dailyResetCache: DailyResetConfig | null = null;
+export async function getDailyResetConfig(): Promise<DailyResetConfig> {
+  if (dailyResetCache) return dailyResetCache;
+  const row = await one("SELECT value FROM game_settings WHERE key='daily_reset'");
+  if (row) {
+    dailyResetCache = sanitizeDailyReset(parse(row.value, {}));
+  } else {
+    // Migration: before the global setting existed, Luck Boost had its own
+    // reset hour. Adopt it as the initial global hour so deploying this
+    // change does not silently move the reset the admin already chose.
+    const legacy = await one("SELECT value FROM game_settings WHERE key='luck_boost'");
+    dailyResetCache = legacy
+      ? sanitizeDailyReset(parse(legacy.value, {}))
+      : { ...DEFAULT_DAILY_RESET };
+  }
+  return dailyResetCache;
+}
+export async function setDailyResetConfig(cfg: any): Promise<DailyResetConfig> {
+  const clean = sanitizeDailyReset(cfg);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('daily_reset',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(clean), now()]);
+  dailyResetCache = clean;
+  return clean;
+}
+
 // ---------- Luck Boost (daily rare-encounter multiplier, admin-tunable) ----------
 export interface LuckTier { upTo: number; mult: number }
-export interface LuckConfig { enabled: boolean; resetHour: number; tiers: LuckTier[] }
+export interface LuckConfig {
+  enabled: boolean;
+  // Mirrors of the global daily reset, kept in the payload for compatibility.
+  // They are not independently editable anymore.
+  resetHour: number; resetMinute: number; resetTime: string;
+  tiers: LuckTier[];
+}
 export const DEFAULT_LUCK: LuckConfig = {
-  enabled: true, resetHour: 0,
+  enabled: true, resetHour: 0, resetMinute: 0, resetTime: '00:00',
   tiers: [{ upTo: 300, mult: 2 }, { upTo: 600, mult: 1.5 }, { upTo: 900, mult: 1.25 }],
 };
 export function sanitizeLuck(input: any): LuckConfig {
@@ -94,21 +146,28 @@ export function sanitizeLuck(input: any): LuckConfig {
     const mult = Math.max(1, Math.min(10, Math.round((Number(t?.mult) || 1) * 100) / 100));
     return { upTo, mult };
   }).filter((t: LuckTier) => t.mult > 1);
+  const reset = sanitizeDailyReset(input);
   return {
     enabled: input?.enabled !== false,
-    resetHour: Math.max(0, Math.min(23, Math.round(Number(input?.resetHour) || 0))),
+    resetHour: reset.resetHour,
+    resetMinute: reset.resetMinute,
+    resetTime: dailyResetTime(reset),
     tiers: tiers.length ? tiers : DEFAULT_LUCK.tiers.map(t => ({ ...t })),
   };
 }
 let luckCache: LuckConfig | null = null;
 export async function getLuckConfig(): Promise<LuckConfig> {
-  if (luckCache) return luckCache;
-  const row = await one("SELECT value FROM game_settings WHERE key='luck_boost'");
-  luckCache = row ? sanitizeLuck(parse(row.value, {})) : structuredClone(DEFAULT_LUCK);
-  return luckCache;
+  const daily = await getDailyResetConfig();
+  if (!luckCache) {
+    const row = await one("SELECT value FROM game_settings WHERE key='luck_boost'");
+    luckCache = row ? sanitizeLuck(parse(row.value, {})) : structuredClone(DEFAULT_LUCK);
+  }
+  // The global daily reset always wins over any legacy per-Luck hour.
+  return { ...luckCache, resetHour: daily.resetHour, resetMinute: daily.resetMinute, resetTime: dailyResetTime(daily) };
 }
 export async function setLuckConfig(cfg: LuckConfig) {
-  const clean = sanitizeLuck(cfg);
+  const daily = await getDailyResetConfig();
+  const clean = { ...sanitizeLuck(cfg), resetHour: daily.resetHour, resetMinute: daily.resetMinute, resetTime: dailyResetTime(daily) };
   await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('luck_boost',?,?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
     [JSON.stringify(clean), now()]);
@@ -127,8 +186,10 @@ export function boostedRates(rates: EncounterRates, mult: number): EncounterRate
   return { ...rates, uncommon: rates.uncommon * mult, rare: rates.rare * mult,
     veryRare: rates.veryRare * mult, legendary: rates.legendary * mult };
 }
-// Daily period in Asia/Jerusalem with admin-chosen reset hour.
-const TZ = 'Asia/Jerusalem';
+// Daily period in Asia/Jerusalem with the admin-chosen global reset time.
+// `day` is the Israel calendar date on which the current period started;
+// it is the storage key for every daily claim/counter.
+const TZ = DAILY_RESET_TIMEZONE;
 function zonedParts(ms: number) {
   const p: any = {};
   for (const part of new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit',
@@ -136,24 +197,46 @@ function zonedParts(ms: number) {
     p[part.type] = Number(part.value);
   return p;
 }
-function zonedToUtc(y: number, mo: number, d: number, h: number): number {
-  let guess = Date.UTC(y, mo - 1, d, h);
-  for (let i = 0; i < 3; i++) {
+function zonedToUtc(y: number, mo: number, d: number, h: number, minute = 0): number {
+  const wanted = Date.UTC(y, mo - 1, d, h, minute);
+  let guess = wanted;
+  for (let i = 0; i < 4; i++) {
     const p = zonedParts(guess);
     const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-    guess += Date.UTC(y, mo - 1, d, h) - asUtc;
+    const next = guess + (wanted - asUtc);
+    if (next === guess) break;
+    guess = next;
   }
   return guess;
 }
-export function luckPeriod(resetHour: number, at = now()) {
+export function dailyPeriod(resetHour: number, resetMinute = 0, at = now()) {
+  const cfg = sanitizeDailyReset({ resetHour, resetMinute });
   const p = zonedParts(at);
   const startDate = new Date(Date.UTC(p.year, p.month - 1, p.day));
-  if (p.hour < resetHour) startDate.setUTCDate(startDate.getUTCDate() - 1);
-  const start = zonedToUtc(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, startDate.getUTCDate(), resetHour);
+  if (p.hour * 60 + p.minute < cfg.resetHour * 60 + cfg.resetMinute)
+    startDate.setUTCDate(startDate.getUTCDate() - 1);
+  const start = zonedToUtc(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1,
+    startDate.getUTCDate(), cfg.resetHour, cfg.resetMinute);
   const endDate = new Date(startDate); endDate.setUTCDate(endDate.getUTCDate() + 1);
-  const resetsAt = zonedToUtc(endDate.getUTCFullYear(), endDate.getUTCMonth() + 1, endDate.getUTCDate(), resetHour);
+  const resetsAt = zonedToUtc(endDate.getUTCFullYear(), endDate.getUTCMonth() + 1,
+    endDate.getUTCDate(), cfg.resetHour, cfg.resetMinute);
   const day = startDate.toISOString().slice(0, 10);
-  return { day, periodStart: start, resetsAt };
+  return { day, periodStart: start, resetsAt, ...cfg, resetTime: dailyResetTime(cfg), timezone: TZ };
+}
+export async function currentDailyPeriod(at = now()) {
+  const cfg = await getDailyResetConfig();
+  return dailyPeriod(cfg.resetHour, cfg.resetMinute, at);
+}
+// Calendar day before a period key — for the daily-reward streak, where
+// "yesterday" means the previous reset period, not 24h ago in UTC.
+export function previousDailyDay(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+// Backwards-compatible alias (Luck now follows the global period).
+export function luckPeriod(resetHour: number, at = now(), resetMinute = 0) {
+  return dailyPeriod(resetHour, resetMinute, at);
 }
 
 // ---------- Legendary encounter alert (admin-tunable) ----------

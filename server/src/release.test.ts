@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planBulkRelease, MAX_BULK_RELEASE } from './release';
+import { planBulkRelease, summarizeReturnedBalls, MAX_BULK_RELEASE } from './release';
 
 const row = (id: string, over: any = {}) => ({
   id, user_id: 'me', species_id: 382, nickname: '', level: 14, shiny: 0,
@@ -36,4 +36,26 @@ test('bulk release: selection is capped', () => {
   const ids = Array.from({ length: MAX_BULK_RELEASE + 50 }, (_, i) => 'p' + i);
   const plan = planBulkRelease(ids.map(id => row(id)), 'me', ids);
   assert.equal(plan.release.length, MAX_BULK_RELEASE);
+});
+
+test('returned balls: exact catch ball comes back, aggregated by type', () => {
+  const valid = new Set(['poke-ball', 'ultra-ball', 'master-ball', 'custom-orb']);
+  const rows = [
+    row('a', { origin: 'ultra-ball' }),
+    row('b', { origin: 'ultra-ball' }),
+    row('c', { origin: 'master-ball' }),
+    row('d', { origin: 'custom-orb' }),
+  ];
+  assert.deepEqual(summarizeReturnedBalls(rows, valid), [
+    { itemId: 'ultra-ball', qty: 2 },
+    { itemId: 'master-ball', qty: 1 },
+    { itemId: 'custom-orb', qty: 1 },
+  ]);
+});
+
+test('returned balls: egg/starter/admin/wild/unknown/non-ball return nothing', () => {
+  const valid = new Set(['poke-ball']);
+  const rows = ['egg', 'starter', 'admin', 'wild', '', null, undefined, 'potion', 'deleted-ball']
+    .map((origin, i) => row('r' + i, { origin }));
+  assert.deepEqual(summarizeReturnedBalls(rows as any, valid), []);
 });

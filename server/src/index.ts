@@ -11,17 +11,19 @@ import {
   getSpecies, serializeSpecies, serializeInstance, loadInstance, userPokemon, createInstance,
   grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus,
   bumpStat, addCurrency, notify, systemChat, computeStats,
-  movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
+  movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
 } from './game.js';
 import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion, learnsetFor, spriteUrl, artworkUrl } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { TM_BY_MOVE } from './tm-catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates,
-  getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates, luckPeriod,
+  getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates,
+  getDailyResetConfig, setDailyResetConfig, sanitizeDailyReset, dailyResetTime,
+  currentDailyPeriod, previousDailyDay,
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
-import { planBulkRelease } from './release.js';
+import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
@@ -109,21 +111,32 @@ async function auth(req: any, res: any, next: any) {
 }
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'Melody').toLowerCase();
 const isBootstrapAdmin = (username: string) => (username || '').toLowerCase() === ADMIN_USERNAME;
-// Cumulative field-battle counter, derived from battle_history (every finished
-// battle is recorded there) — persistent and retroactive, no extra column.
+// Field-battle counters, derived from battle_history (every finished battle
+// is recorded there). total/wins/caught are LIFETIME cumulative and never
+// reset; today* counts only the current global daily-reset period.
 async function fieldBattleStats(userId: string) {
-  const r = await one(`SELECT COUNT(*) AS total,
-    SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
-    SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
-    FROM battle_history WHERE user_id=? AND kind='wild'`, [userId]);
-  return { total: Number(r?.total || 0), wins: Number(r?.wins || 0), caught: Number(r?.caught || 0) };
+  const period = await currentDailyPeriod();
+  const [r, t] = await Promise.all([
+    one(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
+      SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
+      FROM battle_history WHERE user_id=? AND kind='wild'`, [userId]),
+    one(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
+      SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
+      FROM battle_history WHERE user_id=? AND kind='wild' AND created_at>=?`,
+      [userId, period.periodStart]),
+  ]);
+  return { total: Number(r?.total || 0), wins: Number(r?.wins || 0), caught: Number(r?.caught || 0),
+    todayTotal: Number(t?.total || 0), todayWins: Number(t?.wins || 0),
+    todayCaught: Number(t?.caught || 0), day: period.day, resetsAt: period.resetsAt };
 }
-// Luck Boost state for a player: encounters in the current daily period
-// (persisted counter, seeded by today's finished battles), current
-// multiplier and effective rare-tier chances.
+// Luck Boost state for a player: encounters in the current global daily
+// period (persisted counter, seeded by this period's finished battles),
+// current multiplier and effective rare-tier chances.
 async function luckState(userId: string) {
   const cfg = await getLuckConfig();
-  const { day, periodStart, resetsAt } = luckPeriod(cfg.resetHour);
+  const { day, periodStart, resetsAt } = await currentDailyPeriod();
   const [row, hist, rates] = await Promise.all([
     one('SELECT count FROM daily_encounters WHERE user_id=? AND day=?', [userId, day]),
     one("SELECT COUNT(*) AS c FROM battle_history WHERE user_id=? AND kind='wild' AND created_at>=?", [userId, periodStart]),
@@ -136,14 +149,14 @@ async function luckState(userId: string) {
   const eff = effectiveRates(boostedRates(rates, multiplier));
   const base = effectiveRates(rates);
   const nextTier = cfg.tiers.find(t => countToday < t.upTo) || null;
-  return { enabled: cfg.enabled, resetHour: cfg.resetHour, tiers: cfg.tiers, day,
+  return { enabled: cfg.enabled, resetHour: cfg.resetHour, resetMinute: cfg.resetMinute,
+    resetTime: dailyResetTime(cfg), tiers: cfg.tiers, day,
     countToday, multiplier, resetsAt, nextTierAt: nextTier?.upTo ?? null,
     chances: { uncommon: eff.uncommon, rare: eff.rare, veryRare: eff.veryRare, legendary: eff.legendary },
     baseChances: { uncommon: base.uncommon, rare: base.rare, veryRare: base.veryRare, legendary: base.legendary } };
 }
 async function bumpDailyEncounters(userId: string) {
-  const cfg = await getLuckConfig();
-  const { day } = luckPeriod(cfg.resetHour);
+  const { day } = await currentDailyPeriod();
   const state = await luckState(userId);
   await run(`INSERT INTO daily_encounters (user_id,day,count) VALUES (?,?,?)
     ON CONFLICT(user_id,day) DO UPDATE SET count=excluded.count`,
@@ -190,6 +203,7 @@ async function boostMult(userId: string, kind: string): Promise<number> {
 }
 async function serviceState(u: any) {
   const cfg = await expansionCfg();
+  const period = await currentDailyPeriod();
   const [pcUsed, bagUsed, marketUsed, boosts] = await Promise.all([
     one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='pc'", [u.id]),
     one('SELECT COALESCE(SUM(qty),0) AS c FROM inventory WHERE user_id=? AND qty>0', [u.id]),
@@ -199,7 +213,7 @@ async function serviceState(u: any) {
   return {
     config: cfg, boosts,
     premiumUntil: Number(u.premium_until || 0), isPremium: isPremiumUser(u),
-    premiumDailyAvailable: isPremiumUser(u) && u.premium_daily_last !== today(),
+    premiumDailyAvailable: isPremiumUser(u) && u.premium_daily_last !== period.day,
     pc: { used: Number(pcUsed?.c || 0),
       capacity: pcCapacity(cfg.pcBaseSlots, Number(u.pc_slots_extra || 0),
         u.pc_capacity_override == null ? null : Number(u.pc_capacity_override)),
@@ -308,8 +322,11 @@ const WEATHERS = [
   { id:'sand', he:'סופת חול', icon:'🏜️', type:'ground', desc:'מהלכי אדמה חזקים ב־20%' },
   { id:'fog', he:'ערפל רוחות', icon:'🌫️', type:'ghost', desc:'מהלכי רוח חזקים ב־20%' },
 ];
-export function dailyWeather(zoneId?: string) {
-  const d = new Date(); const seed = d.getFullYear()*372 + (d.getMonth()+1)*31 + d.getDate();
+export function dailyWeather(zoneId?: string, dayKey?: string) {
+  // Seeded by the global daily-reset period key, so weather flips exactly
+  // when every other daily system resets (Israel time, admin-chosen hour).
+  const [y, m, d] = String(dayKey || '').split('-').map(Number);
+  const seed = y && m && d ? y * 372 + m * 31 + d : 0;
   // Sandstorms belong in cave/volcano, snow on the peak, fog at the haunted
   // house — weather must make sense for the zone it is shown in.
   const allowed: Record<string, string[]> = {
@@ -430,8 +447,10 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), u.id]);
   await touchDevice(req, u.id);
+  const period = await currentDailyPeriod();
   res.json({
     user: publicUser(u), team, pcCount: pc.length, inventory: inv,
+    dailyReset: period,
     notifications: notifs, unreadMessages: Number((await one('SELECT COUNT(*) AS c FROM messages WHERE to_user=? AND read=0', [u.id]))?.c || 0),
     speciesTotal: allSp.length, speciesSynced: Number(synced?.c || 0),
     recentCatches,
@@ -459,13 +478,14 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
             WHERE user_id=? AND role IN ('leader','officer')))`, [u.id, u.id])
       .catch(() => null))?.c || 0),
     dailyBoard: await (async () => { const c = await gameConfig();
-      return dailyBoard(u.daily_streak, u.daily_last !== today(), c.dailyBase, c.dailyStep); })(),
+      return dailyBoard(u.daily_streak, u.daily_last !== period.day, c.dailyBase, c.dailyStep); })(),
     onboarding: await onboardingState(u),
     achievementsReady: (await achievementsState(u)).filter((a: any) => a.done && !a.claimed).length,
     trainers: TRAINERS, quests: QUESTS,
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
-    dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
-    weather: dailyWeather(), serverTime: now(),
+    dailyAvailable: u.daily_last !== period.day, wheelAvailable: u.wheel_last !== period.day,
+    winterAvailable: u.winter_last !== period.day,
+    weather: dailyWeather(undefined, period.day), serverTime: now(),
     fieldBattles: await fieldBattleStats(u.id),
     luck: await luckState(u.id),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
@@ -1056,7 +1076,8 @@ async function battleView(userId: string, b: Battle) {
     opponentAilments: oppCombatant ? ailmentsDetail(oppCombatant) : [],
     inventory: await inventory(userId), team: await userPokemon(userId, 'team'),
     log: b.log.slice(-12), canCatch: b.kind === 'wild', alert: b.alert || null,
-    zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
+    zone, levelLow: b.levelLow, levelHigh: b.levelHigh,
+    weather: dailyWeather(zone?.id, (await currentDailyPeriod()).day), rewardSilver: b.rewardSilver,
     turn: b.turn || 0, clock: await clockNow(),
     // קרב שדה #N — this battle's number in the player's cumulative count.
     fieldBattleNumber: b.kind === 'wild' ? (await fieldBattleStats(userId)).total + 1 : null };
@@ -1247,7 +1268,8 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   let move = req.body?.move;
   const opp = ensureFighter(b.opponents[b.idx]);
   const zone = ZONES.find(z => z.id === b.zone);
-  const weatherType = zone?.weather || dailyWeather(zone?.id).type;
+  const weatherType = zone?.weather
+    || dailyWeather(zone?.id, (await currentDailyPeriod()).day).type;
   const logEvents = (events: { text: string }[]) => { for (const e of events) b.log.push(e.text); };
 
   const makePlayerSide = async (): Promise<Side> => {
@@ -1896,12 +1918,13 @@ app.post('/api/shop/service', auth, wrap(async (req: any, res: any) => {
 app.post('/api/shop/premium-daily', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   if (!isPremiumUser(u)) return res.status(403).json({ error: 'הבונוס היומי הוא למנויי פרמיום בלבד' });
-  if (u.premium_daily_last === today()) return res.status(400).json({ error: 'כבר אספת את בונוס הפרמיום היום' });
+  const period = await currentDailyPeriod();
+  if (u.premium_daily_last === period.day) return res.status(400).json({ error: 'כבר אספת את בונוס הפרמיום היום' });
   const cfg = await expansionCfg();
   await addCurrency(req.user.id, 'silver', cfg.premiumDailySilver);
   await addCurrency(req.user.id, 'gold', cfg.premiumDailyGold);
-  await run('UPDATE users SET premium_daily_last=? WHERE id=?', [today(), req.user.id]);
-  res.json({ ok: true, silver: cfg.premiumDailySilver, gold: cfg.premiumDailyGold });
+  await run('UPDATE users SET premium_daily_last=? WHERE id=?', [period.day, req.user.id]);
+  res.json({ ok: true, silver: cfg.premiumDailySilver, gold: cfg.premiumDailyGold, day: period.day, resetsAt: period.resetsAt });
 }));
 app.post('/api/shop/exchange', auth, wrap(async (req: any, res: any) => {
   const cfg = await expansionCfg();
@@ -2887,19 +2910,20 @@ app.get('/api/town/config', auth, wrap(async (_req: any, res: any) => {
 }));
 app.post('/api/town/daily', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  if (u.daily_last === today()) return res.status(400).json({ error: 'כבר אספת היום' });
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  const streak = u.daily_last === yesterday ? u.daily_streak + 1 : 1;
+  const period = await currentDailyPeriod();
+  if (u.daily_last === period.day) return res.status(400).json({ error: 'כבר אספת היום' });
+  const streak = u.daily_last === previousDailyDay(period.day) ? u.daily_streak + 1 : 1;
   const cfg = await gameConfig();
   const reward = dailyRewardForStreak(streak, cfg.dailyBase, cfg.dailyStep);
   await addCurrency(req.user.id, 'silver', reward);
-  await run('UPDATE users SET daily_last=?, daily_streak=? WHERE id=?', [today(), streak, req.user.id]);
-  res.json({ ok: true, reward, streak });
+  await run('UPDATE users SET daily_last=?, daily_streak=? WHERE id=?', [period.day, streak, req.user.id]);
+  res.json({ ok: true, reward, streak, day: period.day, resetsAt: period.resetsAt });
 }));
 app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  if (u.wheel_last === today()) return res.status(400).json({ error: 'כבר סובבת היום' });
-  await run('UPDATE users SET wheel_last=? WHERE id=?', [today(), req.user.id]);
+  const period = await currentDailyPeriod();
+  if (u.wheel_last === period.day) return res.status(400).json({ error: 'כבר סובבת היום' });
+  await run('UPDATE users SET wheel_last=? WHERE id=?', [period.day, req.user.id]);
   const cfg = await gameConfig();
   const prizes = cfg.wheel;
   const prizeIndex = Math.floor(Math.random() * prizes.length);
@@ -2910,31 +2934,42 @@ app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
     prizeKind: prize.kind, prizeItemId: prize.itemId || '', prizeAmount: Number(prize.amount) || 0 });
 }));
 app.get('/api/town/quests', auth, wrap(async (req: any, res: any) => {
-  const u = await one('SELECT stats FROM users WHERE id=?', [req.user.id]);
-  const stats = parse(u.stats, {});
-  const claimed = await q('SELECT quest_id FROM quests WHERE user_id=? AND day=? AND claimed=1', [req.user.id, today()]);
+  const period = await currentDailyPeriod();
+  const [counters, claimed] = await Promise.all([
+    q('SELECT counter, count FROM daily_stats WHERE user_id=? AND day=?', [req.user.id, period.day]),
+    q('SELECT quest_id FROM quests WHERE user_id=? AND day=? AND claimed=1', [req.user.id, period.day]),
+  ]);
+  const stats = Object.fromEntries(counters.map((r: any) => [r.counter, Number(r.count || 0)]));
   const claimedSet = new Set(claimed.map((r: any) => r.quest_id));
   const cfg = await gameConfig();
-  res.json({ quests: QUESTS.map(qst => ({ ...qst, reward: Number(cfg.questRewards[qst.id] ?? qst.reward), progress: Math.min(qst.goal, stats[qst.counter] || 0), claimed: claimedSet.has(qst.id) })) });
+  res.json({ day: period.day, resetsAt: period.resetsAt, resetTime: period.resetTime,
+    quests: QUESTS.map(qst => ({ ...qst, reward: Number(cfg.questRewards[qst.id] ?? qst.reward),
+      progress: Math.min(qst.goal, Math.max(0, stats[qst.counter] || 0)),
+      claimed: claimedSet.has(qst.id) })) });
 }));
 app.post('/api/town/quests/:id/claim', auth, wrap(async (req: any, res: any) => {
   const quest = QUESTS.find(x => x.id === req.params.id);
   if (!quest) return res.status(404).json({ error: 'משימה לא מוכרת' });
-  const u = await one('SELECT stats FROM users WHERE id=?', [req.user.id]);
-  if ((parse(u.stats, {})[quest.counter] || 0) < quest.goal) return res.status(400).json({ error: 'המשימה לא הושלמה' });
-  const existing = await one('SELECT * FROM quests WHERE user_id=? AND quest_id=? AND day=?', [req.user.id, quest.id, today()]);
+  const period = await currentDailyPeriod();
+  const counter = await one('SELECT count FROM daily_stats WHERE user_id=? AND day=? AND counter=?',
+    [req.user.id, period.day, quest.counter]);
+  if (Number(counter?.count || 0) < quest.goal) return res.status(400).json({ error: 'המשימה לא הושלמה' });
+  const existing = await one('SELECT * FROM quests WHERE user_id=? AND quest_id=? AND day=?',
+    [req.user.id, quest.id, period.day]);
   if (existing?.claimed) return res.status(400).json({ error: 'כבר נאסף' });
   await run(`INSERT INTO quests (user_id,quest_id,progress,claimed,day) VALUES (?,?,?,?,?)
-    ON CONFLICT(user_id,quest_id,day) DO UPDATE SET claimed=1`, [req.user.id, quest.id, quest.goal, 1, today()]);
+    ON CONFLICT(user_id,quest_id,day) DO UPDATE SET claimed=1`,
+    [req.user.id, quest.id, quest.goal, 1, period.day]);
   const cfg = await gameConfig();
   const reward = Number(cfg.questRewards[quest.id] ?? quest.reward);
   await addCurrency(req.user.id, 'silver', reward);
-  res.json({ ok: true, reward });
+  res.json({ ok: true, reward, day: period.day, resetsAt: period.resetsAt });
 }));
 app.post('/api/winter/claim', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  if (u.winter_last === today()) return res.status(400).json({ error: 'כבר אספת את מתנת השלג היום' });
-  await run('UPDATE users SET winter_last=? WHERE id=?', [today(), req.user.id]);
+  const period = await currentDailyPeriod();
+  if (u.winter_last === period.day) return res.status(400).json({ error: 'כבר אספת את מתנת השלג היום' });
+  await run('UPDATE users SET winter_last=? WHERE id=?', [period.day, req.user.id]);
   await addCurrency(req.user.id, 'candies', 5);
   await giveItem(req.user.id, 'winter-cookie', 2);
   res.json({ ok: true, candies: 5, cookies: 2 });
@@ -3240,50 +3275,111 @@ app.post('/api/pokemon/:id/nickname', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE pokemon_instances SET nickname=? WHERE id=?', [nickname, req.params.id]);
   res.json({ ok: true, nickname });
 }));
+// Hand back the exact catch ball(s) for rows that were actually deleted.
+// Must be called inside the release transaction: if crediting the bag fails,
+// the deletion rolls back with it (and vice versa). Egg/starter/admin/wild/
+// unknown origins return nothing; only catalog items of kind 'ball' count,
+// including admin-made custom balls and inactive/hidden balls.
+async function grantReturnedBalls(userId: string, deletedRows: any[]) {
+  const items = await getItems();
+  const validBallIds = new Set(Object.values(items)
+    .filter((item: any) => item.kind === 'ball').map((item: any) => item.id));
+  const returned = summarizeReturnedBalls(deletedRows, validBallIds);
+  for (const ball of returned) await giveItem(userId, ball.itemId, ball.qty);
+  return returned.map(ball => ({ ...ball,
+    he: items[ball.itemId]?.he || ball.itemId,
+    en: items[ball.itemId]?.en || ball.itemId,
+    sprite: items[ball.itemId]?.sprite || '',
+    kind: 'ball' }));
+}
 app.post('/api/pokemon/:id/release', auth, wrap(async (req: any, res: any) => {
-  const loaded = await loadInstance(req.params.id);
-  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
-  if (loaded.row.location === 'market') return res.status(400).json({ error: 'הפוקימון במודעת שוק' });
-  if (loaded.row.location === 'team') {
-    const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
-    if (Number(c.c) <= 1) return res.status(400).json({ error: 'אי אפשר לשחרר את האחרון בצוות' });
-  }
-  await run('DELETE FROM pokemon_instances WHERE id=?', [req.params.id]);
-  res.json({ ok: true });
+  const result = await tx(async () => {
+    // Lock the user row (Postgres) so two parallel releases cannot both
+    // pass the "not the last team member" check; SQLite serializes via tx().
+    if (usingPostgres) await one('SELECT id FROM users WHERE id=? FOR UPDATE', [req.user.id]);
+    const row = await one(`SELECT id, user_id, species_id, nickname, level, shiny, location, origin
+      FROM pokemon_instances WHERE id=?${usingPostgres ? ' FOR UPDATE' : ''}`, [req.params.id]);
+    if (!row || row.user_id !== req.user.id)
+      return { status: 404, body: { error: 'לא נמצא' } };
+    if (row.location === 'market')
+      return { status: 400, body: { error: 'הפוקימון במודעת שוק' } };
+    const lockedTrade = await one(
+      `SELECT id FROM trades WHERE status IN ('pending','confirming')
+        AND (offer_pokemon=? OR request_pokemon=?) LIMIT 1`, [row.id, row.id]);
+    if (lockedTrade)
+      return { status: 400, body: { error: 'הפוקימון מעורב בהצעת מסחר ממתינה' } };
+    if (row.location === 'team') {
+      const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
+      if (Number(c.c) <= 1)
+        return { status: 400, body: { error: 'אי אפשר לשחרר את האחרון בצוות' } };
+    }
+    const deleted = await q(
+      'DELETE FROM pokemon_instances WHERE id=? AND user_id=? RETURNING id, species_id, nickname, level, shiny, origin',
+      [row.id, req.user.id]);
+    if (!deleted.length)
+      return { status: 409, body: { error: 'המצב השתנה בינתיים — נסה שוב' } };
+    const returnedBalls = await grantReturnedBalls(req.user.id, deleted);
+    const d = deleted[0];
+    return { status: 200, body: { ok: true,
+      released: { id: d.id, speciesId: Number(d.species_id), nickname: d.nickname || '',
+        level: Number(d.level || 0), shiny: !!Number(d.shiny || 0) },
+      returnedBalls,
+      returnedBallCount: returnedBalls.reduce((s, b) => s + b.qty, 0) } };
+  });
+  res.status(result.status).json(result.body);
 }));
 // Bulk release from the PC ("שחרר נבחרים"). Server-enforced: only the
 // owner's PC pokemon are deleted — never the team/lead, never a market
-// listing, never a pokemon locked in a pending trade.
+// listing, never a pokemon locked in a pending trade. Catch balls of the
+// actually-deleted pokemon return to the bag in the same transaction.
 app.post('/api/pokemon/bulk-release', auth, wrap(async (req: any, res: any) => {
   const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
   if (!rawIds.length) return res.status(400).json({ error: 'לא נבחרו פוקימונים לשחרור' });
-  const wanted = [...new Set(rawIds.map((id: any) => String(id || '').trim()).filter(Boolean))];
-  const rows = wanted.length
-    ? await q(`SELECT id, user_id, species_id, nickname, level, shiny, location
-        FROM pokemon_instances WHERE id IN (${wanted.map(() => '?').join(',')})`, wanted)
-    : [];
-  const locked = new Set<string>();
-  for (const t of await q(
-    `SELECT offer_pokemon, request_pokemon FROM trades
-      WHERE status='pending' AND (from_user=? OR to_user=?)`, [req.user.id, req.user.id])) {
-    if (t.offer_pokemon) locked.add(String(t.offer_pokemon));
-    if (t.request_pokemon) locked.add(String(t.request_pokemon));
-  }
-  const plan = planBulkRelease(rows, req.user.id, rawIds, locked);
-  const released: any[] = [];
-  for (const row of plan.release) {
-    // Re-check ownership + PC location in the DELETE itself, so a race
-    // (moved to team / listed / traded meanwhile) can never delete it.
-    await run("DELETE FROM pokemon_instances WHERE id=? AND user_id=? AND location='pc'",
-      [row.id, req.user.id]);
-    const still = await one('SELECT id FROM pokemon_instances WHERE id=?', [row.id]);
-    if (!still) released.push({ id: row.id, speciesId: Number(row.species_id),
-      nickname: row.nickname || '', level: Number(row.level || 0), shiny: !!Number(row.shiny || 0) });
-    else plan.skipped.push({ id: row.id, reason: 'המצב השתנה בינתיים' });
-  }
-  console.log(`[release] ${req.user.username} bulk-released ${released.length} pokemon` +
-    (plan.skipped.length ? ` (${plan.skipped.length} skipped)` : ''));
-  res.json({ ok: true, released, releasedCount: released.length, skipped: plan.skipped });
+  const result = await tx(async () => {
+    const wanted = [...new Set(rawIds.map((id: any) => String(id || '').trim()).filter(Boolean))];
+    const rows = wanted.length
+      ? await q(`SELECT id, user_id, species_id, nickname, level, shiny, location, origin
+          FROM pokemon_instances WHERE id IN (${wanted.map(() => '?').join(',')})${usingPostgres ? ' FOR UPDATE' : ''}`, wanted)
+      : [];
+    const locked = new Set<string>();
+    for (const t of await q(
+      `SELECT offer_pokemon, request_pokemon FROM trades
+        WHERE status IN ('pending','confirming') AND (from_user=? OR to_user=?)`,
+      [req.user.id, req.user.id])) {
+      if (t.offer_pokemon) locked.add(String(t.offer_pokemon));
+      if (t.request_pokemon) locked.add(String(t.request_pokemon));
+    }
+    const plan = planBulkRelease(rows, req.user.id, rawIds, locked);
+    const released: any[] = [];
+    const deletedRows: any[] = [];
+    for (const row of plan.release) {
+      // Re-check ownership + PC location in the DELETE itself and use the
+      // RETURNING row as proof: only a pokemon deleted here and now can
+      // hand its catch ball back.
+      const deleted = await q(
+        `DELETE FROM pokemon_instances WHERE id=? AND user_id=? AND location='pc'
+         RETURNING id, species_id, nickname, level, shiny, origin`,
+        [row.id, req.user.id]);
+      if (deleted.length) {
+        const d = deleted[0];
+        deletedRows.push(d);
+        released.push({ id: d.id, speciesId: Number(d.species_id),
+          nickname: d.nickname || '', level: Number(d.level || 0),
+          shiny: !!Number(d.shiny || 0) });
+      } else {
+        plan.skipped.push({ id: row.id, reason: 'המצב השתנה בינתיים' });
+      }
+    }
+    const returnedBalls = await grantReturnedBalls(req.user.id, deletedRows);
+    return { released, skipped: plan.skipped, returnedBalls,
+      returnedBallCount: returnedBalls.reduce((s, b) => s + b.qty, 0) };
+  });
+  console.log(`[release] ${req.user.username} bulk-released ${result.released.length} pokemon` +
+    (result.skipped.length ? ` (${result.skipped.length} skipped)` : '') +
+    (result.returnedBallCount ? `, returned ${result.returnedBallCount} ball(s)` : ''));
+  res.json({ ok: true, released: result.released, releasedCount: result.released.length,
+    skipped: result.skipped, returnedBalls: result.returnedBalls,
+    returnedBallCount: result.returnedBallCount });
 }));
 app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
   const ids: string[] = Array.isArray(req.body.ids) ? req.body.ids.slice(0, 60) : [];
@@ -3842,6 +3938,7 @@ app.get('/api/admin/rates', ...admin, wrap(async (_req: any, res: any) => {
   const rates = await getRates();
   res.json({ rates, effective: effectiveRates(rates), defaults: DEFAULT_RATES, tiers: RATE_TIERS,
     luck: await getLuckConfig(), luckDefaults: DEFAULT_LUCK,
+    dailyReset: await currentDailyPeriod(),
     legendaryAlert: await getLegendaryAlertConfig(), legendaryAlertDefaults: DEFAULT_LEGENDARY_ALERT });
 }));
 app.put('/api/admin/rates', ...admin, wrap(async (req: any, res: any) => {
@@ -3850,7 +3947,7 @@ app.put('/api/admin/rates', ...admin, wrap(async (req: any, res: any) => {
   if (req.body?.luck) {
     luck = await setLuckConfig(sanitizeLuck(req.body.luck));
     await adminLog(req, 'luck.update', 'luck_boost',
-      `enabled=${luck.enabled} resetHour=${luck.resetHour} tiers=` +
+      `enabled=${luck.enabled} globalReset=${dailyResetTime(luck)} tiers=` +
       luck.tiers.map(t => `≤${t.upTo}:×${t.mult}`).join(', '));
   }
   let legendaryAlert = await getLegendaryAlertConfig();
@@ -3873,8 +3970,7 @@ app.post('/api/admin/rates/reset', ...admin, wrap(async (req: any, res: any) => 
 }));
 // Reset today's Luck encounter counter for one player (by username/id) or all.
 app.post('/api/admin/luck/reset-counter', ...admin, wrap(async (req: any, res: any) => {
-  const cfg = await getLuckConfig();
-  const { day, periodStart } = luckPeriod(cfg.resetHour);
+  const { day, periodStart } = await currentDailyPeriod();
   const target = String(req.body?.target || 'all').trim();
   if (target === 'all') {
     // Explicit zero rows for everyone who battled today, so the history
@@ -4045,7 +4141,8 @@ app.delete('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: an
 // ----- logs -----
 
 app.get('/api/admin/config', auth, adminOnly, wrap(async (_req: any, res: any) => {
-  res.json({ config: await gameConfig(), quests: QUESTS, bannedWords: await bannedWords() });
+  res.json({ config: await gameConfig(), quests: QUESTS, bannedWords: await bannedWords(),
+    dailyReset: await currentDailyPeriod() });
 }));
 app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) => {
   const cur = await gameConfig();
@@ -4081,8 +4178,15 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
   await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
     [JSON.stringify(next), now()]);
+  let dailyReset = await currentDailyPeriod();
+  if (req.body.dailyReset && typeof req.body.dailyReset === 'object') {
+    const saved = await setDailyResetConfig(sanitizeDailyReset(req.body.dailyReset));
+    dailyReset = await currentDailyPeriod();
+    await adminLog(req, 'daily_reset.update', 'daily_reset',
+      `שעת איפוס יומית גלובלית: ${dailyResetTime(saved)} שעון ישראל`);
+  }
   await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
-  res.json({ ok: true, config: next });
+  res.json({ ok: true, config: next, dailyReset });
 }));
 app.get('/api/admin/moderation', auth, adminOnly, wrap(async (_req: any, res: any) => {
   const events = await q('SELECT * FROM moderation_events ORDER BY created_at DESC LIMIT 100');
@@ -4565,24 +4669,25 @@ app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) =
     for (const [table, col] of [
       ['pokemon_instances', 'user_id'], ['inventory', 'user_id'], ['farm_plots', 'user_id'],
       ['quests', 'user_id'], ['battle_history', 'user_id'], ['notifications', 'user_id'],
-      ['daily_encounters', 'user_id'], ['collection_claims', 'user_id'],
+      ['daily_encounters', 'user_id'], ['daily_stats', 'user_id'],
+      ['collection_claims', 'user_id'],
       ['user_boosts', 'user_id'], ['onboarding_claims', 'user_id'],
       ['achievement_claims', 'user_id'], ['achievement_grants', 'user_id'],
       ['bug_reports', 'user_id'], ['news_comments', 'user_id'],
       ['forum_posts', 'user_id'], ['forum_threads', 'user_id'],
       ['chat_reactions', 'user_id'], ['user_blocks', 'blocker_id'], ['user_blocks', 'blocked_id'],
       ['follows', 'follower_id'], ['follows', 'following_id'],
-      ['market_listings', 'seller_id'],
+      ['market_listings', 'seller_id'], ['workshop_jobs', 'user_id'],
     ] as [string, string][])
-      await run(`DELETE FROM ${table} WHERE ${col}=?`, [id]).catch(() => {});
-    await run('DELETE FROM trades WHERE from_user=? OR to_user=?', [id, id]).catch(() => {});
-    await run('DELETE FROM messages WHERE from_user=? OR to_user=?', [id, id]).catch(() => {});
-    await run('DELETE FROM gift_log WHERE from_user=? OR to_user=?', [id, id]).catch(() => {});
-    await run('DELETE FROM guild_members WHERE user_id=?', [id]).catch(() => {});
-    await run('DELETE FROM guild_requests WHERE user_id=?', [id]).catch(() => {});
-    await run('DELETE FROM forum_reads WHERE user_id=?', [id]).catch(() => {});
-    await run("UPDATE pvp_invites SET status='cancelled' WHERE (from_user=? OR to_user=?) AND status='pending'", [id, id]).catch(() => {});
-    await run('UPDATE chat_messages SET user_id=NULL WHERE user_id=?', [id]).catch(() => {});
+      await run(`DELETE FROM ${table} WHERE ${col}=?`, [id]);
+    await run('DELETE FROM trades WHERE from_user=? OR to_user=?', [id, id]);
+    await run('DELETE FROM messages WHERE from_user=? OR to_user=?', [id, id]);
+    await run('DELETE FROM gift_log WHERE from_user=? OR to_user=?', [id, id]);
+    await run('DELETE FROM guild_members WHERE user_id=?', [id]);
+    await run('DELETE FROM guild_requests WHERE user_id=?', [id]);
+    await run('DELETE FROM forum_reads WHERE user_id=?', [id]);
+    await run("UPDATE pvp_invites SET status='cancelled' WHERE (from_user=? OR to_user=?) AND status='pending'", [id, id]);
+    await run('UPDATE chat_messages SET user_id=NULL WHERE user_id=?', [id]);
     await run('DELETE FROM users WHERE id=?', [id]);
   });
   res.clearCookie('session');
@@ -4632,13 +4737,8 @@ async function doTransfer(from: any, toUserId: string, currencyIn: any, amountIn
     if (Number(after.bal) !== Number(fresh[currency]) - amount)
       throw new Error('היתרה השתנתה — נסה שוב');
     await run(`UPDATE users SET ${currency}=${currency}+? WHERE id=?`, [net, target.id]);
-    try {
-      await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,tax,net,message,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        [uid(), from.id, target.id, currency, amount, tax, net, message, now()]);
-    } catch { // pre-migration DB without tax/net columns
-      await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,message,created_at) VALUES (?,?,?,?,?,?,?)',
-        [uid(), from.id, target.id, currency, amount, message, now()]);
-    }
+    await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,tax,net,message,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      [uid(), from.id, target.id, currency, amount, tax, net, message, now()]);
   });
   await notify(target.id,
     `💸 ${from.trainer_name} שלח לך ${net} ${curHe} (נשלחו ${amount}, מס ${tax} ${curHe})${message ? `: "${message}"` : ''}`,

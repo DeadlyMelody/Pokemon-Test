@@ -4,11 +4,11 @@ import { parse } from './pokeapi.js';
 import { NATURES, MOVES } from './data.js';
 import { rollGender, genderOf, pickEvolution, evolutionOptions,
   knownMoveTypes, sanitizeGender } from './round3.js';
+import { currentDailyPeriod } from './settings.js';
 
 export const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 export const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 export const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
-export const today = () => new Date().toISOString().slice(0, 10);
 
 export const EV_PER_STAT = 252;
 export const EV_TOTAL = 510;
@@ -350,6 +350,13 @@ export async function bumpStat(userId: string, key: string, by = 1) {
   const stats = parse(u?.stats, {});
   stats[key] = (stats[key] || 0) + by;
   await run('UPDATE users SET stats=? WHERE id=?', [JSON.stringify(stats), userId]);
+  // Mirror into the current global-reset period. Lifetime stats above keep
+  // accumulating for achievements/profile; daily quests read only this
+  // per-period counter, so their progress resets with the game day.
+  const period = await currentDailyPeriod();
+  await run(`INSERT INTO daily_stats (user_id,day,counter,count) VALUES (?,?,?,?)
+    ON CONFLICT(user_id,day,counter) DO UPDATE SET count=daily_stats.count+excluded.count`,
+    [userId, period.day, String(key).slice(0, 64), by]);
   return stats;
 }
 export async function addCurrency(userId: string, currency: string, amount: number) {

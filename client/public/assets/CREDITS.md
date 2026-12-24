@@ -23,6 +23,13 @@ Pokémon and trainer artwork are © Nintendo / Creatures Inc. / GAME FREAK inc.
 | bg-center.jpg | Pokémon Center building (anime) | https://images.wikidexcdn.net/mwuploads/wikidex/a/a0/latest/20191229200114/EP1096_Centro_Pok%C3%A9mon.png?20191229200114 | — |
 | bg-farm.jpg | Rural countryside, golden field and farmhouse | https://game-materials.com/wp-content/uploads/2024/03/countryside-rural6.jpg | https://bevcavana.com/?shop/items/D61025244562/ |
 
+## Remote battle sprites
+
+- Player back sprites in battle load Pokemon Showdown's Gen V animated
+  back sprites from `https://play.pokemonshowdown.com/sprites/gen5ani-back/`
+  (and `gen5ani-back-shiny/` for shiny Pokemon), with the existing PokeAPI
+  back sprite and front artwork as fallbacks.
+
 ## Notes
 
 - The previously approved Hilbert candidate

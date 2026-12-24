@@ -1114,7 +1114,9 @@ function Rates({ ctx }: any) {
       <SectionTitle icon="sparkle">Luck Boost — בוסט נדירות יומי</SectionTitle>
       <p className="muted" style={EXPLAIN}>
         מאות המפגשים הראשונים בכל יום מקבלים מכפיל לסיכויי נדיר ומעלה.
-        המונה מתאפס בשעת האיפוס (שעון ישראל). שינוי נכנס לתוקף מיד.
+        המונה מתאפס עם האיפוס היומי הגלובלי של המשחק כולו
+        בשעה <b dir="ltr">{data.dailyReset?.resetTime || luck.resetTime || '00:00'}</b> שעון ישראל
+        (נערך בהגדרות המשחק). שינוי נכנס לתוקף מיד.
       </p>
       <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
         <label className="row" style={{ gap: 8 }}>
@@ -1122,10 +1124,7 @@ function Rates({ ctx }: any) {
             onChange={e => setLuck({ ...luck, enabled: e.target.checked })} />
           Luck Boost פעיל
         </label>
-        <label>שעת איפוס יומית (0–23)
-          <input className="rate-input" type="number" min="0" max="23" dir="ltr" value={luck.resetHour}
-            onChange={e => setLuck({ ...luck, resetHour: Number(e.target.value) })} />
-        </label>
+        <span className="muted">איפוס יומי גלובלי: <b dir="ltr">{data.dailyReset?.resetTime || luck.resetTime || '00:00'}</b> שעון ישראל</span>
       </div>
       <div className="admin-table-wrap"><table className="admin-table">
         <thead><tr><th>מדרגה</th><th>עד מפגשים היום</th><th>מכפיל</th></tr></thead>
@@ -1259,21 +1258,45 @@ function GameSettings({ ctx }: any) {
   const { say } = ctx;
   const [cfg, setCfg] = useState<any>(null);
   const [quests, setQuests] = useState<any[]>([]);
+  const [dailyResetTime, setDailyResetTime] = useState('00:00');
   useEffect(() => {
-    api('/api/admin/config').then(r => { setCfg(r.config); setQuests(r.quests); })
-      .catch((e: any) => say(e.message, 'error'));
+    api('/api/admin/config').then(r => {
+      setCfg(r.config); setQuests(r.quests);
+      setDailyResetTime(r.dailyReset?.resetTime || '00:00');
+    }).catch((e: any) => say(e.message, 'error'));
   }, []);
   if (!cfg) return <p className="muted">טוען הגדרות…</p>;
   const num = (k: string) => (
     <input type="number" min={0} value={cfg[k]}
       onChange={e => setCfg({ ...cfg, [k]: Number(e.target.value) })} style={{ width: 130 }} />);
   const save = async () => {
-    try { const r = await api('/api/admin/config', { method: 'PUT', body: cfg });
-      setCfg(r.config); say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד'); }
-    catch (e: any) { say(e.message, 'error'); }
+    try {
+      const r = await api('/api/admin/config', { method: 'PUT',
+        body: { ...cfg, dailyReset: { resetTime: dailyResetTime } } });
+      setCfg(r.config);
+      if (r.dailyReset?.resetTime) setDailyResetTime(r.dailyReset.resetTime);
+      say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד');
+    } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <div className="grid" style={{ gap: 16 }}>
+      <section className="card">
+        <SectionTitle icon="sun">איפוס יומי גלובלי</SectionTitle>
+        <p className="muted" style={EXPLAIN}>
+          שעה אחת לכל המשחק, בשעון ישראל. בשעה זו מתאפסים: מפגשי היום ו־Luck Boost,
+          התקדמות ואיסוף משימות יומיות, פרס יומי, גלגל מזל, מתנת שלג, בונוס פרמיום יומי,
+          מזג אוויר יומי ומוני קרבות היום. מונים מצטברים (קרבות שדה, ניצחונות, תפיסות,
+          הישגים ואוספים) לא מתאפסים. שינוי השעה נכנס לתוקף מיד ומחשב תקופה חדשה.
+        </p>
+        <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
+          <label>שעת איפוס (שעון ישראל){' '}
+            <input type="time" dir="ltr" value={dailyResetTime}
+              onChange={e => setDailyResetTime(e.target.value || '00:00')}
+              style={{ width: 140 }} />
+          </label>
+          <span className="muted">למשל 00:00 בחצות, או 04:00 לפנות בוקר.</span>
+        </div>
+      </section>
       <section className="card">
         <SectionTitle icon="town">עירייה ופרסים</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>

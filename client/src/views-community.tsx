@@ -5,7 +5,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
-  itemSprite, artwork, sprite, playerBattleSprite, battleSpriteFallback, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -625,9 +625,10 @@ function LiveFighterCard({ f, side, active }: any) {
       </div>
       <div className="r4-fighter-stage">
         <span className="r4-stage-ring" aria-hidden />
-        <img src={side === 'foe' ? (f.artwork || artwork(f.speciesId || f.id)) : playerBattleSprite(f)} alt=""
-          className={side === 'foe' ? '' : 'back-sprite'} loading="lazy"
-          onError={(e: any) => { if (side === 'foe') e.currentTarget.src = f.sprite; else battleSpriteFallback(e, f); }} />
+        {side === 'foe'
+          ? <img src={f.artwork || artwork(f.speciesId || f.id)} alt="" loading="lazy"
+              onError={(e: any) => { e.currentTarget.src = f.sprite; }} />
+          : <PlayerBattleSprite p={f} className="back-sprite" alt="" loading="lazy" />}
         {f.hp <= 0 && <span className="poke-fainted-tag">מעולף</span>}
       </div>
       <TypeBadges types={f.types} />
@@ -1758,9 +1759,9 @@ function ProfileStats({ ctx, data }: any) {
     [<img className="stat-sprite" src={itemSprite('town-map')} alt="" />, `${caughtCount ?? '—'}/1025`, 'פוקידקס'],
     [<img className="stat-sprite" src={itemSprite('shiny-stone')} alt="" />, data.shinyCount ?? 0, 'שייני'],
     [<img className="stat-sprite" src={itemSprite('great-ball')} alt="" />, data.totalPokemon ?? '—', 'פוקימונים'],
-    [<img className="stat-sprite" src={itemSprite('exp-share')} alt="" />, data.fieldBattles?.total ?? '—', 'קרבות שדה'],
+    [<img className="stat-sprite" src={itemSprite('exp-share')} alt="" />, data.fieldBattles?.total ?? '—', 'קרבות שדה מצטבר'],
     [<img className="stat-sprite" src={itemSprite('macho-brace')} alt="" />,
-      data.fieldBattles ? `${data.fieldBattles.wins}/${data.fieldBattles.caught}` : '—', 'ניצחונות/תפיסות בשדה'],
+      data.fieldBattles ? `${data.fieldBattles.wins}/${data.fieldBattles.caught}` : '—', 'ניצחונות/תפיסות מצטבר'],
   ];
   const achievements = ACHIEVEMENTS(u, caughtCount);
   return (<>

@@ -131,8 +131,8 @@ export default function App() {
   const u = boot.user;
   const hour = new Date(nowTick).getHours();
   const isDay = hour >= 6 && hour < 18;
-  const midnight = new Date(nowTick); midnight.setHours(24, 0, 0, 0);
-  const resetIn = Math.max(0, midnight.getTime() - nowTick);
+  // Global daily reset (Israel time, admin-chosen) comes from the server.
+  const resetIn = Math.max(0, Number(boot.dailyReset?.resetsAt || 0) - nowTick);
   const resetTxt = `${Math.floor(resetIn / 3600000)}:${String(Math.floor(resetIn / 60000) % 60).padStart(2, '0')}`;
   const unread = (boot.notifications || []).filter((n: any) => !n.read).length;
   const openProfile = (username: string) => {

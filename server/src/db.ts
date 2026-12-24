@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const uid = () => crypto.randomUUID();
 export const now = () => Date.now();
@@ -13,19 +14,42 @@ export const usingPostgres = !!DATABASE_URL;
 
 let pool: any = null;
 let sqlite: any = null;
+let initPromise: Promise<void> | null = null;
+
+// The active transaction travels with the async call chain. This is what
+// makes tx() genuinely atomic in production: q() calls made by the callback
+// run on the transaction's PostgreSQL client instead of escaping to the pool
+// (where they would commit independently and survive a rollback).
+type TxContext = { pgClient?: any; sqliteTx?: boolean };
+const txContext = new AsyncLocalStorage<TxContext>();
+
+// SQLite has one shared connection in this process. Serialize top-level
+// statements and whole transactions through one queue so an unrelated
+// request can never slip its writes into another request's open transaction.
+let sqliteQueue: Promise<void> = Promise.resolve();
+function enqueueSqlite<T>(fn: () => Promise<T> | T): Promise<T> {
+  const result = sqliteQueue.then(fn, fn);
+  sqliteQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
 
 async function init() {
   if (pool || sqlite) return;
-  if (usingPostgres) {
-    const pg = await import('pg');
-    pool = new pg.default.Pool({ connectionString: DATABASE_URL, ssl: /sslmode=require/.test(DATABASE_URL) ? { rejectUnauthorized: false } : undefined });
-  } else {
-    const { DatabaseSync } = await import('node:sqlite' as any);
-    const file = process.env.SQLITE_PATH || './data/game.db';
-    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
-    sqlite = new DatabaseSync(file);
-    sqlite.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (usingPostgres) {
+        const pg = await import('pg');
+        pool = new pg.default.Pool({ connectionString: DATABASE_URL, ssl: /sslmode=require/.test(DATABASE_URL) ? { rejectUnauthorized: false } : undefined });
+      } else {
+        const { DatabaseSync } = await import('node:sqlite' as any);
+        const file = process.env.SQLITE_PATH || './data/game.db';
+        fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+        sqlite = new DatabaseSync(file);
+        sqlite.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+      }
+    })().catch(e => { initPromise = null; throw e; });
   }
+  await initPromise;
 }
 
 function toPg(sql: string) {
@@ -33,10 +57,10 @@ function toPg(sql: string) {
   return sql.replace(/\?/g, () => `$${++i}`);
 }
 
-export async function q(sql: string, params: any[] = []): Promise<any[]> {
-  await init();
+async function executeQuery(sql: string, params: any[] = []): Promise<any[]> {
   if (pool) {
-    const r = await pool.query(toPg(sql), params);
+    const client = txContext.getStore()?.pgClient || pool;
+    const r = await client.query(toPg(sql), params);
     // PostgreSQL returns BIGINT as string; normalize epoch-ms columns so
     // clients never see "Invalid Date" from new Date("1766...").
     for (const row of r.rows) for (const k of Object.keys(row))
@@ -44,9 +68,17 @@ export async function q(sql: string, params: any[] = []): Promise<any[]> {
     return r.rows;
   }
   const stmt = sqlite.prepare(sql);
-  if (/^\s*(select|pragma)/i.test(sql)) return stmt.all(...params);
+  // RETURNING clauses produce rows on writes too (used by atomic release:
+  // only rows actually deleted may hand their ball back).
+  if (/^\s*(select|pragma)/i.test(sql) || /\breturning\b/i.test(sql)) return stmt.all(...params);
   const info = stmt.run(...params);
   return [{ changes: Number(info.changes) }];
+}
+
+export async function q(sql: string, params: any[] = []): Promise<any[]> {
+  await init();
+  if (pool || txContext.getStore()?.sqliteTx) return executeQuery(sql, params);
+  return enqueueSqlite(() => executeQuery(sql, params));
 }
 export async function one(sql: string, params: any[] = []): Promise<any | null> {
   const rows = await q(sql, params);
@@ -54,22 +86,34 @@ export async function one(sql: string, params: any[] = []): Promise<any | null> 
 }
 export async function run(sql: string, params: any[] = []) { return q(sql, params); }
 
-// Simple transaction helper (best-effort on both engines).
+// Atomic transaction helper on both engines. Nested tx() calls join the
+// transaction already in progress instead of trying to BEGIN again.
 export async function tx<T>(fn: () => Promise<T>): Promise<T> {
   await init();
+  if (txContext.getStore()) return fn();
   if (pool) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const result = await fn();
+      const result = await txContext.run({ pgClient: client }, fn);
       await client.query('COMMIT');
       return result;
-    } catch (e) { await client.query('ROLLBACK'); throw e; }
-    finally { client.release(); }
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally { client.release(); }
   }
-  sqlite.exec('BEGIN');
-  try { const r = await fn(); sqlite.exec('COMMIT'); return r; }
-  catch (e) { sqlite.exec('ROLLBACK'); throw e; }
+  return enqueueSqlite(async () => {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      const result = await txContext.run({ sqliteTx: true }, fn);
+      sqlite.exec('COMMIT');
+      return result;
+    } catch (e) {
+      try { sqlite.exec('ROLLBACK'); } catch { /* already rolled back */ }
+      throw e;
+    }
+  });
 }
 
 const SCHEMA = `
@@ -190,6 +234,13 @@ CREATE INDEX IF NOT EXISTS idx_battle_history_user_kind ON battle_history(user_i
 CREATE TABLE IF NOT EXISTS daily_encounters (
   user_id TEXT NOT NULL, day TEXT NOT NULL, count INTEGER DEFAULT 0,
   PRIMARY KEY (user_id, day)
+);
+-- Per-period action counters for daily quests. day is the global daily
+-- reset period key (Israel time), so quest progress truly starts at zero
+-- after every reset instead of reading lifetime stats.
+CREATE TABLE IF NOT EXISTS daily_stats (
+  user_id TEXT NOT NULL, day TEXT NOT NULL, counter TEXT NOT NULL,
+  count INTEGER DEFAULT 0, PRIMARY KEY (user_id, day, counter)
 );
 CREATE TABLE IF NOT EXISTS game_settings (
   key TEXT PRIMARY KEY, value TEXT DEFAULT '', updated_at BIGINT DEFAULT 0

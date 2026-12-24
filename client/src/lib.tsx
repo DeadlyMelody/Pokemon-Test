@@ -137,20 +137,85 @@ export const sprite = (id: number, shiny = false) =>
 export const artwork = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 // The player's Pokemon is shown from behind in battle, facing the foe,
-// like in the games. Only canonical species (1–1025) have a trustworthy
-// back sprite: admin-made custom species start at 10001, where the
-// PokeAPI repo serves unrelated form sprites, so those keep their front.
+// like in the games. Primary source is Pokemon Showdown's Gen V animated
+// back sprite: it is cropped to the Pokemon (unlike PokeAPI's padded 96px
+// canvas, where a Pikachu renders tiny) and animated, so it can sit large
+// in the foreground with smooth scaling instead of coarse pixel blocks.
+// Fallback chain: Showdown female variant (when applicable) -> Showdown
+// base -> existing PokeAPI back sprite -> front artwork/sprite. Only
+// canonical species (1–1025) get a back sprite: admin-made custom species
+// start at 10001, where external repos serve unrelated form sprites, so
+// those keep their own front image.
 export const backSprite = (id: number, shiny = false) =>
   id >= 1 && id <= 1025
     ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
     : '';
-export const playerBattleSprite = (p: any) =>
-  backSprite(Number(p?.speciesId) || 0, !!p?.shiny) || p?.artwork || p?.sprite || sprite(Number(p?.speciesId) || 0, !!p?.shiny);
-// If the back sprite 404s, fall back to the front artwork/sprite once.
+const SHOWDOWN_SLUG: Record<string, string> = {
+  'nidoran-f': 'nidoranf', 'nidoran-m': 'nidoranm',
+  'mr-mime': 'mrmime', 'ho-oh': 'hooh', 'mime-jr': 'mimejr',
+  'porygon-z': 'porygonz', 'type-null': 'typenull',
+  'jangmo-o': 'jangmoo', 'hakamo-o': 'hakamoo', 'kommo-o': 'kommoo',
+  'tapu-koko': 'tapukoko', 'tapu-lele': 'tapulele',
+  'tapu-bulu': 'tapubulu', 'tapu-fini': 'tapufini',
+  'mr-rime': 'mrrime',
+};
+export const showdownBackSlug = (name: string) => {
+  const slug = String(name || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’.]/g, '').replace(/\s+/g, '-');
+  return SHOWDOWN_SLUG[slug] || slug;
+};
+export const showdownBackSprite = (name: string, shiny = false, female = false) => {
+  const slug = showdownBackSlug(name);
+  if (!slug) return '';
+  return `https://play.pokemonshowdown.com/sprites/gen5ani-back${shiny ? '-shiny' : ''}/${slug}${female ? '-f' : ''}.gif`;
+};
+export function playerBattleSpriteCandidates(p: any): string[] {
+  const id = Number(p?.speciesId) || 0;
+  const canonical = id >= 1 && id <= 1025;
+  const out: string[] = [];
+  const push = (src: any) => { if (src && !out.includes(src)) out.push(src); };
+  if (canonical && p?.name) {
+    if (p.gender === 'female') push(showdownBackSprite(p.name, !!p.shiny, true));
+    push(showdownBackSprite(p.name, !!p.shiny, false));
+  }
+  if (canonical) push(backSprite(id, !!p?.shiny));
+  push(p?.artwork);
+  push(p?.sprite);
+  if (canonical) push(sprite(id, !!p?.shiny));
+  return out;
+}
+export const playerBattleSprite = (p: any) => playerBattleSpriteCandidates(p)[0] || '';
+// Legacy imperative fallback: advance one step in the candidate chain.
 export const battleSpriteFallback = (e: any, p: any) => {
   const img = e.currentTarget;
-  if (img.src.includes('/pokemon/back/')) img.src = p?.artwork || p?.sprite || sprite(Number(p?.speciesId) || 0, !!p?.shiny);
+  const candidates = playerBattleSpriteCandidates(p);
+  const next = candidates[candidates.indexOf(img.src) + 1];
+  if (next) img.src = next;
 };
+// Battle back-sprite image with a stateful fallback chain (a missing
+// Showdown file never loops or flickers back on re-render) and natural-size
+// CSS variables, so cropped sprites scale by a uniform foreground factor
+// and keep their relative sizes (Pikachu smaller than Charizard, both big).
+export function PlayerBattleSprite({ p, className = '', alt = '', loading }: any) {
+  const candidates = React.useMemo(() => playerBattleSpriteCandidates(p),
+    [p?.speciesId, p?.name, p?.shiny, p?.gender, p?.artwork, p?.sprite]);
+  const chainKey = candidates.join('|');
+  const [index, setIndex] = React.useState(0);
+  const [natural, setNatural] = React.useState({ w: 96, h: 96 });
+  React.useEffect(() => { setIndex(0); setNatural({ w: 96, h: 96 }); }, [chainKey]);
+  const src = candidates[Math.min(index, Math.max(0, candidates.length - 1))] || '';
+  return (
+    <img className={className} src={src} alt={alt} loading={loading} draggable={false}
+      style={{ ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h }}
+      onLoad={(e: any) => {
+        const w = e.currentTarget.naturalWidth || 96;
+        const h = e.currentTarget.naturalHeight || 96;
+        setNatural(prev => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }}
+      onError={() => setIndex(i => Math.min(i + 1, Math.max(0, candidates.length - 1)))} />
+  );
+}
 export const moveHe = (m: string) => capName(m || '');
 export const fmt = (n: number) => (n ?? 0).toLocaleString('he-IL');
 // Decimal display without float artifacts (0.010000000000000009 -> "0.01"):

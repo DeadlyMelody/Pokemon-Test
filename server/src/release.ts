@@ -3,8 +3,11 @@
 export type ReleaseRow = {
   id: string; user_id: string; species_id: number; nickname?: string;
   level?: number; shiny?: number; location: string;
+  // How it was obtained: a ball item id, or egg/starter/admin/wild/''.
+  origin?: string | null;
 };
 export type ReleaseSkip = { id: string; reason: string };
+export type ReturnedBall = { itemId: string; qty: number };
 
 export const MAX_BULK_RELEASE = 300;
 
@@ -37,4 +40,22 @@ export function planBulkRelease(
     }
   }
   return { release, skipped, ids };
+}
+
+// Releasing hands back the exact ball the pokemon was caught with. Only a
+// real ball item from the catalog counts: egg/starter/admin/wild/unknown
+// origins (and any stale/non-ball origin value) return nothing. Callers
+// pass only rows that were actually deleted, inside the same transaction,
+// so a skipped or failed release can never mint a ball.
+export function summarizeReturnedBalls(
+  rows: Pick<ReleaseRow, 'origin'>[],
+  validBallIds: ReadonlySet<string>,
+): ReturnedBall[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const origin = String(row.origin || '').trim();
+    if (!origin || !validBallIds.has(origin)) continue;
+    counts.set(origin, (counts.get(origin) || 0) + 1);
+  }
+  return [...counts.entries()].map(([itemId, qty]) => ({ itemId, qty }));
 }
