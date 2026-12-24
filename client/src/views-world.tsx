@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr, itemImage, pokemonImage, PokeImg } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 import { NEWS_CAT_HE, GuidePager } from './views-round2';
@@ -78,9 +78,22 @@ export function ShopView({ ctx, tab }: any) {
     }
   };
   const applyItem = async (pokemonId: string, extra: any = {}) => {
+    const target = [...(allPokemon || []), ...boot.team].find((x: any) => x.id === pokemonId);
+    const hpError = (msg: string) => {
+      if (!/כמעט מלא|HP מלא/.test(msg || '') || !target) return msg;
+      return target.hp >= target.maxHp
+        ? `ה־HP של ${pname(target)} כבר מלא: ${target.hp}/${target.maxHp} — הפריט לא נוצל`
+        : `ה־HP של ${pname(target)} לא מלא: ${target.hp}/${target.maxHp} (חסרים ${target.maxHp - target.hp}) — הפריט לא נוצל כדי לא לבזבז אותו`;
+    };
     try {
       const r = await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId, ...extra } });
-      say(r.learned ? `הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`,
+      const after = r.pokemon;
+      const hpNote = after && ['heal', 'revive', 'food'].includes(useItem.kind)
+        ? ` · ${pname(after)} HP ${after.hp}/${after.maxHp}`
+          + (target && after.hp > target.hp ? ` (+${after.hp - target.hp})` : '')
+          + (after.hp >= after.maxHp ? ' — מלא' : '')
+        : '';
+      say(r.learned ? `הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!${hpNote}`,
         'success', { image: itemImage(useItem), imageAlt: useItem.en || useItem.he });
       setUseItem(null); setTeachState(null); await refresh();
     } catch (e: any) {
@@ -92,8 +105,8 @@ export function ShopView({ ctx, tab }: any) {
         const data = await raw.json().catch(() => ({}));
         if (data.needsReplace) { setTeachState({ pokemonId, moves: data.moves, ...extra }); return; }
         if (data.needsConfirm) { setTeachState({ pokemonId, warning: data.warning, ...extra }); return; }
-        say(data.error || e.message);
-      } catch { say(e.message, 'error'); }
+        say(hpError(data.error || e.message), 'error');
+      } catch { say(hpError(e.message), 'error'); }
     }
   };
   const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure', 'tm'].includes(i.kind);
@@ -479,9 +492,7 @@ export function ExchangePanel({ ctx }: any) {
 export function RegionsView({ ctx }: any) {
   const { boot, say, refresh, go } = ctx;
   const [busy, setBusy] = useState('');
-  const [tick, setTick] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setTick(Date.now()), 30000); return () => clearInterval(t); }, []);
-  const clock = gameClockNow(boot.clock, tick);
+  const clock = useGameClock(boot.clock);
   const price = boot.services?.config?.flightPrice ?? 200;
   const regions = boot.regions || [];
   const fly = async (r: any) => {
@@ -512,7 +523,7 @@ export function RegionsView({ ctx }: any) {
           <small className="muted block">יום משחק שלם = שעתיים אמיתיות. בלילה Dusk Ball ×3 ומיני רוח/אופל נפוצים יותר;
             ביום עשב/מעופף. גם התפתחויות חברות יום/לילה הולכות לפי השעון הזה.</small>
           <div className="progress r3-bar clock-bar" aria-hidden>
-            <i style={{ width: Math.min(100, ((clock.hour ?? 0) / 24) * 100) + '%' }} /></div>
+            <i style={{ width: Math.min(100, (((clock.hour ?? 0) * 60 + (clock.minute ?? 0)) / (24 * 60)) * 100) + '%' }} /></div>
         </div>
         <span className="r3-here-chip"><Icon name="compass" size={15} /> אתה כרגע ב־<b dir="ltr">{boot.user.region}</b></span>
       </section>
@@ -564,7 +575,7 @@ export function GymsView({ ctx }: any) {
   const [region, setRegion] = useState(boot.user.region || 'Kanto');
   useEffect(() => { setRegion(boot.user.region || 'Kanto'); }, [boot.user.region]);
   const start = async (path: string, body: any) => {
-    try { const r = await api(path, { body }); setBattle(r.battle); go('battle'); }
+    try { const r = await api(path, { body }); setBattle(r.battle); go('battle', { preserveScroll: true }); }
     catch (e: any) { say(e.message, 'error'); }
   };
   const badges = boot.user.badges;
@@ -709,7 +720,7 @@ export function TrainersView({ ctx }: any) {
   const wandering = boot.trainers[hour % boot.trainers.length];
   const minsLeft = 60 - new Date().getMinutes();
   const start = async (id: string) => {
-    try { const r = await api('/api/battle/trainer', { body: { trainerId: id } }); setBattle(r.battle); go('battle'); }
+    try { const r = await api('/api/battle/trainer', { body: { trainerId: id } }); setBattle(r.battle); go('battle', { preserveScroll: true }); }
     catch (e: any) { say(e.message, 'error'); }
   };
   const spriteOf = (t: any) => trainerSprite({ wandering: 'acetrainer', youngster: 'youngster', lass: 'lass', hiker: 'hiker', ace: 'acetrainer' }[t.id] || 'youngster');
@@ -2070,7 +2081,7 @@ export function MoveMasterView({ ctx }: any) {
       if (search && !moveHe(m.move).toLowerCase().includes(search.toLowerCase()) && !m.move.includes(search.toLowerCase())) return false;
       if (filter === 'damage' && !m.power) return false;
       if (filter === 'status' && m.power) return false;
-      if (filter === 'stab' && !selected.types.includes(m.type)) return false;
+      if (filter === 'stab' && (!m.power || !selected.types.includes(m.type))) return false;
       if (filter === 'ready' && (m.known || m.level > selected.level)) return false;
       if (filter === 'relearn' && !m.relearnable) return false;
       if (filter === 'new' && m.known) return false;
@@ -2126,7 +2137,7 @@ export function MoveMasterView({ ctx }: any) {
   const classHe = (m: any) => !m.power ? 'סטטוס' : m.cls === 'special' ? 'מיוחד' : 'פיזי';
   const moveCard = (m: any) => {
     const c = TYPE_COLOR[m.type] || '#888';
-    const stab = selected.types.includes(m.type);
+    const stab = !!m.power && selected.types.includes(m.type);
     const locked = m.level > selected.level;
     return (
       <article key={m.move} className={`mm-move ${m.known ? 'known' : ''} ${m.relearnable ? 'relearnable' : ''}`}
