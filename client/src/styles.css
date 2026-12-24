@@ -8221,3 +8221,55 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   object-fit: contain;
   image-rendering: auto;
 }
+
+/* HP plates raised to one shared top line (owner request): both fighter
+   columns now start at the same top offset under the log pill / speed
+   button, and both plates share one exact height, so player and foe
+   cards sit perfectly level. Sprites keep their stage positions: the
+   sprite area flexes to the arena floor, with the foe lifted by its
+   own bottom padding to stay farther away. */
+.battle-v3 .fighter {
+  top: 48px;
+  bottom: 10px;
+  display: flex;
+  flex-direction: column;
+}
+.battle-v3 .fighter.player { bottom: 10px; }
+.battle-v3 .fighter.opponent { bottom: 10px; }
+.battle-v3 .fighter-info {
+  flex: none;
+  height: 116px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.battle-v3 .fighter-info .hpbar { margin-top: auto; }
+.battle-v3 .fighter .sprite-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: end center;
+}
+.battle-v3 .fighter.opponent .sprite-wrap {
+  padding-bottom: clamp(34px, 7vh, 76px);
+}
+@media (min-height: 940px) and (min-width: 861px) {
+  .battle-v3 .fighter { top: 52px; }
+  .battle-v3 .fighter-info { height: 124px; }
+}
+@media (max-height: 820px) and (min-width: 861px) {
+  .battle-v3 .fighter { top: 44px; bottom: 8px; }
+  .battle-v3 .fighter.player, .battle-v3 .fighter.opponent { bottom: 8px; }
+  .battle-v3 .fighter-info { height: 108px; }
+  .battle-v3 .fighter.opponent .sprite-wrap { padding-bottom: clamp(24px, 5vh, 48px); }
+}
+@media (max-height: 700px) and (min-width: 861px) {
+  .battle-v3 .fighter { top: 42px; }
+  .battle-v3 .fighter-info { height: 100px; }
+}
+@media (max-width: 860px) {
+  .battle-v3 .fighter { top: 40px; bottom: 8px; }
+  .battle-v3 .fighter.player, .battle-v3 .fighter.opponent { bottom: 8px; }
+  .battle-v3 .fighter-info { height: 102px; }
+  .battle-v3 .fighter.opponent .sprite-wrap { padding-bottom: clamp(26px, 6dvh, 48px); }
+}
