@@ -1259,10 +1259,14 @@ function GameSettings({ ctx }: any) {
   const [cfg, setCfg] = useState<any>(null);
   const [quests, setQuests] = useState<any[]>([]);
   const [dailyResetTime, setDailyResetTime] = useState('00:00');
+  const [turnTimer, setTurnTimer] = useState<any>({ enabled: true, seconds: 60 });
+  const [flee, setFlee] = useState<any>({ costPct: 5 });
   useEffect(() => {
     api('/api/admin/config').then(r => {
       setCfg(r.config); setQuests(r.quests);
       setDailyResetTime(r.dailyReset?.resetTime || '00:00');
+      if (r.turnTimer) setTurnTimer(r.turnTimer);
+      if (r.flee) setFlee(r.flee);
     }).catch((e: any) => say(e.message, 'error'));
   }, []);
   if (!cfg) return <p className="muted">טוען הגדרות…</p>;
@@ -1272,9 +1276,11 @@ function GameSettings({ ctx }: any) {
   const save = async () => {
     try {
       const r = await api('/api/admin/config', { method: 'PUT',
-        body: { ...cfg, dailyReset: { resetTime: dailyResetTime } } });
+        body: { ...cfg, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee } });
       setCfg(r.config);
       if (r.dailyReset?.resetTime) setDailyResetTime(r.dailyReset.resetTime);
+      if (r.turnTimer) setTurnTimer(r.turnTimer);
+      if (r.flee) setFlee(r.flee);
       say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד');
     } catch (e: any) { say(e.message, 'error'); }
   };
@@ -1295,6 +1301,32 @@ function GameSettings({ ctx }: any) {
               style={{ width: 140 }} />
           </label>
           <span className="muted">למשל 00:00 בחצות, או 04:00 לפנות בוקר.</span>
+        </div>
+      </section>
+      <section className="card">
+        <SectionTitle icon="bolt">טיימר תור בקרב</SectionTitle>
+        <p className="muted" style={EXPLAIN}>
+          ספירה לאחור נראית בזירה בכל קרב. כשהזמן נגמר: בקרב רגיל משוחק מהלך אקראי בטוח
+          (או החלפה אוטומטית אם הלוחם התעלף), וב־PvP חי התור אבד. נכנס לתוקף מהתור הבא.
+        </p>
+        <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
+          <label><input type="checkbox" checked={turnTimer.enabled !== false}
+            onChange={e => setTurnTimer({ ...turnTimer, enabled: e.target.checked })} />
+            {' '}⏰ טיימר תור פעיל</label>
+          <label>שניות לתור{' '}
+            <input type="number" min={5} max={600} dir="ltr" style={{ width: 110 }}
+              value={turnTimer.seconds ?? 60} disabled={turnTimer.enabled === false}
+              onChange={e => setTurnTimer({ ...turnTimer, seconds: Number(e.target.value) })} />
+          </label>
+          <span className="muted">בין 5 ל־600 שניות. נשמר עם כפתור השמירה למטה.</span>
+        </div>
+        <div className="row wrap" style={{ gap: 18, alignItems: 'center', marginTop: 12 }}>
+          <label>🏃 עלות בריחה מקרב שדה — אחוז מהכסף (Silver){' '}
+            <input type="number" min={0} max={50} step={0.5} dir="ltr" style={{ width: 110 }}
+              value={flee.costPct ?? 5}
+              onChange={e => setFlee({ costPct: Number(e.target.value) })} />
+          </label>
+          <span className="muted">נגבה רק בבריחה מוצלחת. סיכויי הבריחה לפי מהירות ורמה, כשל צורך תור.</span>
         </div>
       </section>
       <section className="card">
