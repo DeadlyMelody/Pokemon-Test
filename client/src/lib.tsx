@@ -178,11 +178,20 @@ export const moodOf = (p: any) => {
 };
 export const ivJudge = (v: number) =>
   v === 31 ? 'מושלם!' : v >= 26 ? 'מצוין' : v >= 20 ? 'טוב מאוד' : v >= 15 ? 'טוב' : v >= 8 ? 'סביר' : 'חלש';
+export const GENDER_HE: any = { male: 'זכר', female: 'נקבה', genderless: 'חסר־מין' };
+export const GENDER_SYMBOL: any = { male: '♂', female: '♀', genderless: '⚲' };
+export function GenderBadge({ gender, withLabel = false }: any) {
+  if (!gender || !GENDER_HE[gender]) return null;
+  return <span className={`gender-badge g-${gender}`} title={`מין: ${GENDER_HE[gender]}`}
+    aria-label={`מין: ${GENDER_HE[gender]}`}>
+    <b aria-hidden>{GENDER_SYMBOL[gender]}</b>{withLabel ? ` ${GENDER_HE[gender]}` : ''}</span>;
+}
 export const evoText = (e: any, items?: any) => {
   const parts: string[] = [];
   if (e.level) parts.push(`רמה ${e.level}`);
   if (e.item) parts.push(items?.[e.item]?.he || e.item.replace(/-/g, ' '));
-  if (e.happiness) parts.push(`אושר \u2066+${e.happiness}\u2069`);
+  if (e.happiness || e.method === 'happiness')
+    parts.push(`חברות \u2066${Math.max(220, e.happiness || 0)}+\u2069`);
   if (e.time) parts.push(e.time === 'day' ? 'ביום' : 'בלילה');
   if (e.method === 'trade') parts.push('החלפה עם שחקן');
   if (e.moveType) parts.push(`יודע מהלך ${TYPE_HE[e.moveType] || e.moveType}`);
@@ -273,9 +282,10 @@ export const THEME_ICON: any = {
   farm: [itemSprite('oran-berry'), '#7ac74c'], leaderboard: [itemSprite('gold-bottle-cap'), '#ffb020'],
   pvp: [artwork(448), '#e64980'], trade: [itemSprite('kings-rock'), '#b06ee8'],
   market: [itemSprite('nugget'), '#f7d02c'], messages: [artwork(279), '#4da3ff'],
-  forum: [artwork(39), '#ff9ec7'], admin: [itemSprite('master-ball'), '#7b2ff7'],
+  forum: [artwork(39), '#ff9ec7'], guilds: [artwork(681), '#e6a700'], admin: [itemSprite('master-ball'), '#7b2ff7'],
   notifications: [artwork(358), '#ffb020'], credits: [artwork(235), '#7ac74c'],
   chat: [artwork(39), '#ff9ec7'], settings: [itemSprite('gear'), '#54709e'],
+  regions: [artwork(279), '#4da3ff'], services: [itemSprite('exp-share'), '#e6a700'],
 };
 export function ThemeIcon({ name, size = 34, className = '' }: any) {
   const [src, color] = THEME_ICON[name] || THEME_ICON.home;
@@ -413,6 +423,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
       </div>
       <div className="poke-name-strip">
         <span className="poke-name">{pname(p)}</span>
+        <GenderBadge gender={p.gender} />
         {p.shiny && <span className="shiny-tag" title="שייני"><Icon name="sparkle" size={13} /> שייני</span>}
       </div>
       <div className="poke-card-body">
@@ -472,12 +483,23 @@ export function ItemIcon({ item, id, size }: any) {
   return <>{item?.icon || '🎒'}</>;
 }
 export const trainerSprite = (slug: string) => `https://play.pokemonshowdown.com/sprites/trainers/${slug}.png`;
-export function BadgeIcon({ slug, owned, size = 40 }: any) {
+// Game clock: one game day = two real hours, anchored to epoch like the
+// server (expansion.ts gameClock), so client and server always agree.
+export function gameClockNow(clockCfg?: any, at = Date.now()) {
+  const cycle = 2 * 3600 * 1000;
+  const mins = Math.floor((((at % cycle) + cycle) % cycle) / cycle * 24 * 60);
+  const hour = Math.floor(mins / 60), minute = mins % 60;
+  const enabled = clockCfg?.enabled !== false;
+  const isNight = enabled && (hour < 6 || hour >= 18);
+  return { enabled, hour, minute, isNight,
+    label: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
+}
+export function BadgeIcon({ slug, owned, size = 40, color }: any) {
   const colors: any = { 'boulder-badge':'#b08968','cascade-badge':'#4da3ff','thunder-badge':'#f7d02c','rainbow-badge':'#7ac74c',
     'soul-badge':'#a33ea1','marsh-badge':'#f95587','volcano-badge':'#ee8130','earth-badge':'#a8a77a' };
   return <span className={`css-badge ${owned ? 'owned' : 'not-owned'}`} title={slug}
     aria-label={owned ? 'תג שנרכש' : 'תג טרם נרכש'}
-    style={{ width: size, height: size, background: owned ? `radial-gradient(circle at 35% 30%, #fff8, transparent 45%), ${colors[slug] || '#888'}` : '#cbd5e1' }} />;
+    style={{ width: size, height: size, background: owned ? `radial-gradient(circle at 35% 30%, #fff8, transparent 45%), ${color || colors[slug] || '#888'}` : '#cbd5e1' }} />;
 }
 export function SectionTitle({ icon, children, action }: any) {
   // `icon` may be an Icon name; legacy emoji strings are intentionally not

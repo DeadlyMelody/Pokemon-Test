@@ -7,13 +7,13 @@ import { TM_BY_MOVE } from './tm-catalog.js';
 export interface ShopItem {
   id: string; he: string; price: number; gold: number; kind: string;
   power: number; desc: string; icon: string; category: string; en: string; sprite: string; cure?: string;
-  active: boolean; sort: number; move?: string; reusable?: boolean; evStat?: string; machine?: string;
+  active: boolean; sort: number; move?: string; reusable?: boolean; evStat?: string; machine?: string; hidden?: boolean;
 }
 export interface TrainerCharacter {
   id: string; label: string; imageUrl: string; active: boolean; sort: number;
 }
 
-export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm', 'vitamin'];
+export const ITEM_KINDS = ['ball', 'heal', 'revive', 'cure', 'candy', 'stone', 'seed', 'food', 'egg', 'tm', 'vitamin', 'material', 'held'];
 const KIND_ICON: Record<string, string> = {
   ball: '🔴', heal: '🧪', revive: '💎', cure: '🌿', candy: '🍬',
   stone: '💎', seed: '🌱', food: '🍓', egg: '🥚', tm: '💿', vitamin: '💊',
@@ -29,6 +29,8 @@ const serializeItem = (r: any): ShopItem => ({
   en: r.en || ITEMS[r.id]?.en || '', sprite: r.sprite || ITEMS[r.id]?.sprite || '',
   cure: ITEMS[r.id]?.cure, move: r.move || ITEMS[r.id]?.move || '', reusable: Number(r.reusable) !== 0 || !!ITEMS[r.id]?.reusable, evStat: ITEMS[r.id]?.evStat || '', machine: r.machine || ITEMS[r.id]?.machine || '',
   active: Number(r.active) !== 0, sort: Number(r.sort || 0),
+  // Event/admin-only items (Cherish Ball): usable if granted, never sold.
+  hidden: !!ITEMS[r.id]?.hidden,
 });
 const serializeCharacter = (r: any): TrainerCharacter => ({
   id: r.id, label: r.label, imageUrl: r.image_url || '',

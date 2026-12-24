@@ -9,11 +9,12 @@ import { q, one, run, migrate, uid, now, usingPostgres, tx } from './db.js';
 import { seedLocalSpecies, syncAllSpecies, getMove, parse } from './pokeapi.js';
 import {
   getSpecies, serializeSpecies, serializeInstance, loadInstance, userPokemon, createInstance,
-  grantXp, checkEvolution, bumpStat, addCurrency, notify, systemChat, computeStats,
+  grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus,
+  bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, today, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
 } from './game.js';
-import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion } from './data.js';
+import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion, learnsetFor, spriteUrl, artworkUrl } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { TM_BY_MOVE } from './tm-catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates,
@@ -25,9 +26,26 @@ import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRA
   buildObtain, obtainMethods, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
 import { getSpeciesIndex, warmSpeciesIndex, invalidateSpeciesIndex } from './species-index.js';
+import { REGION_DEFS, regionDef, ALL_GYMS, gymsOfRegion, LEAGUES, ALL_LEAGUE, badgesOfRegion,
+  gameClock, nightActive, encounterTimeWeight, ballMultiplier, ballHappiness,
+  DEFAULT_EXPANSION, sanitizeExpansion, BOOST_KINDS, BOOST_HE, boostPrice } from './expansion.js';
 import { Volatile, Combatant, defaultVolatile, ensureVolatile, tryApplyAilment, applyNamedVolatile,
   applyStatChanges, preMoveCheck, endTurnResiduals, flinchChance, statusImmune, stageMult,
   accuracyMult, effectiveSpeed as combatantSpeed, ailmentsDetail, statusTagsOf, STATUS_HE } from './ailments.js';
+import { DEFAULT_ROUND3, sanitizeRound3, APRICORNS, APRICORN_IDS, RECIPES,
+  recipeById, craftMinutes, recipeSilver, recipeEnabled, pcCapacity, pcHasRoom,
+  rollGender, sanitizeGender, oppositeGenders, GENDER_HE, relearnableMoves,
+  forgetMove, reorderMoves, BERRY_IDS, cropSellPrice, harvestYield,
+  helperIsActive } from './round3.js';
+import { DEFAULT_ROUND4, sanitizeRound4, sanitizePvpRules, pvpLevelFor, pvpRulesHe,
+  taxedAmount, deviceFromUa, canMessage, sanitizeMessageFrom, sanitizeTradeItems,
+  forumCategoryOf, guildRoleRank, canManageMember, sanitizeGuildTag,
+  sanitizeJoinPolicy, GUILD_ROLE_HE, JOIN_POLICY_HE, sanitizeStallBanner,
+  STALL_BANNERS, LEADERBOARDS, wealthOf, type PvpRules, type Round4Config } from './round4.js';
+import { dailyBoard, dailyRewardForStreak, forumUnreadCount, rankSearch } from './round5.js';
+import { NOTIF_KINDS, sanitizeNotifKind, NEWS_CATEGORIES, sanitizeNewsCategory,
+  BUG_CATEGORIES, BUG_STATUSES, DEFAULT_ROUND2, sanitizeRound2, sanitizeSettings,
+  ONBOARDING, ACHIEVEMENTS, achievementById, GUIDE_ARTICLES, LEGAL_PAGES } from './round2.js';
 import zlib from 'node:zlib';
 
 const app = express();
@@ -129,6 +147,65 @@ async function bumpDailyEncounters(userId: string) {
     [userId, day, state.countToday + 1]);
   return state; // state BEFORE this encounter (multiplier that applies to it)
 }
+// ---------- round-1 expansion helpers ----------
+async function expansionCfg() { return sanitizeExpansion((await gameConfig()).expansion); }
+async function round3Cfg() { return sanitizeRound3((await gameConfig()).round3); }
+async function round4Cfg(): Promise<Round4Config> { return sanitizeRound4((await gameConfig()).round4); }
+// Round-4: remember the player's device kind (chat icon) from the
+// user-agent on login / bootstrap heartbeat / chat activity.
+async function touchDevice(req: any, userId: string) {
+  const device = deviceFromUa(req.headers?.['user-agent']);
+  if (device) await run('UPDATE users SET device=? WHERE id=?', [device, userId]).catch(() => {});
+  return device;
+}
+// Can this user receive another pokemon? Team room first, then PC
+// capacity (base + shop expansions, or admin per-user override).
+// Admins are never blocked (task rule).
+async function receiveRoom(u: any) {
+  const svc = await serviceState(u);
+  const team = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [u.id]);
+  const teamCount = Number(team?.c || 0);
+  const isAdmin = !!Number(u.is_admin);
+  return { teamCount, pcUsed: svc.pc.used, pcCapacity: svc.pc.capacity, isAdmin,
+    destination: teamCount < 6 ? 'team' : 'pc',
+    canReceive: teamCount < 6 || pcHasRoom(svc.pc.used, svc.pc.capacity, isAdmin) };
+}
+const pcFullError = (r: any) =>
+  `ה־PC מלא (${r.pcUsed}/${r.pcCapacity}) והשישייה מלאה — הרחב את ה־PC בחנות או שחרר פוקימון`;
+async function clockNow() {
+  const cfg = await expansionCfg();
+  return gameClock(now(), cfg.clockEnabled, cfg.nightEffectsEnabled);
+}
+async function activeBoosts(userId: string) {
+  const rows = await q('SELECT kind, expires_at FROM user_boosts WHERE user_id=? AND expires_at>?', [userId, now()]).catch(() => []);
+  return rows.map((r: any) => ({ kind: r.kind, he: BOOST_HE[r.kind] || r.kind, expiresAt: Number(r.expires_at) }));
+}
+async function boostMult(userId: string, kind: string): Promise<number> {
+  const row = await one('SELECT expires_at FROM user_boosts WHERE user_id=? AND kind=?', [userId, kind]).catch(() => null);
+  if (!row || Number(row.expires_at) <= now()) return 1;
+  return (await expansionCfg()).boostMultiplier;
+}
+async function serviceState(u: any) {
+  const cfg = await expansionCfg();
+  const [pcUsed, bagUsed, marketUsed, boosts] = await Promise.all([
+    one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='pc'", [u.id]),
+    one('SELECT COALESCE(SUM(qty),0) AS c FROM inventory WHERE user_id=? AND qty>0', [u.id]),
+    one("SELECT COUNT(*) AS c FROM market_listings WHERE seller_id=? AND status='open'", [u.id]),
+    activeBoosts(u.id),
+  ]);
+  return {
+    config: cfg, boosts,
+    premiumUntil: Number(u.premium_until || 0), isPremium: isPremiumUser(u),
+    premiumDailyAvailable: isPremiumUser(u) && u.premium_daily_last !== today(),
+    pc: { used: Number(pcUsed?.c || 0),
+      capacity: pcCapacity(cfg.pcBaseSlots, Number(u.pc_slots_extra || 0),
+        u.pc_capacity_override == null ? null : Number(u.pc_capacity_override)),
+      baseSlots: cfg.pcBaseSlots, extraSlots: Number(u.pc_slots_extra || 0),
+      override: Number(u.pc_capacity_override ?? -1), isAdmin: !!Number(u.is_admin) },
+    bag: { used: Number(bagUsed?.c || 0), capacity: cfg.bagBaseSlots + Number(u.bag_slots_extra || 0) },
+    market: { used: Number(marketUsed?.c || 0), capacity: cfg.marketBaseSlots + Number(u.market_slots_extra || 0) },
+  };
+}
 async function adminOnly(req: any, res: any, next: any) {
   if (!Number(req.user?.is_admin)) return res.status(403).json({ error: 'אין הרשאת מנהל' });
   next();
@@ -139,7 +216,8 @@ async function adminLog(req: any, action: string, target = '', details = '') {
 }
 // VIP = admin (e.g. Melody) or a veteran trainer (level 10+, same bar as
 // the VIP chat tag). Gates the premium field zone.
-export const isVipUser = (u: any) => !!Number(u?.is_admin) || Number(u?.level || 0) >= 10;
+export const isPremiumUser = (u: any) => Number(u?.premium_until || 0) > now();
+export const isVipUser = (u: any) => !!Number(u?.is_admin) || Number(u?.level || 0) >= 10 || isPremiumUser(u);
 const publicUser = (u: any) => ({
   id: u.id, username: u.username, trainerName: u.trainer_name,
   // EXP is capped at the level ceiling on read too, so a legacy/over-max
@@ -151,12 +229,15 @@ const publicUser = (u: any) => ({
   region: u.region, badges: parse(u.badges, []), stats: parse(u.stats, {}),
   dailyStreak: u.daily_streak, createdAt: u.created_at,
   isAdmin: !!Number(u.is_admin), isVip: isVipUser(u), avatar: u.trainer_avatar || '',
+  premiumUntil: Number(u.premium_until || 0), isPremium: isPremiumUser(u),
   mutedUntil: Number(u.muted_until || 0),
   profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
   profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
   status: u.profile_status || '', bio: u.bio || '',
   privacyTeam: !!Number(u.privacy_team), privacyStats: !!Number(u.privacy_stats),
   featuredSpecies: Number(u.featured_species || 0), lastSeen: Number(u.last_seen || 0),
+  title: u.title || '', privacyOnline: !!Number(u.privacy_online),
+  settings: sanitizeSettings(parse(u.settings, {})),
 });
 
 // ---------- profile customization catalogs ----------
@@ -210,7 +291,8 @@ async function profilePayload(target: any, viewer: any) {
     shinyCount: hideStats ? null : Number(shiny?.c || 0),
     followers: followers.map(mini), following: following.map(mini),
     isFollowing: !!isFollowing,
-    online: Number(target.last_seen || 0) > now() - 10 * 60 * 1000,
+    online: (self || !Number(target.privacy_online))
+      && Number(target.last_seen || 0) > now() - 10 * 60 * 1000,
     frames: PROFILE_FRAMES, backgrounds: PROFILE_BGS,
   };
 }
@@ -302,6 +384,7 @@ app.post('/api/auth/register', wrap(async (req: any, res: any) => {
     [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(), isBootstrapAdmin(username) ? 1 : 0]);
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
   await systemChat(`🎉 מאמן חדש הצטרף לעולם: ${trainerName || username}!`);
+  await touchDevice(req, id);
   res.cookie('session', signToken(id, 0), { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
   res.json({ user: publicUser(await one('SELECT * FROM users WHERE id=?', [id])), needsStarter: true });
 }));
@@ -315,6 +398,7 @@ app.post('/api/auth/login', wrap(async (req: any, res: any) => {
     await run('UPDATE users SET is_admin=1 WHERE id=?', [user.id]); user.is_admin = 1;
   }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), user.id]);
+  await touchDevice(req, user.id);
   res.cookie('session', signToken(user.id, Number(user.token_version || 0)), { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
   const team = await userPokemon(user.id, 'team');
   res.json({ user: publicUser(user), needsStarter: team.length === 0 });
@@ -342,6 +426,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
       rarity: r.shiny ? 'shiny' : rarityTier(sp) });
   }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), u.id]);
+  await touchDevice(req, u.id);
   res.json({
     user: publicUser(u), team, pcCount: pc.length, inventory: inv,
     notifications: notifs, unreadMessages: Number((await one('SELECT COUNT(*) AS c FROM messages WHERE to_user=? AND read=0', [u.id]))?.c || 0),
@@ -352,7 +437,29 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
         ? allSp.filter((sp: any) => speciesInRegion(sp, u.region) && sp.wild !== false).sort((a: any, b: any) => b.bst - a.bst)
         : allSp.filter((sp: any) => speciesInRegion(sp, u.region)
             && (speciesInZone(sp, z) || legendaryInZone(sp, z))).sort((a: any, b: any) => a.bst - b.bst))
-        .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: GYMS, league: LEAGUE, trainers: TRAINERS, quests: QUESTS,
+        .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: ALL_GYMS, league: LEAGUE, leagues: LEAGUES,
+    regions: REGION_DEFS.map(r => ({ ...r, badges: badgesOfRegion(parse(u.badges, []), r.id),
+      current: (u.region || 'Kanto') === r.id })),
+    clock: await clockNow(), services: await serviceState(u),
+    round2: sanitizeRound2((await gameConfig()).round2),
+    round3: await round3Cfg(),
+    round4: await round4Cfg(),
+    guild: await myGuildMini(u.id).catch(() => null),
+    pvpInvitesPending: Number((await one(
+      "SELECT COUNT(*) AS c FROM pvp_invites WHERE to_user=? AND status='pending' AND expires_at>?", [u.id, now()]).catch(() => null))?.c || 0),
+    forumUnread: forumUnreadCount(await q(`SELECT t.user_id, t.created_at, t.last_post_at,
+        (SELECT last_read_at FROM forum_reads r WHERE r.thread_id=t.id AND r.user_id=?) AS read_at
+        FROM forum_threads t ORDER BY t.created_at DESC LIMIT 200`, [u.id]).catch(() => []), u.id),
+    guildPending: Number((await one(`SELECT COUNT(*) AS c FROM guild_requests r
+        WHERE r.status='pending' AND (r.user_id=?
+          OR r.guild_id IN (SELECT guild_id FROM guild_members
+            WHERE user_id=? AND role IN ('leader','officer')))`, [u.id, u.id])
+      .catch(() => null))?.c || 0),
+    dailyBoard: await (async () => { const c = await gameConfig();
+      return dailyBoard(u.daily_streak, u.daily_last !== today(), c.dailyBase, c.dailyStep); })(),
+    onboarding: await onboardingState(u),
+    achievementsReady: (await achievementsState(u)).filter((a: any) => a.done && !a.claimed).length,
+    trainers: TRAINERS, quests: QUESTS,
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
     dailyAvailable: u.daily_last !== today(), wheelAvailable: u.wheel_last !== today(), winterAvailable: u.winter_last !== today(),
     weather: dailyWeather(), serverTime: now(),
@@ -360,6 +467,41 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     luck: await luckState(u.id),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
     totalPokemon: Number((await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
+  });
+}));
+
+// Global quick search (round 5): species, items, gyms, regions, players.
+// Pages are matched client-side from the nav; everything data-backed is here.
+app.get('/api/search', auth, wrap(async (req: any, res: any) => {
+  const query = String(req.query.q || '').trim().slice(0, 60);
+  if (query.length < 2) return res.json({ query, species: [], items: [], gyms: [], regions: [], players: [] });
+  const [idx, items, playerRows] = await Promise.all([
+    getSpeciesIndex(), getItems(),
+    q(`SELECT username, trainer_name, level, last_seen FROM users
+       WHERE username LIKE ? OR trainer_name LIKE ? ORDER BY last_seen DESC LIMIT 40`,
+      [`%${query}%`, `%${query}%`]).catch(() => []),
+  ]);
+  res.json({
+    query,
+    species: rankSearch(query, idx.baseList,
+      (sp: any) => [sp.name, sp.hebrew, String(sp.id)], 8)
+      .map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew,
+        sprite: sp.sprite, types: sp.types, bst: sp.bst, generation: sp.generation })),
+    items: rankSearch(query, Object.values(items).filter((i: any) => i.active !== false && !i.hidden),
+      (i: any) => [i.he, i.en, i.id], 6)
+      .map((i: any) => ({ id: i.id, he: i.he, en: i.en, sprite: i.sprite,
+        price: i.price, gold: i.gold || 0, category: i.category })),
+    gyms: rankSearch(query, ALL_GYMS,
+      (g: any) => [g.leader, g.en, g.he, g.badge, g.badgeEn, g.region, 'מכון gym', regionDef(g.region).he], 6)
+      .map((g: any) => ({ id: g.id, leader: g.leader, he: g.he,
+        badge: g.badge, region: g.region, type: g.type })),
+    regions: rankSearch(query, REGION_DEFS,
+      (r: any) => [r.id, r.he, r.landmark, 'מחוז טיסה region flight'], 4)
+      .map((r: any) => ({ id: r.id, he: r.he, landmark: r.landmark, color: r.color })),
+    players: rankSearch(query, playerRows,
+      (u: any) => [u.username, u.trainer_name], 6)
+      .map((u: any) => ({ username: u.username, trainerName: u.trainer_name,
+        level: u.level, online: Number(u.last_seen || 0) > now() - 10 * 60 * 1000 })),
   });
 }));
 
@@ -448,7 +590,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const obtain = buildObtain(sp, all, rates,
     { region: req.user.region || 'Kanto', level: req.user.level, badges, vip: isVipUser(req.user) }, fl, sp.form || '');
   const items = await getItems();
-  const balls = Object.values(items).filter((i: any) => i.kind === 'ball' && i.active !== false)
+  const balls = Object.values(items).filter((i: any) => i.kind === 'ball' && i.active !== false && !i.hidden)
     .sort((a: any, b: any) => (a.power || 1) - (b.power || 1));
   const tmItems = Object.values(items).filter((i: any) => i.kind === 'tm' && i.active !== false && i.move);
   const tmDefs = await Promise.all(tmItems.map((i: any) => TM_BY_MOVE[i.move] || getMove(i.move)));
@@ -539,14 +681,43 @@ app.post('/api/collections/:id/claim', auth, wrap(async (req: any, res: any) => 
     throw e;
   }
   await addCurrency(req.user.id, 'gold', col.reward);
-  await notify(req.user.id, `📖 השלמת את האוסף "${col.title}" וקיבלת ${col.reward} זהב!`);
+  await notify(req.user.id, `📖 השלמת את האוסף "${col.title}" וקיבלת ${col.reward} זהב!`, 'achievements');
   const user = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, reward: col.reward, gold: user.gold, collection: col.id });
 }));
 
 // ---------- team / pc / care ----------
 app.get('/api/pokemon', auth, wrap(async (req: any, res: any) => {
-  res.json({ team: await userPokemon(req.user.id, 'team'), pc: await userPokemon(req.user.id, 'pc') });
+  const svc = await serviceState(req.user);
+  res.json({ team: await userPokemon(req.user.id, 'team'),
+    pc: await userPokemon(req.user.id, 'pc'), pcCapacity: svc.pc });
+}));
+app.get('/api/pokemon/:id/evolution', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  res.json({ options: await evolutionStatus(req.params.id),
+    happiness: loaded.row.happiness, level: loaded.row.level,
+    clock: await clockNow() });
+}));
+// "פתח עכשיו": evolve immediately when a happiness/level evolution is
+// already satisfied (day/night + fairy-move rules enforced server-side).
+app.post('/api/pokemon/:id/evolve-now', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const options = await evolutionStatus(req.params.id);
+  const wanted = req.body?.to ? options.find(o => o.to === Number(req.body.to)) : null;
+  if (req.body?.to && !wanted) return res.status(400).json({ error: 'התפתחות לא מוכרת לפוקימון הזה' });
+  if (wanted && !wanted.ready)
+    return res.status(400).json({ error: `עוד אי אפשר להתפתח: ${wanted.reasonHe}` });
+  const trigger = wanted?.kind === 'happiness' ? 'happiness' : 'level';
+  const evo = await checkEvolution(req.params.id, trigger);
+  if (!evo) {
+    const first = options.find(o => o.kind === 'happiness' || o.kind === 'level');
+    return res.status(400).json({ error: first
+      ? `עוד אי אפשר להתפתח: ${first.reasonHe}` : 'אין התפתחות זמינה כרגע' });
+  }
+  const after = await loadInstance(req.params.id);
+  res.json({ ok: true, evolvedTo: evo, pokemon: after!.pub });
 }));
 app.post('/api/pokemon/:id/move', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
@@ -558,6 +729,11 @@ app.post('/api/pokemon/:id/move', auth, wrap(async (req: any, res: any) => {
   } else {
     const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
     if (Number(c.c) <= 1) return res.status(400).json({ error: 'חייב להישאר לפחות אחד בצוות' });
+    if (loaded.row.location !== 'pc') {
+      const svc = await serviceState(req.user);
+      if (!pcHasRoom(svc.pc.used, svc.pc.capacity, !!Number(req.user.is_admin)))
+        return res.status(400).json({ error: `ה־PC מלא (${svc.pc.used}/${svc.pc.capacity}) — הרחב אותו בחנות` });
+    }
   }
   await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, req.params.id]);
   res.json({ ok: true });
@@ -566,7 +742,7 @@ app.post('/api/pokemon/:id/care', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
   if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
   const action = req.body.action;
-  let gain = action === 'feed' ? 12 : action === 'play' ? 8 : 5;
+  let gain = Math.round((action === 'feed' ? 12 : action === 'play' ? 8 : 5) * await boostMult(req.user.id, 'friendship'));
   if (action === 'feed' && !(await takeItem(req.user.id, 'berry'))) return res.status(400).json({ error: 'אין פירות בתיק' });
   const happiness = Math.min(255, loaded.row.happiness + gain);
   await run('UPDATE pokemon_instances SET happiness=? WHERE id=?', [happiness, req.params.id]);
@@ -628,6 +804,7 @@ app.post('/api/heal', auth, wrap(async (req: any, res: any) => {
   await ensureMovePpColumn();
   // Pokemon Center restores HP and PP alike.
   for (const p of team) await run("UPDATE pokemon_instances SET hp=?, move_pp='{}' WHERE id=?", [p.maxHp, p.id]);
+  await bumpStat(req.user.id, 'heals', 1);
   res.json({ ok: true, healed: team.length, team: await userPokemon(req.user.id, 'team') });
 }));
 app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
@@ -710,10 +887,11 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 // ---------- battle engine (server-authoritative) ----------
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
   hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number;
+  gender?: string;
   abilities?: string[]; sleepTurns?: number; toxicCounter?: number; volatile?: Volatile;
   stages?: Record<string, number>; pp?: Record<string, number> }
 interface Battle { id: string; kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
-  playerStatus: string; zone?: string; levelLow?: number; levelHigh?: number; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[];
+  playerStatus: string; zone?: string; levelLow?: number; levelHigh?: number; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[]; turn?: number;
   // Major status is kept per team member (switching out and back does not
   // cure sleep/paralysis/...); confusion/curse/stat stages are volatile
   // and belong to whoever is currently active.
@@ -790,13 +968,22 @@ async function moveDef(name: string) {
   return { ...base, ...(MOVE_OVERRIDES[name] || {}), name };
 }
 
-async function makeFighter(speciesId: number, level: number, shiny = false): Promise<Fighter> {
-  const sp = await getSpecies(speciesId);
+async function makeFighter(speciesId: number, level: number, shiny = false, fallbackType = 'normal'): Promise<Fighter> {
+  // Pre-sync fallback (fresh DB): a gym/league species may not be in the
+  // cache yet — build a playable fighter from its id + gym type instead
+  // of crashing; the real species replaces it once PokeAPI sync lands.
+  const sp = await getSpecies(speciesId) || {
+    id: speciesId, name: `#${speciesId}`, hebrew: '', types: [fallbackType],
+    base: { hp: 70, atk: 70, def: 70, spa: 70, spd: 70, spe: 70 },
+    learnset: learnsetFor([fallbackType]), abilities: [],
+    sprite: spriteUrl(speciesId), spriteShiny: spriteUrl(speciesId, true), artwork: artworkUrl(speciesId),
+  };
   const ivs = Object.fromEntries(STAT_KEYS.map(k => [k, rand(0, 31)]));
   const stats = computeStats(sp.base, ivs, pick(Object.keys(NATURES)), level);
   const pct = Math.round((STAT_KEYS.reduce((s, k) => s + ivs[k], 0) / 186) * 100);
   return ensureFighter({ speciesId, name: sp.name, hebrew: sp.hebrew, types: sp.types, level, hp: stats.hp, maxHp: stats.hp,
-    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, abilities: sp.abilities || [] });
+    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, abilities: sp.abilities || [],
+    gender: rollGender(speciesId, sp.genderRate ?? null) });
 }
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
@@ -853,6 +1040,7 @@ async function battleView(userId: string, b: Battle) {
     inventory: await inventory(userId),
     log: b.log.slice(-12), canCatch: b.kind === 'wild',
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
+    turn: b.turn || 0, clock: await clockNow(),
     // קרב שדה #N — this battle's number in the player's cumulative count.
     fieldBattleNumber: b.kind === 'wild' ? (await fieldBattleStats(userId)).total + 1 : null };
 }
@@ -862,7 +1050,7 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   if (!active) return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
   const b: Battle = { id: uid(), kind, label, opponents: opponents.map(ensureFighter), idx: 0, activeId: active.id,
     playerStatus: '', playerStates: {}, playerVolatile: defaultVolatile(),
-    playerStages: defaultStages(), rewardSilver, log: [`קרב התחיל: ${label}`], ...extra };
+    playerStages: defaultStages(), rewardSilver, turn: 0, log: [`קרב התחיל: ${label}`], ...extra };
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
 }
@@ -914,29 +1102,47 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   if (!teamNow.some(p => p.hp > 0))
     return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
   const luck = await bumpDailyEncounters(req.user.id);
-  const tier = rollTier(boostedRates(rates, luck.multiplier),
+  const luckBoost = await boostMult(req.user.id, 'luck');
+  const tier = rollTier(boostedRates(rates, luck.multiplier * luckBoost),
     new Set(Object.keys(byTier).filter(t => byTier[t].length)));
-  const sp = pick(byTier[tier]);
+  // Gentle day/night weighting inside the rolled tier: ghost/dark at
+  // night, grass/flying by day.
+  const clock = await clockNow();
+  const night = nightActive(clock);
+  const weighted = byTier[tier].map((s: any) => ({ s, w: encounterTimeWeight(s.types || [], night) }));
+  let roll = Math.random() * weighted.reduce((sum: number, x: any) => sum + x.w, 0);
+  let sp = weighted[weighted.length - 1].s;
+  for (const x of weighted) { roll -= x.w; if (roll < 0) { sp = x.s; break; } }
   const level = rand(levelLow, levelHigh);
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
   await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh });
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
-  const gym = GYMS.find(g => g.id === req.body.gymId);
+  const gym = ALL_GYMS.find(g => g.id === req.body.gymId);
   if (!gym) return res.status(400).json({ error: 'מכון לא מוכר' });
+  if (gym.region !== (req.user.region || 'Kanto'))
+    return res.status(403).json({ error: `המכון הזה ב${gym.region} — טוס לשם קודם ממסוף הטיסות` });
+  const badges = parse(req.user.badges, []);
+  const regionGyms = gymsOfRegion(gym.region);
+  const idx = regionGyms.findIndex(g => g.id === gym.id);
+  if (idx > 0 && !badges.includes(regionGyms[idx - 1].id) && !badges.includes(gym.id))
+    return res.status(403).json({ error: `נצח קודם את ${regionGyms[idx - 1].he} כדי לפתוח את המכון הזה` });
   const fighters = [];
-  for (const [sid, lvl] of gym.team) fighters.push(await makeFighter(sid, lvl));
-  await startBattle(req, res, 'gym', `מכון ${gym.he}`, fighters, Number((await gameConfig()).gymReward), { gymId: gym.id });
+  for (const [sid, lvl] of gym.team) fighters.push(await makeFighter(sid, lvl, false, gym.type));
+  await startBattle(req, res, 'gym', `מכון ${gym.he} · ${gym.region}`, fighters, Number((await gameConfig()).gymReward), { gymId: gym.id });
 }));
 app.post('/api/battle/league', auth, wrap(async (req: any, res: any) => {
-  const member = LEAGUE.find(l => l.id === req.body.memberId);
+  const member = ALL_LEAGUE.find(l => l.id === req.body.memberId);
   if (!member) return res.status(400).json({ error: 'לא מוכר' });
+  if (member.region !== (req.user.region || 'Kanto'))
+    return res.status(403).json({ error: `הליגה הזו ב${member.region} — טוס לשם קודם ממסוף הטיסות` });
   const badgeRow = await one('SELECT badges FROM users WHERE id=?', [req.user.id]);
-  if (parse(badgeRow.badges, []).length < 8) return res.status(403).json({ error: 'הליגה נעולה עד לאיסוף כל 8 התגים' });
+  const have = badgesOfRegion(parse(badgeRow.badges, []), member.region);
+  if (have < 8) return res.status(403).json({ error: `ליגת ${member.region} נעולה עד לאיסוף כל 8 תגי המחוז (יש לך ${have}/8)` });
   const fighters = [];
-  for (const [sid, lvl] of member.team) fighters.push(await makeFighter(sid, lvl));
-  await startBattle(req, res, 'league', `ליגה — ${member.he}`, fighters, Number((await gameConfig()).leagueReward), { gymId: member.id });
+  for (const [sid, lvl] of member.team) fighters.push(await makeFighter(sid, lvl, false, member.type));
+  await startBattle(req, res, 'league', `ליגת ${member.region} — ${member.he}`, fighters, Number((await gameConfig()).leagueReward), { gymId: member.id });
 }));
 app.post('/api/battle/trainer', auth, wrap(async (req: any, res: any) => {
   const trainer = TRAINERS.find(t => t.id === req.body.trainerId) || TRAINERS[0];
@@ -949,11 +1155,19 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   const others = await q(`SELECT DISTINCT u.id, u.trainer_name FROM users u
     JOIN pokemon_instances p ON p.user_id=u.id AND p.location='team' WHERE u.id != ?`, [req.user.id]);
   if (!others.length) return res.status(400).json({ error: 'אין עדיין שחקנים אחרים עם צוות — הזמן חברים!' });
-  const opponent = req.body.opponentId ? others.find((o: any) => o.id === req.body.opponentId) || pick(others) : pick(others);
+  let opponent = req.body.opponentId ? others.find((o: any) => o.id === req.body.opponentId) || pick(others) : pick(others);
+  if (req.body.opponentId && await isBlockedBy(opponent.id, req.user.id))
+    return res.status(403).json({ error: 'המשתמש חסם אותך — אי אפשר לאתגר אותו' });
+  if (!req.body.opponentId) { // random matchmaking skips players who blocked you
+    const blockedMe = new Set((await q('SELECT blocker_id FROM user_blocks WHERE blocked_id=?', [req.user.id]).catch(() => []))
+      .map((r: any) => r.blocker_id));
+    const pool = others.filter((o: any) => !blockedMe.has(o.id));
+    if (pool.length) opponent = pick(pool);
+  }
   const team = await userPokemon(opponent.id, 'team');
   const fighters: Fighter[] = team.map(p => ({ speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, types: p.types,
     level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite, artwork: p.artwork,
-    shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [] }));
+    shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [], gender: p.gender }));
   await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, 1000, { opponentUserId: opponent.id });
 }));
 
@@ -996,6 +1210,8 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   if (req.body?.battleId && req.body.battleId !== b.id)
     return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
   const { action, itemId, switchTo } = req.body || {};
+  const turnIndex = b.turn || 0; // 0 = first turn (Quick Ball)
+  b.turn = turnIndex + 1;
   let move = req.body?.move;
   const opp = ensureFighter(b.opponents[b.idx]);
   const zone = ZONES.find(z => z.id === b.zone);
@@ -1008,6 +1224,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const st = playerStateOf(b);
     const side: Side = {
       isPlayer: true, name: pub.name, types: pub.types, abilities: pub.abilities || [],
+      gender: pub.gender,
       level: pub.level, stats: pub.stats, moves: pub.moves,
       hp: pub.hp, maxHp: pub.maxHp, status: st.status, sleepTurns: st.sleepTurns,
       toxicCounter: st.toxicCounter || 0, volatile: ensureVolatile(b.playerVolatile),
@@ -1028,6 +1245,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   const makeOppSide = (): Side => {
     const side: Side = {
       isPlayer: false, name: opp.name, types: opp.types, abilities: opp.abilities || [],
+      gender: opp.gender || 'genderless',
       level: opp.level, stats: opp.stats, moves: opp.moves,
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status, sleepTurns: opp.sleepTurns || 0,
       toxicCounter: opp.toxicCounter || 0, volatile: ensureVolatile(opp.volatile),
@@ -1145,6 +1363,12 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const healed = Math.min(attacker.maxHp - attacker.hp, Math.floor(attacker.maxHp * md.healing / 100));
       if (healed > 0) { await attacker.setHp(attacker.hp + healed); b.log.push(`${attacker.name} ריפא ${healed} HP.`); }
     }
+    if (moveName === 'attract' && defender.hp > 0
+      && !oppositeGenders(attacker.gender, defender.gender)) {
+      b.log.push(`${attacker.name} השתמש ב־attract — אבל זה לא עבד (צריך מין נגדי)!`);
+      attacker.sync(); defender.sync();
+      return;
+    }
     if (defender.hp > 0 && !selfTarget) {
       // Secondary ailment at its canonical chance (data-driven); status
       // moves always apply on hit. See ailments.ts ailmentChance().
@@ -1247,6 +1471,16 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
       fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, ...extra });
   };
+  // Apricorns drop from wild battles (workshop material).
+  const apricornDrop = async (): Promise<string | null> => {
+    if (b.kind !== 'wild') return null;
+    const cfg3 = await round3Cfg();
+    if (Math.random() * 100 >= cfg3.battleApricornChancePct) return null;
+    const drop = APRICORNS[Math.floor(Math.random() * APRICORNS.length)].id;
+    await giveItem(req.user.id, drop, 1);
+    b.log.push(`🌰 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
+    return drop;
+  };
   const blockedItem = async (error: string) => res.status(400).json({ error, consumed: false,
     itemId, itemQty: itemId ? await itemQty(req.user.id, itemId) : 0,
     inventory: await inventory(req.user.id), battle: await battleView(req.user.id, b) });
@@ -1280,18 +1514,40 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אפשר לתפוס רק פוקימון פראי' });
     const ball = await getItem(itemId);
     if (!ball || ball.kind !== 'ball') return res.status(400).json({ error: 'בחר כדור' });
+    const room = await receiveRoom(req.user);
+    if (!room.canReceive) return blockedItem(pcFullError(room));
     if (!(await takeItem(req.user.id, itemId))) return res.status(400).json({ error: 'אין כדור כזה בתיק' });
     const sp = await getSpecies(opp.speciesId);
     const hpFactor = (3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp);
     const statusBonus = opp.status === 'sleep' || opp.status === 'freeze' ? 2 : opp.status ? 1.5 : 1;
-    const chance = Math.min(1, ((sp.captureRate / 255) * hpFactor * (ball.power || 1) * statusBonus) * 2.6);
+    const clock = await clockNow();
+    const activeNow2 = (await loadInstance(b.activeId).catch(() => null))?.pub;
+    const alreadyCaught = !!(await one('SELECT 1 AS x FROM pokemon_instances WHERE user_id=? AND species_id=? LIMIT 1', [req.user.id, opp.speciesId]));
+    const mult = itemId === 'master-ball' ? 255 : ballMultiplier(itemId, ball.power || 1, {
+      turn: turnIndex, isNight: nightActive(clock), zone: b.zone,
+      targetTypes: opp.types, targetLevel: opp.level,
+      playerLevel: activeNow2?.level || 1, targetSpeciesId: opp.speciesId,
+      alreadyCaught, targetStatus: opp.status,
+      targetWeightHg: sp?.weight || 0, targetBaseSpeed: sp?.base?.spe || 0,
+      sameSpeciesAsActive: activeNow2?.speciesId === opp.speciesId,
+      activeGender: activeNow2?.gender, targetGender: opp.gender,
+    });
+    const chance = Math.min(1, (((sp?.captureRate ?? 45) / 255) * hpFactor * mult * statusBonus) * 2.6);
     if (Math.random() < chance) {
-      const created = await createInstance(req.user.id, opp.speciesId, opp.level, { shiny: opp.shiny, origin: itemId });
+      const happy = ballHappiness(itemId);
+      const created = await createInstance(req.user.id, opp.speciesId, opp.level,
+        { shiny: opp.shiny, origin: itemId, gender: opp.gender,
+          ...(happy != null ? { happiness: happy } : {}) });
+      if (itemId === 'heal-ball' && created)
+        await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [created.pub.maxHp, created.pub.id]);
       await bumpStat(req.user.id, 'catches', 1);
       b.log.push(`🎉 תפסת את ${displayName(opp)}!`);
       if (opp.shiny || sp.legendary) await systemChat(`✨ ${req.user.trainer_name} תפס ${displayName(opp)}${opp.shiny ? ' שייני' : ''} ברמה ${opp.level}!`);
-      const xpEvents = await grantXp(b.activeId, 20 + opp.level * 2);
-      return finish('caught', { caught: created!.pub, xpEvents, xpGain: 20 + opp.level * 2,
+      const catchXp = Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
+      const xpEvents = await grantXp(b.activeId, catchXp);
+      const drop = await apricornDrop();
+      return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
+        apricornDrop: drop,
         itemId, itemQty: await itemQty(req.user.id, itemId) });
     }
     b.log.push(`${displayName(opp)} פרץ מהכדור!`);
@@ -1422,18 +1678,20 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const parts = Object.entries(gained).map(([k, v]) => `+${v} EV ${k}`);
       if (parts.length) b.log.push(`${displayName(activeNow)} צבר ${parts.join(', ')} מהניצחון!`);
     }
-    const xpGain = Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5));
+    const xpGain = Math.round(Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5)) * await boostMult(req.user.id, 'xp'));
     const xpEvents = await grantXp(b.activeId, xpGain);
     if (xpEvents.some(e => e.startsWith('level'))) b.log.push(`${displayName(activeNow)} עלה רמה!`);
     if (xpEvents.some(e => e.startsWith('evolved'))) b.log.push(`✨ ${displayName(activeNow)} התפתח!`);
     b.idx++;
     if (b.idx >= b.opponents.length) {
-      await addCurrency(req.user.id, 'silver', b.rewardSilver);
+      const rewardSilver = Math.round(b.rewardSilver * await boostMult(req.user.id, 'money'));
+      await addCurrency(req.user.id, 'silver', rewardSilver);
       await bumpStat(req.user.id, 'wins', 1);
-      if (b.kind === 'pvp') { await bumpStat(req.user.id, 'pvpWins', 1); if (b.opponentUserId) await notify(b.opponentUserId, `${req.user.trainer_name} ניצח את הצוות שלך ב־PvP אסינכרוני.`); }
+      if (b.kind === 'pvp') { await bumpStat(req.user.id, 'pvpWins', 1); if (b.opponentUserId) await notify(b.opponentUserId, `${req.user.trainer_name} ניצח את הצוות שלך ב־PvP אסינכרוני.`, 'pvp'); }
       let badge = null;
+      if (b.kind === 'league' && b.gymId) await bumpStat(req.user.id, `league_${b.gymId}`, 1);
       if (b.kind === 'gym') {
-        const gym = GYMS.find(g => g.id === b.gymId);
+        const gym = ALL_GYMS.find(g => g.id === b.gymId);
         const user = await one('SELECT badges FROM users WHERE id=?', [req.user.id]);
         const badges = parse(user.badges, []);
         if (gym && !badges.includes(gym.id)) { badges.push(gym.id); badge = gym.badge; await run('UPDATE users SET badges=? WHERE id=?', [JSON.stringify(badges), req.user.id]); }
@@ -1444,8 +1702,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       while (level < 100 && xp >= xpForLevel(level + 1)) level++;
       xp = Math.min(xp, xpCapForLevel(level));
       await run('UPDATE users SET xp=?, level=? WHERE id=?', [xp, level, req.user.id]);
-      b.log.push(`ניצחת! +${b.rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
-      return finish('won', { rewardSilver: b.rewardSilver, badge, xpEvents, xpGain,
+      b.log.push(`ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
+      const drop = await apricornDrop();
+      return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop,
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
@@ -1489,7 +1748,10 @@ app.get('/api/shop', auth, wrap(async (req: any, res: any) => {
 app.post('/api/shop/buy', auth, wrap(async (req: any, res: any) => {
   const item = await getItem(req.body.itemId);
   const qty = Math.max(1, Math.min(99, Number(req.body.qty || 1)));
-  if (!item || !item.active) return res.status(400).json({ error: 'פריט לא מוכר' });
+  if (!item || !item.active || item.hidden) return res.status(400).json({ error: 'פריט לא מוכר' });
+  const svc = await serviceState(req.user);
+  if (svc.bag.used + qty > svc.bag.capacity)
+    return res.status(400).json({ error: `התיק מלא (${svc.bag.used}/${svc.bag.capacity}) — הרחב אותו בלשונית שדרוגים` });
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   if (item.gold) {
     if (u.gold < item.gold * qty) return res.status(400).json({ error: 'אין מספיק זהב' });
@@ -1500,6 +1762,7 @@ app.post('/api/shop/buy', auth, wrap(async (req: any, res: any) => {
   }
   await giveItem(req.user.id, req.body.itemId, qty);
   await bumpStat(req.user.id, 'trades', 1);
+  await bumpStat(req.user.id, 'purchases', 1);
   res.json({ ok: true });
 }));
 app.post('/api/shop/sell', auth, wrap(async (req: any, res: any) => {
@@ -1510,126 +1773,439 @@ app.post('/api/shop/sell', auth, wrap(async (req: any, res: any) => {
   res.json({ ok: true });
 }));
 
-// ---------- market (real players) ----------
-app.get('/api/market', auth, wrap(async (req: any, res: any) => {
-  const rows = await q(`SELECT m.*, u.trainer_name AS seller FROM market_listings m
-    JOIN users u ON u.id=m.seller_id WHERE m.status='open' ORDER BY m.created_at DESC LIMIT 100`);
-  const listings = [];
-  for (const r of rows) {
-    let pokemon = null;
-    if (r.pokemon_id) { const l = await loadInstance(r.pokemon_id); pokemon = l?.pub || null; }
-    listings.push({ id: r.id, seller: r.seller, sellerId: r.seller_id, price: r.price, currency: r.currency,
-      itemId: r.item_id, item: r.item_id ? (await getItem(r.item_id)) : null, pokemon, createdAt: r.created_at, mine: r.seller_id === req.user.id });
+// ---------- flights between the 9 regions ----------
+app.post('/api/travel/fly', auth, wrap(async (req: any, res: any) => {
+  const dest = REGION_DEFS.find(r => r.id === req.body.region);
+  if (!dest) return res.status(400).json({ error: 'מחוז לא מוכר' });
+  const from = req.user.region || 'Kanto';
+  if (dest.id === from) return res.status(400).json({ error: `אתה כבר ב${dest.id}` });
+  const cfg = await expansionCfg();
+  const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
+  if (Number(u.silver) < cfg.flightPrice)
+    return res.status(400).json({ error: `טיסה עולה ${cfg.flightPrice} כסף — אין לך מספיק` });
+  await addCurrency(req.user.id, 'silver', -cfg.flightPrice);
+  await run('UPDATE users SET region=? WHERE id=?', [dest.id, req.user.id]);
+  await bumpStat(req.user.id, 'flights', 1);
+  res.json({ ok: true, from, region: dest.id, price: cfg.flightPrice, silver: Number(u.silver) - cfg.flightPrice });
+}));
+
+// ---------- shop services: expansions, boosts, premium, exchange ----------
+app.get('/api/shop/services', auth, wrap(async (req: any, res: any) => {
+  res.json({ services: await serviceState(req.user), clock: await clockNow() });
+}));
+app.post('/api/shop/service', auth, wrap(async (req: any, res: any) => {
+  const kind = String(req.body.kind || '');
+  const cfg = await expansionCfg();
+  const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  const paySilver = async (price: number) => {
+    if (Number(u.silver) < price) return false;
+    await addCurrency(req.user.id, 'silver', -price); return true;
+  };
+  const payGold = async (price: number) => {
+    if (Number(u.gold) < price) return false;
+    await addCurrency(req.user.id, 'gold', -price); return true;
+  };
+  if (kind === 'pc' || kind === 'bag' || kind === 'market') {
+    const price = kind === 'pc' ? cfg.pcExpansionPrice : kind === 'bag' ? cfg.bagExpansionPrice : cfg.marketExpansionPrice;
+    const slots = kind === 'pc' ? cfg.pcExpansionSlots : kind === 'bag' ? cfg.bagExpansionSlots : cfg.marketExpansionSlots;
+    if (!(await paySilver(price))) return res.status(400).json({ error: `אין מספיק כסף (צריך ${price})` });
+    const col = kind === 'pc' ? 'pc_slots_extra' : kind === 'bag' ? 'bag_slots_extra' : 'market_slots_extra';
+    await run(`UPDATE users SET ${col}=COALESCE(${col},0)+? WHERE id=?`, [slots, req.user.id]);
+  } else if ((BOOST_KINDS as readonly string[]).includes(kind)) {
+    const price = boostPrice(cfg, kind);
+    if (!(await paySilver(price))) return res.status(400).json({ error: `אין מספיק כסף (צריך ${price})` });
+    const cur = await one('SELECT expires_at FROM user_boosts WHERE user_id=? AND kind=?', [req.user.id, kind]);
+    const from = Math.max(now(), Number(cur?.expires_at || 0));
+    const expiresAt = from + 24 * 3600 * 1000;
+    await run(`INSERT INTO user_boosts (user_id,kind,expires_at) VALUES (?,?,?)
+      ON CONFLICT(user_id,kind) DO UPDATE SET expires_at=excluded.expires_at`, [req.user.id, kind, expiresAt]);
+    return res.json({ ok: true, kind, expiresAt, services: await serviceState(await one('SELECT * FROM users WHERE id=?', [req.user.id])) });
+  } else if (kind === 'premium7' || kind === 'premium30') {
+    const days = kind === 'premium7' ? 7 : 30;
+    const price = kind === 'premium7' ? cfg.premium7Gold : cfg.premium30Gold;
+    if (!(await payGold(price))) return res.status(400).json({ error: `אין מספיק זהב (צריך ${price})` });
+    const until = Math.max(now(), Number(u.premium_until || 0)) + days * 24 * 3600 * 1000;
+    const owned = new Set(parse(u.owned_frames, [])); owned.add('gold'); // premium frame
+    await run('UPDATE users SET premium_until=?, owned_frames=? WHERE id=?',
+      [until, JSON.stringify([...owned]), req.user.id]);
+    await notify(req.user.id, `⭐ הפרמיום הופעל ל־${days} ימים — אזור פרימיום, בונוס יומי ומסגרת זהב מחכים לך!`);
+  } else return res.status(400).json({ error: 'שירות לא מוכר' });
+  res.json({ ok: true, kind, services: await serviceState(await one('SELECT * FROM users WHERE id=?', [req.user.id])) });
+}));
+app.post('/api/shop/premium-daily', auth, wrap(async (req: any, res: any) => {
+  const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  if (!isPremiumUser(u)) return res.status(403).json({ error: 'הבונוס היומי הוא למנויי פרמיום בלבד' });
+  if (u.premium_daily_last === today()) return res.status(400).json({ error: 'כבר אספת את בונוס הפרמיום היום' });
+  const cfg = await expansionCfg();
+  await addCurrency(req.user.id, 'silver', cfg.premiumDailySilver);
+  await addCurrency(req.user.id, 'gold', cfg.premiumDailyGold);
+  await run('UPDATE users SET premium_daily_last=? WHERE id=?', [today(), req.user.id]);
+  res.json({ ok: true, silver: cfg.premiumDailySilver, gold: cfg.premiumDailyGold });
+}));
+app.post('/api/shop/exchange', auth, wrap(async (req: any, res: any) => {
+  const cfg = await expansionCfg();
+  const amount = Math.max(1, Math.min(10000, Math.floor(Number(req.body.amount) || 0)));
+  const u = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+  if (req.body.direction === 'silver-to-gold') {
+    const cost = amount * cfg.exchangeSilverPerGold;
+    if (Number(u.silver) < cost) return res.status(400).json({ error: `צריך ${cost} כסף ל־${amount} זהב` });
+    await addCurrency(req.user.id, 'silver', -cost);
+    await addCurrency(req.user.id, 'gold', amount);
+  } else if (req.body.direction === 'gold-to-silver') {
+    if (Number(u.gold) < amount) return res.status(400).json({ error: 'אין מספיק זהב' });
+    await addCurrency(req.user.id, 'gold', -amount);
+    await addCurrency(req.user.id, 'silver', amount * cfg.exchangeSilverPerGold);
+  } else return res.status(400).json({ error: 'כיוון המרה לא מוכר' });
+  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, silver: fresh.silver, gold: fresh.gold, rate: cfg.exchangeSilverPerGold });
+}));
+
+// Trade evolution for the receiving owner: if the species evolves by
+// trade while holding an item (Metal Coat…), the receiver must hold it
+// in their bag; it is consumed. Returns evolution info or null.
+async function tradeEvolve(pokemonId: string, newOwnerId: string) {
+  const loaded = await loadInstance(pokemonId);
+  if (!loaded) return null;
+  const tradeEvo = (loaded.species.evolutions || []).find((e: any) => e.method === 'trade');
+  const heldItem = tradeEvo?.item && (await itemQty(newOwnerId, tradeEvo.item)) > 0
+    ? tradeEvo.item : null;
+  const result = await checkEvolutionDetailed(pokemonId, 'trade', undefined, { heldItem });
+  if (!result) return null;
+  if (result.heldItemConsumed) await takeItem(newOwnerId, result.heldItemConsumed);
+  const after = await loadInstance(pokemonId);
+  return { from: loaded.species.name, to: after!.species.name, toId: result.to,
+    heldItemConsumed: result.heldItemConsumed, pokemon: after!.pub };
+}
+
+// ---------- market + personal stalls (round 4) ----------
+// Listings may be priced in silver or gold (admin switch), item listings
+// carry a quantity, and the seller pays the admin market fee out of the
+// proceeds. Every seller has a stall page (name/description/banner).
+const RARITY_RANK: Record<string, number> = { common: 0, uncommon: 1, rare: 2, veryRare: 3, legendary: 4 };
+async function stallOf(userRow: any) {
+  const count = await one("SELECT COUNT(*) AS c FROM market_listings WHERE seller_id=? AND status='open'", [userRow.id])
+    .catch(() => null);
+  return {
+    userId: userRow.id, username: userRow.username, trainerName: userRow.trainer_name,
+    name: userRow.stall_name || `הבסטה של ${userRow.trainer_name}`,
+    desc: userRow.stall_desc || '', banner: sanitizeStallBanner(userRow.stall_banner),
+    listingsCount: Number(count?.c || 0),
+    online: Number(userRow.last_seen || 0) > now() - 10 * 60 * 1000,
+    device: userRow.device || '',
+  };
+}
+async function listingPub(r: any, viewerId: string) {
+  let pokemon = null; let rarity = '';
+  if (r.pokemon_id) {
+    const l = await loadInstance(r.pokemon_id);
+    pokemon = l?.pub || null;
+    if (l) rarity = pokemon.shiny ? 'shiny' : rarityTier(l.species);
   }
+  return { id: r.id, seller: r.seller, sellerId: r.seller_id, price: Number(r.price),
+    currency: r.currency === 'gold' ? 'gold' : 'silver', qty: Math.max(1, Number(r.qty || 1)),
+    itemId: r.item_id, item: r.item_id ? (await getItem(r.item_id)) : null,
+    pokemon, rarity, createdAt: Number(r.created_at), mine: r.seller_id === viewerId,
+    stall: { name: r.stall_name || `הבסטה של ${r.seller}`, banner: sanitizeStallBanner(r.stall_banner) } };
+}
+app.get('/api/market', auth, wrap(async (req: any, res: any) => {
+  const cfg4 = await round4Cfg();
+  const rows = await q(`SELECT m.*, u.trainer_name AS seller, u.stall_name, u.stall_banner
+    FROM market_listings m JOIN users u ON u.id=m.seller_id
+    WHERE m.status='open' ORDER BY m.created_at DESC LIMIT 300`);
+  let listings = await Promise.all(rows.map((r: any) => listingPub(r, req.user.id)));
+  const search = String(req.query.q || '').trim().toLowerCase();
+  const type = String(req.query.type || '');           // pokemon | item
+  const currency = String(req.query.currency || '');   // silver | gold
+  const sellerId = String(req.query.sellerId || '');
+  const sort = String(req.query.sort || 'new');
+  if (search) listings = listings.filter((l: any) =>
+    (l.pokemon && (l.pokemon.name.includes(search) || (l.pokemon.nickname || '').toLowerCase().includes(search)))
+    || (l.item && (l.item.he.includes(search) || (l.item.en || '').toLowerCase().includes(search)))
+    || l.seller.toLowerCase().includes(search) || l.stall.name.toLowerCase().includes(search));
+  if (type === 'pokemon') listings = listings.filter((l: any) => l.pokemon);
+  if (type === 'item') listings = listings.filter((l: any) => l.itemId);
+  if (currency === 'silver' || currency === 'gold')
+    listings = listings.filter((l: any) => l.currency === currency);
+  if (sellerId) listings = listings.filter((l: any) => l.sellerId === sellerId);
+  const byPrice = (a: any, b: any) => (a.currency === b.currency ? a.price - b.price : a.currency === 'silver' ? -1 : 1);
+  if (sort === 'price-asc') listings.sort(byPrice);
+  else if (sort === 'price-desc') listings.sort((a: any, b: any) => byPrice(b, a));
+  else if (sort === 'level') listings.sort((a: any, b: any) => (b.pokemon?.level || 0) - (a.pokemon?.level || 0));
+  else if (sort === 'iv') listings.sort((a: any, b: any) => (b.pokemon?.ivPercent || 0) - (a.pokemon?.ivPercent || 0));
+  else if (sort === 'rarity') listings.sort((a: any, b: any) =>
+    (RARITY_RANK[b.rarity] ?? (b.rarity === 'shiny' ? 5 : -1)) - (RARITY_RANK[a.rarity] ?? (a.rarity === 'shiny' ? 5 : -1)));
   const sales = await q(`SELECT m.*, u.trainer_name AS buyer FROM market_listings m
     LEFT JOIN users u ON u.id=m.buyer_id WHERE m.seller_id=? AND m.status='sold' ORDER BY m.sold_at DESC LIMIT 20`, [req.user.id]);
-  res.json({ listings, sales });
+  const sellerRows = await q(`SELECT DISTINCT u.* FROM users u
+    JOIN market_listings m ON m.seller_id=u.id AND m.status='open' LIMIT 60`);
+  const svc = await serviceState(req.user);
+  res.json({ listings, sales, feePct: cfg4.marketFeePct, goldEnabled: cfg4.marketGoldEnabled,
+    banners: STALL_BANNERS, capacity: svc.market,
+    myStall: await stallOf(req.user),
+    stalls: await Promise.all(sellerRows.map((u: any) => stallOf(u))) });
+}));
+app.put('/api/market/stall', auth, wrap(async (req: any, res: any) => {
+  const name = (await moderate(req.user, 'stall',
+    String(req.body.name || '').normalize('NFC').trim().slice(0, 40))).body;
+  const desc = (await moderate(req.user, 'stall',
+    String(req.body.desc || '').normalize('NFC').trim().slice(0, 200))).body;
+  await run('UPDATE users SET stall_name=?, stall_desc=?, stall_banner=? WHERE id=?',
+    [name, desc, sanitizeStallBanner(req.body.banner), req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, stall: await stallOf(fresh) });
+}));
+app.get('/api/market/stall/:userId', auth, wrap(async (req: any, res: any) => {
+  const seller = await one('SELECT * FROM users WHERE id=?', [req.params.userId]);
+  if (!seller) return res.status(404).json({ error: 'הבסטה לא נמצאה' });
+  const rows = await q(`SELECT m.*, u.trainer_name AS seller, u.stall_name, u.stall_banner
+    FROM market_listings m JOIN users u ON u.id=m.seller_id
+    WHERE m.status='open' AND m.seller_id=? ORDER BY m.created_at DESC LIMIT 100`, [seller.id]);
+  const cfg4 = await round4Cfg();
+  res.json({ stall: await stallOf(seller), feePct: cfg4.marketFeePct,
+    listings: await Promise.all(rows.map((r: any) => listingPub(r, req.user.id))) });
 }));
 app.post('/api/market/list', auth, wrap(async (req: any, res: any) => {
-  const price = Math.max(1, Number(req.body.price || 0));
+  const cfg4 = await round4Cfg();
+  const price = Math.max(1, Math.floor(Number(req.body.price) || 0));
+  const currency = req.body.currency === 'gold' ? 'gold' : 'silver';
+  if (currency === 'gold' && !cfg4.marketGoldEnabled)
+    return res.status(400).json({ error: 'מודעות בזהב כבויות על ידי ההנהלה' });
+  const svc = await serviceState(req.user);
+  if (svc.market.used >= svc.market.capacity)
+    return res.status(400).json({ error: `אין מקומות פנויים בשוק (${svc.market.used}/${svc.market.capacity}) — הרחב בחנות` });
   if (req.body.pokemonId) {
     const loaded = await loadInstance(req.body.pokemonId);
     if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+    if (loaded.row.location === 'market') return res.status(400).json({ error: 'הפוקימון כבר במודעה' });
     const team = await userPokemon(req.user.id, 'team');
     if (loaded.row.location === 'team' && team.length <= 1) return res.status(400).json({ error: 'אי אפשר למכור את האחרון בצוות' });
     await run("UPDATE pokemon_instances SET location='market' WHERE id=?", [req.body.pokemonId]);
-    await run('INSERT INTO market_listings (id,seller_id,pokemon_id,price,created_at) VALUES (?,?,?,?,?)',
-      [uid(), req.user.id, req.body.pokemonId, price, now()]);
+    await run('INSERT INTO market_listings (id,seller_id,pokemon_id,price,currency,qty,created_at) VALUES (?,?,?,?,?,1,?)',
+      [uid(), req.user.id, req.body.pokemonId, price, currency, now()]);
   } else if (req.body.itemId && (await getItem(req.body.itemId))) {
-    if (!(await takeItem(req.user.id, req.body.itemId))) return res.status(400).json({ error: 'הפריט לא בתיק' });
-    await run('INSERT INTO market_listings (id,seller_id,item_id,price,created_at) VALUES (?,?,?,?,?)',
-      [uid(), req.user.id, req.body.itemId, price, now()]);
+    const qty = Math.max(1, Math.min(999, Math.floor(Number(req.body.qty) || 1)));
+    if (!(await takeItem(req.user.id, req.body.itemId, qty)))
+      return res.status(400).json({ error: `אין לך ${qty} מהפריט הזה בתיק` });
+    await run('INSERT INTO market_listings (id,seller_id,item_id,price,currency,qty,created_at) VALUES (?,?,?,?,?,?,?)',
+      [uid(), req.user.id, req.body.itemId, price, currency, qty, now()]);
   } else return res.status(400).json({ error: 'בחר פוקימון או פריט' });
   res.json({ ok: true });
 }));
 app.post('/api/market/buy', auth, wrap(async (req: any, res: any) => {
+  const cfg4 = await round4Cfg();
   const listing = await one("SELECT * FROM market_listings WHERE id=? AND status='open'", [req.body.listingId]);
   if (!listing) return res.status(404).json({ error: 'המודעה כבר לא זמינה' });
   if (listing.seller_id === req.user.id) return res.status(400).json({ error: 'זו המודעה שלך' });
-  const buyer = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
-  if (buyer.silver < listing.price) return res.status(400).json({ error: 'אין מספיק Silver' });
-  await addCurrency(req.user.id, 'silver', -listing.price);
-  await addCurrency(listing.seller_id, 'silver', listing.price);
+  const currency = listing.currency === 'gold' ? 'gold' : 'silver';
+  const price = Number(listing.price);
+  const buyer = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  if (Number(buyer[currency]) < price)
+    return res.status(400).json({ error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף' });
+  let room = null;
   if (listing.pokemon_id) {
-    await run("UPDATE pokemon_instances SET user_id=?, location='pc', happiness=70 WHERE id=?", [req.user.id, listing.pokemon_id]);
-    await checkEvolution(listing.pokemon_id, 'trade');
+    room = await receiveRoom(buyer);
+    if (!room.canReceive) return res.status(400).json({ error: pcFullError(room) });
   }
-  if (listing.item_id) await giveItem(req.user.id, listing.item_id, 1);
-  await run("UPDATE market_listings SET status='sold', sold_at=?, buyer_id=? WHERE id=?", [now(), req.user.id, listing.id]);
-  await notify(listing.seller_id, `מכרת פריט בשוק תמורת ${listing.price} Silver!`);
+  const { tax: fee, net } = taxedAmount(price, cfg4.marketFeePct);
+  await tx(async () => {
+    const still = await one("SELECT id FROM market_listings WHERE id=? AND status='open'", [listing.id]);
+    if (!still) throw new Error('המודעה כבר לא זמינה');
+    await run("UPDATE market_listings SET status='sold', sold_at=?, buyer_id=?, fee=? WHERE id=?",
+      [now(), req.user.id, fee, listing.id]);
+    await addCurrency(req.user.id, currency, -price);
+    await addCurrency(listing.seller_id, currency, net);
+  });
+  let evolved = null;
+  if (listing.pokemon_id) {
+    await run('UPDATE pokemon_instances SET user_id=?, location=?, happiness=70 WHERE id=?',
+      [req.user.id, room!.destination, listing.pokemon_id]);
+    evolved = await tradeEvolve(listing.pokemon_id, req.user.id);
+    if (evolved)
+      await notify(req.user.id, `✨ ${evolved.from} התפתח ל־${evolved.to} בעקבות הרכישה בשוק!`, 'trade');
+  }
+  if (listing.item_id) await giveItem(req.user.id, listing.item_id, Math.max(1, Number(listing.qty || 1)));
+  await notify(listing.seller_id,
+    `מכרת בבסטה תמורת ${price} ${currency === 'gold' ? 'זהב' : 'כסף'} (עמלת שוק ${fee}, קיבלת ${net})!`, 'trade');
   await bumpStat(req.user.id, 'trades', 1);
-  res.json({ ok: true });
+  res.json({ ok: true, evolved, price, currency, fee, net });
 }));
 app.post('/api/market/cancel', auth, wrap(async (req: any, res: any) => {
   const listing = await one("SELECT * FROM market_listings WHERE id=? AND seller_id=? AND status='open'", [req.body.listingId, req.user.id]);
   if (!listing) return res.status(404).json({ error: 'לא נמצא' });
   if (listing.pokemon_id) await run("UPDATE pokemon_instances SET location='pc' WHERE id=?", [listing.pokemon_id]);
-  if (listing.item_id) await giveItem(req.user.id, listing.item_id, 1);
+  if (listing.item_id) await giveItem(req.user.id, listing.item_id, Math.max(1, Number(listing.qty || 1)));
   await run("UPDATE market_listings SET status='cancelled' WHERE id=?", [listing.id]);
   res.json({ ok: true });
 }));
 
-// ---------- trades (real players, two-sided) ----------
+// ---------- trades (real players, multi-component, two-sided) ----------
+// A side may carry a pokemon + silver + gold + a list of items. The
+// recipient accepts first, then the sender confirms the final terms —
+// only then does anything move (re-validated at execution: ownership,
+// balances, inventory, PC capacity for the net pokemon change).
+async function tradeSideCheck(userId: string, side: any, label: string): Promise<string | null> {
+  const u = await one('SELECT silver, gold FROM users WHERE id=?', [userId]);
+  if (!u) return `${label}: המשתמש לא נמצא`;
+  if (Number(u.silver) < side.silver) return `${label}: אין מספיק כסף`;
+  if (Number(u.gold) < side.gold) return `${label}: אין מספיק זהב`;
+  if (side.pokemonId) {
+    const l = await loadInstance(side.pokemonId);
+    if (!l || l.row.user_id !== userId || l.row.location === 'market')
+      return `${label}: הפוקימון כבר לא זמין`;
+  }
+  for (const it of side.items)
+    if ((await itemQty(userId, it.itemId)) < it.qty)
+      return `${label}: אין מספיק ${(await getItem(it.itemId))?.he || it.itemId} בתיק`;
+  return null;
+}
+const tradeSidesOf = (t: any) => ({
+  offer: { pokemonId: t.offer_pokemon || null, silver: Number(t.offer_silver || 0),
+    gold: Number(t.offer_gold || 0), items: sanitizeTradeItems(parse(t.offer_items, [])) },
+  request: { pokemonId: t.request_pokemon || null, silver: Number(t.request_silver || 0),
+    gold: Number(t.request_gold || 0), items: sanitizeTradeItems(parse(t.request_items, [])) },
+});
 app.get('/api/trades', auth, wrap(async (req: any, res: any) => {
   const rows = await q(`SELECT t.*, fu.trainer_name AS from_name, tu.trainer_name AS to_name FROM trades t
     JOIN users fu ON fu.id=t.from_user JOIN users tu ON tu.id=t.to_user
     WHERE t.from_user=? OR t.to_user=? ORDER BY t.created_at DESC LIMIT 50`, [req.user.id, req.user.id]);
   const players = await q('SELECT id, trainer_name, level FROM users WHERE id != ? ORDER BY last_seen DESC LIMIT 50', [req.user.id]);
-  const enrich = async (r: any) => ({
-    ...r,
-    offerPokemon: r.offer_pokemon ? (await loadInstance(r.offer_pokemon))?.pub : null,
-    requestPokemon: r.request_pokemon ? (await loadInstance(r.request_pokemon))?.pub : null,
-    incoming: r.to_user === req.user.id,
-  });
-  res.json({ trades: await Promise.all(rows.map(enrich)), players });
+  const items = await getItems();
+  const enrichItems = (list: any[]) => list.map(it => ({ ...it, item: items[it.itemId] || null }));
+  const enrich = async (r: any) => {
+    const sides = tradeSidesOf(r);
+    return {
+      ...r, ...sides,
+      offerItems: enrichItems(sides.offer.items), requestItems: enrichItems(sides.request.items),
+      offerPokemon: r.offer_pokemon ? (await loadInstance(r.offer_pokemon))?.pub : null,
+      requestPokemon: r.request_pokemon ? (await loadInstance(r.request_pokemon))?.pub : null,
+      incoming: r.to_user === req.user.id,
+      fromConfirmed: !!Number(r.from_confirmed), toConfirmed: !!Number(r.to_confirmed),
+    };
+  };
+  res.json({ trades: await Promise.all(rows.map(enrich)), players,
+    transfer: await transferInfo(req.user.id) });
 }));
 app.post('/api/trades', auth, wrap(async (req: any, res: any) => {
-  const { toUser, offerPokemon, offerSilver = 0, requestPokemon, requestSilver = 0 } = req.body || {};
+  const b = req.body || {};
+  const toUser = String(b.toUser || '');
   if (!toUser || toUser === req.user.id) return res.status(400).json({ error: 'בחר שחקן אחר' });
-  if (offerPokemon) {
-    const l = await loadInstance(offerPokemon);
-    if (!l || l.row.user_id !== req.user.id) return res.status(400).json({ error: 'הפוקימון המוצע לא שלך' });
+  const target = await one('SELECT id, trainer_name FROM users WHERE id=?', [toUser]);
+  if (!target) return res.status(404).json({ error: 'השחקן לא נמצא' });
+  if (await isBlockedBy(toUser, req.user.id))
+    return res.status(403).json({ error: 'המשתמש חסם אותך — אי אפשר להציע לו מסחר' });
+  const amt = (v: any) => Math.max(0, Math.min(10000000, Math.floor(Number(v) || 0)));
+  const offer = { pokemonId: b.offerPokemon || null, silver: amt(b.offerSilver),
+    gold: amt(b.offerGold), items: sanitizeTradeItems(b.offerItems) };
+  const request = { pokemonId: b.requestPokemon || null, silver: amt(b.requestSilver),
+    gold: amt(b.requestGold), items: sanitizeTradeItems(b.requestItems) };
+  const empty = (s: any) => !s.pokemonId && !s.silver && !s.gold && !s.items.length;
+  if (empty(offer) && empty(request))
+    return res.status(400).json({ error: 'ההצעה ריקה — הוסף פוקימון, כסף, זהב או פריטים' });
+  for (const it of [...offer.items, ...request.items])
+    if (!(await getItem(it.itemId))) return res.status(400).json({ error: `פריט לא מוכר: ${it.itemId}` });
+  const offerErr = await tradeSideCheck(req.user.id, offer, 'הצד שלך');
+  if (offerErr) return res.status(400).json({ error: offerErr });
+  if (request.pokemonId) {
+    const l = await loadInstance(request.pokemonId);
+    if (!l || l.row.user_id !== toUser || l.row.location === 'market')
+      return res.status(400).json({ error: 'הפוקימון המבוקש לא שייך לשחקן הזה' });
   }
   const id = uid();
-  await run(`INSERT INTO trades (id,from_user,to_user,offer_pokemon,offer_silver,request_pokemon,request_silver,created_at)
-    VALUES (?,?,?,?,?,?,?,?)`, [id, req.user.id, toUser, offerPokemon || null, Math.max(0, offerSilver),
-    requestPokemon || null, Math.max(0, requestSilver), now()]);
-  await notify(toUser, `${req.user.trainer_name} שלח לך הצעת מסחר!`);
+  await run(`INSERT INTO trades (id,from_user,to_user,offer_pokemon,offer_silver,offer_gold,offer_items,
+      request_pokemon,request_silver,request_gold,request_items,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, req.user.id, toUser, offer.pokemonId, offer.silver, offer.gold, JSON.stringify(offer.items),
+     request.pokemonId, request.silver, request.gold, JSON.stringify(request.items), now()]);
+  await notify(toUser, `${req.user.trainer_name} שלח לך הצעת מסחר!`, 'trade');
   res.json({ ok: true, id });
 }));
 app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
-  const trade = await one("SELECT * FROM trades WHERE id=? AND status='pending'", [req.params.id]);
-  if (!trade) return res.status(404).json({ error: 'ההצעה לא זמינה' });
-  if (req.body.accept) {
-    if (trade.to_user !== req.user.id) return res.status(403).json({ error: 'רק הנמען יכול לאשר' });
-    const from = await one('SELECT silver FROM users WHERE id=?', [trade.from_user]);
-    const to = await one('SELECT silver FROM users WHERE id=?', [trade.to_user]);
-    if (from.silver < trade.offer_silver || to.silver < trade.request_silver)
-      return res.status(400).json({ error: 'אין מספיק Silver לאחד הצדדים' });
-    if (trade.offer_pokemon) {
-      const l = await loadInstance(trade.offer_pokemon);
-      if (!l || l.row.user_id !== trade.from_user) return res.status(400).json({ error: 'הפוקימון המוצע כבר לא זמין' });
-    }
-    if (trade.request_pokemon) {
-      const l = await loadInstance(trade.request_pokemon);
-      if (!l || l.row.user_id !== trade.to_user) return res.status(400).json({ error: 'הפוקימון המבוקש כבר לא זמין' });
-    }
-    await addCurrency(trade.from_user, 'silver', trade.request_silver - trade.offer_silver);
-    await addCurrency(trade.to_user, 'silver', trade.offer_silver - trade.request_silver);
-    if (trade.offer_pokemon) { await run("UPDATE pokemon_instances SET user_id=?, location='pc' WHERE id=?", [trade.to_user, trade.offer_pokemon]); await checkEvolution(trade.offer_pokemon, 'trade'); }
-    if (trade.request_pokemon) { await run("UPDATE pokemon_instances SET user_id=?, location='pc' WHERE id=?", [trade.from_user, trade.request_pokemon]); await checkEvolution(trade.request_pokemon, 'trade'); }
-    await run("UPDATE trades SET status='accepted' WHERE id=?", [trade.id]);
-    await notify(trade.from_user, 'הצעת המסחר שלך אושרה!');
-    await bumpStat(req.user.id, 'trades', 1);
-  } else {
-    await run("UPDATE trades SET status='declined' WHERE id=?", [trade.id]);
+  const trade = await one('SELECT * FROM trades WHERE id=?', [req.params.id]);
+  if (!trade || !['pending', 'confirming'].includes(trade.status))
+    return res.status(404).json({ error: 'ההצעה לא זמינה' });
+  const me = req.user.id;
+  if (me !== trade.from_user && me !== trade.to_user)
+    return res.status(403).json({ error: 'ההצעה לא שלך' });
+  const action = String(req.body.action || (req.body.accept ? 'accept' : 'decline'));
+  if (action === 'decline' || action === 'cancel') {
+    await run("UPDATE trades SET status=? WHERE id=?",
+      [action === 'cancel' && me === trade.from_user ? 'cancelled' : 'declined', trade.id]);
+    await notify(me === trade.from_user ? trade.to_user : trade.from_user,
+      action === 'cancel' ? 'הצעת המסחר בוטלה על ידי המציע' : 'הצעת המסחר נדחתה', 'trade');
+    return res.json({ ok: true, status: action === 'cancel' ? 'cancelled' : 'declined' });
   }
-  res.json({ ok: true });
+  const { offer, request } = tradeSidesOf(trade);
+  if (action === 'accept') {
+    if (me !== trade.to_user) return res.status(403).json({ error: 'רק הנמען יכול לאשר' });
+    if (trade.status !== 'pending') return res.status(409).json({ error: 'ההצעה כבר אושרה — ממתין לאישור המציע' });
+    const err = await tradeSideCheck(me, request, 'הצד שלך')
+      || await tradeSideCheck(trade.from_user, offer, 'הצד של המציע');
+    if (err) return res.status(400).json({ error: err });
+    await run("UPDATE trades SET status='confirming', to_confirmed=1 WHERE id=?", [trade.id]);
+    await notify(trade.from_user, 'הצעת המסחר אושרה — אשר סופית כדי לבצע את ההחלפה!', 'trade');
+    return res.json({ ok: true, status: 'confirming' });
+  }
+  if (action === 'confirm') {
+    if (me !== trade.from_user) return res.status(403).json({ error: 'רק המציע מאשר סופית' });
+    if (trade.status !== 'confirming' || !Number(trade.to_confirmed))
+      return res.status(409).json({ error: 'הנמען עוד לא אישר את ההצעה' });
+    const fromUser = await one('SELECT * FROM users WHERE id=?', [trade.from_user]);
+    const toUser = await one('SELECT * FROM users WHERE id=?', [trade.to_user]);
+    const err = await tradeSideCheck(trade.from_user, offer, 'הצד שלך')
+      || await tradeSideCheck(trade.to_user, request, 'הצד של הנמען');
+    if (err) return res.status(400).json({ error: err });
+    // PC capacity for the NET pokemon change of each side.
+    if (offer.pokemonId && !request.pokemonId) {
+      const room = await receiveRoom(toUser);
+      if (!room.canReceive) return res.status(400).json({ error: `למקבל אין מקום: ${pcFullError(room)}` });
+    }
+    if (request.pokemonId && !offer.pokemonId) {
+      const room = await receiveRoom(fromUser);
+      if (!room.canReceive) return res.status(400).json({ error: `לך אין מקום: ${pcFullError(room)}` });
+    }
+    await tx(async () => {
+      const still = await one("SELECT id FROM trades WHERE id=? AND status='confirming'", [trade.id]);
+      if (!still) throw new Error('ההצעה כבר בוצעה או בוטלה');
+      await run("UPDATE trades SET status='accepted', from_confirmed=1 WHERE id=?", [trade.id]);
+      await addCurrency(trade.from_user, 'silver', request.silver - offer.silver);
+      await addCurrency(trade.to_user, 'silver', offer.silver - request.silver);
+      await addCurrency(trade.from_user, 'gold', request.gold - offer.gold);
+      await addCurrency(trade.to_user, 'gold', offer.gold - request.gold);
+      for (const it of offer.items) {
+        if (!(await takeItem(trade.from_user, it.itemId, it.qty))) throw new Error('פריט מוצע חסר בתיק');
+        await giveItem(trade.to_user, it.itemId, it.qty);
+      }
+      for (const it of request.items) {
+        if (!(await takeItem(trade.to_user, it.itemId, it.qty))) throw new Error('פריט מבוקש חסר בתיק');
+        await giveItem(trade.from_user, it.itemId, it.qty);
+      }
+    });
+    const evolved: any[] = [];
+    const moveTraded = async (pokemonId: string, newOwner: any) => {
+      const room = await receiveRoom(newOwner);
+      await run('UPDATE pokemon_instances SET user_id=?, location=? WHERE id=?',
+        [newOwner.id, room.destination, pokemonId]);
+      const ev = await tradeEvolve(pokemonId, newOwner.id);
+      if (ev) {
+        evolved.push(ev);
+        await notify(newOwner.id, `✨ ${ev.from} התפתח ל־${ev.to} בעקבות ההחלפה!`, 'trade');
+      }
+    };
+    if (offer.pokemonId) await moveTraded(offer.pokemonId, toUser);
+    if (request.pokemonId) await moveTraded(request.pokemonId, fromUser);
+    await notify(trade.to_user, 'המסחר בוצע בהצלחה!', 'trade');
+    await bumpStat(trade.from_user, 'trades', 1);
+    await bumpStat(trade.to_user, 'trades', 1);
+    return res.json({ ok: true, status: 'accepted', evolved });
+  }
+  return res.status(400).json({ error: 'פעולה לא מוכרת' });
 }));
 
 // ---------- chat / forum / messages / leaderboard ----------
 app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
-  const rows = await q(`SELECT m.*, u.is_admin, u.level AS user_level, u.trainer_avatar, u.username AS account, u.profile_pic, u.profile_frame
+  await touchDevice(req, req.user.id);
+  await maybeProfessorTip().catch(() => {});
+  const rows = await q(`SELECT m.*, u.is_admin, u.level AS user_level, u.trainer_avatar, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
     FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
     ORDER BY m.created_at DESC LIMIT 80`);
   const messages = rows.reverse();
@@ -1646,11 +2222,52 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
     }
     m.reactions = grouped;
     m.isAdmin = Number(m.is_admin) === 1;
+    m.device = m.user_device || '';
   }
-  const online = await q(`SELECT id, username, trainer_name, level, is_admin, trainer_avatar, profile_pic, profile_frame FROM users
+  const onlineRows = await q(`SELECT id, username, trainer_name, level, is_admin, trainer_avatar, profile_pic, profile_frame, title, device, last_seen FROM users
     WHERE last_seen > ? ORDER BY level DESC LIMIT 30`, [now() - 10 * 60 * 1000]);
-  res.json({ messages, online: online.map((o: any) => ({ ...o, isAdmin: Number(o.is_admin) === 1 })) });
+  const online = onlineRows.map((o: any) => ({ ...o, isAdmin: Number(o.is_admin) === 1, online: true }));
+  // Friends tab: who I follow, who follows me (mutual flagged), each with
+  // online state + device.
+  const friendRows = async (sql: string) => q(sql, [req.user.id]);
+  const [followingRows, followerRows] = await Promise.all([
+    friendRows(`SELECT u.id, u.username, u.trainer_name, u.level, u.is_admin, u.trainer_avatar,
+        u.profile_pic, u.profile_frame, u.title, u.device, u.last_seen
+      FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=?
+      ORDER BY u.last_seen DESC LIMIT 100`),
+    friendRows(`SELECT u.id, u.username, u.trainer_name, u.level, u.is_admin, u.trainer_avatar,
+        u.profile_pic, u.profile_frame, u.title, u.device, u.last_seen
+      FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=?
+      ORDER BY u.last_seen DESC LIMIT 100`),
+  ]);
+  const followingIds = new Set(followingRows.map((r: any) => r.id));
+  const followerIds = new Set(followerRows.map((r: any) => r.id));
+  const friendPub = (r: any) => ({ ...r, isAdmin: Number(r.is_admin) === 1,
+    online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000,
+    mutual: followingIds.has(r.id) && followerIds.has(r.id),
+    iFollow: followingIds.has(r.id), followsMe: followerIds.has(r.id) });
+  res.json({ messages, online,
+    friends: { following: followingRows.map(friendPub), followers: followerRows.map(friendPub) } });
 }));
+// Periodic professor system tip in chat (admin edits tips + frequency).
+let professorTipBusy = false;
+async function maybeProfessorTip() {
+  if (professorTipBusy) return;
+  professorTipBusy = true;
+  try {
+    const cfg = await round4Cfg();
+    if (!cfg.professorTipsEnabled || !cfg.professorTips.length) return;
+    const row = await one("SELECT value FROM game_settings WHERE key='professor_tip'");
+    const state = parse(row?.value, { lastAt: 0, index: 0 });
+    if (now() - Number(state.lastAt || 0) < cfg.professorTipMinutes * 60 * 1000) return;
+    const idx = Math.abs(Math.floor(Number(state.index) || 0)) % cfg.professorTips.length;
+    await run('INSERT INTO chat_messages (id,user_id,username,body,kind,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), null, 'הפרופסור', cfg.professorTips[idx], 'tip', now()]);
+    await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('professor_tip',?,?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+      [JSON.stringify({ lastAt: now(), index: idx + 1 }), now()]);
+  } finally { professorTipBusy = false; }
+}
 const CHAT_EMOJI = ['❤️', '👍', '😂', '🔥', '😮', '🎉'];
 app.post('/api/chat/:id/react', auth, wrap(async (req: any, res: any) => {
   const emoji = String(req.body.emoji || '');
@@ -1682,6 +2299,10 @@ const DEFAULT_CONFIG: any = {
   questRewards: {},
   // Field-battle level range: unlocked max = trainer level x multiplier.
   fieldLevels: { multiplier: 2, rangeWidth: 5, maxLevel: 100, startLevel: 2 },
+  expansion: { ...DEFAULT_EXPANSION },
+  round2: { ...DEFAULT_ROUND2 },
+  round3: { ...DEFAULT_ROUND3 },
+  round4: { ...DEFAULT_ROUND4 },
 };
 function sanitizeFieldLevels(v: any) {
   const d = DEFAULT_CONFIG.fieldLevels;
@@ -1715,7 +2336,9 @@ async function gameConfig() {
   const saved = parse(row?.value, {});
   return { ...DEFAULT_CONFIG, ...saved,
     wheel: Array.isArray(saved.wheel) && saved.wheel.length >= 2 ? saved.wheel : DEFAULT_CONFIG.wheel,
-    questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels) };
+    questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels),
+    expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
+    round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4) };
 }
 const DEFAULT_BANNED = ['זונה','בן זונה','כוס','זין','חרא','מניאק','מפגר','דפוק','תמות','אני אהרוג',
   'fuck','shit','bitch','asshole','nigger','faggot','kill yourself','kys','free robux','bitcoin giveaway'];
@@ -1788,35 +2411,92 @@ app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   const mid = uid();
   await run('INSERT INTO chat_messages (id,user_id,username,body,created_at) VALUES (?,?,?,?,?)',
     [mid, req.user.id, req.user.trainer_name, mod.body, now()]);
+  await notifyMentions(req.user, mod.body, 'צ׳אט');
   if (mod.eventId) await run('UPDATE moderation_events SET message_id=? WHERE id=?', [mid, mod.eventId]);
   res.json({ ok: true, moderated: mod.flagged });
 }));
-const threadPub = (t: any) => ({ ...t, body: sanitizeRich(t.body), locked: !!Number(t.locked), pinned: !!Number(t.pinned),
+const threadPub = (t: any, cats: any[] = []) => ({ ...t, body: sanitizeRich(t.body),
+  locked: !!Number(t.locked), pinned: !!Number(t.pinned),
+  category: t.category || 'general',
+  categoryHe: cats.length ? forumCategoryOf(cats, t.category).he : (t.category || 'general'),
+  categoryIcon: cats.length ? forumCategoryOf(cats, t.category).icon : '💬',
+  views: Number(t.views || 0), replies: Number(t.replies || 0),
+  unread: !!Number(t.unread || 0),
+  lastActivityAt: Math.max(Number(t.created_at || 0), Number(t.last_post_at || 0)),
   preview: richPlainText(t.body).slice(0, 220) });
-app.get('/api/forum', auth, wrap(async (_req: any, res: any) => {
-  const threads = await q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar,
+app.get('/api/forum', auth, wrap(async (req: any, res: any) => {
+  const cfg4 = await round4Cfg();
+  const cats = cfg4.forumCategories;
+  const category = String(req.query.category || '');
+  const search = String(req.query.q || '').trim();
+  const rows = await q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar,
+      (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies,
+      (SELECT last_read_at FROM forum_reads r WHERE r.thread_id=t.id AND r.user_id=?) AS read_at
+    FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id
+    ORDER BY t.pinned DESC, (CASE WHEN COALESCE(t.last_post_at,0) > t.created_at THEN t.last_post_at ELSE t.created_at END) DESC LIMIT 200`, [req.user.id])
+    .catch(async () => q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar,
       (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies
-    FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id ORDER BY t.pinned DESC, t.created_at DESC LIMIT 50`);
-  res.json({ threads: threads.map(threadPub) });
+    FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id
+    ORDER BY t.pinned DESC, t.created_at DESC LIMIT 200`));
+  // Unread = activity after my last read, not counting my own thread with
+  // no replies from others (read_at is stamped when I open/post).
+  for (const t of rows) {
+    const activity = Math.max(Number(t.created_at || 0), Number(t.last_post_at || 0));
+    const readAt = Number(t.read_at || 0);
+    t.unread = activity > readAt && !(t.user_id === req.user.id && Number(t.last_post_at || 0) === 0) ? 1 : 0;
+  }
+  let threads = rows.map((t: any) => threadPub(t, cats));
+  if (category && category !== 'all') threads = threads.filter((t: any) => t.category === category);
+  if (search) {
+    const needle = search.toLowerCase();
+    threads = threads.filter((t: any) => t.title.toLowerCase().includes(needle)
+      || (t.preview || '').toLowerCase().includes(needle)
+      || (t.username || '').toLowerCase().includes(needle));
+  }
+  const categories = cats.map(c => ({
+    ...c,
+    threads: rows.filter((t: any) => (t.category || 'general') === c.id).length,
+    unread: rows.filter((t: any) => (t.category || 'general') === c.id && t.unread).length,
+  }));
+  res.json({ threads: threads.slice(0, 100), categories,
+    unreadTotal: rows.filter((t: any) => t.unread).length });
 }));
 app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
+  const cfg4 = await round4Cfg();
+  const cat = forumCategoryOf(cfg4.forumCategories, req.body.category);
+  if (!cat.enabled && !Number(req.user.is_admin))
+    return res.status(403).json({ error: `הקטגוריה "${cat.he}" סגורה לפרסום` });
   const titleRaw = String(req.body.title || '').normalize('NFC').slice(0, 120).trim();
   if (!titleRaw || !richPlainText(String(req.body.body || '')).trim() && !/<img/i.test(String(req.body.body || '')))
     return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
   const title = (await moderate(req.user, 'forum', titleRaw)).body;
   const body = (await moderateRich(req.user, 'forum', String(req.body.body || ''))).body;
   const id = uid();
-  await run('INSERT INTO forum_threads (id,user_id,username,title,body,created_at) VALUES (?,?,?,?,?,?)',
-    [id, req.user.id, req.user.trainer_name, title, body, now()]);
-  res.json({ ok: true, id });
+  await run('INSERT INTO forum_threads (id,user_id,username,title,body,category,created_at,last_post_at) VALUES (?,?,?,?,?,?,?,?)',
+    [id, req.user.id, req.user.trainer_name, title, body, cat.id, now(), now()]);
+  await markForumRead(req.user.id, id);
+  await notifyMentions(req.user, richPlainText(body), 'פורום');
+  res.json({ ok: true, id, category: cat.id });
 }));
+async function markForumRead(userId: string, threadId: string) {
+  await run(`INSERT INTO forum_reads (user_id,thread_id,last_read_at) VALUES (?,?,?)
+    ON CONFLICT(user_id,thread_id) DO UPDATE SET last_read_at=excluded.last_read_at`,
+    [userId, threadId, now()]).catch(() => {});
+}
 app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
   const thread = await one(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar
     FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id WHERE t.id=?`, [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'לא נמצא' });
+  // View counter + per-user read marker (round 4).
+  await run('UPDATE forum_threads SET views=COALESCE(views,0)+1 WHERE id=?', [thread.id]).catch(() => {});
+  thread.views = Number(thread.views || 0) + 1;
+  await markForumRead(req.user.id, thread.id);
   const posts = await q(`SELECT p.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar
     FROM forum_posts p LEFT JOIN users u ON u.id=p.user_id WHERE p.thread_id=? ORDER BY p.created_at`, [req.params.id]);
-  res.json({ thread: threadPub(thread), posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body) })) });
+  const cfg4 = await round4Cfg();
+  res.json({ thread: threadPub({ ...thread, replies: posts.length }, cfg4.forumCategories),
+    posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body) })),
+    categories: cfg4.forumCategories });
 }));
 app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
@@ -1829,6 +2509,11 @@ app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
   const body = (await moderateRich(req.user, 'forum', raw)).body;
   await run('INSERT INTO forum_posts (id,thread_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
     [uid(), req.params.id, req.user.id, req.user.trainer_name, body, now()]);
+  await run('UPDATE forum_threads SET last_post_at=? WHERE id=?', [now(), req.params.id]).catch(() => {});
+  await markForumRead(req.user.id, req.params.id);
+  if (thread.user_id !== req.user.id)
+    await notify(thread.user_id, `💬 ${req.user.trainer_name} הגיב באשכול "${thread.title}"`, 'forum');
+  await notifyMentions(req.user, richPlainText(body), 'פורום');
   res.json({ ok: true });
 }));
 app.get('/api/messages', auth, wrap(async (req: any, res: any) => {
@@ -1836,65 +2521,200 @@ app.get('/api/messages', auth, wrap(async (req: any, res: any) => {
     JOIN users fu ON fu.id=m.from_user JOIN users tu ON tu.id=m.to_user
     WHERE m.from_user=? OR m.to_user=? ORDER BY m.created_at DESC LIMIT 100`, [req.user.id, req.user.id]);
   await run('UPDATE messages SET read=1 WHERE to_user=?', [req.user.id]);
-  const players = await q('SELECT id, trainer_name, level FROM users WHERE id != ? ORDER BY last_seen DESC LIMIT 50', [req.user.id]);
-  res.json({ messages: rows, players });
+  const players = await q('SELECT id, trainer_name, level, last_seen, device FROM users WHERE id != ? ORDER BY last_seen DESC LIMIT 50', [req.user.id]);
+  res.json({ messages: rows,
+    players: players.map((p: any) => ({ ...p, online: Number(p.last_seen || 0) > now() - 10 * 60 * 1000 })),
+    messageFrom: sanitizeSettings(parse(req.user.settings, {})).messageFrom });
 }));
 app.post('/api/messages', auth, wrap(async (req: any, res: any) => {
+  const toUser = String(req.body.toUser || '');
+  const target = toUser ? await one('SELECT * FROM users WHERE id=?', [toUser]) : null;
+  if (!target) return res.status(404).json({ error: 'הנמען לא נמצא' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'אי אפשר לשלוח הודעה לעצמך' });
+  if (await isBlockedBy(toUser, req.user.id))
+    return res.status(403).json({ error: 'המשתמש חסם אותך — אי אפשר לשלוח לו הודעות' });
+  // Round-4 message privacy: all / friends (recipient follows me) / none.
+  const privacy = sanitizeMessageFrom(sanitizeSettings(parse(target.settings, {})).messageFrom);
+  const [recipientFollows, iFollow] = await Promise.all([
+    one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [toUser, req.user.id]),
+    one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [req.user.id, toUser]),
+  ]);
+  if (!canMessage({ privacy, senderIsAdmin: !!Number(req.user.is_admin),
+      recipientFollowsSender: !!recipientFollows, mutualFollow: !!(recipientFollows && iFollow) }))
+    return res.status(403).json({ error: privacy === 'none'
+      ? `${target.trainer_name} לא מקבל הודעות פרטיות כרגע`
+      : `${target.trainer_name} מקבל הודעות רק מחברים (מי שהוא עוקב אחריהם)` });
   const body = (await moderate(req.user, 'message',
     String(req.body.body || '').normalize('NFC').slice(0, 500).trim())).body;
-  if (!body || !req.body.toUser) return res.status(400).json({ error: 'חסר נמען/תוכן' });
+  if (!body) return res.status(400).json({ error: 'חסר תוכן' });
   await run('INSERT INTO messages (id,from_user,to_user,body,created_at) VALUES (?,?,?,?,?)',
-    [uid(), req.user.id, req.body.toUser, body, now()]);
-  await notify(req.body.toUser, `הודעה חדשה מ־${req.user.trainer_name}`);
+    [uid(), req.user.id, toUser, body, now()]);
+  await notify(toUser, `הודעה חדשה מ־${req.user.trainer_name}`, 'forum');
   res.json({ ok: true });
 }));
 app.get('/api/leaderboard', auth, wrap(async (req: any, res: any) => {
-  const users = await q('SELECT * FROM users');
-  const rows = [];
-  for (const u of users) {
-    const caught = await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]);
-    const shiny = await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [u.id]);
+  const [users, pokeAgg, battleAgg, exp] = await Promise.all([
+    q('SELECT * FROM users'),
+    q(`SELECT user_id, COUNT(*) AS total, COUNT(DISTINCT species_id) AS dex,
+        SUM(CASE WHEN shiny=1 THEN 1 ELSE 0 END) AS shiny
+       FROM pokemon_instances GROUP BY user_id`),
+    q(`SELECT user_id, COUNT(*) AS battles,
+        SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
+       FROM battle_history GROUP BY user_id`),
+    expansionCfg(),
+  ]);
+  const pokeBy = new Map(pokeAgg.map((r: any) => [r.user_id, r]));
+  const battleBy = new Map(battleAgg.map((r: any) => [r.user_id, r]));
+  const rows = users.map((u: any) => {
     const stats = parse(u.stats, {});
-    rows.push({ id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level, avatar: u.trainer_avatar || '', profilePic: u.profile_pic || '', profileFrame: u.profile_frame || 'classic', status: u.profile_status || '', wins: stats.wins || 0,
-      pvpWins: stats.pvpWins || 0, catches: stats.catches || 0, caught: Number(caught.c),
-      shiny: Number(shiny.c), badges: parse(u.badges, []).length, me: u.id === req.user.id });
+    const poke = pokeBy.get(u.id) || {}; const bat = battleBy.get(u.id) || {};
+    return { id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level,
+      avatar: u.trainer_avatar || '', profilePic: u.profile_pic || '',
+      profileFrame: u.profile_frame || 'classic', status: u.profile_status || '',
+      title: u.title || '', device: u.device || '',
+      online: Number(u.last_seen || 0) > now() - 10 * 60 * 1000,
+      battles: Number(bat.battles || 0),
+      wins: Math.max(Number(stats.wins || 0), Number(bat.wins || 0)),
+      pvpWins: Number(stats.pvpWins || 0),
+      catches: Math.max(Number(stats.catches || 0), Number(bat.caught || 0)),
+      dex: Number(poke.dex || 0), caught: Number(poke.dex || 0),
+      totalPokemon: Number(poke.total || 0), shiny: Number(poke.shiny || 0),
+      badges: parse(u.badges, []).length,
+      silver: Number(u.silver || 0), gold: Number(u.gold || 0),
+      wealth: wealthOf(u.silver, u.gold, exp.exchangeSilverPerGold),
+      me: u.id === req.user.id };
+  });
+  // Personal rank on every board (1-based; ties share the better rank).
+  const myRanks: Record<string, number> = {};
+  for (const board of LEADERBOARDS) {
+    const sorted = [...rows].sort((a: any, b: any) => (b[board.key] || 0) - (a[board.key] || 0));
+    const idx = sorted.findIndex((r: any) => r.me);
+    myRanks[board.id] = idx >= 0 ? idx + 1 : rows.length;
   }
-  res.json({ rows });
+  res.json({ rows, boards: LEADERBOARDS, myRanks, exchangeSilverPerGold: exp.exchangeSilverPerGold });
 }));
 
 // ---------- farm / town / winter / workshop / move master ----------
-app.get('/api/farm', auth, wrap(async (req: any, res: any) => {
-  for (let i = 0; i < 6; i++)
-    await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,?) ON CONFLICT(user_id,plot) DO NOTHING', [req.user.id, i]);
-  await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,99) ON CONFLICT(user_id,plot) DO NOTHING', [req.user.id]);
-  const plots = await q('SELECT * FROM farm_plots WHERE user_id=? ORDER BY plot', [req.user.id]);
-  res.json({ plots: plots.filter((x: any) => x.plot < 99), incubator: plots.find((x: any) => x.plot === 99) || null, now: now() });
-}));
+// ---------- farm: plots, incubator, helper, upgrades, apricorn trees ----------
 const BERRY_GROW: Record<string, number> = { 'oran-berry':3,'pecha-berry':3,'cheri-berry':3,'rawst-berry':4,'aspear-berry':4,'leppa-berry':5,'sitrus-berry':6,'lum-berry':8 };
+async function farmState(u: any) {
+  const cfg = await round3Cfg();
+  const fresh = await one('SELECT * FROM users WHERE id=?', [u.id]) || u;
+  const plotCount = Math.min(cfg.farmMaxPlots,
+    cfg.farmBasePlots + Number(fresh.farm_plots_extra || 0));
+  return { cfg, user: fresh, plotCount,
+    helperUntil: Number(fresh.farm_helper_until || 0),
+    helperActive: helperIsActive(Number(fresh.farm_helper_until || 0), now()),
+    fastGrowth: !!Number(fresh.farm_fast_growth),
+    doubleYield: !!Number(fresh.farm_double_yield) };
+}
+async function ensureFarmPlots(userId: string, plotCount: number) {
+  for (let i = 0; i < plotCount; i++)
+    await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,?) ON CONFLICT(user_id,plot) DO NOTHING', [userId, i]);
+  await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,99) ON CONFLICT(user_id,plot) DO NOTHING', [userId]);
+}
+function cropYield(crop: string, st: any) {
+  const base = APRICORN_IDS.includes(crop) ? st.cfg.apricornYield
+    : crop === 'lum-berry' ? 2 : 3;
+  return harvestYield(base, { doubleYield: st.doubleYield,
+    helperActive: st.helperActive, helperBonusPct: st.cfg.farmHelperYieldBonusPct });
+}
+// Farm helper: auto-waters growing plots once and auto-harvests ready
+// crops (never the egg) whenever the farm is viewed/used.
+async function runFarmHelper(u: any, st: any): Promise<string[]> {
+  if (!st.helperActive) return [];
+  const actions: string[] = [];
+  const plots = await q('SELECT * FROM farm_plots WHERE user_id=? AND plot<99 ORDER BY plot', [u.id]);
+  for (const plot of plots) {
+    if (!plot.crop) continue;
+    if (Number(plot.ready_at) <= now()) {
+      const qty = cropYield(plot.crop, st);
+      await run("UPDATE farm_plots SET crop='', planted_at=0, ready_at=0, watered=0 WHERE user_id=? AND plot=?", [u.id, plot.plot]);
+      await giveItem(u.id, plot.crop, qty);
+      await bumpStat(u.id, 'harvests', 1);
+      actions.push(`🧑‍🌾 העוזר קצר ${qty} × ${(await getItem(plot.crop))?.he || plot.crop}`);
+    } else if (!Number(plot.watered)) {
+      const remain = Number(plot.ready_at) - now();
+      await run('UPDATE farm_plots SET ready_at=?, watered=1 WHERE user_id=? AND plot=?',
+        [now() + Math.max(5000, Math.floor(remain * 0.7)), u.id, plot.plot]);
+      actions.push(`💧 העוזר השקה את ${(await getItem(plot.crop))?.he || plot.crop}`);
+    }
+  }
+  return actions;
+}
+async function farmPayload(u: any) {
+  const st = await farmState(u);
+  await ensureFarmPlots(u.id, st.plotCount);
+  const helperActions = await runFarmHelper(u, st);
+  const plots = await q('SELECT * FROM farm_plots WHERE user_id=? ORDER BY plot', [u.id]);
+  const items = await getItems();
+  const sellable = [...BERRY_IDS, ...APRICORN_IDS].map(id => ({
+    itemId: id, he: items[id]?.he || id, sprite: items[id]?.sprite || '',
+    sellPrice: cropSellPrice(items[id]?.price || 100, st.cfg),
+    qty: 0,
+  }));
+  const inv = await inventory(u.id);
+  for (const row of sellable)
+    row.qty = inv.find((i: any) => i.itemId === row.itemId)?.qty || 0;
+  return {
+    plots: plots.filter((x: any) => x.plot < 99 && x.plot < st.plotCount),
+    incubator: plots.find((x: any) => x.plot === 99) || null, now: now(),
+    plotCount: st.plotCount, maxPlots: st.cfg.farmMaxPlots,
+    helper: { active: st.helperActive, until: st.helperUntil,
+      silver: st.cfg.farmHelperSilver, gold: st.cfg.farmHelperGold,
+      days: st.cfg.farmHelperDays, yieldBonusPct: st.cfg.farmHelperYieldBonusPct },
+    upgrades: { extraPlots: Number(st.user.farm_plots_extra || 0),
+      fastGrowth: st.fastGrowth, doubleYield: st.doubleYield,
+      plotPrice: st.cfg.farmPlotPrice, fastGrowthPrice: st.cfg.farmFastGrowthPrice,
+      fastGrowthMult: st.cfg.farmFastGrowthMult,
+      doubleYieldPrice: st.cfg.farmDoubleYieldPrice },
+    apricornGrowMinutes: st.cfg.apricornGrowMinutes,
+    apricornYield: cropYield('red-apricorn', st),
+    sellable: sellable.filter(x => x.qty > 0),
+    helperActions,
+  };
+}
+app.get('/api/farm', auth, wrap(async (req: any, res: any) => {
+  res.json(await farmPayload(req.user));
+}));
 app.post('/api/farm/plant', auth, wrap(async (req: any, res: any) => {
+  const st = await farmState(req.user);
+  await ensureFarmPlots(req.user.id, st.plotCount);
   const isEgg = req.body.crop === 'egg';
+  const isApricorn = APRICORN_IDS.includes(req.body.crop);
   const plot = isEgg ? 99 : Number(req.body.plot);
-  if (!isEgg && (plot < 0 || plot > 5)) return res.status(400).json({ error: 'חלקה לא תקינה' });
-  await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,?) ON CONFLICT(user_id,plot) DO NOTHING', [req.user.id, plot]);
+  if (!isEgg && (plot < 0 || plot >= st.plotCount))
+    return res.status(400).json({ error: 'חלקה לא תקינה — שדרג את החווה לעוד ערוגות' });
   const row = await one('SELECT * FROM farm_plots WHERE user_id=? AND plot=?', [req.user.id, plot]);
   if (!row || row.crop) return res.status(400).json({ error: isEgg ? 'המדגרה תפוסה' : 'החלקה תפוסה' });
+  const growMult = st.fastGrowth ? st.cfg.farmFastGrowthMult : 1;
   if (isEgg) {
     if (!(await takeItem(req.user.id, 'egg'))) return res.status(400).json({ error: 'אין ביצה בתיק' });
-    await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=? WHERE user_id=? AND plot=?',
+    await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0 WHERE user_id=? AND plot=?',
       ['egg', now(), now() + 10 * 60 * 1000, req.user.id, plot]);
+    await bumpStat(req.user.id, 'farmPlants', 1);
     return res.json({ ok: true });
   }
+  if (isApricorn) {
+    if (!(await takeItem(req.user.id, req.body.crop)))
+      return res.status(400).json({ error: `אין ${(await getItem(req.body.crop))?.he || req.body.crop} בתיק לשתילת עץ` });
+    const growMs = st.cfg.apricornGrowMinutes * 60 * 1000 * growMult;
+    await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0 WHERE user_id=? AND plot=?',
+      [req.body.crop, now(), now() + growMs, req.user.id, plot]);
+    await bumpStat(req.user.id, 'farmPlants', 1);
+    return res.json({ ok: true, crop: req.body.crop, growMinutes: st.cfg.apricornGrowMinutes * growMult });
+  }
   const berryId = BERRY_GROW[req.body.crop] ? req.body.crop : 'oran-berry';
-  // Planting consumes a seed pack if owned, otherwise one berry (canonical).
-  // Legacy berry-seed / berry work for Oran.
   const seedId = berryId === 'oran-berry' ? 'berry-seed' : berryId.replace('-berry', '-seed');
   const consumed = await takeItem(req.user.id, seedId) || await takeItem(req.user.id, berryId)
     || (berryId === 'oran-berry' && await takeItem(req.user.id, 'berry'));
   if (!consumed) return res.status(400).json({ error: `אין זרעים או ${(await getItem(berryId))?.he || berryId} בתיק לשתילה` });
-  const growMs = (BERRY_GROW[berryId] || 3) * 60 * 1000;
-  await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=? WHERE user_id=? AND plot=?',
+  const growMs = (BERRY_GROW[berryId] || 3) * 60 * 1000 * growMult;
+  await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0 WHERE user_id=? AND plot=?',
     [berryId, now(), now() + growMs, req.user.id, plot]);
-  res.json({ ok: true, crop: berryId, growMinutes: BERRY_GROW[berryId] });
+  await bumpStat(req.user.id, 'farmPlants', 1);
+  res.json({ ok: true, crop: berryId, growMinutes: (BERRY_GROW[berryId] || 3) * growMult });
 }));
 app.post('/api/farm/water', auth, wrap(async (req: any, res: any) => {
   const plot = Number(req.body.plot);
@@ -1903,7 +2723,7 @@ app.post('/api/farm/water', auth, wrap(async (req: any, res: any) => {
   const remain = Number(row.ready_at) - now();
   if (remain <= 0) return res.status(400).json({ error: 'כבר מוכן לקציר' });
   const readyAt = now() + Math.max(5000, Math.floor(remain * 0.7));
-  await run('UPDATE farm_plots SET ready_at=? WHERE user_id=? AND plot=?', [readyAt, req.user.id, plot]);
+  await run('UPDATE farm_plots SET ready_at=?, watered=1 WHERE user_id=? AND plot=?', [readyAt, req.user.id, plot]);
   res.json({ ok: true, readyAt });
 }));
 app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
@@ -1911,7 +2731,13 @@ app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
   const row = await one('SELECT * FROM farm_plots WHERE user_id=? AND plot=?', [req.user.id, plot]);
   if (!row || !row.crop) return res.status(400).json({ error: 'החלקה ריקה' });
   if (Number(row.ready_at) > now()) return res.status(400).json({ error: 'עדיין לא מוכן' });
-  await run("UPDATE farm_plots SET crop='', planted_at=0, ready_at=0 WHERE user_id=? AND plot=?", [req.user.id, plot]);
+  if (String(row.crop).startsWith('egg')) {
+    const room = await receiveRoom(req.user);
+    if (!room.canReceive)
+      return res.status(400).json({ error: `הביצה מוכנה אבל אין מקום: ${pcFullError(room)}` });
+  }
+  await run("UPDATE farm_plots SET crop='', planted_at=0, ready_at=0, watered=0 WHERE user_id=? AND plot=?", [req.user.id, plot]);
+  await bumpStat(req.user.id, 'harvests', 1);
   if (String(row.crop).startsWith('egg')) {
     const wanted = Number(String(row.crop).split(':')[1] || 0);
     const species = (await loadAllSpecies()).filter((s: any) => !s.legendary);
@@ -1919,10 +2745,73 @@ app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
     const created = await createInstance(req.user.id, speciesId, 1, { happiness: 120, origin: 'egg' });
     return res.json({ ok: true, hatched: created!.pub });
   }
-  const berryId = BERRY_GROW[row.crop] ? row.crop : 'oran-berry';
-  const yieldQty = berryId === 'lum-berry' ? 2 : 3;
-  await giveItem(req.user.id, berryId, yieldQty);
-  res.json({ ok: true, berries: yieldQty, itemId: berryId });
+  const st = await farmState(req.user);
+  const cropId = BERRY_GROW[row.crop] || APRICORN_IDS.includes(row.crop) ? row.crop : 'oran-berry';
+  const yieldQty = cropYield(cropId, st);
+  if (req.body.sell) {
+    const item = await getItem(cropId);
+    const silver = cropSellPrice(item?.price || 100, st.cfg) * yieldQty;
+    await addCurrency(req.user.id, 'silver', silver);
+    return res.json({ ok: true, berries: yieldQty, itemId: cropId, soldSilver: silver });
+  }
+  await giveItem(req.user.id, cropId, yieldQty);
+  res.json({ ok: true, berries: yieldQty, itemId: cropId });
+}));
+// Direct crop sale from the bag (berries + Apricorns).
+app.post('/api/farm/sell', auth, wrap(async (req: any, res: any) => {
+  const itemId = String(req.body.itemId || '');
+  if (![...BERRY_IDS, ...APRICORN_IDS].includes(itemId))
+    return res.status(400).json({ error: 'אפשר למכור כאן רק פירות ואפריקורנים מהחווה' });
+  const qty = Math.max(1, Math.min(999, Math.floor(Number(req.body.qty) || 1)));
+  if (!(await takeItem(req.user.id, itemId, qty)))
+    return res.status(400).json({ error: 'אין מספיק מהיבול בתיק' });
+  const cfg = await round3Cfg();
+  const item = await getItem(itemId);
+  const silver = cropSellPrice(item?.price || 100, cfg) * qty;
+  await addCurrency(req.user.id, 'silver', silver);
+  res.json({ ok: true, itemId, qty, silver });
+}));
+app.post('/api/farm/upgrade', auth, wrap(async (req: any, res: any) => {
+  const st = await farmState(req.user);
+  const kind = String(req.body.kind || '');
+  const u = st.user;
+  const pay = async (price: number) => {
+    if (Number(u.silver) < price) return false;
+    await addCurrency(req.user.id, 'silver', -price); return true;
+  };
+  if (kind === 'plot') {
+    if (st.plotCount >= st.cfg.farmMaxPlots)
+      return res.status(400).json({ error: `החווה כבר במקסימום ערוגות (${st.cfg.farmMaxPlots})` });
+    if (!(await pay(st.cfg.farmPlotPrice)))
+      return res.status(400).json({ error: `ערוגה נוספת עולה ${st.cfg.farmPlotPrice} כסף` });
+    await run('UPDATE users SET farm_plots_extra=COALESCE(farm_plots_extra,0)+1 WHERE id=?', [req.user.id]);
+  } else if (kind === 'fast') {
+    if (st.fastGrowth) return res.status(400).json({ error: 'גדילה מהירה כבר פעילה' });
+    if (!(await pay(st.cfg.farmFastGrowthPrice)))
+      return res.status(400).json({ error: `גדילה מהירה עולה ${st.cfg.farmFastGrowthPrice} כסף` });
+    await run('UPDATE users SET farm_fast_growth=1 WHERE id=?', [req.user.id]);
+  } else if (kind === 'double') {
+    if (st.doubleYield) return res.status(400).json({ error: 'תפוקה כפולה כבר פעילה' });
+    if (!(await pay(st.cfg.farmDoubleYieldPrice)))
+      return res.status(400).json({ error: `תפוקה כפולה עולה ${st.cfg.farmDoubleYieldPrice} כסף` });
+    await run('UPDATE users SET farm_double_yield=1 WHERE id=?', [req.user.id]);
+  } else return res.status(400).json({ error: 'שדרוג לא מוכר' });
+  res.json({ ok: true, kind, farm: await farmPayload(req.user) });
+}));
+app.post('/api/farm/helper', auth, wrap(async (req: any, res: any) => {
+  const st = await farmState(req.user);
+  const currency = req.body.currency === 'gold' ? 'gold' : 'silver';
+  const price = currency === 'gold' ? st.cfg.farmHelperGold : st.cfg.farmHelperSilver;
+  if (!price) return res.status(400).json({ error: currency === 'gold'
+    ? 'העוזר לא נמכר בזהב כרגע' : 'העוזר לא נמכר בכסף כרגע' });
+  const balance = currency === 'gold' ? Number(st.user.gold) : Number(st.user.silver);
+  if (balance < price)
+    return res.status(400).json({ error: `שכירת עוזר ל־${st.cfg.farmHelperDays} ימים עולה ${price} ${currency === 'gold' ? 'זהב' : 'כסף'}` });
+  await addCurrency(req.user.id, currency, -price);
+  const until = Math.max(now(), st.helperUntil) + st.cfg.farmHelperDays * 24 * 3600 * 1000;
+  await run('UPDATE users SET farm_helper_until=? WHERE id=?', [until, req.user.id]);
+  await notify(req.user.id, `🧑‍🌾 עוזר החווה נשכר עד ${new Date(until).toLocaleString('he-IL')} — הוא ישקה ויקצור אוטומטית!`);
+  res.json({ ok: true, helperUntil: until, farm: await farmPayload(req.user) });
 }));
 app.post('/api/farm/juice', auth, wrap(async (req: any, res: any) => {
   const consumed = await takeItem(req.user.id, 'oran-berry', 3) || await takeItem(req.user.id, 'berry', 3);
@@ -1941,7 +2830,7 @@ app.post('/api/town/daily', auth, wrap(async (req: any, res: any) => {
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const streak = u.daily_last === yesterday ? u.daily_streak + 1 : 1;
   const cfg = await gameConfig();
-  const reward = Number(cfg.dailyBase) + streak * Number(cfg.dailyStep);
+  const reward = dailyRewardForStreak(streak, cfg.dailyBase, cfg.dailyStep);
   await addCurrency(req.user.id, 'silver', reward);
   await run('UPDATE users SET daily_last=?, daily_streak=? WHERE id=?', [today(), streak, req.user.id]);
   res.json({ ok: true, reward, streak });
@@ -1988,22 +2877,138 @@ app.post('/api/winter/claim', auth, wrap(async (req: any, res: any) => {
   await giveItem(req.user.id, 'winter-cookie', 2);
   res.json({ ok: true, candies: 5, cookies: 2 });
 }));
-app.post('/api/workshop/craft', auth, wrap(async (req: any, res: any) => {
-  const recipes: any = {
-    'great-ball': { cost: { 'poke-ball': 3 }, silver: 200 },
-    'super-potion': { cost: { potion: 3 }, silver: 150 },
-    'lemonade': { cost: { 'oran-berry': 3 }, silver: 0 },
+// ---------- workshop: Apricorn balls + recipes, production queue ----------
+async function workshopPayload(u: any) {
+  const cfg = await round3Cfg();
+  const fresh = await one('SELECT * FROM users WHERE id=?', [u.id]) || u;
+  const level = Math.max(0, Math.min(3, Number(fresh.workshop_level || 0)));
+  const jobs = await q(`SELECT * FROM workshop_jobs WHERE user_id=? AND collected=0
+    ORDER BY ready_at`, [u.id]);
+  const items = await getItems();
+  return {
+    enabled: cfg.workshopEnabled, level, queueMax: cfg.workshopQueueMax,
+    upgradePrice: level >= 3 ? null : cfg.workshopUpgradeSilver * (level + 1),
+    timeMult: cfg.workshopTimeMult, now: now(),
+    apricorns: APRICORNS.map(a => ({ ...a, sprite: items[a.id]?.sprite || '' })),
+    recipes: RECIPES.map(r => ({
+      id: r.id, kind: r.kind, cost: r.cost,
+      silver: recipeSilver(r, cfg), minutes: craftMinutes(r, cfg, level),
+      baseMinutes: cfg.recipeMinutes[r.id] ?? r.minutes,
+      enabled: recipeEnabled(r, cfg),
+      item: items[r.id] ? { he: items[r.id].he, en: items[r.id].en,
+        sprite: items[r.id].sprite, desc: items[r.id].desc } : null,
+    })),
+    jobs: jobs.map((j: any) => ({ id: j.id, recipeId: j.recipe_id,
+      outputItem: j.output_item, qty: Number(j.qty || 1),
+      startedAt: Number(j.started_at), readyAt: Number(j.ready_at),
+      ready: Number(j.ready_at) <= now(),
+      item: items[j.output_item] ? { he: items[j.output_item].he,
+        sprite: items[j.output_item].sprite } : null })),
+    inventory: await inventory(u.id),
   };
-  const recipe = recipes[req.body.itemId];
-  if (!recipe) return res.status(400).json({ error: 'מתכון לא מוכר' });
-  const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
-  if (u.silver < recipe.silver) return res.status(400).json({ error: 'אין מספיק Silver' });
-  for (const [item, qty] of Object.entries(recipe.cost) as any)
-    if (!(await takeItem(req.user.id, item, qty))) return res.status(400).json({ error: `חסר ${(await getItem(item))?.he || item}` });
-  await addCurrency(req.user.id, 'silver', -recipe.silver);
-  await giveItem(req.user.id, req.body.itemId, 1);
-  res.json({ ok: true });
+}
+app.get('/api/workshop', auth, wrap(async (req: any, res: any) => {
+  res.json(await workshopPayload(req.user));
 }));
+app.post('/api/workshop/craft', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round3Cfg();
+  const recipe = recipeById(String(req.body.itemId || req.body.recipeId || ''));
+  if (!recipe) return res.status(400).json({ error: 'מתכון לא מוכר' });
+  if (!recipeEnabled(recipe, cfg))
+    return res.status(400).json({ error: 'המתכון הזה מושבת כרגע על ידי המנהל' });
+  const qty = Math.max(1, Math.min(10, Math.floor(Number(req.body.qty) || 1)));
+  const open = await one('SELECT COUNT(*) AS c FROM workshop_jobs WHERE user_id=? AND collected=0', [req.user.id]);
+  if (Number(open?.c || 0) >= cfg.workshopQueueMax)
+    return res.status(400).json({ error: `תור הייצור מלא (${open.c}/${cfg.workshopQueueMax}) — אסוף מוצרים מוכנים קודם` });
+  const silver = recipeSilver(recipe, cfg) * qty;
+  const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  if (Number(u.silver) < silver) return res.status(400).json({ error: `אין מספיק כסף (צריך ${silver})` });
+  // Verify all materials before consuming any of them.
+  for (const [item, need] of Object.entries(recipe.cost))
+    if ((await itemQty(req.user.id, item)) < need * qty)
+      return res.status(400).json({ error: `חסר ${(await getItem(item))?.he || item} ×${need * qty}` });
+  for (const [item, need] of Object.entries(recipe.cost))
+    await takeItem(req.user.id, item, need * qty);
+  await addCurrency(req.user.id, 'silver', -silver);
+  const level = Math.max(0, Math.min(3, Number(u.workshop_level || 0)));
+  const minutes = craftMinutes(recipe, cfg, level) * qty;
+  const jobId = uid();
+  const readyAt = now() + Math.round(minutes * 60 * 1000);
+  await run(`INSERT INTO workshop_jobs (id,user_id,recipe_id,output_item,qty,started_at,ready_at)
+    VALUES (?,?,?,?,?,?,?)`, [jobId, req.user.id, recipe.id, recipe.id, qty, now(), readyAt]);
+  res.json({ ok: true, jobId, readyAt, minutes,
+    workshop: await workshopPayload(req.user) });
+}));
+app.post('/api/workshop/collect', auth, wrap(async (req: any, res: any) => {
+  const jobId = String(req.body.jobId || '');
+  const jobs = jobId
+    ? await q('SELECT * FROM workshop_jobs WHERE id=? AND user_id=? AND collected=0', [jobId, req.user.id])
+    : await q('SELECT * FROM workshop_jobs WHERE user_id=? AND collected=0 AND ready_at<=?', [req.user.id, now()]);
+  if (!jobs.length) return res.status(400).json({ error: 'אין מוצר מוכן לאיסוף' });
+  const collected: any[] = [];
+  for (const job of jobs) {
+    if (Number(job.ready_at) > now())
+      return res.status(400).json({ error: `המוצר עדיין בייצור — מוכן בעוד ${Math.ceil((Number(job.ready_at) - now()) / 60000)} דקות` });
+    await run('UPDATE workshop_jobs SET collected=1 WHERE id=?', [job.id]);
+    await giveItem(req.user.id, job.output_item, Number(job.qty || 1));
+    collected.push({ itemId: job.output_item, qty: Number(job.qty || 1),
+      he: (await getItem(job.output_item))?.he || job.output_item });
+  }
+  res.json({ ok: true, collected, workshop: await workshopPayload(req.user) });
+}));
+app.post('/api/workshop/upgrade', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round3Cfg();
+  const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  const level = Math.max(0, Math.min(3, Number(u.workshop_level || 0)));
+  if (level >= 3) return res.status(400).json({ error: 'הסדנה כבר ברמה המקסימלית (3)' });
+  const price = cfg.workshopUpgradeSilver * (level + 1);
+  if (Number(u.silver) < price)
+    return res.status(400).json({ error: `שדרוג סדנה לרמה ${level + 1} עולה ${price} כסף` });
+  await addCurrency(req.user.id, 'silver', -price);
+  await run('UPDATE users SET workshop_level=? WHERE id=?', [level + 1, req.user.id]);
+  res.json({ ok: true, level: level + 1, workshop: await workshopPayload(req.user) });
+}));
+
+// ---------- move master: teach / relearn / forget / reorder ----------
+async function moveMasterPayload(u: any, pokemonId: string) {
+  const loaded = await loadInstance(pokemonId);
+  if (!loaded || loaded.row.user_id !== u.id) return null;
+  const cfg = await round3Cfg();
+  const known: string[] = loaded.pub.moves;
+  const relearn = relearnableMoves(loaded.species.learnset, loaded.pub.level, known);
+  const relearnSet = new Set(relearn.map(r => r.move));
+  const detail = async (move: string, level: number | null) => ({
+    move, level, ...(await moveDef(move)),
+    known: known.includes(move), relearnable: relearnSet.has(move),
+    price: relearnSet.has(move) ? cfg.masterRelearnPrice : cfg.masterTeachPrice,
+  });
+  const learnsetMap = new Map<string, number>();
+  for (const l of loaded.species.learnset || [])
+    if (l?.move && (!learnsetMap.has(l.move) || l.level < learnsetMap.get(l.move)!))
+      learnsetMap.set(l.move, Number(l.level) || 1);
+  const library = await Promise.all([...learnsetMap.entries()]
+    .sort((a, b) => a[1] - b[1]).map(([m, lvl]) => detail(m, lvl)));
+  const current = await Promise.all(known.map(m =>
+    detail(m, learnsetMap.get(m) ?? null)));
+  return { pokemon: loaded.pub, prices: {
+      teach: cfg.masterTeachPrice, relearn: cfg.masterRelearnPrice,
+      forget: cfg.masterForgetPrice, reorder: cfg.masterReorderPrice },
+    current, library,
+    relearnable: library.filter(m => m.relearnable) };
+}
+app.get('/api/move-master', auth, wrap(async (req: any, res: any) => {
+  const pokemonId = String(req.query.pokemonId || '');
+  const payload = pokemonId ? await moveMasterPayload(req.user, pokemonId) : null;
+  if (!payload) return res.status(404).json({ error: 'בחר פוקימון שלך' });
+  res.json(payload);
+}));
+async function paySilver(userId: string, price: number, whatHe: string) {
+  const u = await one('SELECT silver FROM users WHERE id=?', [userId]);
+  if (Number(u.silver) < price)
+    return { ok: false, error: `${whatHe} עולה ${price} כסף — אין לך מספיק` };
+  await addCurrency(userId, 'silver', -price);
+  return { ok: true, silver: Number(u.silver) - price };
+}
 app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.body.pokemonId);
   if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
@@ -2011,10 +3016,10 @@ app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   const learnable = loaded.species.learnset.some((l: any) => l.move === moveName);
   if (!learnable) return res.status(400).json({ error: 'הפוקימון לא יכול ללמוד את המהלך הזה' });
   if (loaded.pub.moves.includes(moveName)) return res.status(400).json({ error: 'הפוקימון כבר יודע את המהלך הזה' });
-  const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
-  if (u.silver < 1000) return res.status(400).json({ error: 'לימוד עולה 1000 Silver' });
-  // Player may pick which move to forget; default keeps legacy behavior
-  // (drop the oldest) when the moveset is full.
+  const cfg = await round3Cfg();
+  const isRelearn = relearnableMoves(loaded.species.learnset, loaded.pub.level, loaded.pub.moves)
+    .some(r => r.move === moveName);
+  const price = isRelearn ? cfg.masterRelearnPrice : cfg.masterTeachPrice;
   let moves = [...loaded.pub.moves];
   const replace = String(req.body.replaceMove || '');
   if (moves.length >= 4) {
@@ -2022,19 +3027,51 @@ app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
     if (idx < 0) return res.status(400).json({ error: 'המהלך להחלפה לא נמצא' });
     moves.splice(idx, 1);
   }
+  const paid = await paySilver(req.user.id, price, isRelearn ? 'הזכרת מהלך' : 'לימוד מהלך');
+  if (!paid.ok) return res.status(400).json({ error: paid.error });
   moves = [...new Set([...moves, moveName])].slice(-4);
-  await addCurrency(req.user.id, 'silver', -1000);
   await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.body.pokemonId]);
-  res.json({ ok: true, moves });
+  res.json({ ok: true, moves, price, relearn: isRelearn, silver: paid.silver,
+    pokemon: (await loadInstance(req.body.pokemonId))!.pub });
 }));
-const newsPub = (n: any) => ({ ...n, body: sanitizeRich(n.body),
+app.post('/api/move-master/forget', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.body.pokemonId);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const moveName = String(req.body.move || '');
+  const moves = forgetMove(loaded.pub.moves, moveName);
+  if (!moves) return res.status(400).json({ error: loaded.pub.moves.length <= 1
+    ? 'אי אפשר לשכוח את המהלך האחרון' : 'המהלך לא ידוע לפוקימון הזה' });
+  const cfg = await round3Cfg();
+  const paid = await paySilver(req.user.id, cfg.masterForgetPrice, 'השכחת מהלך');
+  if (!paid.ok) return res.status(400).json({ error: paid.error });
+  await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.body.pokemonId]);
+  res.json({ ok: true, moves, price: cfg.masterForgetPrice, silver: paid.silver,
+    pokemon: (await loadInstance(req.body.pokemonId))!.pub });
+}));
+app.post('/api/move-master/reorder', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.body.pokemonId);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const moves = reorderMoves(loaded.pub.moves,
+    Array.isArray(req.body.order) ? req.body.order.map(String) : []);
+  if (!moves) return res.status(400).json({ error: 'סדר המהלכים חייב לכלול בדיוק את המהלכים הנוכחיים' });
+  const cfg = await round3Cfg();
+  const paid = await paySilver(req.user.id, cfg.masterReorderPrice, 'סידור מהלכים');
+  if (!paid.ok) return res.status(400).json({ error: paid.error });
+  await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.body.pokemonId]);
+  res.json({ ok: true, moves, price: cfg.masterReorderPrice, silver: paid.silver,
+    pokemon: (await loadInstance(req.body.pokemonId))!.pub });
+}));
+const newsPub = (n: any) => ({ ...n, category: sanitizeNewsCategory(n.category), body: sanitizeRich(n.body),
   locked: !!Number(n.locked), pinned: !!Number(n.pinned),
   comments: Number(n.comments || 0), preview: richPlainText(n.body).slice(0, 220) });
-app.get('/api/news', auth, wrap(async (_req: any, res: any) => {
-  const rows = await q(`SELECT n.*,
-      (SELECT COUNT(*) FROM news_comments c WHERE c.news_id=n.id) AS comments
-    FROM news n ORDER BY n.pinned DESC, n.created_at DESC LIMIT 20`);
-  res.json({ news: rows.map(newsPub) });
+app.get('/api/news', auth, wrap(async (req: any, res: any) => {
+  const cat = String(req.query.category || '');
+  const rows = NEWS_CATEGORIES.some(c => c.id === cat)
+    ? await q(`SELECT n.*, (SELECT COUNT(*) FROM news_comments c WHERE c.news_id=n.id) AS comments
+        FROM news n WHERE COALESCE(n.category,'news')=? ORDER BY n.pinned DESC, n.created_at DESC LIMIT 50`, [cat])
+    : await q(`SELECT n.*, (SELECT COUNT(*) FROM news_comments c WHERE c.news_id=n.id) AS comments
+        FROM news n ORDER BY n.pinned DESC, n.created_at DESC LIMIT 50`);
+  res.json({ news: rows.map(newsPub), categories: NEWS_CATEGORIES });
 }));
 app.get('/api/news/:id', auth, wrap(async (req: any, res: any) => {
   const post = await one(`SELECT n.*,
@@ -2078,14 +3115,23 @@ app.delete('/api/news/comments/:id', auth, wrap(async (req: any, res: any) => {
 }));
 app.get('/api/notifications', auth, wrap(async (req: any, res: any) => {
   const per = Math.max(1, Math.min(50, Number(req.query.per) || 15));
-  const total = Number((await one('SELECT COUNT(*) AS c FROM notifications WHERE user_id=?', [req.user.id]))?.c || 0);
+  const kind = String(req.query.kind || '');
+  const kindOk = NOTIF_KINDS.some(k => k.id === kind);
+  const where = kindOk ? 'user_id=? AND COALESCE(kind,\'system\')=?' : 'user_id=?';
+  const params = kindOk ? [req.user.id, kind] : [req.user.id];
+  const total = Number((await one(`SELECT COUNT(*) AS c FROM notifications WHERE ${where}`, params))?.c || 0);
   const pages = Math.max(1, Math.ceil(total / per));
   const page = Math.max(1, Math.min(pages, Number(req.query.page) || 1));
   const notifications = await q(
-    'SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?',
-    [req.user.id, per, (page - 1) * per]);
+    `SELECT * FROM notifications WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    [...params, per, (page - 1) * per]);
   const unread = Number((await one('SELECT COUNT(*) AS c FROM notifications WHERE user_id=? AND read=0', [req.user.id]))?.c || 0);
-  res.json({ notifications, total, page, pages, per, unread });
+  const kindRows = await q(`SELECT COALESCE(kind,'system') AS kind, COUNT(*) AS c,
+      SUM(CASE WHEN read=0 THEN 1 ELSE 0 END) AS unread
+    FROM notifications WHERE user_id=? GROUP BY COALESCE(kind,'system')`, [req.user.id]).catch(() => []);
+  res.json({ notifications: notifications.map((n: any) => ({ ...n, kind: sanitizeNotifKind(n.kind) })),
+    total, page, pages, per, unread, kinds: NOTIF_KINDS,
+    kindCounts: Object.fromEntries(kindRows.map((r: any) => [r.kind, { total: Number(r.c), unread: Number(r.unread || 0) }])) });
 }));
 app.post('/api/notifications/read', auth, wrap(async (req: any, res: any) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 100) : [];
@@ -2146,7 +3192,7 @@ app.post('/api/pokemon/:id/release', auth, wrap(async (req: any, res: any) => {
 app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
   const ids: string[] = Array.isArray(req.body.ids) ? req.body.ids.slice(0, 60) : [];
   const to = req.body.to === 'team' ? 'team' : 'pc';
-  let moved = 0;
+  let moved = 0; let pcFull = false;
   for (const id of ids) {
     const loaded = await loadInstance(id);
     if (!loaded || loaded.row.user_id !== req.user.id || loaded.row.location === 'market' || loaded.row.location === to) continue;
@@ -2156,11 +3202,14 @@ app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
     } else {
       const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
       if (Number(c.c) <= 1) break;
+      const svc = await serviceState(req.user);
+      if (!pcHasRoom(svc.pc.used, svc.pc.capacity, !!Number(req.user.is_admin))) { pcFull = true; break; }
     }
     await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, id]);
     moved++;
   }
-  res.json({ ok: true, moved });
+  res.json({ ok: true, moved, pcFull,
+    ...(pcFull ? { message: 'ה־PC התמלא באמצע ההעברה — חלק מהפוקימונים נשארו בצוות' } : {}) });
 }));
 
 // ---------- admin (owner tools; every route is server-verified) ----------
@@ -2526,6 +3575,11 @@ const adminUserView = (u: any) => ({
   mutedUntil: Number(u.muted_until || 0), avatar: u.trainer_avatar || '',
   createdAt: u.created_at, lastSeen: u.last_seen,
   online: Number(u.last_seen) > now() - 10 * 60 * 1000,
+  pcSlotsExtra: Number(u.pc_slots_extra || 0),
+  pcCapacityOverride: Number(u.pc_capacity_override ?? -1),
+  farmPlotsExtra: Number(u.farm_plots_extra || 0),
+  farmHelperUntil: Number(u.farm_helper_until || 0),
+  workshopLevel: Number(u.workshop_level || 0),
 });
 app.get('/api/admin/users', ...admin, wrap(async (req: any, res: any) => {
   const search = String(req.query.search || '').trim().toLowerCase();
@@ -2572,6 +3626,10 @@ app.put('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => {
   if (b.isAdmin != null) set('is_admin', b.isAdmin ? 1 : 0, 'isAdmin');
   if (b.banned != null) set('banned', b.banned ? 1 : 0, 'banned');
   if (b.mutedMinutes != null) set('muted_until', b.mutedMinutes > 0 ? now() + clampInt(b.mutedMinutes, 0, 525600) * 60000 : 0, 'mutedMinutes');
+  if (b.pcCapacityOverride != null)
+    set('pc_capacity_override', Number(b.pcCapacityOverride) < 0 ? -1
+      : clampInt(b.pcCapacityOverride, 0, 100000), 'pcCapacityOverride');
+  if (b.pcSlotsExtra != null) set('pc_slots_extra', clampInt(b.pcSlotsExtra, 0, 100000), 'pcSlotsExtra');
   if (!fields.length) return res.status(400).json({ error: 'אין שינויים' });
   if (b.banned === true) { fields.push('token_version = token_version + 1'); }
   await run(`UPDATE users SET ${fields.join(', ')} WHERE id=?`, [...params, u.id]);
@@ -2621,6 +3679,7 @@ app.post('/api/admin/users/:id/grant-pokemon', ...admin, wrap(async (req: any, r
     : undefined;
   const created = await createInstance(u.id, speciesId, level, {
     shiny: !!req.body.shiny, happiness: clampInt(req.body.happiness, 0, 255, 90), ivs, origin: 'admin',
+    gender: sanitizeGender(req.body.gender) || undefined,
   });
   await notify(u.id, `🎁 קיבלת מהמנהל: ${sp.name} רמה ${level}${req.body.shiny ? ' שייני ✨' : ''}!`);
   await adminLog(req, 'pokemon.grant', u.username, `${sp.name} #${speciesId} Lv.${level}${req.body.shiny ? ' shiny' : ''}`);
@@ -2634,6 +3693,11 @@ app.put('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) => {
   if (b.level != null) { const lvl = clampInt(b.level, 1, 100); set('level', lvl, 'level'); set('xp', xpForLevel(lvl), 'xp'); }
   if (b.happiness != null) set('happiness', clampInt(b.happiness, 0, 255), 'happiness');
   if (b.shiny != null) set('shiny', b.shiny ? 1 : 0, 'shiny');
+  if (b.gender != null) {
+    const gender = sanitizeGender(b.gender);
+    if (!gender) return res.status(400).json({ error: 'מגדר לא תקין (male/female/genderless)' });
+    set('gender', gender, 'gender');
+  }
   if (b.nickname != null) set('nickname', String(b.nickname).slice(0, 24), 'nickname');
   if (b.evs != null) set('evs', JSON.stringify(normalizeEvs(b.evs)), 'evs');
   if (b.origin != null) {
@@ -2764,7 +3828,8 @@ app.post('/api/admin/grant', ...admin, wrap(async (req: any, res: any) => {
     const ivs = b.pokemon.ivPercent != null
       ? Object.fromEntries(STAT_KEYS.map(k => [k, Math.max(0, Math.min(31, Math.round(clampInt(b.pokemon.ivPercent, 0, 100, 50) / 100 * 31) + rand(-2, 2)))]))
       : undefined;
-    const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs, origin: 'admin' });
+    const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs, origin: 'admin',
+      gender: sanitizeGender(b.pokemon.gender) || undefined });
     grantedPokemon = created!.pub;
     summary.push(`🎁 ${sp.name} Lv.${level}${b.pokemon.shiny ? ' ✨' : ''}`);
   }
@@ -2844,7 +3909,13 @@ app.put('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any
   const body = sanitizeRich(String(req.body.body ?? thread.body).slice(0, RICH_MAX));
   if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
     return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
-  await run('UPDATE forum_threads SET title=?, body=?, edited_at=? WHERE id=?', [title, body, now(), req.params.id]);
+  const cat = req.body.category
+    ? forumCategoryOf((await round4Cfg()).forumCategories, req.body.category).id
+    : (thread.category || 'general');
+  await run('UPDATE forum_threads SET title=?, body=?, category=?, edited_at=? WHERE id=?',
+    [title, body, cat, now(), req.params.id]).catch(async () => {
+      await run('UPDATE forum_threads SET title=?, body=?, edited_at=? WHERE id=?', [title, body, now(), req.params.id]);
+    });
   await adminLog(req, 'forum.thread.edit', thread.username, title);
   res.json({ ok: true });
 }));
@@ -2885,6 +3956,17 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
     }));
   if (req.body.fieldLevels && typeof req.body.fieldLevels === 'object')
     next.fieldLevels = sanitizeFieldLevels(req.body.fieldLevels);
+  if (req.body.expansion && typeof req.body.expansion === 'object')
+    next.expansion = sanitizeExpansion({ ...cur.expansion, ...req.body.expansion });
+  if (req.body.round2 && typeof req.body.round2 === 'object')
+    next.round2 = sanitizeRound2({ ...cur.round2, ...req.body.round2 });
+  if (req.body.round3 && typeof req.body.round3 === 'object')
+    next.round3 = sanitizeRound3({ ...cur.round3, ...req.body.round3,
+      recipeMinutes: { ...cur.round3.recipeMinutes, ...(req.body.round3.recipeMinutes || {}) },
+      recipeSilver: { ...cur.round3.recipeSilver, ...(req.body.round3.recipeSilver || {}) },
+      recipeEnabled: { ...cur.round3.recipeEnabled, ...(req.body.round3.recipeEnabled || {}) } });
+  if (req.body.round4 && typeof req.body.round4 === 'object')
+    next.round4 = sanitizeRound4({ ...cur.round4, ...req.body.round4 });
   if (req.body.questRewards && typeof req.body.questRewards === 'object') {
     next.questRewards = {};
     for (const qst of QUESTS)
@@ -2939,7 +4021,8 @@ app.post('/api/admin/news', auth, adminOnly, wrap(async (req: any, res: any) => 
   if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
     return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
   const id = uid();
-  await run('INSERT INTO news (id,title,body,created_at) VALUES (?,?,?,?)', [id, title, body, now()]);
+  await run('INSERT INTO news (id,title,body,category,created_at) VALUES (?,?,?,?,?)',
+    [id, title, body, sanitizeNewsCategory(req.body.category), now()]);
   await adminLog(req, 'news.create', title, '');
   res.json({ ok: true, id });
 }));
@@ -2948,7 +4031,8 @@ app.put('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) 
   const body = sanitizeRich(String(req.body.body || '').slice(0, RICH_MAX));
   if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
     return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
-  await run('UPDATE news SET title=?, body=? WHERE id=?', [title, body, req.params.id]);
+  await run('UPDATE news SET title=?, body=?, category=? WHERE id=?',
+    [title, body, sanitizeNewsCategory(req.body.category), req.params.id]);
   await adminLog(req, 'news.update', title, '');
   res.json({ ok: true });
 }));
@@ -3030,30 +4114,11 @@ app.post('/api/profile/frame/buy', auth, wrap(async (req: any, res: any) => {
   res.json({ ok: true, gold: fresh.gold, ownedFrames: ownedFrameIds(fresh), profileFrame: fresh.profile_frame });
 }));
 app.post('/api/profile/:id/gift', auth, wrap(async (req: any, res: any) => {
-  const target = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
-  if (!target) return res.status(404).json({ error: 'המאמן לא נמצא' });
-  if (target.id === req.user.id) return res.status(400).json({ error: 'אי אפשר לשלוח מתנה לעצמך' });
-  const currency = req.body.currency === 'gold' ? 'gold' : 'silver';
-  const amount = Math.round(Number(req.body.amount) || 0);
-  const cap = currency === 'gold' ? 500 : 100000;
-  if (amount < 1 || amount > cap) return res.status(400).json({ error: `סכום לא תקין (1–${cap})` });
-  const message = (await moderate(req.user, 'gift',
-    String(req.body.message || '').normalize('NFC').trim().slice(0, 140))).body;
-  const col = currency; // 'gold' | 'silver' — column names match
-  const balance = Number(req.user[col]);
-  if (balance < amount)
-    return res.status(400).json({ error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף' });
-  await tx(async () => {
-    await run(`UPDATE users SET ${col}=${col}-? WHERE id=? AND ${col}>=?`, [amount, req.user.id, amount]);
-    const fresh = await one(`SELECT ${col} AS bal FROM users WHERE id=?`, [req.user.id]);
-    if (Number(fresh.bal) !== balance - amount) throw new Error('היתרה השתנתה — נסה שוב');
-    await run(`UPDATE users SET ${col}=${col}+? WHERE id=?`, [amount, target.id]);
-    await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,message,created_at) VALUES (?,?,?,?,?,?,?)',
-      [uid(), req.user.id, target.id, currency, amount, message, now()]);
-  });
-  await notify(target.id, `🎁 ${req.user.trainer_name} שלח לך ${amount} ${currency === 'gold' ? 'זהב' : 'כסף'}${message ? `: "${message}"` : ''}`);
-  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, silver: fresh.silver, gold: fresh.gold });
+  // Round 4: profile gifts go through the taxed transfer path.
+  const r: any = await doTransfer(req.user, String(req.params.id),
+    req.body.currency, req.body.amount, req.body.message);
+  if (r.error) return res.status(r.status || 400).json({ error: r.error });
+  res.json(r);
 }));
 app.post('/api/profile/:id/follow', auth, wrap(async (req: any, res: any) => {
   const target = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
@@ -3064,7 +4129,7 @@ app.post('/api/profile/:id/follow', auth, wrap(async (req: any, res: any) => {
     await run('DELETE FROM follows WHERE follower_id=? AND following_id=?', [req.user.id, target.id]);
   } else {
     await run('INSERT INTO follows (follower_id,following_id,created_at) VALUES (?,?,?)', [req.user.id, target.id, now()]);
-    await notify(target.id, `👀 ${req.user.trainer_name} התחיל לעקוב אחריך`);
+    await notify(target.id, `👀 ${req.user.trainer_name} התחיל לעקוב אחריך`, 'events');
   }
   res.json(await profilePayload(target, req.user));
 }));
@@ -3075,6 +4140,1334 @@ app.post('/api/profile/avatar', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET trainer_avatar=? WHERE id=?', [character.id, req.user.id]);
   res.json({ ok: true, avatar: character.id });
 }));
+
+
+// ---------- round 2: onboarding, achievements, settings, guide, bugs ----------
+// Real progress metrics derived from account data (never client-reported).
+async function userMetrics(u: any): Promise<Record<string, number>> {
+  const stats = parse(u.stats, {});
+  const [battles, poke, chat, forum, followers, marketSales, gifts] = await Promise.all([
+    one(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
+      SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
+      FROM battle_history WHERE user_id=?`, [u.id]),
+    one(`SELECT COUNT(*) AS total, COUNT(DISTINCT species_id) AS dex,
+      SUM(CASE WHEN shiny=1 THEN 1 ELSE 0 END) AS shiny,
+      SUM(CASE WHEN location='team' THEN 1 ELSE 0 END) AS team
+      FROM pokemon_instances WHERE user_id=?`, [u.id]),
+    one('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id=?', [u.id]),
+    one(`SELECT (SELECT COUNT(*) FROM forum_threads WHERE user_id=?)
+      + (SELECT COUNT(*) FROM forum_posts WHERE user_id=?) AS c`, [u.id, u.id]),
+    one('SELECT COUNT(*) AS c FROM follows WHERE following_id=?', [u.id]),
+    one("SELECT COUNT(*) AS c FROM market_listings WHERE seller_id=? AND status='sold'", [u.id]),
+    one('SELECT COUNT(*) AS c FROM gift_log WHERE from_user=?', [u.id]),
+  ]);
+  const farmPlots = await one("SELECT COUNT(*) AS c FROM farm_plots WHERE user_id=? AND crop<>''", [u.id]).catch(() => null);
+  const n = (v: any) => Number(v || 0);
+  return {
+    teamSize: n(poke?.team), battles: n(battles?.total),
+    wins: Math.max(n(stats.wins), n(battles?.wins)),
+    catches: Math.max(n(stats.catches), n(battles?.caught)),
+    purchases: n(stats.purchases), trades: n(stats.trades),
+    purchasesOrTrades: Math.max(n(stats.purchases), n(stats.trades)),
+    heals: n(stats.heals), badges: parse(u.badges, []).length,
+    chat: n(chat?.c), forum: n(forum?.c), social: n(chat?.c) + n(forum?.c),
+    farmPlants: Math.max(n(stats.farmPlants), n(farmPlots?.c)),
+    harvests: n(stats.harvests), flights: n(stats.flights),
+    dailyClaims: u.daily_last ? 1 : 0, dailyStreak: n(u.daily_streak),
+    shiny: n(poke?.shiny), dex: n(poke?.dex), totalPokemon: n(poke?.total),
+    silver: n(u.silver), gold: n(u.gold), level: n(u.level),
+    pvpWins: n(stats.pvpWins), evolutions: n(stats.evolutions), pets: n(stats.pets),
+    followers: n(followers?.c), marketSales: n(marketSales?.c), giftsSent: n(gifts?.c),
+  };
+}
+async function onboardingState(u: any) {
+  const [metrics, claims] = await Promise.all([
+    userMetrics(u),
+    q('SELECT step_id FROM onboarding_claims WHERE user_id=?', [u.id]).catch(() => []),
+  ]);
+  const claimed = new Set(claims.map((c: any) => c.step_id));
+  const steps = ONBOARDING.map(st => ({
+    ...st, progress: Math.min(1, metrics[st.metric] || 0), goal: 1,
+    done: (metrics[st.metric] || 0) >= 1, claimed: claimed.has(st.id),
+  }));
+  return { steps, doneCount: steps.filter(s => s.done).length,
+    claimedCount: steps.filter(s => s.claimed).length, total: steps.length };
+}
+app.get('/api/onboarding', auth, wrap(async (req: any, res: any) => {
+  res.json(await onboardingState(req.user));
+}));
+app.post('/api/onboarding/:id/claim', auth, wrap(async (req: any, res: any) => {
+  const step = ONBOARDING.find(s => s.id === req.params.id);
+  if (!step) return res.status(404).json({ error: 'שלב לא מוכר' });
+  const state = await onboardingState(req.user);
+  const cur = state.steps.find(s => s.id === step.id)!;
+  if (!cur.done) return res.status(400).json({ error: 'השלב עדיין לא הושלם' });
+  if (cur.claimed) return res.status(409).json({ error: 'הפרס כבר נאסף' });
+  await run('INSERT INTO onboarding_claims (user_id,step_id,claimed_at) VALUES (?,?,?)',
+    [req.user.id, step.id, now()]);
+  if (step.silver) await addCurrency(req.user.id, 'silver', step.silver);
+  if (step.gold) await addCurrency(req.user.id, 'gold', step.gold);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, silver: step.silver, gold: step.gold,
+    onboarding: await onboardingState(fresh), user: publicUser(fresh) });
+}));
+
+async function achievementsState(u: any) {
+  const [metrics, claims, grants] = await Promise.all([
+    userMetrics(u),
+    q('SELECT achievement_id, claimed_at FROM achievement_claims WHERE user_id=?', [u.id]).catch(() => []),
+    q('SELECT achievement_id FROM achievement_grants WHERE user_id=?', [u.id]).catch(() => []),
+  ]);
+  const claimed = new Map(claims.map((c: any) => [c.achievement_id, Number(c.claimed_at)]));
+  const granted = new Set(grants.map((g: any) => g.achievement_id));
+  return ACHIEVEMENTS.map(a => {
+    const raw = metrics[a.metric] || 0;
+    const done = raw >= a.goal || granted.has(a.id);
+    return { ...a, progress: done ? a.goal : Math.min(raw, a.goal),
+      done, claimed: claimed.has(a.id), claimedAt: claimed.get(a.id) || 0,
+      granted: granted.has(a.id), equipped: (u.title || '') === a.title && claimed.has(a.id) };
+  });
+}
+app.get('/api/achievements', auth, wrap(async (req: any, res: any) => {
+  const list = await achievementsState(req.user);
+  res.json({ achievements: list, title: req.user.title || '',
+    claimedCount: list.filter(a => a.claimed).length,
+    readyCount: list.filter(a => a.done && !a.claimed).length, total: list.length });
+}));
+app.post('/api/achievements/:id/claim', auth, wrap(async (req: any, res: any) => {
+  const ach = achievementById(req.params.id);
+  if (!ach) return res.status(404).json({ error: 'הישג לא מוכר' });
+  const cur = (await achievementsState(req.user)).find(a => a.id === ach.id)!;
+  if (!cur.done) return res.status(400).json({ error: 'ההישג עדיין לא הושלם' });
+  if (cur.claimed) return res.status(409).json({ error: 'הפרס כבר נאסף' });
+  await run('INSERT INTO achievement_claims (user_id,achievement_id,claimed_at) VALUES (?,?,?)',
+    [req.user.id, ach.id, now()]);
+  if (ach.silver) await addCurrency(req.user.id, 'silver', ach.silver);
+  if (ach.gold) await addCurrency(req.user.id, 'gold', ach.gold);
+  await notify(req.user.id, `🏆 השלמת את ההישג "${ach.he}" ופתחת את התואר "${ach.title}"!`, 'achievements');
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, silver: ach.silver, gold: ach.gold, title: ach.title,
+    achievements: await achievementsState(fresh), user: publicUser(fresh) });
+}));
+app.post('/api/achievements/title', auth, wrap(async (req: any, res: any) => {
+  const title = String(req.body.title || '');
+  if (title) {
+    const list = await achievementsState(req.user);
+    if (!list.some(a => a.title === title && a.claimed))
+      return res.status(403).json({ error: 'התואר הזה עדיין לא פתוח — השלם ואסוף את ההישג' });
+  }
+  await run('UPDATE users SET title=? WHERE id=?', [title, req.user.id]);
+  res.json({ ok: true, title });
+}));
+
+// ---------- bug reports ----------
+app.post('/api/bugs', auth, wrap(async (req: any, res: any) => {
+  const category = BUG_CATEGORIES.some(c => c.id === req.body.category) ? req.body.category : 'other';
+  const body = String(req.body.body || '').normalize('NFC').trim().slice(0, 2000);
+  const page = String(req.body.page || '').slice(0, 60);
+  if (body.length < 5) return res.status(400).json({ error: 'תאר את הבאג בכמה מילים (לפחות 5 תווים)' });
+  const recent = await one('SELECT COUNT(*) AS c FROM bug_reports WHERE user_id=? AND created_at>?',
+    [req.user.id, now() - 3600 * 1000]).catch(() => null);
+  if (Number(recent?.c || 0) >= 10)
+    return res.status(429).json({ error: 'שלחת הרבה דיווחים בשעה האחרונה — נסה שוב מאוחר יותר' });
+  const id = uid();
+  await run(`INSERT INTO bug_reports (id,user_id,username,category,body,page,status,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,'open',?,?)`,
+    [id, req.user.id, req.user.trainer_name, category, body, page, now(), now()]);
+  // Alert admins (system kind; preference still applies).
+  const admins = await q('SELECT id FROM users WHERE is_admin=1').catch(() => []);
+  for (const a of admins) if (a.id !== req.user.id)
+    await notify(a.id, `🐞 דיווח באג חדש מ־${req.user.trainer_name}: ${body.slice(0, 80)}`, 'system');
+  res.json({ ok: true, id });
+}));
+app.get('/api/bugs/mine', auth, wrap(async (req: any, res: any) => {
+  const reports = await q('SELECT * FROM bug_reports WHERE user_id=? ORDER BY created_at DESC LIMIT 30', [req.user.id]);
+  res.json({ reports, categories: BUG_CATEGORIES, statuses: BUG_STATUSES });
+}));
+app.get('/api/admin/bugs', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const status = String(req.query.status || '');
+  const reports = BUG_STATUSES.some(s => s.id === status)
+    ? await q('SELECT * FROM bug_reports WHERE status=? ORDER BY created_at DESC LIMIT 100', [status])
+    : await q('SELECT * FROM bug_reports ORDER BY CASE status WHEN \'open\' THEN 0 WHEN \'in_progress\' THEN 1 ELSE 2 END, created_at DESC LIMIT 100');
+  const counts = await q('SELECT status, COUNT(*) AS c FROM bug_reports GROUP BY status').catch(() => []);
+  res.json({ reports, categories: BUG_CATEGORIES, statuses: BUG_STATUSES,
+    counts: Object.fromEntries(counts.map((r: any) => [r.status, Number(r.c)])) });
+}));
+app.put('/api/admin/bugs/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const report = await one('SELECT * FROM bug_reports WHERE id=?', [req.params.id]);
+  if (!report) return res.status(404).json({ error: 'הדיווח לא נמצא' });
+  const status = BUG_STATUSES.some(s => s.id === req.body.status) ? req.body.status : report.status;
+  const note = String(req.body.adminNote ?? report.admin_note ?? '').slice(0, 500);
+  await run('UPDATE bug_reports SET status=?, admin_note=?, updated_at=? WHERE id=?',
+    [status, note, now(), report.id]);
+  if (status !== report.status || note !== (report.admin_note || '')) {
+    const he = BUG_STATUSES.find(s => s.id === status)?.he || status;
+    await notify(report.user_id,
+      `🐞 הדיווח שלך עודכן לסטטוס "${he}"${note ? `: ${note}` : ''}`, 'system');
+  }
+  await adminLog(req, 'bug.update', report.username, `${status} · ${String(report.body).slice(0, 80)}`);
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/bugs/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+  await run('DELETE FROM bug_reports WHERE id=?', [req.params.id]);
+  await adminLog(req, 'bug.delete', req.params.id, '');
+  res.json({ ok: true });
+}));
+// Admin: grant (unlock) or reset achievements for a user.
+app.get('/api/admin/achievements', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const username = String(req.query.username || '');
+  let userState: any = null;
+  if (username) {
+    const target = await one('SELECT * FROM users WHERE lower(username)=lower(?)', [username]);
+    if (target) userState = { user: publicUser(target), achievements: await achievementsState(target) };
+  }
+  res.json({ achievements: ACHIEVEMENTS, userState });
+}));
+app.post('/api/admin/achievements/action', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const target = await one('SELECT * FROM users WHERE lower(username)=lower(?)', [String(req.body.username || '')]);
+  if (!target) return res.status(404).json({ error: 'המשתמש לא נמצא' });
+  const ach = achievementById(String(req.body.achievementId || ''));
+  const action = String(req.body.action || '');
+  if (action === 'reset-all') {
+    await run('DELETE FROM achievement_claims WHERE user_id=?', [target.id]);
+    await run('DELETE FROM achievement_grants WHERE user_id=?', [target.id]);
+    await run("UPDATE users SET title='' WHERE id=?", [target.id]);
+  } else if (!ach) return res.status(400).json({ error: 'הישג לא מוכר' });
+  else if (action === 'grant') {
+    await run(`INSERT INTO achievement_grants (user_id,achievement_id,granted_at) VALUES (?,?,?)
+      ON CONFLICT(user_id,achievement_id) DO NOTHING`, [target.id, ach.id, now()]);
+    await notify(target.id, `🏆 ההנהלה העניקה לך את ההישג "${ach.he}" — אסוף את הפרס בעמוד ההישגים!`, 'achievements');
+  } else if (action === 'reset') {
+    await run('DELETE FROM achievement_claims WHERE user_id=? AND achievement_id=?', [target.id, ach.id]);
+    await run('DELETE FROM achievement_grants WHERE user_id=? AND achievement_id=?', [target.id, ach.id]);
+    if ((target.title || '') === ach.title)
+      await run("UPDATE users SET title='' WHERE id=?", [target.id]);
+  } else return res.status(400).json({ error: 'פעולה לא מוכרת' });
+  await adminLog(req, 'achievement.' + action, target.username, ach?.he || 'הכול');
+  const fresh = await one('SELECT * FROM users WHERE id=?', [target.id]);
+  res.json({ ok: true, userState: { user: publicUser(fresh), achievements: await achievementsState(fresh) } });
+}));
+
+// ---------- blocks + mentions ----------
+async function isBlockedBy(blockerId: string, blockedId: string): Promise<boolean> {
+  if (!blockerId || !blockedId || blockerId === blockedId) return false;
+  const row = await one('SELECT 1 AS x FROM user_blocks WHERE blocker_id=? AND blocked_id=?',
+    [blockerId, blockedId]).catch(() => null);
+  return !!row;
+}
+async function notifyMentions(fromUser: any, text: string, where: string) {
+  const names = [...new Set([...String(text || '').matchAll(/@([\p{L}\p{N}_]{2,30})/gu)]
+    .map(m => m[1]))].slice(0, 5);
+  for (const name of names) {
+    const target = await one(
+      'SELECT id FROM users WHERE lower(trainer_name)=lower(?) OR lower(username)=lower(?) LIMIT 1',
+      [name, name]).catch(() => null);
+    if (!target || target.id === fromUser.id) continue;
+    if (await isBlockedBy(target.id, fromUser.id)) continue;
+    await notify(target.id, `📣 ${fromUser.trainer_name} תייג אותך ב${where}`, 'mentions');
+  }
+}
+app.get('/api/blocks', auth, wrap(async (req: any, res: any) => {
+  const blocks = await q(`SELECT b.blocked_id AS id, b.created_at, u.username, u.trainer_name, u.level
+    FROM user_blocks b JOIN users u ON u.id=b.blocked_id
+    WHERE b.blocker_id=? ORDER BY b.created_at DESC`, [req.user.id]);
+  const players = await q(`SELECT id, username, trainer_name, level FROM users
+    WHERE id != ? ORDER BY last_seen DESC LIMIT 100`, [req.user.id]);
+  res.json({ blocks, players });
+}));
+app.post('/api/blocks', auth, wrap(async (req: any, res: any) => {
+  const target = await one('SELECT * FROM users WHERE id=?', [String(req.body.userId || '')]);
+  if (!target) return res.status(404).json({ error: 'המשתמש לא נמצא' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'אי אפשר לחסום את עצמך' });
+  if (Number(target.is_admin)) return res.status(400).json({ error: 'אי אפשר לחסום אדמין' });
+  await run(`INSERT INTO user_blocks (blocker_id,blocked_id,created_at) VALUES (?,?,?)
+    ON CONFLICT(blocker_id,blocked_id) DO NOTHING`, [req.user.id, target.id, now()]);
+  res.json({ ok: true });
+}));
+app.delete('/api/blocks/:id', auth, wrap(async (req: any, res: any) => {
+  await run('DELETE FROM user_blocks WHERE blocker_id=? AND blocked_id=?', [req.user.id, req.params.id]);
+  res.json({ ok: true });
+}));
+
+// ---------- settings page ----------
+app.get('/api/settings', auth, wrap(async (req: any, res: any) => {
+  const cfg = sanitizeRound2((await gameConfig()).round2);
+  res.json({ user: publicUser(req.user), settings: sanitizeSettings(parse(req.user.settings, {})),
+    privacyTeam: !!Number(req.user.privacy_team), privacyStats: !!Number(req.user.privacy_stats),
+    privacyOnline: !!Number(req.user.privacy_online),
+    usernameChangeGold: cfg.usernameChangeGold, notifKinds: NOTIF_KINDS });
+}));
+app.put('/api/settings', auth, wrap(async (req: any, res: any) => {
+  const b = req.body || {};
+  const settings = sanitizeSettings({ ...sanitizeSettings(parse(req.user.settings, {})), ...b.settings,
+    notifPrefs: { ...sanitizeSettings(parse(req.user.settings, {})).notifPrefs, ...(b.settings?.notifPrefs || {}) } });
+  await run(`UPDATE users SET settings=?, privacy_team=?, privacy_stats=?, privacy_online=? WHERE id=?`,
+    [JSON.stringify(settings),
+     b.privacyTeam === undefined ? Number(req.user.privacy_team || 0) : (b.privacyTeam ? 1 : 0),
+     b.privacyStats === undefined ? Number(req.user.privacy_stats || 0) : (b.privacyStats ? 1 : 0),
+     b.privacyOnline === undefined ? Number(req.user.privacy_online || 0) : (b.privacyOnline ? 1 : 0),
+     req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, settings, user: publicUser(fresh) });
+}));
+app.post('/api/settings/trainer-name', auth, wrap(async (req: any, res: any) => {
+  const name = (await moderate(req.user, 'profile',
+    String(req.body.trainerName || '').normalize('NFC').trim().slice(0, 30))).body;
+  if (name.length < 2) return res.status(400).json({ error: 'שם מאמן קצר מדי (לפחות 2 תווים)' });
+  await run('UPDATE users SET trainer_name=? WHERE id=?', [name, req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, user: publicUser(fresh) });
+}));
+app.post('/api/settings/username', auth, wrap(async (req: any, res: any) => {
+  const username = String(req.body.username || '').trim();
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username))
+    return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות אנגליות/מספרים/קו תחתון' });
+  if (username.toLowerCase() === req.user.username.toLowerCase())
+    return res.status(400).json({ error: 'זה כבר שם המשתמש שלך' });
+  const exists = await one('SELECT id FROM users WHERE lower(username)=lower(?)', [username]);
+  if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
+  const price = sanitizeRound2((await gameConfig()).round2).usernameChangeGold;
+  const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
+  if (Number(u.gold) < price)
+    return res.status(400).json({ error: `שינוי שם משתמש עולה ${price} זהב — אין לך מספיק` });
+  if (price) await addCurrency(req.user.id, 'gold', -price);
+  await run('UPDATE users SET username=? WHERE id=?', [username, req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, price, user: publicUser(fresh) });
+}));
+app.post('/api/settings/password', auth, wrap(async (req: any, res: any) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 6)
+    return res.status(400).json({ error: 'הסיסמה החדשה קצרה מדי (לפחות 6 תווים)' });
+  if (!(await bcrypt.compare(String(currentPassword || ''), req.user.password_hash)))
+    return res.status(401).json({ error: 'הסיסמה הנוכחית שגויה' });
+  // Bump token_version so other sessions are logged out; re-issue ours.
+  await run('UPDATE users SET password_hash=?, token_version=COALESCE(token_version,0)+1 WHERE id=?',
+    [await bcrypt.hash(String(newPassword), 10), req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.cookie('session', signToken(fresh.id, Number(fresh.token_version || 0)),
+    { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
+  res.json({ ok: true });
+}));
+app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) => {
+  if (Number(req.user.is_admin))
+    return res.status(403).json({ error: 'חשבון אדמין לא נמחק מכאן — פנה לבעל האתר' });
+  if (!(await bcrypt.compare(String(req.body.password || ''), req.user.password_hash)))
+    return res.status(401).json({ error: 'הסיסמה שגויה — החשבון לא נמחק' });
+  const id = req.user.id;
+  await tx(async () => {
+    for (const [table, col] of [
+      ['pokemon_instances', 'user_id'], ['inventory', 'user_id'], ['farm_plots', 'user_id'],
+      ['quests', 'user_id'], ['battle_history', 'user_id'], ['notifications', 'user_id'],
+      ['daily_encounters', 'user_id'], ['collection_claims', 'user_id'],
+      ['user_boosts', 'user_id'], ['onboarding_claims', 'user_id'],
+      ['achievement_claims', 'user_id'], ['achievement_grants', 'user_id'],
+      ['bug_reports', 'user_id'], ['news_comments', 'user_id'],
+      ['forum_posts', 'user_id'], ['forum_threads', 'user_id'],
+      ['chat_reactions', 'user_id'], ['user_blocks', 'blocker_id'], ['user_blocks', 'blocked_id'],
+      ['follows', 'follower_id'], ['follows', 'following_id'],
+      ['market_listings', 'seller_id'],
+    ] as [string, string][])
+      await run(`DELETE FROM ${table} WHERE ${col}=?`, [id]).catch(() => {});
+    await run('DELETE FROM trades WHERE from_user=? OR to_user=?', [id, id]).catch(() => {});
+    await run('DELETE FROM messages WHERE from_user=? OR to_user=?', [id, id]).catch(() => {});
+    await run('DELETE FROM gift_log WHERE from_user=? OR to_user=?', [id, id]).catch(() => {});
+    await run('DELETE FROM guild_members WHERE user_id=?', [id]).catch(() => {});
+    await run('DELETE FROM guild_requests WHERE user_id=?', [id]).catch(() => {});
+    await run('DELETE FROM forum_reads WHERE user_id=?', [id]).catch(() => {});
+    await run("UPDATE pvp_invites SET status='cancelled' WHERE (from_user=? OR to_user=?) AND status='pending'", [id, id]).catch(() => {});
+    await run('UPDATE chat_messages SET user_id=NULL WHERE user_id=?', [id]).catch(() => {});
+    await run('DELETE FROM users WHERE id=?', [id]);
+  });
+  res.clearCookie('session');
+  res.json({ ok: true });
+}));
+
+// ---------- money transfer between players (round 4, taxed) ----------
+// Sender pays the gross amount; the recipient gets gross - tax. The tax
+// is burned (economy sink), logged in gift_log with tax/net columns.
+async function transferInfo(userId: string) {
+  const cfg = await round4Cfg();
+  const u = await one('SELECT silver, gold FROM users WHERE id=?', [userId]);
+  const history = await q(`SELECT g.*, fu.trainer_name AS from_name, tu.trainer_name AS to_name
+    FROM gift_log g JOIN users fu ON fu.id=g.from_user JOIN users tu ON tu.id=g.to_user
+    WHERE g.from_user=? OR g.to_user=? ORDER BY g.created_at DESC LIMIT 30`, [userId, userId])
+    .catch(() => []);
+  return { taxPct: cfg.transferTaxPct, minSilver: cfg.transferMinSilver, minGold: cfg.transferMinGold,
+    maxSilver: cfg.transferMaxSilver, maxGold: cfg.transferMaxGold,
+    silver: Number(u?.silver || 0), gold: Number(u?.gold || 0),
+    history: history.map((h: any) => ({ ...h, outgoing: h.from_user === userId })) };
+}
+async function doTransfer(from: any, toUserId: string, currencyIn: any, amountIn: any, messageIn: any) {
+  const cfg = await round4Cfg();
+  const target = await one('SELECT * FROM users WHERE id=?', [toUserId]);
+  if (!target) return { error: 'המאמן לא נמצא', status: 404 };
+  if (target.id === from.id) return { error: 'אי אפשר לשלוח כסף לעצמך', status: 400 };
+  if (await isBlockedBy(target.id, from.id))
+    return { error: 'המשתמש חסם אותך — אי אפשר לשלוח לו כסף', status: 403 };
+  const currency = currencyIn === 'gold' ? 'gold' : 'silver';
+  const amount = Math.floor(Number(amountIn) || 0);
+  const min = currency === 'gold' ? cfg.transferMinGold : cfg.transferMinSilver;
+  const max = currency === 'gold' ? cfg.transferMaxGold : cfg.transferMaxSilver;
+  const curHe = currency === 'gold' ? 'זהב' : 'כסף';
+  if (amount < Math.max(1, min))
+    return { error: `סכום מינימום לשליחה: ${Math.max(1, min)} ${curHe}`, status: 400 };
+  if (amount > max) return { error: `סכום מקסימום לשליחה: ${max} ${curHe}`, status: 400 };
+  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [from.id]);
+  if (Number(fresh[currency]) < amount)
+    return { error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף', status: 400 };
+  const { tax, net } = taxedAmount(amount, cfg.transferTaxPct);
+  const message = (await moderate(from, 'gift',
+    String(messageIn || '').normalize('NFC').trim().slice(0, 140))).body;
+  await tx(async () => {
+    await run(`UPDATE users SET ${currency}=${currency}-? WHERE id=? AND ${currency}>=?`,
+      [amount, from.id, amount]);
+    const after = await one(`SELECT ${currency} AS bal FROM users WHERE id=?`, [from.id]);
+    if (Number(after.bal) !== Number(fresh[currency]) - amount)
+      throw new Error('היתרה השתנתה — נסה שוב');
+    await run(`UPDATE users SET ${currency}=${currency}+? WHERE id=?`, [net, target.id]);
+    try {
+      await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,tax,net,message,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        [uid(), from.id, target.id, currency, amount, tax, net, message, now()]);
+    } catch { // pre-migration DB without tax/net columns
+      await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,message,created_at) VALUES (?,?,?,?,?,?,?)',
+        [uid(), from.id, target.id, currency, amount, message, now()]);
+    }
+  });
+  await notify(target.id,
+    `💸 ${from.trainer_name} שלח לך ${net} ${curHe} (נשלחו ${amount}, מס ${tax} ${curHe})${message ? `: "${message}"` : ''}`,
+    'trade');
+  const balances = await one('SELECT silver, gold FROM users WHERE id=?', [from.id]);
+  return { ok: true, currency, amount, tax, net, taxPct: cfg.transferTaxPct,
+    silver: balances.silver, gold: balances.gold, toName: target.trainer_name };
+}
+app.get('/api/transfer', auth, wrap(async (req: any, res: any) => {
+  const players = await q(`SELECT id, trainer_name, level, last_seen, device FROM users
+    WHERE id != ? ORDER BY last_seen DESC LIMIT 50`, [req.user.id]);
+  res.json({ ...(await transferInfo(req.user.id)),
+    players: players.map((p: any) => ({ ...p, online: Number(p.last_seen || 0) > now() - 10 * 60 * 1000 })) });
+}));
+app.post('/api/transfer', auth, wrap(async (req: any, res: any) => {
+  const r: any = await doTransfer(req.user, String(req.body.toUser || ''),
+    req.body.currency, req.body.amount, req.body.message);
+  if (r.error) return res.status(r.status || 400).json({ error: r.error });
+  res.json(r);
+}));
+
+// ---------- round 4: live PvP (synchronous, invite + polling) ----------
+// Both players pick an action; the server resolves the turn when both
+// chose (or the deadline passes -> auto-action). State is DB-backed JSON
+// so 1-2s polling from either client sees the same battle. Move execution
+// reuses damageCalc + the ailments engine of the regular battle, so
+// types/STAB/statuses/stages/flinch behave identically. HP is battle-only
+// (normalized snapshot) — the real team is not damaged.
+const liveLocks = new Map<string, Promise<any>>();
+function withLiveLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const prev = liveLocks.get(id) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  liveLocks.set(id, next.catch(() => {}));
+  return next;
+}
+async function pvpTeamSnapshot(userId: string, rules: PvpRules) {
+  const team = (await userPokemon(userId, 'team')).slice(0, rules.teamSize);
+  if (!team.length) return { error: 'אין לך צוות פוקימונים לקרב' };
+  const fighters: any[] = [];
+  for (const pub of team) {
+    const loaded = await loadInstance(pub.id);
+    if (!loaded) continue;
+    const sp = loaded.species;
+    if (rules.noLegendary && (sp.legendary || sp.mythical))
+      return { error: `${sp.name} הוא אגדי/מיתולוגי — החוקים אוסרים אגדיים. החלף אותו בצוות או שנה חוקים` };
+    const level = pvpLevelFor(rules, pub.level);
+    const stats = computeStats(sp.base, pub.ivs, pub.nature, level, pub.evs);
+    fighters.push({
+      instanceId: pub.id, speciesId: pub.speciesId, name: pub.name, nickname: pub.nickname || '',
+      types: pub.types, level, ownLevel: pub.level, hp: stats.hp, maxHp: stats.hp, stats,
+      moves: pub.moves?.length ? pub.moves : ['tackle'], sprite: pub.sprite, artwork: pub.artwork,
+      shiny: pub.shiny, gender: pub.gender, abilities: pub.abilities || [],
+      ivPercent: pub.ivPercent, legendary: !!(sp.legendary || sp.mythical),
+      status: '', sleepTurns: 0, toxicCounter: 0,
+      volatile: defaultVolatile(), stages: defaultStages(), pp: {},
+    });
+  }
+  if (!fighters.length) return { error: 'אין לך צוות פוקימונים לקרב' };
+  return { fighters };
+}
+const liveSide = (state: any, userId: string) => state.sides[userId];
+const liveActive = (side: any) => side.team[side.active];
+const liveAlive = (side: any) => side.team.filter((f: any) => f.hp > 0);
+async function saveLive(row: any, state: any) {
+  row.state = JSON.stringify(state);
+  row.turn = state.turn;
+  row.deadline = state.deadline;
+  row.updated_at = now();
+  await run('UPDATE pvp_live SET state=?, turn=?, deadline=?, status=?, winner=?, updated_at=?, finished_at=? WHERE id=?',
+    [row.state, row.turn, row.deadline, row.status, row.winner || '', row.updated_at,
+     row.finished_at || 0, row.id]);
+}
+async function finishLive(row: any, state: any, winnerId: string, reason: string) {
+  if (row.status !== 'active') return;
+  const cfg = await round4Cfg();
+  row.status = 'finished'; row.winner = winnerId; row.finished_at = now();
+  state.phase = 'finished'; state.winner = winnerId; state.finishReason = reason;
+  const loserId = winnerId === row.p1 ? row.p2 : row.p1;
+  const winnerName = liveSide(state, winnerId)?.name || '';
+  const loserName = liveSide(state, loserId)?.name || '';
+  state.log.push(reason === 'surrender'
+    ? `🏳️ ${loserName} נכנע! ${winnerName} מנצח בקרב ה־PvP החי!`
+    : `🏆 ${winnerName} מנצח בקרב ה־PvP החי מול ${loserName}!`);
+  await saveLive(row, state);
+  if (cfg.pvpWinSilver) await addCurrency(winnerId, 'silver', cfg.pvpWinSilver);
+  if (cfg.pvpWinGold) await addCurrency(winnerId, 'gold', cfg.pvpWinGold);
+  if (cfg.pvpLoseSilver) await addCurrency(loserId, 'silver', cfg.pvpLoseSilver);
+  await bumpStat(winnerId, 'pvpWins', 1);
+  await bumpStat(winnerId, 'pvpLiveWins', 1);
+  await bumpStat(winnerId, 'wins', 1);
+  await bumpStat(loserId, 'pvpLosses', 1);
+  for (const [uid2, result, oppName] of [[winnerId, 'won', loserName], [loserId, 'lost', winnerName]] as any)
+    await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), uid2, 'pvp', `PvP חי מול ${oppName}`, result, now()]);
+  await notify(winnerId, `🏆 ניצחת בקרב PvP חי מול ${loserName}! פרס: ${cfg.pvpWinSilver} כסף${cfg.pvpWinGold ? ` ו־${cfg.pvpWinGold} זהב` : ''}`, 'pvp');
+  await notify(loserId, `⚔️ הפסדת בקרב PvP חי מול ${winnerName}. פרס ניחומים: ${cfg.pvpLoseSilver} כסף`, 'pvp');
+  await systemChat(`⚔️ ${winnerName} ניצח את ${loserName} בקרב PvP חי!`).catch(() => {});
+}
+function liveCombatant(f: any): Combatant {
+  f.volatile = ensureVolatile(f.volatile);
+  f.stages = { ...defaultStages(), ...(f.stages || {}) };
+  return f as Combatant; // fighter carries every Combatant field; mutate in place
+}
+async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName: string, defenderMoved: boolean) {
+  const atk = liveActive(atkSide); const def = liveActive(defSide);
+  if (!atk || atk.hp <= 0 || !def) return;
+  const log = (t: string) => state.log.push(t);
+  if (atk.volatile?.encoreTurns > 0 && atk.volatile.encoreMove && moveName !== atk.volatile.encoreMove) {
+    moveName = atk.volatile.encoreMove;
+    log(`${atk.name} חייב לחזור על ${moveName} בגלל ההדרן!`);
+  }
+  let md = await moveDef(moveName);
+  const pre = preMoveCheck(liveCombatant(atk), moveName, md);
+  pre.events.forEach(e => log(e.text));
+  if (pre.selfDamage) atk.hp = Math.max(0, atk.hp - pre.selfDamage);
+  if (!pre.canMove) return;
+  const maxPp = Math.max(1, Number(md.pp) || 20);
+  atk.pp = atk.pp || {};
+  const curPp = Math.max(0, Math.min(maxPp, atk.pp[moveName] ?? maxPp));
+  if (curPp <= 0) { log(`ל${atk.name} אין PP למהלך ${moveName}!`); return; }
+  atk.pp[moveName] = curPp - 1;
+  atk.volatile.lastMove = moveName;
+  if (moveName === 'rest') {
+    if (atk.hp >= atk.maxHp) { log(`${atk.name} כבר ב־HP מלא — rest נכשל.`); return; }
+    atk.hp = atk.maxHp; atk.status = 'sleep'; atk.sleepTurns = 2; atk.toxicCounter = 0;
+    log(`${atk.name} נרדם והתאושש לגמרי!`); return;
+  }
+  if (moveName === 'curse') {
+    if (atk.types.includes('ghost')) {
+      if (def.volatile?.cursed) { log(`${def.name} כבר מקולל — המהלך נכשל.`); return; }
+      const cost = Math.floor(atk.maxHp / 2);
+      atk.hp = Math.max(0, atk.hp - cost);
+      liveCombatant(def).volatile.cursed = true;
+      log(`${atk.name} הקריב ${cost} HP והטיל קללה על ${def.name}!`);
+    } else {
+      atk.stages.atk = Math.min(6, atk.stages.atk + 1);
+      atk.stages.def = Math.min(6, atk.stages.def + 1);
+      atk.stages.spe = Math.max(-6, atk.stages.spe - 1);
+      log(`${atk.name} התחזק: התקפה והגנה עלו, מהירות ירדה!`);
+    }
+    return;
+  }
+  const r = await damageCalc(liveCombatant(atk), liveCombatant(def), moveName);
+  md = r.move;
+  if (r.missed) { log(`${atk.name} החטיא עם ${moveName}!`); return; }
+  const selfTarget = md.target === 'user' || md.target === 'user-and-allies';
+  const effExempt = ['foresight', 'odor-sleuth', 'miracle-eye', 'perish-song', 'ingrain'];
+  if (r.eff === 0 && !selfTarget && !effExempt.includes(moveName)) {
+    log(`${atk.name} השתמש ב־${moveName} — אין השפעה על ${def.name}!`); return;
+  }
+  if (r.dmg > 0) {
+    def.hp = Math.max(0, def.hp - r.dmg);
+    log(`${atk.name} השתמש ב־${moveName} ועשה ${r.dmg} נזק${r.crit ? ' (קריטי!)' : ''}${r.eff > 1 ? ' — סופר אפקטיבי!' : r.eff < 1 ? ' — לא ממש אפקטיבי…' : ''}`);
+    if (md.type === 'fire' && def.status === 'freeze' && def.hp > 0) {
+      def.status = ''; log(`${def.name} הפשיר מהאש!`);
+    }
+    if (md.drain && atk.hp > 0) {
+      const healed = Math.min(atk.maxHp - atk.hp, Math.floor(r.dmg * md.drain / 100));
+      if (healed > 0) { atk.hp += healed; log(`${atk.name} שאב ${healed} HP.`); }
+    }
+    if (def.hp > 0 && !defenderMoved && Math.random() < flinchChance(md)
+      && !statusImmune(liveCombatant(def), 'flinch', moveName))
+      liveCombatant(def).volatile.flinch = true;
+  } else log(`${atk.name} השתמש ב־${moveName}.`);
+  if (md.healing && atk.hp > 0 && moveName !== 'rest') {
+    const healed = Math.min(atk.maxHp - atk.hp, Math.floor(atk.maxHp * md.healing / 100));
+    if (healed > 0) { atk.hp += healed; log(`${atk.name} ריפא ${healed} HP.`); }
+  }
+  if (moveName === 'attract' && def.hp > 0 && !oppositeGenders(atk.gender, def.gender)) {
+    log(`${atk.name} השתמש ב־attract — אבל זה לא עבד (צריך מין נגדי)!`); return;
+  }
+  if (def.hp > 0 && !selfTarget) {
+    tryApplyAilment(liveCombatant(atk), liveCombatant(def), md).events.forEach(e => log(e.text));
+    applyNamedVolatile(liveCombatant(atk), liveCombatant(def), moveName).events.forEach(e => log(e.text));
+  } else if (selfTarget) {
+    applyNamedVolatile(liveCombatant(atk), liveCombatant(def), moveName).events.forEach(e => log(e.text));
+  }
+  if (md.statChanges?.length) {
+    const target = selfTarget ? atk : def;
+    if (target.hp > 0) applyStatChanges(liveCombatant(target), md).events.forEach(e => log(e.text));
+  }
+}
+async function applyLiveSwitch(state: any, side: any, index: number) {
+  const target = side.team[index];
+  if (!target || target.hp <= 0 || index === side.active) return false;
+  const out = liveActive(side);
+  if (out) { out.volatile = defaultVolatile(); out.stages = defaultStages(); out.toxicCounter = 0; }
+  side.active = index;
+  state.log.push(`${side.name} שולח את ${target.name}!`);
+  return true;
+}
+async function applyLiveItem(state: any, side: any, choice: any) {
+  const item = await getItem(choice.itemId);
+  const target = side.team[Number(choice.targetIndex ?? side.active)];
+  if (!item || !target) { state.log.push(`${side.name} ניסה להשתמש בפריט — נכשל.`); return; }
+  if (!(await takeItem(side.userId, choice.itemId))) {
+    state.log.push(`ל${side.name} אין ${item.he} בתיק!`); return;
+  }
+  if (item.kind === 'heal' || item.kind === 'food') {
+    const healed = Math.min(target.maxHp - target.hp, Number(item.power) || 20);
+    target.hp += Math.max(0, healed);
+    state.log.push(`${side.name} השתמש ב${item.he} — ${target.name} ריפא ${Math.max(0, healed)} HP.`);
+  } else if (item.kind === 'revive') {
+    if (target.hp > 0) { state.log.push(`${target.name} לא מעולף — ההחייאה נכשלה.`); return; }
+    target.hp = Math.max(1, Math.floor(target.maxHp * (Number(item.power) || 50) / 100));
+    target.status = ''; target.volatile = defaultVolatile();
+    state.log.push(`${side.name} השתמש ב${item.he} — ${target.name} חזר לקרב עם ${target.hp} HP!`);
+  } else if (item.kind === 'cure') {
+    target.status = ''; target.sleepTurns = 0;
+    if (target.volatile) target.volatile.confusionTurns = 0;
+    state.log.push(`${side.name} השתמש ב${item.he} — הסטטוס של ${target.name} נרפא.`);
+  } else state.log.push(`${side.name} השתמש ב${item.he}.`);
+}
+// Resolve a full turn once both choices exist (or were auto-filled).
+async function resolveLiveTurn(row: any, state: any) {
+  const cfg = await round4Cfg();
+  const sides = [liveSide(state, row.p1), liveSide(state, row.p2)];
+  if (state.phase === 'switch') {
+    for (const side of sides)
+      if (liveActive(side).hp <= 0 && side.choice?.type === 'switch')
+        await applyLiveSwitch(state, side, Number(side.choice.index));
+    for (const side of sides) side.choice = null;
+    state.phase = 'choose';
+    state.deadline = now() + cfg.pvpTurnTimeoutSec * 1000;
+    await saveLive(row, state);
+    return;
+  }
+  state.log.push(`— תור ${state.turn} —`);
+  const moved = new Set<string>();
+  // Switches and items go first (speed order), then moves by
+  // priority, then effective speed.
+  const order = [...sides].sort((a, b) =>
+    combatantSpeed(liveCombatant(liveActive(b))) - combatantSpeed(liveCombatant(liveActive(a))));
+  for (const side of order) {
+    if (side.choice?.type === 'switch') { await applyLiveSwitch(state, side, Number(side.choice.index)); moved.add(side.userId); }
+    else if (side.choice?.type === 'item') { await applyLiveItem(state, side, side.choice); moved.add(side.userId); }
+  }
+  const movers = sides.filter(s => s.choice?.type === 'move' && liveActive(s).hp > 0);
+  const withPriority = [];
+  for (const side of movers) {
+    const md = await moveDef(side.choice.move);
+    withPriority.push({ side, priority: Number(md.priority) || 0,
+      speed: combatantSpeed(liveCombatant(liveActive(side))) });
+  }
+  withPriority.sort((a, b) => b.priority - a.priority || b.speed - a.speed
+    || (Math.random() < 0.5 ? -1 : 1));
+  for (const { side } of withPriority) {
+    const foe = sides.find(s => s !== side)!;
+    if (liveActive(side).hp <= 0) continue;
+    await executeLiveMove(state, side, foe, side.choice.move, moved.has(foe.userId));
+    moved.add(side.userId);
+    if (liveAlive(foe).length === 0 || liveAlive(side).length === 0) break;
+  }
+  // End-of-turn residuals, faster active first (same as regular battle).
+  if (sides.every(s => liveAlive(s).length > 0)) {
+    const residualOrder = [...sides].sort((a, b) =>
+      combatantSpeed(liveCombatant(liveActive(b))) - combatantSpeed(liveCombatant(liveActive(a))));
+    for (const side of residualOrder) {
+      const f = liveActive(side); const foe = sides.find(s => s !== side)!;
+      if (f.hp <= 0) continue;
+      for (const e of endTurnResiduals(liveCombatant(f), liveActive(foe).hp > 0)) {
+        if (e.damage && f.hp > 0) f.hp = Math.max(0, f.hp - e.damage);
+        if (e.heal && f.hp > 0) f.hp = Math.min(f.maxHp, f.hp + e.heal);
+        if (e.healOpponent && liveActive(foe).hp > 0)
+          liveActive(foe).hp = Math.min(liveActive(foe).maxHp, liveActive(foe).hp + e.healOpponent);
+        state.log.push(e.text);
+      }
+    }
+  }
+  for (const side of sides) {
+    side.choice = null;
+    const f = liveActive(side);
+    if (f.hp <= 0) state.log.push(`${f.name} של ${side.name} התעלף!`);
+  }
+  const [s1, s2] = sides;
+  if (liveAlive(s1).length === 0 && liveAlive(s2).length === 0) {
+    // Double KO: the side whose active fell last / higher remaining HP
+    // fraction wins; exact tie goes to p2 (defender).
+    const frac = (s: any) => s.team.reduce((sum: number, f: any) => sum + f.hp / f.maxHp, 0);
+    return finishLive(row, state, frac(s1) > frac(s2) ? row.p1 : row.p2, 'ko');
+  }
+  if (liveAlive(s1).length === 0) return finishLive(row, state, row.p2, 'ko');
+  if (liveAlive(s2).length === 0) return finishLive(row, state, row.p1, 'ko');
+  state.turn += 1;
+  state.phase = sides.some(s => liveActive(s).hp <= 0) ? 'switch' : 'choose';
+  if (state.phase === 'switch') state.log.push('בחרו פוקימון חלופי!');
+  state.deadline = now() + cfg.pvpTurnTimeoutSec * 1000;
+  await saveLive(row, state);
+}
+function autoLiveChoice(side: any, phase: string) {
+  if (phase === 'switch' || liveActive(side).hp <= 0) {
+    const idx = side.team.findIndex((f: any, i: number) => i !== side.active && f.hp > 0);
+    return idx >= 0 ? { type: 'switch', index: idx, auto: true } : { type: 'move', move: 'tackle', auto: true };
+  }
+  const f = liveActive(side);
+  const move = (f.moves || []).find((m: string) => (f.pp?.[m] ?? 1) > 0) || f.moves?.[0] || 'tackle';
+  return { type: 'move', move, auto: true };
+}
+// Deadline passed with a missing choice -> auto-action and resolve.
+async function processLiveTimeout(row: any) {
+  if (row.status !== 'active') return row;
+  const state = parse(row.state, null);
+  if (!state || now() < Number(state.deadline || row.deadline || 0)) return row;
+  const sides = [liveSide(state, row.p1), liveSide(state, row.p2)];
+  const needsChoice = (s: any) => state.phase !== 'switch' || liveActive(s).hp <= 0;
+  let filled = false;
+  for (const side of sides)
+    if (needsChoice(side) && !side.choice) {
+      side.choice = autoLiveChoice(side, state.phase);
+      state.log.push(`⏰ הזמן של ${side.name} נגמר — פעולה אוטומטית.`);
+      filled = true;
+    }
+  if (filled) await resolveLiveTurn(row, state);
+  return await one('SELECT * FROM pvp_live WHERE id=?', [row.id]) || row;
+}
+async function liveView(row: any, viewerId: string) {
+  const state = parse(row.state, {});
+  const cfg = await round4Cfg();
+  const rules = sanitizePvpRules(parse(row.rules, {}), cfg);
+  const me = liveSide(state, viewerId);
+  const foeId = viewerId === row.p1 ? row.p2 : row.p1;
+  const foe = liveSide(state, foeId);
+  const fighterPub = (f: any) => f && ({ ...f,
+    statusTags: statusTagsOf(liveCombatant({ ...f })),
+    ailments: ailmentsDetail(liveCombatant({ ...f })) });
+  const sidePub = (side: any, isMe: boolean) => side && ({
+    userId: side.userId, name: side.name, username: side.username, active: side.active,
+    team: side.team.map(fighterPub),
+    aliveCount: liveAlive(side).length,
+    chosen: !!side.choice,
+    choice: isMe ? side.choice : null, // never leak the opponent's pick
+    needsSwitch: state.phase === 'switch' && liveActive(side).hp <= 0,
+  });
+  const moveDetails = [];
+  if (me && liveActive(me)) {
+    for (const m of liveActive(me).moves || []) {
+      const md: any = await moveDef(m);
+      const maxPp = Math.max(1, Number(md.pp) || 20);
+      md.maxPp = maxPp;
+      md.currentPp = Math.max(0, Math.min(maxPp, liveActive(me).pp?.[m] ?? maxPp));
+      md.pp = md.currentPp;
+      md.eff = foe && liveActive(foe) ? typeEffectiveness(md.type, liveActive(foe).types) : 1;
+      md.stab = liveActive(me).types.includes(md.type);
+      moveDetails.push(md);
+    }
+  }
+  return {
+    id: row.id, status: row.status, winner: row.winner || null,
+    iWon: row.status === 'finished' ? row.winner === viewerId : null,
+    rules, rulesHe: pvpRulesHe(rules), phase: state.phase, turn: state.turn,
+    deadline: Number(state.deadline || row.deadline || 0), serverTime: now(),
+    turnTimeoutSec: cfg.pvpTurnTimeoutSec,
+    rewards: { winSilver: cfg.pvpWinSilver, winGold: cfg.pvpWinGold, loseSilver: cfg.pvpLoseSilver },
+    me: sidePub(me, true), opponent: sidePub(foe, false),
+    moveDetails, inventory: rules.noItems ? [] : await inventory(viewerId),
+    log: (state.log || []).slice(-30),
+    finishReason: state.finishReason || null,
+    createdAt: Number(row.created_at), finishedAt: Number(row.finished_at || 0),
+  };
+}
+async function activeLiveFor(userId: string) {
+  return one("SELECT * FROM pvp_live WHERE status='active' AND (p1=? OR p2=?) ORDER BY created_at DESC LIMIT 1",
+    [userId, userId]).catch(() => null);
+}
+app.get('/api/pvp/live', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  await run("UPDATE pvp_invites SET status='expired' WHERE status='pending' AND expires_at>0 AND expires_at<?", [now()]).catch(() => {});
+  const onlineRows = await q(`SELECT id, username, trainer_name, level, title, device, last_seen, is_admin
+    FROM users WHERE id != ? AND last_seen > ? ORDER BY level DESC LIMIT 50`,
+    [req.user.id, now() - 10 * 60 * 1000]);
+  const players = [];
+  for (const u of onlineRows) {
+    const teamCount = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [u.id]);
+    players.push({ id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level,
+      title: u.title || '', device: u.device || '', isAdmin: !!Number(u.is_admin),
+      teamCount: Number(teamCount?.c || 0), inBattle: !!(await activeLiveFor(u.id)) });
+  }
+  const inviteRows = await q(`SELECT i.*, fu.trainer_name AS from_name, tu.trainer_name AS to_name
+    FROM pvp_invites i JOIN users fu ON fu.id=i.from_user JOIN users tu ON tu.id=i.to_user
+    WHERE (i.from_user=? OR i.to_user=?) AND i.status='pending' ORDER BY i.created_at DESC LIMIT 20`,
+    [req.user.id, req.user.id]).catch(() => []);
+  const invites = inviteRows.map((i: any) => {
+    const rules = sanitizePvpRules(parse(i.rules, {}), cfg);
+    return { id: i.id, fromUser: i.from_user, toUser: i.to_user, fromName: i.from_name,
+      toName: i.to_name, incoming: i.to_user === req.user.id, rules, rulesHe: pvpRulesHe(rules),
+      createdAt: Number(i.created_at), expiresAt: Number(i.expires_at) };
+  });
+  let active = await activeLiveFor(req.user.id);
+  if (active) active = await withLiveLock(active.id, () => processLiveTimeout(active));
+  const history = await q(`SELECT * FROM battle_history WHERE user_id=? AND kind='pvp'
+    ORDER BY created_at DESC LIMIT 20`, [req.user.id]);
+  const stats = parse(req.user.stats, {});
+  res.json({ enabled: cfg.pvpEnabled, players, invites,
+    activeBattle: active && active.status === 'active' ? await liveView(active, req.user.id) : null,
+    config: { turnTimeoutSec: cfg.pvpTurnTimeoutSec, inviteTimeoutSec: cfg.pvpInviteTimeoutSec,
+      winSilver: cfg.pvpWinSilver, winGold: cfg.pvpWinGold, loseSilver: cfg.pvpLoseSilver,
+      allowLegendary: cfg.pvpAllowLegendary, allowItems: cfg.pvpAllowItems },
+    myStats: { wins: Number(stats.pvpWins || 0), liveWins: Number(stats.pvpLiveWins || 0),
+      losses: Number(stats.pvpLosses || 0) },
+    history });
+}));
+app.post('/api/pvp/invite', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  if (!cfg.pvpEnabled) return res.status(403).json({ error: 'PvP חי כבוי על ידי ההנהלה' });
+  const toUser = String(req.body.toUser || '');
+  const target = await one('SELECT * FROM users WHERE id=?', [toUser]);
+  if (!target || target.id === req.user.id) return res.status(400).json({ error: 'בחר שחקן אחר לאתגר' });
+  if (await isBlockedBy(toUser, req.user.id))
+    return res.status(403).json({ error: 'המשתמש חסם אותך — אי אפשר לאתגר אותו' });
+  if (await activeLiveFor(req.user.id)) return res.status(409).json({ error: 'אתה כבר בקרב PvP חי' });
+  if (await activeLiveFor(toUser)) return res.status(409).json({ error: `${target.trainer_name} כבר בקרב PvP חי` });
+  const rules = sanitizePvpRules(req.body.rules, cfg);
+  const snap: any = await pvpTeamSnapshot(req.user.id, rules);
+  if (snap.error) return res.status(400).json({ error: snap.error });
+  const existing = await one(`SELECT id FROM pvp_invites WHERE from_user=? AND to_user=?
+    AND status='pending' AND expires_at>?`, [req.user.id, toUser, now()]).catch(() => null);
+  if (existing) return res.status(409).json({ error: 'כבר שלחת הזמנה לשחקן הזה — ממתין לתשובה' });
+  const id = uid();
+  await run('INSERT INTO pvp_invites (id,from_user,to_user,rules,created_at,expires_at) VALUES (?,?,?,?,?,?)',
+    [id, req.user.id, toUser, JSON.stringify(rules), now(), now() + cfg.pvpInviteTimeoutSec * 1000]);
+  await notify(toUser, `⚔️ ${req.user.trainer_name} מאתגר אותך לקרב PvP חי! (${pvpRulesHe(rules)})`, 'pvp');
+  res.json({ ok: true, id, rules, rulesHe: pvpRulesHe(rules) });
+}));
+app.post('/api/pvp/invites/:id/respond', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  const invite = await one('SELECT * FROM pvp_invites WHERE id=?', [req.params.id]).catch(() => null);
+  if (!invite || invite.status !== 'pending')
+    return res.status(404).json({ error: 'ההזמנה לא זמינה' });
+  if (Number(invite.expires_at) && Number(invite.expires_at) < now()) {
+    await run("UPDATE pvp_invites SET status='expired' WHERE id=?", [invite.id]);
+    return res.status(410).json({ error: 'ההזמנה פגה' });
+  }
+  if (!req.body.accept) {
+    if (req.user.id !== invite.to_user && req.user.id !== invite.from_user)
+      return res.status(403).json({ error: 'ההזמנה לא שלך' });
+    const cancelled = req.user.id === invite.from_user;
+    await run("UPDATE pvp_invites SET status=? WHERE id=?", [cancelled ? 'cancelled' : 'declined', invite.id]);
+    await notify(cancelled ? invite.to_user : invite.from_user,
+      cancelled ? 'הזמנת ה־PvP בוטלה' : `${req.user.trainer_name} דחה את אתגר ה־PvP`, 'pvp');
+    return res.json({ ok: true, status: cancelled ? 'cancelled' : 'declined' });
+  }
+  if (req.user.id !== invite.to_user) return res.status(403).json({ error: 'רק המוזמן יכול לקבל' });
+  if (await activeLiveFor(invite.from_user) || await activeLiveFor(invite.to_user))
+    return res.status(409).json({ error: 'אחד השחקנים כבר בקרב PvP חי' });
+  const rules = sanitizePvpRules(parse(invite.rules, {}), cfg);
+  const [snap1, snap2]: any[] = await Promise.all([
+    pvpTeamSnapshot(invite.from_user, rules), pvpTeamSnapshot(invite.to_user, rules)]);
+  if (snap1.error) return res.status(400).json({ error: `הצוות של המאתגר לא תקין: ${snap1.error}` });
+  if (snap2.error) return res.status(400).json({ error: snap2.error });
+  const [u1, u2] = await Promise.all([
+    one('SELECT * FROM users WHERE id=?', [invite.from_user]),
+    one('SELECT * FROM users WHERE id=?', [invite.to_user])]);
+  const sideOf = (u: any, snap: any) => ({ userId: u.id, name: u.trainer_name,
+    username: u.username, team: snap.fighters, active: 0, choice: null });
+  const state: any = {
+    sides: { [u1.id]: sideOf(u1, snap1), [u2.id]: sideOf(u2, snap2) },
+    phase: 'choose', turn: 1, winner: null,
+    deadline: now() + cfg.pvpTurnTimeoutSec * 1000,
+    log: [`⚔️ קרב PvP חי התחיל: ${u1.trainer_name} מול ${u2.trainer_name}! (${pvpRulesHe(rules)})`,
+      `${u1.trainer_name} שולח את ${snap1.fighters[0].name}!`,
+      `${u2.trainer_name} שולח את ${snap2.fighters[0].name}!`],
+  };
+  const battleId = uid();
+  await run(`INSERT INTO pvp_live (id,p1,p2,rules,state,status,turn,deadline,created_at,updated_at)
+    VALUES (?,?,?,?,?,'active',1,?,?,?)`,
+    [battleId, u1.id, u2.id, JSON.stringify(rules), JSON.stringify(state),
+     state.deadline, now(), now()]);
+  await run("UPDATE pvp_invites SET status='accepted', battle_id=? WHERE id=?", [battleId, invite.id]);
+  await notify(invite.from_user, `⚔️ ${u2.trainer_name} קיבל את האתגר — הקרב החי התחיל!`, 'pvp');
+  const row = await one('SELECT * FROM pvp_live WHERE id=?', [battleId]);
+  res.json({ ok: true, battle: await liveView(row, req.user.id) });
+}));
+app.get('/api/pvp/live/:id', auth, wrap(async (req: any, res: any) => {
+  let row = await one('SELECT * FROM pvp_live WHERE id=?', [req.params.id]).catch(() => null);
+  if (!row) return res.status(404).json({ error: 'הקרב לא נמצא' });
+  if (row.p1 !== req.user.id && row.p2 !== req.user.id && !Number(req.user.is_admin))
+    return res.status(403).json({ error: 'הקרב לא שלך' });
+  row = await withLiveLock(row.id, () => processLiveTimeout(row));
+  res.json({ battle: await liveView(row, req.user.id) });
+}));
+app.post('/api/pvp/live/:id/action', auth, wrap(async (req: any, res: any) => {
+  const result: any = await withLiveLock(req.params.id, async () => {
+    let row = await one('SELECT * FROM pvp_live WHERE id=?', [req.params.id]).catch(() => null);
+    if (!row) return { status: 404, error: 'הקרב לא נמצא' };
+    if (row.p1 !== req.user.id && row.p2 !== req.user.id)
+      return { status: 403, error: 'הקרב לא שלך' };
+    row = await processLiveTimeout(row);
+    if (row.status !== 'active') return { battle: await liveView(row, req.user.id) };
+    const cfg = await round4Cfg();
+    const rules = sanitizePvpRules(parse(row.rules, {}), cfg);
+    const state = parse(row.state, {});
+    const me = liveSide(state, req.user.id);
+    const foe = liveSide(state, req.user.id === row.p1 ? row.p2 : row.p1);
+    const type = String(req.body.type || '');
+    if (type === 'surrender') {
+      state.log.push(`🏳️ ${me.name} נכנע.`);
+      await finishLive(row, state, foe.userId, 'surrender');
+      const fresh = await one('SELECT * FROM pvp_live WHERE id=?', [row.id]);
+      return { battle: await liveView(fresh, req.user.id) };
+    }
+    const needsSwitch = state.phase === 'switch' && liveActive(me).hp <= 0;
+    if (state.phase === 'switch' && !needsSwitch)
+      return { status: 409, error: 'ממתין שהיריב יחליף פוקימון' };
+    let choice: any = null;
+    if (type === 'move') {
+      if (needsSwitch) return { status: 409, error: 'הפוקימון שלך מעולף — בחר חלופה' };
+      const move = String(req.body.move || '');
+      if (!liveActive(me).moves.includes(move))
+        return { status: 400, error: 'מהלך לא תקין לפוקימון הפעיל' };
+      choice = { type: 'move', move };
+    } else if (type === 'switch') {
+      const index = Math.floor(Number(req.body.index));
+      const target = me.team[index];
+      if (!target || target.hp <= 0 || index === me.active)
+        return { status: 400, error: 'החלפה לא תקינה' };
+      const vol = ensureVolatile(liveActive(me).volatile);
+      if (!needsSwitch && (vol.trapTurns > 0 || vol.ingrain))
+        return { status: 400, error: vol.ingrain ? 'הפוקימון מושרש ולא יכול להתחלף' : 'הפוקימון לכוד ולא יכול להתחלף' };
+      choice = { type: 'switch', index };
+    } else if (type === 'item') {
+      if (needsSwitch) return { status: 409, error: 'הפוקימון שלך מעולף — בחר חלופה' };
+      if (rules.noItems) return { status: 403, error: 'החוקים אוסרים פריטים בקרב הזה' };
+      const item = await getItem(String(req.body.itemId || ''));
+      if (!item || !['heal', 'revive', 'cure', 'food'].includes(item.kind))
+        return { status: 400, error: 'פריט לא שמיש בקרב' };
+      if ((await itemQty(req.user.id, item.id)) < 1)
+        return { status: 400, error: 'הפריט לא בתיק' };
+      const targetIndex = req.body.targetIndex === undefined
+        ? me.active : Math.floor(Number(req.body.targetIndex));
+      const target = me.team[targetIndex];
+      if (!target) return { status: 400, error: 'יעד לא תקין' };
+      if (item.kind === 'revive' && target.hp > 0)
+        return { status: 400, error: 'הפוקימון לא מעולף' };
+      if (item.kind !== 'revive' && target.hp <= 0)
+        return { status: 400, error: 'הפוקימון מעולף — צריך החייאה' };
+      if ((item.kind === 'heal' || item.kind === 'food') && healWouldWaste(target.hp, target.maxHp))
+        return { status: 400, error: 'ה־HP כמעט מלא — הפריט לא ינוצל' };
+      choice = { type: 'item', itemId: item.id, targetIndex };
+    } else return { status: 400, error: 'פעולה לא מוכרת' };
+    me.choice = choice;
+    const bothChosen = [me, foe].every((s: any) =>
+      state.phase !== 'switch' ? !!s.choice
+        : liveActive(s).hp > 0 || !!s.choice);
+    if (bothChosen) await resolveLiveTurn(row, state);
+    else await saveLive(row, state);
+    const fresh = await one('SELECT * FROM pvp_live WHERE id=?', [row.id]);
+    return { battle: await liveView(fresh, req.user.id) };
+  });
+  if (result.error) return res.status(result.status || 400).json({ error: result.error });
+  res.json(result);
+}));
+
+// ---------- round 4: guilds (קבוצות) ----------
+async function myGuildRow(userId: string) {
+  return one(`SELECT g.*, m.role AS my_role FROM guild_members m
+    JOIN guilds g ON g.id=m.guild_id WHERE m.user_id=?`, [userId]).catch(() => null);
+}
+async function myGuildMini(userId: string) {
+  const g = await myGuildRow(userId);
+  if (!g) return null;
+  const count = await one('SELECT COUNT(*) AS c FROM guild_members WHERE guild_id=?', [g.id]);
+  return { id: g.id, name: g.name, tag: g.tag, role: g.my_role,
+    roleHe: GUILD_ROLE_HE[g.my_role] || g.my_role, members: Number(count?.c || 0),
+    banner: sanitizeStallBanner(g.banner) };
+}
+async function guildPub(g: any, viewerId: string) {
+  const [count, leader, mine] = await Promise.all([
+    one('SELECT COUNT(*) AS c FROM guild_members WHERE guild_id=?', [g.id]),
+    one('SELECT trainer_name, username FROM users WHERE id=?', [g.leader_id]),
+    one('SELECT role FROM guild_members WHERE guild_id=? AND user_id=?', [g.id, viewerId]).catch(() => null),
+  ]);
+  return { id: g.id, name: g.name, tag: g.tag || '', description: g.description || '',
+    banner: sanitizeStallBanner(g.banner), leaderId: g.leader_id,
+    leaderName: leader?.trainer_name || '', joinPolicy: sanitizeJoinPolicy(g.join_policy),
+    joinPolicyHe: JOIN_POLICY_HE[sanitizeJoinPolicy(g.join_policy)],
+    treasurySilver: Number(g.treasury_silver || 0), treasuryGold: Number(g.treasury_gold || 0),
+    muted: !!Number(g.muted), members: Number(count?.c || 0),
+    myRole: mine?.role || null, createdAt: Number(g.created_at) };
+}
+app.get('/api/guilds', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  const rows = await q('SELECT * FROM guilds ORDER BY treasury_silver DESC, created_at LIMIT 100').catch(() => []);
+  const guilds = await Promise.all(rows.map((g: any) => guildPub(g, req.user.id)));
+  guilds.sort((a: any, b: any) => b.members - a.members || b.treasurySilver - a.treasurySilver);
+  const my = await myGuildRow(req.user.id);
+  const myRequests = await q(`SELECT r.*, g.name AS guild_name FROM guild_requests r
+    JOIN guilds g ON g.id=r.guild_id WHERE r.user_id=? AND r.status='pending'
+    ORDER BY r.created_at DESC`, [req.user.id]).catch(() => []);
+  res.json({ enabled: cfg.guildsEnabled, createGold: cfg.guildCreateGold,
+    maxMembers: cfg.guildMaxMembers, guilds,
+    myGuild: my ? await guildPub(my, req.user.id) : null,
+    myRequests: myRequests.map((r: any) => ({ id: r.id, guildId: r.guild_id,
+      guildName: r.guild_name, kind: r.kind, createdAt: Number(r.created_at) })) });
+}));
+app.get('/api/guilds/:id', auth, wrap(async (req: any, res: any) => {
+  const g = await one('SELECT * FROM guilds WHERE id=?', [req.params.id]).catch(() => null);
+  if (!g) return res.status(404).json({ error: 'הקבוצה לא נמצאה' });
+  const pub = await guildPub(g, req.user.id);
+  const members = await q(`SELECT m.user_id AS id, m.role, m.joined_at, u.username, u.trainer_name,
+      u.level, u.title, u.device, u.last_seen, u.profile_pic, u.profile_frame, u.trainer_avatar
+    FROM guild_members m JOIN users u ON u.id=m.user_id WHERE m.guild_id=?
+    ORDER BY CASE m.role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, u.level DESC`, [g.id]);
+  const isMember = !!pub.myRole;
+  const [messages, donations, requests] = isMember ? await Promise.all([
+    q('SELECT * FROM guild_messages WHERE guild_id=? ORDER BY created_at DESC LIMIT 60', [g.id]),
+    q(`SELECT d.*, u.trainer_name FROM guild_donations d JOIN users u ON u.id=d.user_id
+       WHERE d.guild_id=? ORDER BY d.created_at DESC LIMIT 20`, [g.id]),
+    guildRoleRank(pub.myRole) >= 2
+      ? q(`SELECT r.*, u.trainer_name, u.level FROM guild_requests r
+           JOIN users u ON u.id=r.user_id WHERE r.guild_id=? AND r.status='pending'
+           ORDER BY r.created_at`, [g.id])
+      : Promise.resolve([]),
+  ]) : [[], [], []];
+  res.json({ guild: pub,
+    members: members.map((m: any) => ({ ...m, roleHe: GUILD_ROLE_HE[m.role] || m.role,
+      online: Number(m.last_seen || 0) > now() - 10 * 60 * 1000, me: m.id === req.user.id })),
+    messages: [...messages].reverse(), donations,
+    requests: requests.map((r: any) => ({ id: r.id, userId: r.user_id, kind: r.kind,
+      trainerName: r.trainer_name, level: r.level, createdAt: Number(r.created_at) })) });
+}));
+app.post('/api/guilds', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  if (!cfg.guildsEnabled) return res.status(403).json({ error: 'קבוצות כבויות על ידי ההנהלה' });
+  if (await myGuildRow(req.user.id)) return res.status(409).json({ error: 'אתה כבר חבר בקבוצה — עזוב אותה קודם' });
+  const name = (await moderate(req.user, 'guild',
+    String(req.body.name || '').normalize('NFC').trim().slice(0, 30))).body;
+  if (name.length < 3) return res.status(400).json({ error: 'שם קבוצה: לפחות 3 תווים' });
+  const tag = sanitizeGuildTag(req.body.tag);
+  if (!tag) return res.status(400).json({ error: 'תג קבוצה: 1–5 אותיות/מספרים' });
+  const exists = await one('SELECT id FROM guilds WHERE lower(name)=lower(?)', [name]).catch(() => null);
+  if (exists) return res.status(409).json({ error: 'שם הקבוצה תפוס' });
+  const fresh = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
+  if (Number(fresh.gold) < cfg.guildCreateGold)
+    return res.status(400).json({ error: `יצירת קבוצה עולה ${cfg.guildCreateGold} זהב — אין לך מספיק` });
+  const desc = (await moderate(req.user, 'guild',
+    String(req.body.description || '').normalize('NFC').trim().slice(0, 300))).body;
+  const id = uid();
+  await tx(async () => {
+    if (cfg.guildCreateGold) await addCurrency(req.user.id, 'gold', -cfg.guildCreateGold);
+    await run(`INSERT INTO guilds (id,name,tag,description,banner,leader_id,join_policy,created_at)
+      VALUES (?,?,?,?,?,?,?,?)`,
+      [id, name, tag, desc, sanitizeStallBanner(req.body.banner), req.user.id,
+       sanitizeJoinPolicy(req.body.joinPolicy), now()]);
+    await run('INSERT INTO guild_members (user_id,guild_id,role,joined_at) VALUES (?,?,?,?)',
+      [req.user.id, id, 'leader', now()]);
+    await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), id, null, 'מערכת', `🛡️ הקבוצה "${name}" [${tag}] נוסדה על ידי ${req.user.trainer_name}!`, now()]);
+  });
+  await systemChat(`🛡️ קבוצה חדשה נוסדה: ${name} [${tag}]!`).catch(() => {});
+  const g = await one('SELECT * FROM guilds WHERE id=?', [id]);
+  res.json({ ok: true, guild: await guildPub(g, req.user.id), costGold: cfg.guildCreateGold });
+}));
+async function guildActor(req: any, res: any, minRank = 1) {
+  const g = await one('SELECT * FROM guilds WHERE id=?', [req.params.id]).catch(() => null);
+  if (!g) { res.status(404).json({ error: 'הקבוצה לא נמצאה' }); return null; }
+  const member = await one('SELECT role FROM guild_members WHERE guild_id=? AND user_id=?',
+    [g.id, req.user.id]).catch(() => null);
+  if (!member || guildRoleRank(member.role) < minRank) {
+    res.status(403).json({ error: minRank >= 2 ? 'צריך להיות קצין או מנהיג' : 'אינך חבר בקבוצה' });
+    return null;
+  }
+  return { g, role: member.role };
+}
+app.put('/api/guilds/:id', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 2); if (!ctx) return;
+  const desc = req.body.description === undefined ? ctx.g.description
+    : (await moderate(req.user, 'guild', String(req.body.description).normalize('NFC').trim().slice(0, 300))).body;
+  const tag = req.body.tag === undefined ? ctx.g.tag : sanitizeGuildTag(req.body.tag);
+  if (!tag) return res.status(400).json({ error: 'תג קבוצה לא תקין' });
+  await run('UPDATE guilds SET description=?, tag=?, banner=?, join_policy=? WHERE id=?',
+    [desc, tag, sanitizeStallBanner(req.body.banner ?? ctx.g.banner),
+     sanitizeJoinPolicy(req.body.joinPolicy ?? ctx.g.join_policy), ctx.g.id]);
+  const g = await one('SELECT * FROM guilds WHERE id=?', [ctx.g.id]);
+  res.json({ ok: true, guild: await guildPub(g, req.user.id) });
+}));
+app.post('/api/guilds/:id/join', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  const g = await one('SELECT * FROM guilds WHERE id=?', [req.params.id]).catch(() => null);
+  if (!g) return res.status(404).json({ error: 'הקבוצה לא נמצאה' });
+  if (await myGuildRow(req.user.id)) return res.status(409).json({ error: 'אתה כבר חבר בקבוצה אחרת' });
+  const count = await one('SELECT COUNT(*) AS c FROM guild_members WHERE guild_id=?', [g.id]);
+  if (Number(count?.c || 0) >= cfg.guildMaxMembers)
+    return res.status(400).json({ error: `הקבוצה מלאה (${cfg.guildMaxMembers} חברים)` });
+  const policy = sanitizeJoinPolicy(g.join_policy);
+  if (policy === 'invite')
+    return res.status(403).json({ error: 'הקבוצה בהזמנה בלבד — בקש מקצין להזמין אותך' });
+  if (policy === 'request') {
+    const existing = await one(`SELECT id FROM guild_requests WHERE guild_id=? AND user_id=?
+      AND kind='request' AND status='pending'`, [g.id, req.user.id]).catch(() => null);
+    if (existing) return res.status(409).json({ error: 'כבר שלחת בקשת הצטרפות — ממתין לאישור' });
+    await run('INSERT INTO guild_requests (id,guild_id,user_id,kind,created_at) VALUES (?,?,?,?,?)',
+      [uid(), g.id, req.user.id, 'request', now()]);
+    const officers = await q("SELECT user_id FROM guild_members WHERE guild_id=? AND role IN ('leader','officer')", [g.id]);
+    for (const o of officers)
+      await notify(o.user_id, `🛡️ ${req.user.trainer_name} מבקש להצטרף לקבוצה ${g.name}`, 'events');
+    return res.json({ ok: true, status: 'requested' });
+  }
+  await run('INSERT INTO guild_members (user_id,guild_id,role,joined_at) VALUES (?,?,?,?)',
+    [req.user.id, g.id, 'member', now()]);
+  await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+    [uid(), g.id, null, 'מערכת', `🎉 ${req.user.trainer_name} הצטרף לקבוצה!`, now()]);
+  res.json({ ok: true, status: 'joined', guild: await guildPub(g, req.user.id) });
+}));
+app.post('/api/guilds/:id/invite', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 2); if (!ctx) return;
+  const target = await one('SELECT * FROM users WHERE id=?', [String(req.body.userId || '')]);
+  if (!target) return res.status(404).json({ error: 'השחקן לא נמצא' });
+  if (await myGuildRow(target.id)) return res.status(409).json({ error: `${target.trainer_name} כבר חבר בקבוצה` });
+  if (await isBlockedBy(target.id, req.user.id))
+    return res.status(403).json({ error: 'המשתמש חסם אותך' });
+  const existing = await one(`SELECT id FROM guild_requests WHERE guild_id=? AND user_id=?
+    AND kind='invite' AND status='pending'`, [ctx.g.id, target.id]).catch(() => null);
+  if (existing) return res.status(409).json({ error: 'כבר נשלחה הזמנה לשחקן הזה' });
+  await run('INSERT INTO guild_requests (id,guild_id,user_id,kind,invited_by,created_at) VALUES (?,?,?,?,?,?)',
+    [uid(), ctx.g.id, target.id, 'invite', req.user.id, now()]);
+  await notify(target.id, `🛡️ הוזמנת להצטרף לקבוצה ${ctx.g.name} [${ctx.g.tag}]!`, 'events');
+  res.json({ ok: true });
+}));
+app.post('/api/guilds/requests/:id/respond', auth, wrap(async (req: any, res: any) => {
+  const cfg = await round4Cfg();
+  const r = await one('SELECT * FROM guild_requests WHERE id=?', [req.params.id]).catch(() => null);
+  if (!r || r.status !== 'pending') return res.status(404).json({ error: 'הבקשה לא זמינה' });
+  const g = await one('SELECT * FROM guilds WHERE id=?', [r.guild_id]);
+  if (!g) return res.status(404).json({ error: 'הקבוצה לא נמצאה' });
+  const accept = !!req.body.accept;
+  if (r.kind === 'invite') {
+    if (r.user_id !== req.user.id) return res.status(403).json({ error: 'ההזמנה לא שלך' });
+  } else {
+    const member = await one('SELECT role FROM guild_members WHERE guild_id=? AND user_id=?',
+      [g.id, req.user.id]).catch(() => null);
+    if (!member || guildRoleRank(member.role) < 2)
+      return res.status(403).json({ error: 'רק קצין או מנהיג מאשר בקשות' });
+  }
+  if (!accept) {
+    await run("UPDATE guild_requests SET status='declined' WHERE id=?", [r.id]);
+    return res.json({ ok: true, status: 'declined' });
+  }
+  if (await myGuildRow(r.user_id)) {
+    await run("UPDATE guild_requests SET status='declined' WHERE id=?", [r.id]);
+    return res.status(409).json({ error: 'השחקן כבר חבר בקבוצה אחרת' });
+  }
+  const count = await one('SELECT COUNT(*) AS c FROM guild_members WHERE guild_id=?', [g.id]);
+  if (Number(count?.c || 0) >= cfg.guildMaxMembers)
+    return res.status(400).json({ error: 'הקבוצה מלאה' });
+  const joiner = await one('SELECT trainer_name FROM users WHERE id=?', [r.user_id]);
+  await tx(async () => {
+    await run("UPDATE guild_requests SET status='accepted' WHERE id=?", [r.id]);
+    await run('INSERT INTO guild_members (user_id,guild_id,role,joined_at) VALUES (?,?,?,?)',
+      [r.user_id, g.id, 'member', now()]);
+    await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), g.id, null, 'מערכת', `🎉 ${joiner?.trainer_name || 'מאמן חדש'} הצטרף לקבוצה!`, now()]);
+  });
+  if (r.kind === 'request') await notify(r.user_id, `🛡️ בקשתך אושרה — ברוך הבא לקבוצה ${g.name}!`, 'events');
+  res.json({ ok: true, status: 'joined' });
+}));
+app.post('/api/guilds/:id/leave', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 1); if (!ctx) return;
+  const members = await q('SELECT * FROM guild_members WHERE guild_id=? ORDER BY joined_at', [ctx.g.id]);
+  if (members.length <= 1) {
+    await tx(async () => {
+      await run('DELETE FROM guild_members WHERE guild_id=?', [ctx.g.id]);
+      await run('DELETE FROM guild_messages WHERE guild_id=?', [ctx.g.id]);
+      await run('DELETE FROM guild_requests WHERE guild_id=?', [ctx.g.id]);
+      await run('DELETE FROM guilds WHERE id=?', [ctx.g.id]);
+    });
+    return res.json({ ok: true, status: 'disbanded' });
+  }
+  let newLeader: any = null;
+  if (ctx.role === 'leader') {
+    // Leadership passes to the senior officer, else the oldest member.
+    newLeader = members.find((m: any) => m.user_id !== req.user.id && m.role === 'officer')
+      || members.find((m: any) => m.user_id !== req.user.id);
+  }
+  await tx(async () => {
+    await run('DELETE FROM guild_members WHERE user_id=?', [req.user.id]);
+    if (newLeader) {
+      await run("UPDATE guild_members SET role='leader' WHERE user_id=?", [newLeader.user_id]);
+      await run('UPDATE guilds SET leader_id=? WHERE id=?', [newLeader.user_id, ctx.g.id]);
+    }
+    await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), ctx.g.id, null, 'מערכת', `👋 ${req.user.trainer_name} עזב את הקבוצה.`, now()]);
+  });
+  if (newLeader) await notify(newLeader.user_id, `👑 הפכת למנהיג הקבוצה ${ctx.g.name}!`, 'events');
+  res.json({ ok: true, status: 'left' });
+}));
+app.post('/api/guilds/:id/kick', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 2); if (!ctx) return;
+  const targetId = String(req.body.userId || '');
+  const target = await one('SELECT role FROM guild_members WHERE guild_id=? AND user_id=?',
+    [ctx.g.id, targetId]).catch(() => null);
+  if (!target) return res.status(404).json({ error: 'החבר לא נמצא בקבוצה' });
+  if (!canManageMember(ctx.role, target.role))
+    return res.status(403).json({ error: 'אי אפשר להדיח חבר בדרגה שווה או גבוהה משלך' });
+  const targetUser = await one('SELECT trainer_name FROM users WHERE id=?', [targetId]);
+  await run('DELETE FROM guild_members WHERE user_id=?', [targetId]);
+  await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+    [uid(), ctx.g.id, null, 'מערכת', `🚪 ${targetUser?.trainer_name || 'חבר'} הודח מהקבוצה.`, now()]);
+  await notify(targetId, `הודחת מהקבוצה ${ctx.g.name}`, 'events');
+  res.json({ ok: true });
+}));
+app.post('/api/guilds/:id/role', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 3); if (!ctx) return; // leader only
+  const targetId = String(req.body.userId || '');
+  const role = ['officer', 'member', 'leader'].includes(req.body.role) ? req.body.role : null;
+  if (!role) return res.status(400).json({ error: 'תפקיד לא תקין' });
+  const target = await one('SELECT role FROM guild_members WHERE guild_id=? AND user_id=?',
+    [ctx.g.id, targetId]).catch(() => null);
+  if (!target) return res.status(404).json({ error: 'החבר לא נמצא בקבוצה' });
+  if (targetId === req.user.id) return res.status(400).json({ error: 'אי אפשר לשנות את התפקיד של עצמך' });
+  await tx(async () => {
+    if (role === 'leader') {
+      await run("UPDATE guild_members SET role='officer' WHERE user_id=?", [req.user.id]);
+      await run('UPDATE guilds SET leader_id=? WHERE id=?', [targetId, ctx.g.id]);
+    }
+    await run('UPDATE guild_members SET role=? WHERE user_id=?', [role, targetId]);
+  });
+  await notify(targetId, `🛡️ התפקיד שלך בקבוצה ${ctx.g.name} עודכן ל${GUILD_ROLE_HE[role]}`, 'events');
+  res.json({ ok: true, role });
+}));
+app.post('/api/guilds/:id/donate', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 1); if (!ctx) return;
+  const currency = req.body.currency === 'gold' ? 'gold' : 'silver';
+  const amount = Math.floor(Number(req.body.amount) || 0);
+  if (amount < 1) return res.status(400).json({ error: 'סכום תרומה לא תקין' });
+  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+  if (Number(fresh[currency]) < amount)
+    return res.status(400).json({ error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף' });
+  await tx(async () => {
+    await addCurrency(req.user.id, currency, -amount);
+    await run(`UPDATE guilds SET treasury_${currency}=treasury_${currency}+? WHERE id=?`, [amount, ctx.g.id]);
+    await run('INSERT INTO guild_donations (id,guild_id,user_id,currency,amount,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), ctx.g.id, req.user.id, currency, amount, now()]);
+    await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), ctx.g.id, null, 'מערכת',
+       `💰 ${req.user.trainer_name} תרם ${amount} ${currency === 'gold' ? 'זהב' : 'כסף'} לקופת הקבוצה!`, now()]);
+  });
+  const g = await one('SELECT * FROM guilds WHERE id=?', [ctx.g.id]);
+  res.json({ ok: true, guild: await guildPub(g, req.user.id) });
+}));
+app.post('/api/guilds/:id/messages', auth, wrap(async (req: any, res: any) => {
+  const ctx = await guildActor(req, res, 1); if (!ctx) return;
+  if (Number(ctx.g.muted) && guildRoleRank(ctx.role) < 2 && !Number(req.user.is_admin))
+    return res.status(403).json({ error: 'הקבוצה מושתקת על ידי ההנהלה — רק קצינים יכולים לכתוב' });
+  if (Number(req.user.muted_until || 0) > now())
+    return res.status(403).json({ error: 'הושתקת מהצ׳אט' });
+  const raw = String(req.body.body || '').normalize('NFC').slice(0, 500).trim();
+  if (!raw) return res.status(400).json({ error: 'הודעה ריקה' });
+  const mod = await moderate(req.user, 'guild', raw);
+  await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
+    [uid(), ctx.g.id, req.user.id, req.user.trainer_name, mod.body, now()]);
+  res.json({ ok: true, moderated: mod.flagged });
+}));
+// ---------- admin: guilds + live PvP (round 4) ----------
+app.get('/api/admin/guilds', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const rows = await q('SELECT * FROM guilds ORDER BY created_at DESC LIMIT 100').catch(() => []);
+  res.json({ guilds: await Promise.all(rows.map((g: any) => guildPub(g, req.user.id))) });
+}));
+app.post('/api/admin/guilds/:id/action', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const g = await one('SELECT * FROM guilds WHERE id=?', [req.params.id]).catch(() => null);
+  if (!g) return res.status(404).json({ error: 'הקבוצה לא נמצאה' });
+  const action = String(req.body.action || '');
+  if (action === 'delete') {
+    await tx(async () => {
+      await run('DELETE FROM guild_members WHERE guild_id=?', [g.id]);
+      await run('DELETE FROM guild_messages WHERE guild_id=?', [g.id]);
+      await run('DELETE FROM guild_requests WHERE guild_id=?', [g.id]);
+      await run('DELETE FROM guild_donations WHERE guild_id=?', [g.id]);
+      await run('DELETE FROM guilds WHERE id=?', [g.id]);
+    });
+  } else if (action === 'mute' || action === 'unmute') {
+    await run('UPDATE guilds SET muted=? WHERE id=?', [action === 'mute' ? 1 : 0, g.id]);
+  } else if (action === 'rename') {
+    const name = String(req.body.name || '').trim().slice(0, 30);
+    if (name.length < 3) return res.status(400).json({ error: 'שם קצר מדי' });
+    await run('UPDATE guilds SET name=? WHERE id=?', [name, g.id]);
+  } else return res.status(400).json({ error: 'פעולה לא מוכרת' });
+  await adminLog(req, 'guild.' + action, g.name, '');
+  res.json({ ok: true });
+}));
+app.get('/api/admin/pvp', auth, adminOnly, wrap(async (_req: any, res: any) => {
+  const battles = await q(`SELECT l.*, u1.trainer_name AS p1_name, u2.trainer_name AS p2_name
+    FROM pvp_live l JOIN users u1 ON u1.id=l.p1 JOIN users u2 ON u2.id=l.p2
+    ORDER BY l.created_at DESC LIMIT 50`).catch(() => []);
+  const invites = await q(`SELECT i.*, fu.trainer_name AS from_name, tu.trainer_name AS to_name
+    FROM pvp_invites i JOIN users fu ON fu.id=i.from_user JOIN users tu ON tu.id=i.to_user
+    WHERE i.status='pending' ORDER BY i.created_at DESC LIMIT 50`).catch(() => []);
+  res.json({ battles: battles.map((b: any) => ({ id: b.id, p1Name: b.p1_name, p2Name: b.p2_name,
+      status: b.status, turn: b.turn, winner: b.winner, createdAt: Number(b.created_at) })),
+    invites });
+}));
+app.post('/api/admin/pvp/:id/cancel', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const row = await one('SELECT * FROM pvp_live WHERE id=?', [req.params.id]).catch(() => null);
+  if (!row || row.status !== 'active') return res.status(404).json({ error: 'אין קרב פעיל כזה' });
+  await run("UPDATE pvp_live SET status='cancelled', finished_at=? WHERE id=?", [now(), row.id]);
+  await notify(row.p1, 'קרב ה־PvP החי בוטל על ידי ההנהלה', 'pvp');
+  await notify(row.p2, 'קרב ה־PvP החי בוטל על ידי ההנהלה', 'pvp');
+  await adminLog(req, 'pvp.cancel', row.id, '');
+  res.json({ ok: true });
+}));
+
+// ---------- guide / pokepedia ----------
+app.get('/api/guide', auth, wrap(async (req: any, res: any) => {
+  const [items, moveRows] = await Promise.all([
+    getItems(),
+    q('SELECT * FROM moves_cache ORDER BY name').catch(() => []),
+  ]);
+  const moves: Record<string, any> = {};
+  for (const m of Object.values(MOVES)) moves[m.name] = { ...m, cls: m.cls };
+  for (const r of moveRows) moves[r.name] = {
+    name: r.name, type: r.type, power: r.power, accuracy: r.accuracy, pp: r.pp,
+    cls: r.damage_class, ailment: r.ailment || '', ailmentChance: r.ailment_chance,
+    flinchChance: r.flinch_chance, statChanges: parse(r.stat_changes, []),
+    priority: r.priority || 0, drain: r.drain || 0, healing: r.healing || 0,
+  };
+  res.json({
+    articles: GUIDE_ARTICLES,
+    items: Object.values(items).filter((i: any) => i.active),
+    moves: Object.values(moves).sort((a: any, b: any) => a.name.localeCompare(b.name)),
+    typeChart: TYPE_CHART,
+    types: Object.keys(TYPE_CHART),
+    natures: Object.entries(NATURES).map(([id, n]: any) => ({ id, ...n })),
+    regions: REGION_DEFS, gyms: ALL_GYMS, leagues: LEAGUES,
+    achievements: ACHIEVEMENTS,
+    farm: { plots: 6, berries: Object.entries(BERRY_GROW).map(([id, minutes]) => ({ id, minutes })),
+      eggMinutes: 10, juice: '3 פירות Oran = לימונדה אחת' },
+    legal: LEGAL_PAGES.map(p => ({ id: p.id, he: p.he, icon: p.icon })),
+  });
+}));
+app.get('/api/legal/:id', auth, wrap(async (req: any, res: any) => {
+  const page = LEGAL_PAGES.find(p => p.id === req.params.id);
+  if (!page) return res.status(404).json({ error: 'העמוד לא נמצא' });
+  res.json({ page, pages: LEGAL_PAGES.map(p => ({ id: p.id, he: p.he, icon: p.icon })) });
+}));
+
 
 // ---------- static client + start ----------
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

@@ -4,9 +4,10 @@ import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog, StatusTags, statusTagsOf } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
+import { OnboardingPanel } from './views-round2';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
 const cappedXp = (p: any) => {
@@ -30,21 +31,13 @@ export function Home({ ctx }: any) {
   const catches = (boot.recentCatches || []).filter((c: any) => rarity === 'all' || c.rarity === rarity);
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'לילה טוב' : hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב';
-  const steps = [
-    { label: 'צא לקרב שדה ראשון', done: (u.stats.wins || 0) > 0, view: 'battle', icon: 'grass' },
-    { label: 'תפוס פוקימון', done: (u.stats.catches || 0) > 0, view: 'battle', icon: 'target' },
-    { label: 'אסוף פרס יומי', done: !boot.dailyAvailable, view: 'town', icon: 'gift' },
-    { label: 'לטף את הצוות', done: (u.stats.pets || 0) > 0, view: 'team', icon: 'heart' },
-    { label: 'נצח במכון', done: u.badges.length > 0, view: 'gyms', icon: 'badge' },
-    { label: 'השלם משימה יומית', done: quests.some(q => q.claimed), view: 'town', icon: 'list' },
-  ];
-  const next = steps.find(s => !s.done);
   const tiles: any[] = [
     ['battle','קרבות שדה','8 אזורים, תפיסה ושייני','#3ddc84', artwork(1)],
     ['team','הצוות ו-PC','IV, מצב, אושר והתפתחויות','#ff5a3c', artwork(25)],
     ['center','פוקי־סנטר','ריפוי מלא וחינם','#ff6eb4', artwork(113)],
     ['shop','פוקי־מארט','כדורים, שיקויים ואבנים','#ffb020', itemSprite('poke-ball')],
-    ['gyms','מכונים וליגה','8 תגים, Elite Four ואלוף','#4da3ff', artwork(95)],
+    ['gyms','מכונים וליגה','72 מכונים, 9 ליגות ואלופים','#4da3ff', artwork(95)],
+    ['regions','מסוף טיסות','9 מחוזות · טיסה ב־200 כסף','#57b6ff', artwork(279)],
     ['trainers','זירת מאמנים','מאמן נודד מתחלף כל שעה','#b06ee8', trainerSprite('red')],
     ['pvp','קרב שחקנים','מול צוותים אמיתיים של שחקנים','#e64980', artwork(448)],
     ['market','השוק','קנה ומכור מול שחקנים','#f7d02c', itemSprite('nugget')],
@@ -64,8 +57,8 @@ export function Home({ ctx }: any) {
         {ace && <img className="stage-buddy" src={ace.artwork || ace.sprite} alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
-          <h3>{u.trainerName} <span className="vip-tag">VIP</span></h3>
-          <small>{greet}, מאמן · {u.region} · דרגה {u.level} · תגים {u.badges.length}/8</small>
+          <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag">🏆 {u.title}</span>}</h3>
+          <small>{greet}, מאמן · {u.region} · דרגה {u.level} · תגים {u.badges.length}/72{u.isPremium ? ' · ⭐ פרמיום' : ''}</small>
           <div className="xp-line">
             <span>XP {u.xp >= u.xpNext
               ? <bdi dir="ltr">{fmt(u.xpNext)} · MAX</bdi>
@@ -75,7 +68,7 @@ export function Home({ ctx }: any) {
           </div>
           <div className="stat-pills">
             <span><Icon name="book" size={16} /> {boot.caughtCount ?? '—'}<small>פוקידקס</small></span>
-            <span><Icon name="badge" size={16} /> {u.badges.length}/8<small>תגים</small></span>
+            <span><Icon name="badge" size={16} /> {u.badges.length}/72<small>תגים</small></span>
             <span><Icon name="trophy" size={16} /> {u.stats.wins || 0}<small>ניצחונות</small></span>
             <span><Icon name="target" size={16} /> {u.stats.catches || 0}<small>תפיסות</small></span>
           </div>
@@ -126,11 +119,19 @@ export function Home({ ctx }: any) {
       </div>
       <div className="home-bottom-row">
         <button className="chat-strip" onClick={() => go('forum')}><Icon name="chat" size={18} /> צ׳אט ופורום שחקנים · מישהו לקרב חברותי?</button>
-        <span className="online-strip"><span className="online-dot" /> מחוברים <b>{boot.online}</b></span>
+        <span className="online-strip prominent"><span className="online-dot" /> <b>{boot.online}</b> מאמנים מחוברים עכשיו</span>
       </div>
 
       <div className="home-grid">
       <div className="home-main">
+        {boot.clock && (() => { const c = gameClockNow(boot.clock); return (
+          <section className={`weather-card clock-home ${c.isNight ? 'night' : ''}`} onClick={() => go('regions')} role="button">
+            <span className="weather-icon">{c.isNight ? '🌙' : '☀️'}</span>
+            <div><b>שעון המשחק {c.label} · {c.isNight ? 'לילה' : 'יום'}</b>
+              <small>{c.isNight ? 'Dusk Ball ×3 · רוח ואופל נפוצים יותר בשדה' : 'עשב ומעופף נפוצים יותר בשדה'} · יום משחק = שעתיים אמיתיות</small></div>
+            {(boot.services?.boosts || []).map((b: any) => (
+              <span key={b.kind} className="chip gold-chip">⚡ {b.he} פעיל</span>))}
+          </section>); })()}
         {w && (
           <section className="weather-card">
             <span className="weather-icon">{w.icon}</span>
@@ -174,18 +175,30 @@ export function Home({ ctx }: any) {
           </div>
         </section>
 
-        <section className="card">
-          <SectionTitle icon="compass">הצעדים הראשונים שלך</SectionTitle>
-          <div className="progress"><i style={{ width: (steps.filter(s => s.done).length / steps.length * 100) + '%' }} /></div>
-          <div className="steps-grid">
-            {steps.map(s => (
-              <button key={s.label} className={`step ${s.done ? 'done' : ''}`} onClick={() => go(s.view)}>
-                <span className="step-icon">{s.done ? <Icon name="check" size={17} /> : <Icon name={s.icon} size={17} />}</span>{s.label}
-              </button>
-            ))}
-          </div>
-          {next && <button className="btn primary" onClick={() => go(next.view)}>הצעד הבא: {next.label} ←</button>}
-        </section>
+        <OnboardingPanel ctx={ctx} />
+
+        {boot.dailyBoard && (
+          <section className="card daily-home">
+            <SectionTitle icon="gift" action={<button className="link-btn" onClick={() => go('town')}>לעירייה ←</button>}>
+              לוח כניסה יומי · רצף {boot.dailyBoard.streak} ימים
+            </SectionTitle>
+            <div className="daily-week">
+              {boot.dailyBoard.days.map((d: any) => (
+                <div key={d.day} className={`daily-day ${d.state === 'next' ? 'next' : d.state === 'done' ? 'done' : ''}`}>
+                  <small>יום {d.day}</small>
+                  <span className="daily-coin">{d.state === 'done' ? '✓' : d.crown ? '👑' : '🪙'}</span>
+                  <b dir="ltr">{fmt(d.reward)}</b>
+                </div>
+              ))}
+            </div>
+            <button className="btn primary town-cta" disabled={!boot.dailyAvailable}
+              onClick={() => go('town')}>
+              {boot.dailyAvailable
+                ? `🎁 אסוף היום ${fmt(boot.dailyBoard.nextReward)} כסף (יום ${boot.dailyBoard.nextDay})`
+                : '✓ נאסף היום — נתראה מחר'}
+            </button>
+          </section>
+        )}
 
         {quests.length > 0 && (
           <section className="card">
@@ -1244,6 +1257,7 @@ export function BattleView({ ctx }: any) {
           {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he}</span>}
           {battle.rewardSilver > 0 && <span className="chip">פרס: {fmt(battle.rewardSilver)} כסף</span>}
           {battle.fieldBattleNumber && <span className="chip">⚔️ קרב שדה #{fmt(battle.fieldBattleNumber)}</span>}
+          {battle.clock && <span className="chip">{battle.clock.isNight ? '🌙' : '☀️'} {battle.clock.label} · תור {(battle.turn || 0) + 1}</span>}
         </div>
       </div>
       {battle.opponentsPreview?.length > 1 && (
@@ -1273,7 +1287,7 @@ export function BattleView({ ctx }: any) {
         {speedButton('in-arena')}
         <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
-            <div className="row-between"><b>{pname(active)}{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
+            <div className="row-between"><b>{pname(active)} <GenderBadge gender={active.gender} />{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={active.types} />
               <AilmentChips fighter={active} battle={battle} side="player" />
             </div>
@@ -1290,7 +1304,7 @@ export function BattleView({ ctx }: any) {
         </div>
         <div className={`fighter opponent ${opp.hp / opp.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[opp.types?.[0]] || '#f26430' }}>
           <div className="fighter-info">
-            <div className="row-between"><b>{pname(opp)}{opp.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{opp.level}</span></div>
+            <div className="row-between"><b>{pname(opp)} <GenderBadge gender={opp.gender} />{opp.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{opp.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={opp.types} />
               <GradeBadge grade={opp.ivPercent >= 90 ? 'S' : opp.ivPercent >= 75 ? 'A' : opp.ivPercent >= 55 ? 'B' : opp.ivPercent >= 35 ? 'C' : 'D'} pct={opp.ivPercent} />
               <AilmentChips fighter={opp} battle={battle} side="opponent" />
@@ -1408,8 +1422,9 @@ export function BattleView({ ctx }: any) {
               {balls.map((b: any) => (
                 <button key={b.itemId} className="battle-item-card ball" disabled={busy} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
-                  <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small></span>
-                  <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">×{b.power}</span><small>כוח תפיסה</small></span>
+                  <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small>
+                    <small className="ball-desc">{b.desc}</small></span>
+                  <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">×{b.power}</span><small>בסיס</small></span>
                   <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
                 </button>
               ))}
@@ -1487,6 +1502,8 @@ export function TeamView({ ctx }: any) {
   const { say, refresh, boot, go } = ctx;
   const [data, setData] = useState<any>(null);
   const [search, setSearch] = useState('');
+  const [pcTab, setPcTab] = useState('all'); // all | shiny
+  const [genderFilter, setGenderFilter] = useState('all');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('caught');
   const [selected, setSelected] = useState<string | null>(null);
@@ -1506,7 +1523,10 @@ export function TeamView({ ctx }: any) {
   const sortFn = (a: any, b: any) =>
     sort === 'level' ? b.level - a.level : sort === 'iv' ? b.ivPercent - a.ivPercent
     : sort === 'name' ? pname(a).localeCompare(pname(b)) : (b.caughtAt || 0) - (a.caughtAt || 0);
+  const pcCap = data.pcCapacity || boot.services?.pc || { used: data.pc.length, capacity: 300 };
   const pc = data.pc.filter((p: any) =>
+    (pcTab !== 'shiny' || p.shiny) &&
+    (genderFilter === 'all' || p.gender === genderFilter) &&
     (pname(p).includes(search) || p.name.includes(search.toLowerCase()) || String(p.speciesId) === search) &&
     (filter === 'all' || (filter === 'shiny' ? p.shiny : filter === 'fainted' ? p.hp <= 0 : p.types.includes(filter))))
     .sort(sortFn);
@@ -1516,7 +1536,8 @@ export function TeamView({ ctx }: any) {
   });
   const bulk = async (to: string) => {
     const r = await act(() => api('/api/pokemon/bulk-move', { body: { ids: [...checked], to } }));
-    if (r) { say(`הועברו ${r.moved} פוקימונים`); setChecked(new Set()); }
+    if (r) { say(r.message || `הועברו ${r.moved} פוקימונים`, r.pcFull ? 'warn' : undefined);
+      setChecked(new Set()); }
   };
   const teamPower = data.team.reduce((s: number, p: any) => s + (Object.values(p.stats || {}) as any[]).reduce((a: number, v: any) => a + Number(v || 0), 0), 0);
   const readyCount = data.team.filter((p: any) => p.hp > 0).length;
@@ -1526,7 +1547,7 @@ export function TeamView({ ctx }: any) {
     <div className="team-page">
       <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, מצב, אושר והתפתחויות">
         <span className="page-head-chip"><Icon name="team" size={15} /> שישייה {data.team.length}/6</span>
-        <span className="page-head-chip"><Icon name="bag" size={15} /> PC · {data.pc.length}</span>
+        <span className="page-head-chip"><Icon name="bag" size={15} /> PC · <bdi dir="ltr">{pcCap.used}/{pcCap.capacity}</bdi></span>
         {shinyCount > 0 && <span className="page-head-chip gold"><Icon name="sparkle" size={15} /> {shinyCount} שייני</span>}
       </PageHead>
 
@@ -1556,12 +1577,27 @@ export function TeamView({ ctx }: any) {
 
       <section className="card pc-section">
         <div className="team-section-head">
-          <SectionTitle icon="bag">תיבת PC ({data.pc.length})</SectionTitle>
+          <SectionTitle icon="bag">תיבת PC (<bdi dir="ltr">{pcCap.used}/{pcCap.capacity}</bdi>)</SectionTitle>
           <div className="team-summary pc-summary">
             <span><small>בתיבה</small><b>{data.pc.length}</b></span>
             <span><small>שייני</small><b>{data.pc.filter((p: any) => p.shiny).length}</b></span>
+            <span><small>מקום פנוי</small><b>{Math.max(0, pcCap.capacity - pcCap.used)}</b></span>
             <span><small>מוצגים</small><b>{pc.length}</b></span>
           </div>
+        </div>
+        <div className="pc-capacity" role="meter" aria-label={`מקום ב-PC: ${pcCap.used} מתוך ${pcCap.capacity}`}>
+          <div className="progress pc-capacity-bar">
+            <i style={{ width: Math.min(100, pcCap.capacity ? pcCap.used / pcCap.capacity * 100 : 100) + '%' }} />
+          </div>
+          <small>{pcCap.used >= pcCap.capacity && !pcCap.isAdmin
+            ? 'ה־PC מלא! הרחב אותו בחנות (שדרוגים) כדי לתפוס עוד.'
+            : `נשאר מקום ל־${Math.max(0, pcCap.capacity - pcCap.used)} פוקימונים ב־PC`}</small>
+        </div>
+        <div className="tabs pc-tabs" role="tablist" aria-label="לשוניות PC">
+          <button role="tab" aria-selected={pcTab === 'all'} className={pcTab === 'all' ? 'active' : ''}
+            onClick={() => setPcTab('all')}>כל הפוקימונים ({data.pc.length})</button>
+          <button role="tab" aria-selected={pcTab === 'shiny'} className={pcTab === 'shiny' ? 'active' : ''}
+            onClick={() => setPcTab('shiny')}><Icon name="sparkle" size={15} /> שייני ({data.pc.filter((p: any) => p.shiny).length})</button>
         </div>
         <div className="pc-toolbar">
           <div className="pc-toolbar-top">
@@ -1575,6 +1611,13 @@ export function TeamView({ ctx }: any) {
               .map(([id, label, color]: any) => (
                 <button key={id} className={`pc-type-chip ${filter === id ? 'active' : ''}`}
                   style={{ ['--type' as any]: color }} onClick={() => setFilter(id)}>
+                  <i aria-hidden />{label}</button>
+              ))}
+            {[['male', '♂ זכרים', '#2f7fe0'], ['female', '♀ נקבות', '#ef4d7a'], ['genderless', '⚲ חסרי־מין', '#7b8db0']]
+              .map(([id, label, color]: any) => (
+                <button key={id} className={`pc-type-chip ${genderFilter === id ? 'active' : ''}`}
+                  style={{ ['--type' as any]: color }}
+                  onClick={() => setGenderFilter(genderFilter === id ? 'all' : id)}>
                   <i aria-hidden />{label}</button>
               ))}
             {Object.keys(TYPE_HE).map(t => (
@@ -1607,7 +1650,9 @@ export function TeamView({ ctx }: any) {
             </div>
           ))}
         </div>
-        {pc.length === 0 && <Empty icon="bag" text={data.pc.length ? 'אין תוצאות לסינון הזה' : 'התיבה ריקה — צא לתפוס פוקימונים!'}
+        {pc.length === 0 && <Empty icon="bag" text={pcTab === 'shiny' && !data.pc.some((p: any) => p.shiny)
+          ? 'אין עדיין פוקימוני שייני ב־PC — הם נדירים, בהצלחה בציד!'
+          : data.pc.length ? 'אין תוצאות לסינון הזה' : 'התיבה ריקה — צא לתפוס פוקימונים!'}
           ><button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></Empty>}
       </section>
 
@@ -1623,12 +1668,17 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   const [nickname, setNickname] = useState(p.nickname || '');
   const [chain, setChain] = useState<any[]>([]);
   const [moveDetails, setMoveDetails] = useState<any[]>([]);
+  const [evoOptions, setEvoOptions] = useState<any[]>([]);
   useEffect(() => {
     api('/api/species/' + p.speciesId).then(r => {
       setChain(r.chain || []);
       setMoveDetails((r.moves || []).filter((m: any) => p.moves.includes(m.move)));
     }).catch(() => {});
   }, [p.speciesId]);
+  useEffect(() => {
+    api(`/api/pokemon/${p.id}/evolution`).then(r => setEvoOptions(r.options || []))
+      .catch(() => setEvoOptions([]));
+  }, [p.id, p.speciesId, p.happiness, p.level, (p.moves || []).join(',')]);
   const mood = moodOf(p);
   const bond = p.happiness >= 200 ? 'קשר מקסימלי' : p.happiness >= 140 ? 'קשר חזק' : p.happiness >= 80 ? 'ידידותי' : 'עוד מתרגלים זה לזה';
   const mainType = (p.types || [])[0];
@@ -1659,6 +1709,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           <div className="pd-facts">
             <span><Icon name="sparkle" size={14} /> מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi>{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
             <span><Icon name="heart" size={14} /> {mood.label}</span>
+            {p.gender && <span>מין <GenderBadge gender={p.gender} withLabel /></span>}
             <span><Icon name="target" size={14} /> נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
             <span><Icon name="bolt" size={14} /> סך סטטים <b dir="ltr">{fmt(totalStats)}</b></span>
           </div>
@@ -1764,17 +1815,29 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           {(p.evolutions || []).map((e: any, i: number) => {
             const target = chain.find((s: any) => s.id === e.to);
             const progress = e.level ? Math.min(100, p.level / e.level * 100)
-              : e.happiness ? Math.min(100, p.happiness / e.happiness * 100) : null;
+              : (e.happiness || e.method === 'happiness')
+                ? Math.min(100, p.happiness / Math.max(220, e.happiness || 0) * 100) : null;
             return (
               <div key={i} className="evo-row">
                 <span className="evo-art"><img src={target?.artwork || target?.sprite || sprite(e.to)} alt="" /></span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b>{target ? speciesName(target) : '#' + e.to}</b>
                   <small className="muted"> {evoText(e, boot.items)}
-                    {e.level ? ` (אתה ברמה ${p.level})` : ''}{e.happiness ? ` (אושר ${p.happiness})` : ''}</small>
+                    {e.level ? ` (אתה ברמה ${p.level})` : ''}{(e.happiness || e.method === 'happiness') ? ` (חברות ${p.happiness}/220)` : ''}</small>
                   {progress != null && <div className="progress evo-progress"><i style={{ width: progress + '%' }} /></div>}
                 </div>
-                {e.item && boot.items[e.item] && (
+                {(() => {
+                  const opt = evoOptions.find((o: any) => o.to === e.to);
+                  return <>
+                    {opt && <small className={`evo-status ${opt.ready ? 'ready' : ''}`}>{opt.reasonHe}</small>}
+                    {opt?.ready && (opt.kind === 'happiness' || opt.kind === 'level') && (
+                      <button className="btn small primary evo-now-btn"
+                        onClick={() => act(() => api(`/api/pokemon/${p.id}/evolve-now`, { body: { to: e.to } }))}>
+                        <Icon name="sparkle" size={14} /> פתח עכשיו</button>
+                    )}
+                  </>;
+                })()}
+                {e.item && boot.items[e.item] && (e.method === 'use-item' || e.method === 'stone') && (
                   <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolve-stone`, { body: { itemId: e.item } }))}>
                     פתח עם {boot.items[e.item].he}</button>
                 )}
@@ -1799,7 +1862,8 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
 
       <div className="row wrap danger-row">
         <button className="btn small ghost danger" onClick={async () => {
-          if (await confirmDialog(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`, { confirmText: 'שחרר לטבע' })) onRelease();
+          if (boot?.user?.settings?.confirmIrreversible === false
+            || await confirmDialog(`לשחרר את ${pname(p)} לטבע? אי אפשר לבטל.`, { confirmText: 'שחרר לטבע', danger: true })) onRelease();
         }}>שחרר לטבע</button>
       </div>
     </Modal>

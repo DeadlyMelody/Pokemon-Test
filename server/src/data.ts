@@ -93,7 +93,7 @@ export const TYPE_MOVES: Record<string, string[]> = {
   steel: ['metal-claw','flash-cannon','iron-tail'], fairy: ['fairy-wind','play-rough','moonblast'],
 };
 
-export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean; evStat?: string; machine?: string }
+export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean; evStat?: string; machine?: string; hidden?: boolean }
 const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
 const I = (he: string, en: string, slug: string, price: number, kind: string, desc: string, extra: any = {}): ItemDef =>
   ({ he, en, sprite: itemSprite(slug), price, kind, desc, ...extra });
@@ -102,6 +102,31 @@ export const ITEMS: Record<string, ItemDef> = {
   'great-ball': I('גרייט־בול','Great Ball','great-ball',600,'ball','סיכוי תפיסה גבוה יותר (×1.5)',{power:1.5}),
   'ultra-ball': I('אולטרה־בול','Ultra Ball','ultra-ball',1200,'ball','סיכוי תפיסה גבוה מאוד (×2)',{power:2}),
   'master-ball': I('מאסטר־בול','Master Ball','master-ball',0,'ball','תופס תמיד, בלי יוצא מן הכלל',{power:255,gold:50}),
+  // Special balls: conditional multipliers are computed server-side in
+  // expansion.ts ballMultiplier(); power here is the plain fallback.
+  'dusk-ball': I('דאסק־בול','Dusk Ball','dusk-ball',1000,'ball','×3 בלילה או במערה/בית רוחות, ×1 ביום',{power:1}),
+  'quick-ball': I('קוויק־בול','Quick Ball','quick-ball',1000,'ball','×5 בתור הראשון של הקרב, אחר כך ×1',{power:1}),
+  'timer-ball': I('טיימר־בול','Timer Ball','timer-ball',1000,'ball','מתחזק עם התורות: ×1 ועוד 0.3 לכל תור, עד ×4',{power:1}),
+  'repeat-ball': I('ריפיט־בול','Repeat Ball','repeat-ball',1000,'ball','×3.5 על מין שכבר תפסת בעבר',{power:1}),
+  'nest-ball': I('נסט־בול','Nest Ball','nest-ball',1000,'ball','חזק על פוקימונים ברמה נמוכה (עד ×3.9)',{power:1}),
+  'net-ball': I('נט־בול','Net Ball','net-ball',1000,'ball','×3.5 על פוקימוני מים וחרק',{power:1}),
+  'dive-ball': I('דייב־בול','Dive Ball','dive-ball',1000,'ball','×3.5 על פוקימוני מים ובאזורי מים',{power:1}),
+  'luxury-ball': I('לאקשרי־בול','Luxury Ball','luxury-ball',1500,'ball','תפיסה רגילה, אבל החברות מתחילה גבוהה (150)',{power:1}),
+  'premier-ball': I('פרמייר־בול','Premier Ball','premier-ball',600,'ball','כדור חגיגי לבן — תפיסה כמו פוקדור רגיל',{power:1}),
+  'heal-ball': I('היל־בול','Heal Ball','heal-ball',1000,'ball','הפוקימון הנתפס מתרפא לגמרי בתפיסה',{power:1}),
+  'cherish-ball': I('צ׳ריש־בול','Cherish Ball','cherish-ball',0,'ball','כדור אירועים נדיר — ניתן על ידי המנהל בלבד',{power:1,hidden:true}),
+  'friend-ball': I('פרנד־בול','Friend Ball','friend-ball',1200,'ball','החברות של הנתפס מתחילה ב־200',{power:1}),
+  'love-ball': I('לאב־בול','Love Ball','love-ball',1200,'ball','×8 כשהפוקימון הפעיל שלך מאותו מין ומהמין הנגדי ליעד',{power:1}),
+  'level-ball': I('לבל־בול','Level Ball','level-ball',1200,'ball','חזק כשהפוקימון שלך ברמה גבוהה מהיעד (עד ×8)',{power:1}),
+  'lure-ball': I('לור־בול','Lure Ball','lure-ball',1200,'ball','×4 באזורי מים וחוף (דיג)',{power:1}),
+  'moon-ball': I('מון־בול','Moon Ball','moon-ball',1200,'ball','×4 על מינים שמתפתחים באבן ירח',{power:1}),
+  'fast-ball': I('פאסט־בול','Fast Ball','fast-ball',1200,'ball','×4 על פוקימונים מהירים במיוחד (מהירות בסיס 100+)',{power:1}),
+  'heavy-ball': I('הבי־בול','Heavy Ball','heavy-ball',1200,'ball','חזק על פוקימונים כבדים (עד ×4 מ־300 ק״ג)',{power:1}),
+  'sport-ball': I('ספורט־בול','Sport Ball','sport-ball',1000,'ball','כדור תחרויות — ×1.5',{power:1.5}),
+  'safari-ball': I('ספארי־בול','Safari Ball','safari-ball',1000,'ball','כדור ספארי קלאסי — ×1.5',{power:1.5}),
+  'park-ball': I('פארק־בול','Park Ball','park-ball',1000,'ball','כדור פארק — ×1.5',{power:1.5}),
+  'dream-ball': I('דרים־בול','Dream Ball','dream-ball',1500,'ball','×4 על פוקימון ישן',{power:1}),
+  'beast-ball': I('ביסט־בול','Beast Ball','beast-ball',0,'ball','×5 על Ultra Beasts, כמעט חסר תועלת על אחרים (×0.1)',{power:1,gold:25}),
   'potion': I('שיקוי','Potion','potion',300,'heal','מרפא 20 HP',{power:20}),
   'super-potion': I('שיקוי־על','Super Potion','super-potion',700,'heal','מרפא 50 HP',{power:50}),
   'hyper-potion': I('היפר־שיקוי','Hyper Potion','hyper-potion',1500,'heal','מרפא 200 HP',{power:200}),
@@ -156,6 +181,30 @@ export const ITEMS: Record<string, ItemDef> = {
   'calcium': I('סידן','Calcium','calcium',2500,'vitamin','אימון EV: +10 להתקפה מיוחדת',{evStat:'spa'}),
   'zinc': I('אבץ','Zinc','zinc',2500,'vitamin','אימון EV: +10 להגנה מיוחדת',{evStat:'spd'}),
   'carbos': I('קרבוס','Carbos','carbos',2500,'vitamin','אימון EV: +10 למהירות',{evStat:'spe'}),
+  // Round-3: Apricorns (workshop material; also grown on farm trees).
+  'red-apricorn': I('אפריקורן אדום','Red Apricorn','red-apricorn',400,'material','חומר גלם בסדנה: Level Ball · גדל בעצי חווה'),
+  'blue-apricorn': I('אפריקורן כחול','Blue Apricorn','blue-apricorn',400,'material','חומר גלם בסדנה: Lure Ball · גדל בעצי חווה'),
+  'yellow-apricorn': I('אפריקורן צהוב','Yellow Apricorn','yellow-apricorn',400,'material','חומר גלם בסדנה: Moon Ball · גדל בעצי חווה'),
+  'green-apricorn': I('אפריקורן ירוק','Green Apricorn','green-apricorn',400,'material','חומר גלם בסדנה: Friend Ball · גדל בעצי חווה'),
+  'pink-apricorn': I('אפריקורן ורוד','Pink Apricorn','pink-apricorn',400,'material','חומר גלם בסדנה: Love Ball · גדל בעצי חווה'),
+  'white-apricorn': I('אפריקורן לבן','White Apricorn','white-apricorn',400,'material','חומר גלם בסדנה: Fast Ball · גדל בעצי חווה'),
+  'black-apricorn': I('אפריקורן שחור','Black Apricorn','black-apricorn',400,'material','חומר גלם בסדנה: Heavy Ball · גדל בעצי חווה'),
+  // Round-3: held items for trade evolutions (consumed on evolution).
+  'metal-coat': I('מעיל מתכת','Metal Coat','metal-coat',3000,'held','החזקה בהחלפה: Onix→Steelix, Scyther→Scizor'),
+  'dragon-scale': I('קשקש דרקון','Dragon Scale','dragon-scale',3000,'held','החזקה בהחלפה: Seadra→Kingdra'),
+  'kings-rock': I('סלע המלך','King\'s Rock','kings-rock',3000,'held','החזקה בהחלפה: Poliwhirl→Politoed, Slowpoke→Slowking'),
+  'up-grade': I('שדרוג','Up-Grade','up-grade',3000,'held','החזקה בהחלפה: Porygon→Porygon2'),
+  'dubious-disc': I('דיסק מפוקפק','Dubious Disc','dubious-disc',3000,'held','החזקה בהחלפה: Porygon2→Porygon-Z'),
+  'electirizer': I('מחשמל','Electirizer','electirizer',3000,'held','החזקה בהחלפה: Electabuzz→Electivire'),
+  'magmarizer': I('ממגמר','Magmarizer','magmarizer',3000,'held','החזקה בהחלפה: Magmar→Magmortar'),
+  'protector': I('מגן','Protector','protector',3000,'held','החזקה בהחלפה: Rhydon→Rhyperior'),
+  'reaper-cloth': I('בד הקוצר','Reaper Cloth','reaper-cloth',3000,'held','החזקה בהחלפה: Dusclops→Dusknoir'),
+  'prism-scale': I('קשקש פריזמה','Prism Scale','prism-scale',3000,'held','החזקה בהחלפה: Feebas→Milotic'),
+  'sachet': I('שקית ריח','Sachet','sachet',3000,'held','החזקה בהחלפה: Spritzee→Aromatisse'),
+  'whipped-dream': I('חלום מוקצף','Whipped Dream','whipped-dream',3000,'held','החזקה בהחלפה: Swirlix→Slurpuff'),
+  'oval-stone': I('אבן סגלגלה','Oval Stone','oval-stone',3000,'held','החזקה ביום: Happiny→Chansey'),
+  'razor-claw': I('טופר חד','Razor Claw','razor-claw',3000,'held','החזקה בלילה: Sneasel→Weavile'),
+  'razor-fang': I('ניב חד','Razor Fang','razor-fang',3000,'held','החזקה בלילה: Gligar→Gliscor'),
 };
 
 // Canonical Generation IX TMs (TM001–TM229, Scarlet/Violet + DLC; Gen IX

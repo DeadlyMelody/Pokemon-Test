@@ -1,7 +1,9 @@
 // Core game math: stats (base + IV + nature), XP/levels, evolutions.
 import { q, one, run, uid, now } from './db.js';
 import { parse } from './pokeapi.js';
-import { NATURES } from './data.js';
+import { NATURES, MOVES } from './data.js';
+import { rollGender, genderOf, pickEvolution, evolutionOptions,
+  knownMoveTypes, sanitizeGender } from './round3.js';
 
 export const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 export const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
@@ -80,7 +82,7 @@ export async function getSpeciesOverrides(): Promise<Map<number, any>> {
 const OVERRIDE_FIELDS = ['name', 'hebrew', 'types', 'base', 'abilities', 'learnset',
   'evolutions', 'captureRate', 'generation', 'legendary', 'mythical', 'height',
   'weight', 'baseExperience', 'flavor', 'genus', 'sprite', 'spriteShiny', 'artwork',
-  'evYield', 'rarityOverride', 'zoneIds', 'wild', 'active'];
+  'evYield', 'rarityOverride', 'zoneIds', 'wild', 'active', 'genderRate'];
 export function applySpeciesOverride(sp: any, ov: any) {
   if (!ov) return { ...sp, active: true, wild: true, zoneIds: null, rarityOverride: '', isCustom: false, hasOverride: false };
   const out = { ...sp, active: true, wild: true, zoneIds: null, rarityOverride: '' };
@@ -137,6 +139,7 @@ export function serializeSpecies(r: any) {
     id: r.id, name: r.name, hebrew: r.hebrew_name || '', types: parse(r.types, []), base, bst,
     abilities: parse(r.abilities, []), learnset: parse(r.learnset, []), evolutions: parse(r.evolutions, []),
     captureRate: r.capture_rate, evYield: parse(r.ev_yield, {}), generation: r.generation, legendary: !!r.is_legendary, mythical: !!r.is_mythical,
+    genderRate: r.gender_rate == null ? null : Number(r.gender_rate),
     height: r.height, weight: r.weight, baseExperience: r.base_experience, flavor: r.flavor, genus: r.genus,
     sprite: r.sprite, spriteShiny: r.sprite_shiny, artwork: r.artwork,
   };
@@ -158,6 +161,7 @@ export function serializeInstance(r: any, species: any) {
     nature: r.nature, natureEn: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()),
     natureHe: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()), origin: r.origin || '',
     natureUp: NATURES[r.nature]?.up || null, natureDown: NATURES[r.nature]?.down || null, happiness: r.happiness,
+    gender: genderOf(r, species),
     shiny: !!r.shiny, location: r.location, slot: r.slot, moves: parse(r.moves, []),
     // Remaining PP per move (battle engine persists it in move_pp; a move
     // absent from the map is at full PP). Exposed so clients can show it.
@@ -246,10 +250,14 @@ export async function createInstance(userId: string, speciesId: number, level: n
   const location = opts.location || (Number(teamCount?.c || 0) < 6 ? 'team' : 'pc');
   const id = uid();
   const origin = /^[a-z0-9-]{1,40}$/.test(String(opts.origin || '')) ? String(opts.origin) : '';
-  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,evs,nature,happiness,shiny,location,slot,moves,caught_at,origin)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  // Gender is rolled at creation from the species ratio (PokeAPI
+  // gender_rate when synced, else the round3 table); opts.gender (admin /
+  // wild fighter already rolled) wins when valid.
+  const gender = sanitizeGender(opts.gender) || rollGender(speciesId, sp.genderRate ?? null);
+  await run(`INSERT INTO pokemon_instances (id,user_id,species_id,nickname,level,xp,hp,ivs,evs,nature,happiness,shiny,location,slot,moves,caught_at,origin,gender)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, userId, speciesId, opts.nickname || '', level, xpForLevel(level), stats.hp, JSON.stringify(ivs), JSON.stringify(evs), nature,
-     opts.happiness ?? 70, opts.shiny ? 1 : 0, location, Number(teamCount?.c || 0), JSON.stringify(movesAtLevel(sp, level)), now(), origin]);
+     opts.happiness ?? 70, opts.shiny ? 1 : 0, location, Number(teamCount?.c || 0), JSON.stringify(movesAtLevel(sp, level)), now(), origin, gender]);
   return loadInstance(id);
 }
 
@@ -283,36 +291,58 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
   return events;
 }
 
-export async function checkEvolution(instanceId: string, trigger: string, itemId?: string): Promise<number | null> {
+// Evolution context for an instance: level/happiness, game-clock
+// day/night, known move types (Sylveon), held item (trade evolutions).
+export async function evolutionContext(loaded: any, heldItem?: string | null) {
+  const cfgRow = await one("SELECT value FROM game_settings WHERE key='config'").catch(() => null);
+  const exp = parse(cfgRow?.value, {})?.expansion || {};
+  const { gameClock, nightActive } = await import('./expansion.js');
+  const clock = gameClock(now(), exp.clockEnabled !== false, exp.nightEffectsEnabled !== false);
+  return {
+    level: loaded.row.level, happiness: loaded.row.happiness,
+    isDay: !nightActive(clock),
+    knownMoveTypes: knownMoveTypes(parse(loaded.row.moves, []),
+      (m: string) => MOVES[m]?.type),
+    heldItem: heldItem ?? null,
+  };
+}
+// Per-evolution readiness for the detail UI ("פתח עכשיו" button).
+export async function evolutionStatus(instanceId: string) {
+  const loaded = await loadInstance(instanceId);
+  if (!loaded) return [];
+  const ctx = await evolutionContext(loaded);
+  return evolutionOptions(loaded.species.evolutions || [], ctx)
+    .map(o => ({ to: o.to, kind: o.kind, ready: o.ready, reasonHe: o.reasonHe,
+      item: o.evo.item || null, level: o.evo.level || null,
+      happiness: o.evo.happiness || null, time: o.evo.time || null,
+      moveType: o.evo.moveType || null, method: o.evo.method || '' }));
+}
+
+export async function checkEvolutionDetailed(instanceId: string, trigger: string,
+  itemId?: string, opts: { heldItem?: string | null } = {}):
+  Promise<{ to: number; heldItemConsumed: string | null } | null> {
   const loaded = await loadInstance(instanceId);
   if (!loaded) return null;
   const { row, species } = loaded;
-  const hour = new Date().getHours();
-  const isDay = hour >= 6 && hour < 18;
-  for (const evo of species.evolutions || []) {
-    const method = evo.method;
-    let ok = false;
-    if (trigger === 'level' && (method === 'level-up' || method === 'level') && evo.level && row.level >= evo.level && !evo.happiness) ok = true;
-    if (trigger === 'level' && evo.happiness && row.happiness >= (evo.happiness || 160)) {
-      if (!evo.time || (evo.time === 'day') === isDay) ok = true;
-    }
-    if (trigger === 'stone' && (method === 'use-item' || method === 'stone') && evo.item === itemId) ok = true;
-    if (trigger === 'trade' && method === 'trade') ok = true;
-    if (ok) {
-      const target = await getSpecies(evo.to);
-      if (!target) continue;
-      await run('UPDATE pokemon_instances SET species_id=?, moves=? WHERE id=?',
-        [evo.to, JSON.stringify(movesAfterEvolution(parse(row.moves, []), target, row.level)), instanceId]);
-      const after = await loadInstance(instanceId);
-      // Keep the same HP (plus any max-HP gain); fainted stays fainted.
-      const hp = loaded.pub.hp <= 0 ? 0
-        : Math.min(after!.pub.maxHp, loaded.pub.hp + Math.max(0, after!.pub.maxHp - loaded.pub.maxHp));
-      await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, instanceId]);
-      await bumpStat(row.user_id, 'evolutions', 1);
-      return evo.to;
-    }
-  }
-  return null;
+  const ctx = await evolutionContext(loaded, opts.heldItem);
+  const evo = pickEvolution(species.evolutions || [], trigger, ctx, itemId);
+  if (!evo) return null;
+  const target = await getSpecies(evo.to);
+  if (!target) return null;
+  await run('UPDATE pokemon_instances SET species_id=?, moves=? WHERE id=?',
+    [evo.to, JSON.stringify(movesAfterEvolution(parse(row.moves, []), target, row.level)), instanceId]);
+  const after = await loadInstance(instanceId);
+  // Keep the same HP (plus any max-HP gain); fainted stays fainted.
+  const hp = loaded.pub.hp <= 0 ? 0
+    : Math.min(after!.pub.maxHp, loaded.pub.hp + Math.max(0, after!.pub.maxHp - loaded.pub.maxHp));
+  await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, instanceId]);
+  await bumpStat(row.user_id, 'evolutions', 1);
+  return { to: evo.to,
+    heldItemConsumed: trigger === 'trade' && evo.item ? evo.item : null };
+}
+export async function checkEvolution(instanceId: string, trigger: string, itemId?: string,
+  opts: { heldItem?: string | null } = {}): Promise<number | null> {
+  return (await checkEvolutionDetailed(instanceId, trigger, itemId, opts))?.to ?? null;
 }
 
 export async function bumpStat(userId: string, key: string, by = 1) {
@@ -326,8 +356,20 @@ export async function addCurrency(userId: string, currency: string, amount: numb
   const col = currency === 'gold' ? 'gold' : currency === 'candies' ? 'candies' : 'silver';
   await run(`UPDATE users SET ${col} = ${col} + ? WHERE id=?`, [amount, userId]);
 }
-export async function notify(userId: string, body: string) {
-  await run('INSERT INTO notifications (id,user_id,body,created_at) VALUES (?,?,?,?)', [uid(), userId, body, now()]);
+// Central notification creation: kind is stored for UI filtering and the
+// recipient's per-kind preference (users.settings.notifPrefs) is enforced
+// here, so every call site inherits it.
+export async function notify(userId: string, body: string, kind = 'system') {
+  const { sanitizeNotifKind, sanitizeSettings, notifEnabled } = await import('./round2.js');
+  const k = sanitizeNotifKind(kind);
+  const u = await one('SELECT settings FROM users WHERE id=?', [userId]).catch(() => null);
+  if (u && !notifEnabled(sanitizeSettings(parse(u.settings, {})), k)) return;
+  try {
+    await run('INSERT INTO notifications (id,user_id,body,kind,created_at) VALUES (?,?,?,?,?)',
+      [uid(), userId, body, k, now()]);
+  } catch { // pre-migration DB without kind column
+    await run('INSERT INTO notifications (id,user_id,body,created_at) VALUES (?,?,?,?)', [uid(), userId, body, now()]);
+  }
 }
 export async function systemChat(body: string) {
   await run('INSERT INTO chat_messages (id,user_id,username,body,kind,created_at) VALUES (?,?,?,?,?,?)',

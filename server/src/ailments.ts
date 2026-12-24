@@ -29,6 +29,7 @@ export const ensureVolatile = (v?: Partial<Volatile> | null): Volatile =>
 
 export interface Combatant {
   name: string; types: string[]; abilities?: string[]; level: number;
+  gender?: string;
   stats: any; hp: number; maxHp: number; status: string;
   sleepTurns: number; toxicCounter: number; volatile: Volatile;
   stages: Record<string, number>;

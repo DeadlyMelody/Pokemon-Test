@@ -7,11 +7,13 @@ const TABS: any[] = [
   ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
   ['rates', '🎲 אחוזי הופעה'], ['characters', '🧑‍🎨 דמויות'],
   ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['moderation', '🛡️ מודרציה'],
-  ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['collections', '📖 אוספים'], ['logs', '📜 לוגים'],
+  ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['bugs', '🐞 דיווחי באגים'],
+  ['achievements', '🏆 הישגים'], ['collections', '📖 אוספים'], ['logs', '📜 לוגים'],
 ];
 const KIND_HE: any = {
   ball: 'כדור תפיסה', heal: 'ריפוי HP', revive: 'החייאה', cure: 'ריפוי סטטוס',
   candy: 'סוכרייה (רמה)', stone: 'אבן התפתחות', seed: 'זרע/חווה', food: 'מזון/אושר', egg: 'ביצה', tm: 'TM/HM (לימוד מהלך)',
+  material: 'חומר גלם (אפריקורן)', held: 'פריט החזקה', vitamin: 'ויטמין EV',
 };
 const dt = (ts: any) => fmtDateTime(ts);
 // Inline layout fixes (styles.css owned in parallel — do not rely on it here):
@@ -59,6 +61,8 @@ export function AdminView({ ctx }: any) {
       {tab === 'moderation' && <Moderation ctx={ctx} />}
       {tab === 'settings' && <GameSettings ctx={ctx} />}
       {tab === 'news' && <NewsAdmin ctx={ctx} />}
+      {tab === 'bugs' && <BugsAdmin ctx={ctx} />}
+      {tab === 'achievements' && <AchievementsAdmin ctx={ctx} />}
       {tab === 'collections' && <CollectionsAdmin ctx={ctx} />}
       {tab === 'logs' && <Logs ctx={ctx} />}
     </div>
@@ -353,7 +357,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
   const { say, refresh, boot } = ctx;
   const { data, error, load } = useLoad('/api/admin/users/' + userId);
   const [edit, setEdit] = useState<any>(null);
-  const [grant, setGrant] = useState({ speciesId: 25, level: 5, shiny: false });
+  const [grant, setGrant] = useState<any>({ speciesId: 25, level: 5, shiny: false, gender: '' });
   const [give, setGive] = useState({ itemId: 'poke-ball', qty: 1 });
   useEffect(() => { if (data?.user) setEdit({ ...data.user }); }, [data?.user?.id]);
   if (error) return <Modal title="משתמש" onClose={close}><Empty icon="⛔" text={error} /></Modal>;
@@ -366,7 +370,8 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
   };
   const save = () => act(() => api('/api/admin/users/' + u.id, {
     method: 'PUT',
-    body: { silver: edit.silver, gold: edit.gold, candies: edit.candies, level: edit.level, trainerName: edit.trainerName },
+    body: { silver: edit.silver, gold: edit.gold, candies: edit.candies, level: edit.level, trainerName: edit.trainerName,
+      pcCapacityOverride: edit.pcCapacityOverride },
   }), 'המשתמש עודכן ✅');
   const deleteUser = async () => {
     const typed = await promptDialog(`מחיקת משתמש היא לצמיתות ומוחקת את כל הנתונים שלו. להמשך הקלד את שם המשתמש המדויק: ${u.username}`,
@@ -392,6 +397,9 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
         <label>🪙 כסף<input type="number" min="0" value={edit.silver} onChange={e => setEdit({ ...edit, silver: Number(e.target.value) })} /></label>
         <label>⭐ זהב<input type="number" min="0" value={edit.gold} onChange={e => setEdit({ ...edit, gold: Number(e.target.value) })} /></label>
         <label>🍬 ממתקים<input type="number" min="0" value={edit.candies} onChange={e => setEdit({ ...edit, candies: Number(e.target.value) })} /></label>
+        <label>קיבולת PC אישית (-1 = רגיל: בסיס+הרחבות, עכשיו +{u.pcSlotsExtra})
+          <input type="number" min="-1" value={edit.pcCapacityOverride ?? -1}
+            onChange={e => setEdit({ ...edit, pcCapacityOverride: Number(e.target.value) })} /></label>
       </div>
       <div className="admin-form-actions" style={STICKY_ACTIONS}>
         <button className="btn primary" onClick={save}>💾 שמור שינויים</button>
@@ -422,6 +430,13 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
           onChange={e => setGrant({ ...grant, level: Number(e.target.value) })} /></label>
         <label className="check-label" style={CHECK_LABEL}><input type="checkbox" style={CHECK_INPUT} checked={grant.shiny}
           onChange={e => setGrant({ ...grant, shiny: e.target.checked })} /> שייני ✨</label>
+        <label>מגדר
+          <select value={grant.gender} onChange={e => setGrant({ ...grant, gender: e.target.value })}>
+            <option value="">אקראי לפי מין</option>
+            <option value="male">♂ זכר</option>
+            <option value="female">♀ נקבה</option>
+            <option value="genderless">⚲ חסר־מין</option>
+          </select></label>
         <button className="btn primary" onClick={() => act(() =>
           api(`/api/admin/users/${u.id}/grant-pokemon`, { body: grant }), 'הפוקימון הוענק 🎁')}>
           הענק פוקימון</button>
@@ -448,6 +463,11 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
                 options={ORIGIN_OPTIONS}
                 onChange={(origin: string) => act(() =>
                   api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { origin } }), 'מקור הלכידה עודכן 🔴')} />
+              <FancySelect label="מגדר" icon="heart" value={p.gender || 'genderless'}
+                options={[{ value: 'male', label: '♂ זכר' }, { value: 'female', label: '♀ נקבה' },
+                  { value: 'genderless', label: '⚲ חסר־מין' }]}
+                onChange={(gender: string) => act(() =>
+                  api('/api/admin/pokemon/' + p.id, { method: 'PUT', body: { gender } }), 'המגדר עודכן')} />
               <button className="btn small ghost" onClick={async () => {
                 const lvl = await promptDialog(`רמה חדשה ל${pname(p)} (1–100):`,
                   { title: 'עריכת רמה', defaultValue: String(p.level) });
@@ -1061,6 +1081,70 @@ function Rates({ ctx }: any) {
 }
 
 
+
+// Round-4 admin lists: guild management (delete/mute/rename) + live PvP
+// battles/invites with cancel. Rendered inside GameSettings.
+function Round4AdminLists({ ctx }: any) {
+  const { say } = ctx;
+  const [guilds, setGuilds] = useState<any[]>([]);
+  const [pvp, setPvp] = useState<any>(null);
+  const load = () => {
+    api('/api/admin/guilds').then(r => setGuilds(r.guilds)).catch(() => {});
+    api('/api/admin/pvp').then(setPvp).catch(() => {});
+  };
+  useEffect(() => { load(); }, []);
+  const guildAct = async (g: any, action: string, name?: string) => {
+    try {
+      await api(`/api/admin/guilds/${g.id}/action`, { body: { action, name } });
+      say(action === 'delete' ? `הקבוצה ${g.name} נמחקה`
+        : action === 'mute' ? `הקבוצה ${g.name} הושתקה`
+        : action === 'unmute' ? `ההשתקה של ${g.name} הוסרה` : 'שם הקבוצה עודכן');
+      load();
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  return (
+    <div>
+      <h4>🛡️ ניהול קבוצות ({guilds.length})</h4>
+      {guilds.length === 0 && <p className="muted">אין קבוצות עדיין.</p>}
+      {guilds.map((g: any) => (
+        <div key={g.id} className="history-row">
+          <span style={{ flex: 1 }}><b>{g.name} [{g.tag}]</b>
+            <small className="muted"> · מנהיג {g.leaderName} · {g.members} חברים
+              {' '}· קופה {fmt(g.treasurySilver)}🪙 {fmt(g.treasuryGold)}⭐{g.muted ? ' · 🔇 מושתקת' : ''}</small></span>
+          <button className="btn small ghost" onClick={async () => {
+            const name = window.prompt('שם חדש לקבוצה:', g.name);
+            if (name) guildAct(g, 'rename', name);
+          }}>שנה שם</button>
+          <button className="btn small ghost" onClick={() => guildAct(g, g.muted ? 'unmute' : 'mute')}>
+            {g.muted ? 'בטל השתקה' : 'השתק'}</button>
+          <button className="btn small ghost danger" onClick={async () => {
+            if (await confirmDialog(`למחוק את הקבוצה "${g.name}" וכל חבריה?`, { confirmText: 'מחק', danger: true }))
+              guildAct(g, 'delete');
+          }}>מחק</button>
+        </div>
+      ))}
+      <h4>⚔️ קרבות PvP חיים</h4>
+      {!pvp && <p className="muted">טוען…</p>}
+      {pvp && (pvp.battles || []).length === 0 && <p className="muted">אין קרבות PvP חיים עדיין.</p>}
+      {(pvp?.battles || []).slice(0, 20).map((b: any) => (
+        <div key={b.id} className="history-row">
+          <span style={{ flex: 1 }}><b>{b.p1Name}</b> מול <b>{b.p2Name}</b>
+            <small className="muted"> · {b.status === 'active' ? `פעיל · תור ${b.turn}` : b.status} · {timeAgo(b.createdAt)}</small></span>
+          {b.status === 'active' && (
+            <button className="btn small ghost danger" onClick={async () => {
+              try { await api(`/api/admin/pvp/${b.id}/cancel`, { body: {} }); say('הקרב בוטל'); load(); }
+              catch (e: any) { say(e.message, 'error'); }
+            }}>בטל קרב</button>
+          )}
+        </div>
+      ))}
+      {pvp && (pvp.invites || []).length > 0 && (
+        <p className="muted">הזמנות ממתינות: {pvp.invites.map((i: any) => `${i.from_name}→${i.to_name}`).join(' · ')}</p>
+      )}
+    </div>
+  );
+}
+
 // ---------------- Game settings (town, wheel, quests, battle rewards) ----------------
 function GameSettings({ ctx }: any) {
   const { say } = ctx;
@@ -1144,6 +1228,188 @@ function GameSettings({ ctx }: any) {
         </div>
       </section>
       <section className="card">
+        <SectionTitle icon="✈️">מחוזות, שעון, שירותים ופרמיום</SectionTitle>
+        <p className="muted" style={EXPLAIN}>מחיר טיסה בין 9 המחוזות, שער המרת כסף↔זהב, מחירי הרחבות ובוסטים,
+          פרמיום פנימי בזהב, והפעלה/כיבוי של שעון היום־לילה (יום משחק = שעתיים אמיתיות).</p>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {[['flightPrice','מחיר טיסה (כסף)'],['exchangeSilverPerGold','שער: כסף ל־1 זהב'],
+            ['pcExpansionPrice','הרחבת PC (כסף)'],['pcExpansionSlots','מקומות PC להרחבה'],['pcBaseSlots','מקומות PC בסיס'],
+            ['bagExpansionPrice','הרחבת תיק (כסף)'],['bagExpansionSlots','מקומות תיק להרחבה'],['bagBaseSlots','מקומות תיק בסיס'],
+            ['marketExpansionPrice','מקומות שוק (כסף)'],['marketExpansionSlots','מקומות שוק להרחבה'],['marketBaseSlots','מקומות שוק בסיס'],
+            ['boostXpPrice','בוסט XP (כסף)'],['boostMoneyPrice','בוסט כסף (כסף)'],['boostLuckPrice','בוסט מזל (כסף)'],
+            ['boostFriendshipPrice','בוסט חברות (כסף)'],['boostMultiplier','מכפיל בוסט'],
+            ['premium7Gold','פרמיום 7 ימים (זהב)'],['premium30Gold','פרמיום 30 יום (זהב)'],
+            ['premiumDailySilver','בונוס פרמיום יומי (כסף)'],['premiumDailyGold','בונוס פרמיום יומי (זהב)'],
+          ].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} step={k === 'boostMultiplier' ? 0.5 : 1} style={{ width: 110 }}
+                value={cfg.expansion?.[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, expansion: { ...cfg.expansion, [k]: Number(e.target.value) } })} />
+            </label>
+          ))}
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 10 }}>
+          <label><input type="checkbox" checked={cfg.expansion?.clockEnabled !== false}
+            onChange={e => setCfg({ ...cfg, expansion: { ...cfg.expansion, clockEnabled: e.target.checked } })} />
+            {' '}שעון יום/לילה פעיל</label>
+          <label><input type="checkbox" checked={cfg.expansion?.nightEffectsEnabled !== false}
+            onChange={e => setCfg({ ...cfg, expansion: { ...cfg.expansion, nightEffectsEnabled: e.target.checked } })} />
+            {' '}השפעות לילה (Dusk Ball, מפגשים, התפתחות)</label>
+        </div>
+      </section>
+      <section className="card">
+        <SectionTitle icon="🐞">סבב 2: שמות, שלג ומוזיקה</SectionTitle>
+        <div className="row wrap" style={{ gap: 18 }}>
+          <label>מחיר שינוי שם משתמש (זהב){' '}
+            <input type="number" min={0} style={{ width: 110 }}
+              value={cfg.round2?.usernameChangeGold ?? 50}
+              onChange={e => setCfg({ ...cfg, round2: { ...cfg.round2, usernameChangeGold: Number(e.target.value) } })} /></label>
+          <label><input type="checkbox" checked={cfg.round2?.snowEnabled !== false}
+            onChange={e => setCfg({ ...cfg, round2: { ...cfg.round2, snowEnabled: e.target.checked } })} />
+            {' '}❄️ אפקט שלג עונתי באתר</label>
+          <label><input type="checkbox" checked={cfg.round2?.musicEnabled !== false}
+            onChange={e => setCfg({ ...cfg, round2: { ...cfg.round2, musicEnabled: e.target.checked } })} />
+            {' '}🎵 מוזיקת רקע מותרת</label>
+        </div>
+        <p className="muted" style={EXPLAIN}>כל שחקן יכול גם לכבות שלג/מוזיקה לעצמו בהגדרות.
+          דיווחי באגים והישגים מנוהלים בלשוניות הייעודיות; קטגוריית חדשות נבחרת בעריכת פוסט.</p>
+      </section>
+      <section className="card">
+        <SectionTitle icon="🔨">סבב 3: סדנה, מאסטר מהלכים וחווה</SectionTitle>
+        <p className="muted" style={EXPLAIN}>מחירי מאסטר המהלכים, תור ייצור הסדנה (זמנים/מחירים/הפעלת מתכונים),
+          עוזר החווה והשדרוגים, עצי אפריקורן ומכירת יבול. קיבולת PC אישית נערכת בניהול המשתמש.</p>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {[['masterTeachPrice','לימוד מהלך (כסף)'],['masterRelearnPrice','הזכרת מהלך (כסף)'],
+            ['masterForgetPrice','השכחת מהלך (כסף)'],['masterReorderPrice','סידור מהלכים (כסף)'],
+            ['workshopQueueMax','מקסימום ייצור במקביל'],['workshopUpgradeSilver','שדרוג סדנה — בסיס (כסף)'],
+            ['farmBasePlots','ערוגות בסיס'],['farmMaxPlots','ערוגות מקסימום'],
+            ['farmPlotPrice','ערוגה נוספת (כסף)'],['farmFastGrowthPrice','גדילה מהירה (כסף)'],
+            ['farmDoubleYieldPrice','תפוקה כפולה (כסף)'],
+            ['farmHelperSilver','עוזר חווה (כסף)'],['farmHelperGold','עוזר חווה (זהב)'],
+            ['farmHelperDays','עוזר — ימים'],['farmHelperYieldBonusPct','עוזר — בונוס תפוקה %'],
+            ['apricornGrowMinutes','עץ אפריקורן — דקות'],['apricornYield','עץ אפריקורן — תפוקה'],
+            ['battleApricornChancePct','סיכוי אפריקורן מקרב %'],
+          ].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} step={k === 'farmHelperDays' ? 0.5 : 1} style={{ width: 110 }}
+                value={cfg.round3?.[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3, [k]: Number(e.target.value) } })} />
+            </label>
+          ))}
+          {[['workshopTimeMult','מכפיל זמן ייצור'],['farmFastGrowthMult','מכפיל זמן גדילה מהירה'],
+            ['cropSellMult','מכפיל מחיר מכירת יבול'],
+          ].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} step={0.1} style={{ width: 110 }}
+                value={cfg.round3?.[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3, [k]: Number(e.target.value) } })} />
+            </label>
+          ))}
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 10 }}>
+          <label><input type="checkbox" checked={cfg.round3?.workshopEnabled !== false}
+            onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3, workshopEnabled: e.target.checked } })} />
+            {' '}הסדנה פעילה</label>
+        </div>
+        <h4>מתכוני סדנה — זמן (דקות), מחיר (כסף), הפעלה</h4>
+        <div className="admin-table-wrap"><table className="admin-table">
+          <thead><tr><th>מתכון</th><th>דקות</th><th>כסף</th><th>פעיל</th></tr></thead>
+          <tbody>
+            {[['fast-ball','Fast Ball'],['lure-ball','Lure Ball'],['level-ball','Level Ball'],
+              ['love-ball','Love Ball'],['friend-ball','Friend Ball'],['moon-ball','Moon Ball'],
+              ['heavy-ball','Heavy Ball'],['great-ball','Great Ball'],['ultra-ball','Ultra Ball'],
+              ['super-potion','Super Potion'],['hyper-potion','Hyper Potion'],
+              ['max-potion','Max Potion'],['full-heal','Full Heal'],
+              ['lemonade','Lemonade'],['moomoo-milk','Moomoo Milk'],
+            ].map(([id, label]: any) => (
+              <tr key={id}>
+                <td><b dir="ltr">{label}</b></td>
+                <td><input type="number" min={0} step={0.5} style={{ width: 90 }}
+                  placeholder="ברירת מחדל" value={cfg.round3?.recipeMinutes?.[id] ?? ''}
+                  onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3,
+                    recipeMinutes: { ...cfg.round3?.recipeMinutes,
+                      [id]: e.target.value === '' ? undefined : Number(e.target.value) } } })} /></td>
+                <td><input type="number" min={0} style={{ width: 90 }}
+                  placeholder="ברירת מחדל" value={cfg.round3?.recipeSilver?.[id] ?? ''}
+                  onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3,
+                    recipeSilver: { ...cfg.round3?.recipeSilver,
+                      [id]: e.target.value === '' ? undefined : Number(e.target.value) } } })} /></td>
+                <td><input type="checkbox" checked={cfg.round3?.recipeEnabled?.[id] !== false}
+                  onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3,
+                    recipeEnabled: { ...cfg.round3?.recipeEnabled, [id]: e.target.checked } } })} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+        <p className="muted" style={EXPLAIN}>שדה ריק = ברירת המחדל של המתכון. זמן 0 = ייצור מיידי (עדיין צריך לאסוף).</p>
+      </section>
+      <section className="card">
+        <SectionTitle icon="🛡️">סבב 4: קהילה — PvP חי, מסחר, בסטות, קבוצות, פורום, טיפים</SectionTitle>
+        <p className="muted" style={EXPLAIN}>חוקי PvP חי (טיימאאוט, פרסים, אגדיים/פריטים), מס שליחת כסף ומינימום,
+          עמלת שוק, עלות יצירת קבוצה, קטגוריות פורום וטיפי הפרופסור בצ׳אט. נשמר עם כפתור השמירה למטה.</p>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {[['pvpTurnTimeoutSec','PvP — טיימאאוט לתור (שניות)'],['pvpInviteTimeoutSec','PvP — תפוגת הזמנה (שניות)'],
+            ['pvpWinSilver','PvP — פרס ניצחון (כסף)'],['pvpWinGold','PvP — פרס ניצחון (זהב)'],
+            ['pvpLoseSilver','PvP — פרס ניחומים (כסף)'],
+            ['transferTaxPct','מס שליחת כסף %'],['transferMinSilver','שליחה — מינימום כסף'],
+            ['transferMinGold','שליחה — מינימום זהב'],['transferMaxSilver','שליחה — מקסימום כסף'],
+            ['transferMaxGold','שליחה — מקסימום זהב'],
+            ['marketFeePct','עמלת שוק %'],
+            ['guildCreateGold','יצירת קבוצה (זהב)'],['guildMaxMembers','מקסימום חברים בקבוצה'],
+            ['professorTipMinutes','טיפ פרופסור — כל כמה דקות'],
+          ].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} step={k.includes('Pct') ? 0.5 : 1} style={{ width: 110 }}
+                value={cfg.round4?.[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, round4: { ...cfg.round4, [k]: Number(e.target.value) } })} />
+            </label>
+          ))}
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 10 }}>
+          {[['pvpEnabled','⚔️ PvP חי פעיל'],['pvpAllowLegendary','אגדיים מותרים ב־PvP (אם החוקים מאפשרים)'],
+            ['pvpAllowItems','פריטים מותרים ב־PvP (אם החוקים מאפשרים)'],
+            ['marketGoldEnabled','⭐ מודעות שוק בזהב'],['guildsEnabled','🛡️ קבוצות פעילות'],
+            ['professorTipsEnabled','🎓 טיפי פרופסור בצ׳אט'],
+          ].map(([k, label]: any) => (
+            <label key={k}><input type="checkbox" checked={cfg.round4?.[k] !== false}
+              onChange={e => setCfg({ ...cfg, round4: { ...cfg.round4, [k]: e.target.checked } })} />
+              {' '}{label}</label>
+          ))}
+        </div>
+        <h4>קטגוריות פורום (שם / אייקון / פעיל)</h4>
+        <div className="admin-table-wrap"><table className="admin-table">
+          <thead><tr><th>מזהה</th><th>שם</th><th>אייקון</th><th>פתוח לפרסום</th></tr></thead>
+          <tbody>
+            {(cfg.round4?.forumCategories || []).map((c: any, i: number) => (
+              <tr key={c.id}>
+                <td><b dir="ltr">{c.id}</b></td>
+                <td><input value={c.he} style={{ width: 160 }} onChange={e => {
+                  const cats = [...cfg.round4.forumCategories];
+                  cats[i] = { ...cats[i], he: e.target.value };
+                  setCfg({ ...cfg, round4: { ...cfg.round4, forumCategories: cats } });
+                }} /></td>
+                <td><input value={c.icon} style={{ width: 60 }} onChange={e => {
+                  const cats = [...cfg.round4.forumCategories];
+                  cats[i] = { ...cats[i], icon: e.target.value };
+                  setCfg({ ...cfg, round4: { ...cfg.round4, forumCategories: cats } });
+                }} /></td>
+                <td><input type="checkbox" checked={c.enabled !== false} onChange={e => {
+                  const cats = [...cfg.round4.forumCategories];
+                  cats[i] = { ...cats[i], enabled: e.target.checked };
+                  setCfg({ ...cfg, round4: { ...cfg.round4, forumCategories: cats } });
+                }} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+        <h4>🎓 טיפי הפרופסור (טיפ אחד בכל שורה)</h4>
+        <textarea rows={6} style={{ width: '100%' }}
+          value={(cfg.round4?.professorTips || []).join('\n')}
+          onChange={e => setCfg({ ...cfg, round4: { ...cfg.round4,
+            professorTips: e.target.value.split('\n') } })} />
+        <Round4AdminLists ctx={ctx} />
+      </section>
+      <section className="card">
         <SectionTitle icon="⚔️">תגמולי קרבות</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>
           <label>ניצחון במכון 🪙 {num('gymReward')}</label>
@@ -1222,14 +1488,15 @@ function NewsAdmin({ ctx }: any) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
+  const [category, setCategory] = useState('news');
   const load = () => api('/api/admin/news').then(r => setNews(r.news)).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const submit = async () => {
     try {
-      if (editId) await api(`/api/admin/news/${editId}`, { method: 'PUT', body: { title, body } });
-      else await api('/api/admin/news', { body: { title, body } });
+      if (editId) await api(`/api/admin/news/${editId}`, { method: 'PUT', body: { title, body, category } });
+      else await api('/api/admin/news', { body: { title, body, category } });
       say(editId ? '📰 הפוסט עודכן' : '📰 הפוסט פורסם');
-      setTitle(''); setBody(''); setEditId(null); load();
+      setTitle(''); setBody(''); setEditId(null); setCategory('news'); load();
     } catch (e: any) { say(e.message, 'error'); }
   };
   return (
@@ -1239,6 +1506,12 @@ function NewsAdmin({ ctx }: any) {
         <div className="grid" style={{ gap: 10 }}>
           <input dir="auto" lang="he" placeholder="כותרת…" value={title} maxLength={160}
             onChange={e => setTitle(e.target.value)} />
+          <label>קטגוריה{' '}
+            <select value={category} onChange={e => setCategory(e.target.value)}>
+              <option value="news">📰 חדשות</option>
+              <option value="changelog">🛠️ יומן שינויים</option>
+              <option value="daily">📅 יומיות</option>
+            </select></label>
           <RichEditor value={body} placeholder="תוכן הפוסט — עיצוב, צבעים, תמונות וקישורים…"
             minHeight={170} onChange={setBody} />
           <div className="row wrap">
@@ -1253,11 +1526,11 @@ function NewsAdmin({ ctx }: any) {
         {news.map(n => (
           <div key={n.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }}>
-              <b>{n.title}</b> <small className="muted">{dt(n.created_at)}</small>
+              <b>{n.title}</b> <small className="muted">{dt(n.created_at)} · {{ news: '📰 חדשות', changelog: '🛠️ יומן שינויים', daily: '📅 יומיות' }[n.category as string] || '📰 חדשות'}</small>
               <RichBody html={n.body} className="news-admin-body" />
             </div>
             <div className="row wrap">
-              <button className="btn small" onClick={() => { setEditId(n.id); setTitle(n.title); setBody(n.body); window.scrollTo(0, 0); }}>✏️ ערוך</button>
+              <button className="btn small" onClick={() => { setEditId(n.id); setTitle(n.title); setBody(n.body); setCategory(n.category || 'news'); window.scrollTo(0, 0); }}>✏️ ערוך</button>
               <button className="btn small danger" onClick={async () => {
                 if (!await confirmDialog(`למחוק את "${n.title}"?`, { confirmText: 'מחק' })) return;
                 try { await api(`/api/admin/news/${n.id}`, { method: 'DELETE' }); say('הפוסט נמחק'); load(); }
@@ -1304,6 +1577,123 @@ function CollectionsAdmin({ ctx }: any) {
         </div>
       ))}
       {claims.length === 0 && <Empty icon="📖" text="אף שחקן עוד לא השלים אוסף" />}
+    </section>
+  );
+}
+
+// ---------------- bug report queue ----------------
+function BugsAdmin({ ctx }: any) {
+  const { say } = ctx;
+  const [data, setData] = useState<any>(null);
+  const [filter, setFilter] = useState('all');
+  const [notes, setNotes] = useState<any>({});
+  const load = (f = filter) => api('/api/admin/bugs' + (f !== 'all' ? '?status=' + f : ''))
+    .then(setData).catch((e: any) => say(e.message, 'error'));
+  useEffect(() => { load(); }, []);
+  if (!data) return <p className="muted">טוען דיווחים…</p>;
+  const catHe = Object.fromEntries(data.categories.map((c: any) => [c.id, c.he]));
+  const update = async (r: any, status: string) => {
+    try {
+      await api('/api/admin/bugs/' + r.id, { method: 'PUT',
+        body: { status, adminNote: notes[r.id] ?? r.admin_note ?? '' } });
+      say('הדיווח עודכן והמדווח קיבל התראה'); load();
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  return (
+    <div className="grid" style={{ gap: 16 }}>
+      <section className="card">
+        <SectionTitle icon="🐞">תור דיווחי באגים
+          ({Object.values(data.counts).reduce((a: any, b: any) => a + b, 0) as number})</SectionTitle>
+        <div className="chips">
+          <button className={`chip btn-chip ${filter === 'all' ? 'active' : ''}`}
+            onClick={() => { setFilter('all'); load('all'); }}>הכול</button>
+          {data.statuses.map((st: any) => (
+            <button key={st.id} className={`chip btn-chip ${filter === st.id ? 'active' : ''}`}
+              onClick={() => { setFilter(st.id); load(st.id); }}>
+              {st.he} ({data.counts[st.id] || 0})</button>))}
+        </div>
+        {data.reports.length === 0 && <Empty icon="🐞" text="אין דיווחים בסטטוס הזה — נקי!" />}
+        {data.reports.map((r: any) => (
+          <div key={r.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <b>{catHe[r.category] || r.category}</b>
+              <small className="muted"> · {r.username} · {dt(r.created_at)}
+                {r.page ? ` · עמוד: ${r.page}` : ''} · סטטוס: {
+                  data.statuses.find((x: any) => x.id === r.status)?.he || r.status}</small>
+              <div style={EXPLAIN}>{r.body}</div>
+              <input placeholder="הערת הנהלה למדווח (תישלח בהתראה)…"
+                value={notes[r.id] ?? r.admin_note ?? ''} style={{ width: '100%', marginTop: 6 }}
+                onChange={e => setNotes({ ...notes, [r.id]: e.target.value })} />
+            </div>
+            <div className="row wrap">
+              <select value={r.status} onChange={e => update(r, e.target.value)}>
+                {data.statuses.map((st: any) =>
+                  <option key={st.id} value={st.id}>{st.he}</option>)}
+              </select>
+              <button className="btn small" onClick={() => update(r, r.status)}>💾 שמור הערה</button>
+              <button className="btn small danger" onClick={async () => {
+                if (!await confirmDialog('למחוק את הדיווח?', { confirmText: 'מחק' })) return;
+                await api('/api/admin/bugs/' + r.id, { method: 'DELETE' }); load();
+              }}>🗑️</button>
+            </div>
+          </div>))}
+      </section>
+    </div>
+  );
+}
+
+// ---------------- achievements admin: grant / reset ----------------
+function AchievementsAdmin({ ctx }: any) {
+  const { say } = ctx;
+  const [username, setUsername] = useState('');
+  const [state, setState] = useState<any>(null);
+  const lookup = async () => {
+    try {
+      const r = await api('/api/admin/achievements?username=' + encodeURIComponent(username));
+      if (!r.userState) { say('המשתמש לא נמצא', 'error'); setState(null); return; }
+      setState(r.userState);
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  const act = async (action: string, achievementId = '') => {
+    try {
+      const r = await api('/api/admin/achievements/action',
+        { body: { username: state.user.username, action, achievementId } });
+      setState(r.userState);
+      say(action === 'grant' ? 'ההישג הוענק — השחקן יאסוף את הפרס'
+        : action === 'reset-all' ? 'כל ההישגים אופסו' : 'ההישג אופס');
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  return (
+    <section className="card">
+      <SectionTitle icon="🏆">הישגים: הענקה ואיפוס</SectionTitle>
+      <p className="muted" style={EXPLAIN}>הענקה פותחת הישג לאיסוף פרס על ידי השחקן.
+        איפוס מוחק איסוף/הענקה ומאפשר השלמה מחדש (וגם מסיר תואר מוצג של אותו הישג).</p>
+      <div className="row wrap">
+        <input placeholder="שם משתמש…" dir="ltr" value={username}
+          onChange={e => setUsername(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && lookup()} />
+        <button className="btn primary" onClick={lookup}>טען שחקן</button>
+        {state && <button className="btn danger" onClick={async () => {
+          if (await confirmDialog(`לאפס את כל ההישגים של ${state.user.trainerName}?`,
+            { confirmText: 'אפס הכול' })) act('reset-all');
+        }}>אפס את כל ההישגים</button>}
+      </div>
+      {state && (<>
+        <h4>{state.user.trainerName} (@{state.user.username})
+          {state.user.title ? ` · תואר: "${state.user.title}"` : ''}</h4>
+        {state.achievements.map((a: any) => (
+          <div key={a.id} className="quest-row">
+            <span style={{ flex: 1 }}>{a.icon} <b>{a.he}</b>
+              <small className="muted"> · {a.progress}/{a.goal}
+                {a.claimed ? ' · ✓ נאסף' : a.done ? ' · מוכן לאיסוף' : ''}
+                {a.granted ? ' · הוענק' : ''}</small></span>
+            <span className="row wrap">
+              {!a.done && <button className="btn small" onClick={() => act('grant', a.id)}>הענק</button>}
+              {(a.claimed || a.granted) &&
+                <button className="btn small danger" onClick={() => act('reset', a.id)}>אפס</button>}
+            </span>
+          </div>))}
+      </>)}
     </section>
   );
 }

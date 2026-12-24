@@ -1,28 +1,33 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useRef, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost } from './lib';
+import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, gameClockNow, Modal } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
-  ShopView, GymsView, TrainersView, PokedexView, FarmView, TownView,
+  ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
   NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView, CollectionBookView,
 } from './views-world';
 import {
   MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, PublicProfileView, ChatPanel, NotificationsView,
 } from './views-community';
 import { AdminView } from './views-admin';
+import { GuideView, SettingsView, AchievementsView, LegalView, BugReportFab, MusicEngine, SnowOverlay } from './views-round2';
+import { GuildsView } from './views-round4';
 
 const NAV: any[] = [
-  { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['news','news','חדשות'],['wiki','book','פוקיפדיה'],['town','town','עירייה']] },
+  { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['news','news','חדשות'],['wiki','book','מדריך ופוקיפדיה'],['achievements','trophy','הישגים ותארים'],['town','town','עירייה']] },
   { group: 'אירוע חורף 2026', items: [['winter','snow','אירוע החורף']] },
-  { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
+  { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['regions','regions','מסוף טיסות'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
   { group: 'הפוקימונים שלי', items: [
     ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],
     ['center','center','פוקי־סנטר'],['pokedex','book','פוקידקס'],['collections','book','ספר אוספים'],['movemaster','cap','מאסטר המהלכים'],
     ['powercalc','calc','מחשבון עוצמה'],['evtraining','evtraining','אימון EV'],['workshop','hammer','הסדנה'],['farm','sprout','החווה'],
   ] },
   { group: 'קהילה', items: [
-    ['leaderboard','trophy','לוח מובילים'],['pvp','vs','PvP'],['trade','swap','מסחר'],
-    ['market','store','שוק'],['messages','mail','הודעות'],['forum','chat','פורום'],
+    ['leaderboard','trophy','לוחות מובילים'],['pvp','vs','PvP'],['trade','swap','מסחר'],
+    ['market','store','שוק ובסטות'],['guilds','shield','קבוצות'],['messages','mail','הודעות'],['forum','chat','פורום'],
+  ] },
+  { group: 'החשבון שלי', items: [
+    ['settings','shield','הגדרות'],['legal-rules','book','חוקים ומידע'],
   ] },
 ];
 
@@ -33,6 +38,7 @@ export default function App() {
   const [battle, setBattle] = useState<any>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<any>({});
   const [nowTick, setNowTick] = useState(Date.now());
@@ -62,9 +68,15 @@ export default function App() {
     const target = new URLSearchParams(location.search).get('profile');
     if (target) { setProfileTarget(target); setView('public-profile'); }
     refresh();
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
     const t = setInterval(() => setNowTick(Date.now()), 20000);
     const t2 = setInterval(() => { if (bootRef.current) refresh(); }, 90000);
-    return () => { clearInterval(t); clearInterval(t2); };
+    return () => { clearInterval(t); clearInterval(t2); window.removeEventListener('keydown', onKey); };
   }, []);
   const go = (v: string) => {
     setView(v); setSidebarOpen(false); window.scrollTo(0, 0);
@@ -114,12 +126,15 @@ export default function App() {
   ];
   const effectiveView = view === 'battle' && battleOrigin ? battleOrigin : view;
   const topActive = (id: string) =>
-    effectiveView === id || (id === 'town' && ['gyms','trainers','farm','winter','news'].includes(effectiveView)) ||
+    effectiveView === id || (id === 'town' && ['gyms','regions','trainers','farm','winter','news'].includes(effectiveView)) ||
     (id === 'team' && ['bag','pokedex','collections','wiki','movemaster','powercalc','workshop','center'].includes(effectiveView)) ||
     (id === 'shop' && ['premium','market','trade'].includes(effectiveView));
   return (
     <div className="shell">
       <div className="bg-scene" aria-hidden />
+      <SnowOverlay enabled={boot.round2?.snowEnabled !== false
+        && u.settings?.snow !== false && u.settings?.effects !== false} />
+      <MusicEngine enabled={boot.round2?.musicEnabled !== false && u.settings?.music !== false} />
       <header className="topnav">
         <button className="logo" onClick={() => go('home')}>
           <Pokeball size={32} />
@@ -131,8 +146,27 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
+        {boot.clock?.enabled !== false && (() => { const c = gameClockNow(boot.clock, nowTick); return (
+          <button className={`pill clock-pill ${c.isNight ? 'night' : ''}`} title="שעון המשחק — יום שלם = שעתיים אמיתיות"
+            onClick={() => go('regions')}>
+            <Icon name={c.isNight ? 'moon' : 'sun'} size={17} /> <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}
+          </button>); })()}
         <span className="pill money hide-mobile" title="כסף"><CurrencyIcon kind="silver" size={19} /> <Ltr>{fmt(u.silver)}</Ltr></span>
         <span className="pill money gold hide-mobile" title="זהב"><CurrencyIcon kind="gold" size={19} /> <Ltr>{fmt(u.gold)}</Ltr></span>
+        <span className="pill online-pill" title="מאמנים מחוברים עכשיו">
+          <span className="online-dot" /> <b>{boot.online}</b> מחוברים</span>
+        {boot.round2?.musicEnabled !== false && (
+          <button className="pill icon-pill" title={u.settings?.music === false ? 'הפעל מוזיקת רקע' : 'השתק מוזיקת רקע'}
+            aria-label="מוזיקת רקע"
+            onClick={async () => {
+              const next = u.settings?.music === false;
+              try {
+                await api('/api/settings', { method: 'PUT', body: { settings: { music: next } } });
+                say(next ? '🎵 המוזיקה הופעלה' : '🔇 המוזיקה הושתקה ונשמרה'); refresh();
+              } catch (e: any) { say(e.message, 'error'); }
+            }}>{u.settings?.music === false ? '🔇' : '🎵'}</button>)}
+        <button className="pill icon-pill" title="חיפוש מהיר (Ctrl+K)" aria-label="חיפוש מהיר"
+          onClick={() => setSearchOpen(true)}><Icon name="search" size={19} /></button>
         <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
           <Icon name="mail" size={19} />{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
         </button>
@@ -157,7 +191,7 @@ export default function App() {
             <img className="drawer-trainer" src={profilePicSrc(boot, u)} alt="" />
             <span className="drawer-profile-text">
               <b>{u.trainerName}</b>
-              <small>דרגה {u.level} · {u.region} · תגים <Ltr>{u.badges.length}/8</Ltr></small>
+              <small>דרגה {u.level} · {u.region} · תגים <Ltr>{u.badges.length}/72</Ltr>{u.isPremium ? ' · ⭐ פרמיום' : ''}{u.title ? ` · 🏆 ${u.title}` : ''}</small>
               <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
               <small className="drawer-profile-link">הפרופיל שלי ←</small>
             </span>
@@ -174,6 +208,10 @@ export default function App() {
                   {id === 'town' && boot.dailyAvailable && <em className="count-tag">!</em>}
                   {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
                   {id === 'winter' && boot.winterAvailable && <em className="count-tag">!</em>}
+                  {id === 'achievements' && boot.achievementsReady > 0 && <em className="count-tag">{boot.achievementsReady}</em>}
+                  {id === 'forum' && boot.forumUnread > 0 && <em className="count-tag">{boot.forumUnread}</em>}
+                  {id === 'pvp' && boot.pvpInvitesPending > 0 && <em className="count-tag">{boot.pvpInvitesPending}</em>}
+                  {id === 'guilds' && boot.guildPending > 0 && <em className="count-tag">{boot.guildPending}</em>}
                 </button>
               ))}
             </div>
@@ -182,8 +220,13 @@ export default function App() {
         <div className="sidebar-foot">
           <div>מאגר מינים: <Ltr>{fmt(boot.speciesSynced)}/{fmt(1025)}</Ltr> מסונכרן</div>
           <div className="progress mini"><i style={{ width: (boot.speciesSynced / 1025 * 100) + '%' }} /></div>
-          <div className="muted online-line"><span className="online-dot" /> {boot.online} מחוברים · <Icon name={isDay ? 'sun' : 'moon'} size={14} /> {isDay ? 'יום' : 'לילה'} · איפוס יומי בעוד <Ltr>{resetTxt}</Ltr></div>
-          <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI · <button className="link-btn" onClick={() => go('credits')}>קרדיטים לתמונות</button></small>
+          <div className="muted online-line"><span className="online-dot" /> {boot.online} מחוברים · {(() => { const c = gameClockNow(boot.clock, nowTick); return <><Icon name={c.isNight ? 'moon' : 'sun'} size={14} /> שעון משחק <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}</>; })()} · איפוס יומי בעוד <Ltr>{resetTxt}</Ltr></div>
+          <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI · <button className="link-btn" onClick={() => go('credits')}>קרדיטים</button>
+            {' · '}<button className="link-btn" onClick={() => go('legal-rules')}>חוקים</button>
+            {' · '}<button className="link-btn" onClick={() => go('legal-terms')}>תנאים</button>
+            {' · '}<button className="link-btn" onClick={() => go('legal-privacy')}>פרטיות</button>
+            {' · '}<button className="link-btn" onClick={() => go('legal-accessibility')}>נגישות</button>
+            {' · '}<button className="link-btn" onClick={() => go('legal-about')}>אודות</button></small>
         </div>
       </aside>
       <main className="content">
@@ -196,10 +239,93 @@ export default function App() {
         <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><ThemeIcon name="chat" size={34} className="dock-theme" />צ׳אט</button>
       </nav>
       <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים"><Icon name="chat" size={26} /></button>
+      <BugReportFab ctx={ctx} view={view} />
       {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
       {notifOpen && <NotificationsPop ctx={ctx} close={() => setNotifOpen(false)} />}
+      {searchOpen && <GlobalSearch ctx={ctx} close={() => setSearchOpen(false)} />}
       <PromptHost />
     </div>
+  );
+}
+
+
+// Global quick search (round 5): pages from the nav + /api/search for
+// species / items / gyms / regions / players. Ctrl+K or the topbar button.
+function GlobalSearch({ ctx, close }: any) {
+  const { go, openProfile } = ctx;
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 2) { setRes(null); return; }
+    setBusy(true);
+    const t = setTimeout(() => {
+      api('/api/search?q=' + encodeURIComponent(query))
+        .then(r => { if (r.query === query) setRes(r); })
+        .catch(() => {})
+        .finally(() => setBusy(false));
+    }, 220);
+    return () => clearTimeout(t);
+  }, [q]);
+  const pages = NAV.flatMap((g: any) => g.items)
+    .filter(([, , label]: any) => q.trim() && label.includes(q.trim()));
+  const jump = (view: string) => { close(); go(view); };
+  const empty = q.trim().length >= 2 && !busy && res
+    && !pages.length && !res.species.length && !res.items.length
+    && !res.gyms.length && !res.regions.length && !res.players.length;
+  return (
+    <Modal title={<><Icon name="search" size={20} /> חיפוש מהיר</>} onClose={close}>
+      <input autoFocus className="global-search-input" value={q}
+        placeholder="פוקימון, פריט, מכון, מחוז, שחקן או עמוד…"
+        onChange={e => setQ(e.target.value)} />
+      {q.trim().length < 2 && <p className="muted">הקלד לפחות 2 תווים — בעברית או באנגלית. קיצור: <bdi dir="ltr">Ctrl+K</bdi></p>}
+      {busy && <p className="muted">מחפש…</p>}
+      {empty && <p className="muted">לא נמצא כלום ל״{q.trim()}״ — נסה שם אחר.</p>}
+      <div className="global-search-results">
+        {pages.length > 0 && <><h4>עמודים</h4>
+          {pages.map(([id, , label]: any) => (
+            <button key={id + label} className="search-row" onClick={() => jump(id)}>
+              <ThemeIcon name={id} size={30} /><span><b>{label}</b></span><span className="muted">←</span>
+            </button>))}</>}
+        {res?.species?.length > 0 && <><h4>פוקימונים</h4>
+          {res.species.map((sp: any) => (
+            <button key={sp.id} className="search-row" onClick={() => jump('pokedex')}>
+              <img src={sp.sprite} alt="" /><span><b>{sp.name}</b>
+              <small className="muted"> #{sp.id} · דור {sp.generation} · BST {sp.bst}</small></span>
+              <span className="muted">פוקידקס ←</span>
+            </button>))}</>}
+        {res?.items?.length > 0 && <><h4>פריטים</h4>
+          {res.items.map((i: any) => (
+            <button key={i.id} className="search-row" onClick={() => jump('shop')}>
+              {i.sprite ? <img src={i.sprite} alt="" /> : <span className="search-row-icon">🎒</span>}
+              <span><b>{i.he}</b><small className="muted"> {i.en} · {i.gold ? `${i.gold} זהב` : `${fmt(i.price)} כסף`}</small></span>
+              <span className="muted">חנות ←</span>
+            </button>))}</>}
+        {res?.gyms?.length > 0 && <><h4>מכונים</h4>
+          {res.gyms.map((g: any) => (
+            <button key={g.id} className="search-row" onClick={() => jump('gyms')}>
+              <span className="search-row-icon">🏅</span>
+              <span><b>{g.he}</b><small className="muted"> {g.badge} · {g.region}</small></span>
+              <span className="muted">מכונים ←</span>
+            </button>))}</>}
+        {res?.regions?.length > 0 && <><h4>מחוזות</h4>
+          {res.regions.map((r: any) => (
+            <button key={r.id} className="search-row" onClick={() => jump('regions')}>
+              <span className="search-row-icon">✈️</span>
+              <span><b>{r.he} ({r.id})</b><small className="muted"> {r.landmark}</small></span>
+              <span className="muted">טיסות ←</span>
+            </button>))}</>}
+        {res?.players?.length > 0 && <><h4>שחקנים</h4>
+          {res.players.map((u: any) => (
+            <button key={u.username} className="search-row"
+              onClick={() => { close(); openProfile(u.username); }}>
+              <span className="search-row-icon">{u.online ? '🟢' : '⚪'}</span>
+              <span><b>{u.trainerName}</b><small className="muted"> @{u.username} · דרגה {u.level}</small></span>
+              <span className="muted">פרופיל ←</span>
+            </button>))}</>}
+      </div>
+    </Modal>
   );
 }
 
@@ -267,8 +393,12 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
     case 'center': return <CenterView ctx={ctx} />;
     case 'shop': case 'bag': case 'premium': return <ShopView ctx={ctx} tab={view} />;
     case 'gyms': return <GymsView ctx={ctx} />;
+    case 'regions': return <RegionsView ctx={ctx} />;
     case 'trainers': return <TrainersView ctx={ctx} />;
-    case 'pokedex': case 'wiki': return <PokedexView ctx={ctx} wiki={view === 'wiki'} />;
+    case 'pokedex': return <PokedexView ctx={ctx} />;
+    case 'wiki': return <GuideView ctx={ctx} />;
+    case 'settings': return <SettingsView ctx={ctx} />;
+    case 'achievements': return <AchievementsView ctx={ctx} />;
     case 'collections': return <CollectionBookView ctx={ctx} />;
     case 'farm': return <FarmView ctx={ctx} />;
     case 'town': return <TownView ctx={ctx} />;
@@ -283,13 +413,16 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
     case 'pvp': return <PvpView ctx={ctx} />;
     case 'leaderboard': return <LeaderboardView ctx={ctx} />;
     case 'forum': return <ForumView ctx={ctx} />;
+    case 'guilds': return <GuildsView ctx={ctx} />;
     case 'messages': return <MessagesView ctx={ctx} />;
     case 'profile': return <ProfileView ctx={ctx} />;
     case 'public-profile': return <PublicProfileView ctx={ctx} username={profileTarget} />;
     case 'notifications': return <NotificationsView ctx={ctx} />;
     case 'credits': return <CreditsView />;
+    default:
+      if (view.startsWith('legal-')) return <LegalView ctx={ctx} pageId={view.slice(6)} />;
+      return <Home ctx={ctx} />;
     case 'admin': return ctx.boot.user.isAdmin ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;
-    default: return <Home ctx={ctx} />;
   }
 }
 

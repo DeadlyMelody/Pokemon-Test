@@ -211,6 +211,91 @@ CREATE TABLE IF NOT EXISTS species_overrides (
   id INTEGER PRIMARY KEY, data TEXT DEFAULT '{}', is_custom INTEGER DEFAULT 0,
   updated_at BIGINT DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS user_boosts (
+  user_id TEXT NOT NULL, kind TEXT NOT NULL, expires_at BIGINT DEFAULT 0,
+  PRIMARY KEY (user_id, kind)
+);
+-- Round-2 expansion (additive): bug reports, onboarding/achievement claims
+-- and grants, user blocks. Settings/title/privacy live on users columns.
+CREATE TABLE IF NOT EXISTS bug_reports (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT DEFAULT '',
+  category TEXT DEFAULT 'other', body TEXT NOT NULL, page TEXT DEFAULT '',
+  status TEXT DEFAULT 'open', admin_note TEXT DEFAULT '',
+  created_at BIGINT NOT NULL, updated_at BIGINT DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status, created_at);
+CREATE TABLE IF NOT EXISTS onboarding_claims (
+  user_id TEXT NOT NULL, step_id TEXT NOT NULL, claimed_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, step_id)
+);
+CREATE TABLE IF NOT EXISTS achievement_claims (
+  user_id TEXT NOT NULL, achievement_id TEXT NOT NULL, claimed_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, achievement_id)
+);
+CREATE TABLE IF NOT EXISTS achievement_grants (
+  user_id TEXT NOT NULL, achievement_id TEXT NOT NULL, granted_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, achievement_id)
+);
+CREATE TABLE IF NOT EXISTS user_blocks (
+  blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at BIGINT NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+-- Round-3 expansion (additive): workshop production queue. Gender, PC
+-- override, farm/workshop upgrades live on existing-table columns below.
+CREATE TABLE IF NOT EXISTS workshop_jobs (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, recipe_id TEXT NOT NULL,
+  output_item TEXT NOT NULL, qty INTEGER DEFAULT 1,
+  started_at BIGINT NOT NULL, ready_at BIGINT NOT NULL,
+  collected INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_workshop_jobs_user ON workshop_jobs(user_id, collected);
+-- Round-4 expansion (additive): live PvP invites/battles (DB-backed state
+-- so 1-2s polling works for both players), forum reads, guilds.
+CREATE TABLE IF NOT EXISTS pvp_invites (
+  id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_user TEXT NOT NULL,
+  rules TEXT DEFAULT '{}', status TEXT DEFAULT 'pending',
+  battle_id TEXT DEFAULT '', created_at BIGINT NOT NULL, expires_at BIGINT DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_pvp_invites_to ON pvp_invites(to_user, status);
+CREATE TABLE IF NOT EXISTS pvp_live (
+  id TEXT PRIMARY KEY, p1 TEXT NOT NULL, p2 TEXT NOT NULL,
+  rules TEXT DEFAULT '{}', state TEXT DEFAULT '{}',
+  status TEXT DEFAULT 'active', winner TEXT DEFAULT '',
+  turn INTEGER DEFAULT 1, deadline BIGINT DEFAULT 0,
+  created_at BIGINT NOT NULL, updated_at BIGINT DEFAULT 0, finished_at BIGINT DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_pvp_live_players ON pvp_live(p1, p2, status);
+CREATE TABLE IF NOT EXISTS forum_reads (
+  user_id TEXT NOT NULL, thread_id TEXT NOT NULL, last_read_at BIGINT DEFAULT 0,
+  PRIMARY KEY (user_id, thread_id)
+);
+CREATE TABLE IF NOT EXISTS guilds (
+  id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, tag TEXT DEFAULT '',
+  description TEXT DEFAULT '', banner TEXT DEFAULT 'gold',
+  leader_id TEXT NOT NULL, join_policy TEXT DEFAULT 'open',
+  treasury_silver INTEGER DEFAULT 0, treasury_gold INTEGER DEFAULT 0,
+  muted INTEGER DEFAULT 0, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS guild_members (
+  user_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL,
+  role TEXT DEFAULT 'member', joined_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_members_guild ON guild_members(guild_id);
+CREATE TABLE IF NOT EXISTS guild_requests (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  kind TEXT DEFAULT 'request', status TEXT DEFAULT 'pending',
+  invited_by TEXT DEFAULT '', created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_requests_guild ON guild_requests(guild_id, status);
+CREATE TABLE IF NOT EXISTS guild_messages (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT,
+  username TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_messages_guild ON guild_messages(guild_id, created_at);
+CREATE TABLE IF NOT EXISTS guild_donations (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  currency TEXT NOT NULL, amount INTEGER NOT NULL, created_at BIGINT NOT NULL
+);
 `;
 
 const USER_COLUMNS: [string, string][] = [
@@ -228,6 +313,29 @@ const USER_COLUMNS: [string, string][] = [
   ['privacy_team', 'INTEGER DEFAULT 0'],
   ['privacy_stats', 'INTEGER DEFAULT 0'],
   ['featured_species', 'INTEGER DEFAULT 0'],
+  // Round-1 expansion: shop services + internal premium (additive only).
+  ['pc_slots_extra', 'INTEGER DEFAULT 0'],
+  ['bag_slots_extra', 'INTEGER DEFAULT 0'],
+  ['market_slots_extra', 'INTEGER DEFAULT 0'],
+  ['premium_until', 'BIGINT DEFAULT 0'],
+  ['premium_daily_last', "TEXT DEFAULT ''"],
+  // Round-2: settings JSON, equipped title, online-status privacy.
+  ['settings', "TEXT DEFAULT '{}'"],
+  ['title', "TEXT DEFAULT ''"],
+  ['privacy_online', 'INTEGER DEFAULT 0'],
+  // Round-3: admin per-user PC capacity override (-1 = none), farm
+  // upgrades/helper, workshop level.
+  ['pc_capacity_override', 'INTEGER DEFAULT -1'],
+  ['farm_plots_extra', 'INTEGER DEFAULT 0'],
+  ['farm_fast_growth', 'INTEGER DEFAULT 0'],
+  ['farm_double_yield', 'INTEGER DEFAULT 0'],
+  ['farm_helper_until', 'BIGINT DEFAULT 0'],
+  ['workshop_level', 'INTEGER DEFAULT 0'],
+  // Round-4: last device kind (chat icon), personal market stall.
+  ['device', "TEXT DEFAULT ''"],
+  ['stall_name', "TEXT DEFAULT ''"],
+  ['stall_desc', "TEXT DEFAULT ''"],
+  ['stall_banner', "TEXT DEFAULT 'gold'"],
 ];
 
 export async function migrate() {
@@ -269,6 +377,30 @@ export async function migrate() {
     ['moves_cache', 'stat_changes', "TEXT DEFAULT '[]'"],
     ['moves_cache', 'target', "TEXT DEFAULT ''"],
     ['moves_cache', 'priority', 'INTEGER DEFAULT 0'],
+    // Round-2: notification kind + news category on pre-existing tables.
+    ['notifications', 'kind', "TEXT DEFAULT 'system'"],
+    ['news', 'category', "TEXT DEFAULT 'news'"],
+    // Round-3: pokemon gender, species gender rate (PokeAPI gender_rate:
+    // -1 genderless, 0..8 female eighths), farm watering flag.
+    ['pokemon_instances', 'gender', "TEXT DEFAULT ''"],
+    ['species_cache', 'gender_rate', 'INTEGER'],
+    ['farm_plots', 'watered', 'INTEGER DEFAULT 0'],
+    // Round-4: forum category/views/last activity; multi-component trades
+    // (gold + item lists + two-sided confirmation); market item qty;
+    // transfer tax on the gift/transfer log.
+    ['forum_threads', 'category', "TEXT DEFAULT 'general'"],
+    ['forum_threads', 'views', 'INTEGER DEFAULT 0'],
+    ['forum_threads', 'last_post_at', 'BIGINT DEFAULT 0'],
+    ['trades', 'offer_gold', 'INTEGER DEFAULT 0'],
+    ['trades', 'request_gold', 'INTEGER DEFAULT 0'],
+    ['trades', 'offer_items', "TEXT DEFAULT '[]'"],
+    ['trades', 'request_items', "TEXT DEFAULT '[]'"],
+    ['trades', 'from_confirmed', 'INTEGER DEFAULT 0'],
+    ['trades', 'to_confirmed', 'INTEGER DEFAULT 0'],
+    ['market_listings', 'qty', 'INTEGER DEFAULT 1'],
+    ['market_listings', 'fee', 'INTEGER DEFAULT 0'],
+    ['gift_log', 'tax', 'INTEGER DEFAULT 0'],
+    ['gift_log', 'net', 'INTEGER DEFAULT 0'],
   ];
   for (const [col, def] of USER_COLUMNS) {
     try { await q(`ALTER TABLE users ADD COLUMN ${col} ${def}`); }
@@ -283,6 +415,7 @@ export async function migrate() {
     }
   }
   await backfillOrigin();
+  await backfillGender();
 }
 
 // Legacy pokemon (caught before origin tracking) get their origin restored
@@ -364,4 +497,20 @@ async function backfillOrigin() {
   }
   if (restored.size)
     console.log(`[origin-backfill] restored ${restored.size}/${legacy.length} legacy pokemon: ${JSON.stringify(counts)}`);
+}
+
+// Round-3: legacy pokemon get a deterministic gender from their instance
+// id + species gender ratio (round3.ts), so the value is stable and the
+// same one the API would have derived. Only empty rows are touched.
+async function backfillGender() {
+  const rows = await q(`SELECT p.id, p.species_id, s.gender_rate
+    FROM pokemon_instances p LEFT JOIN species_cache s ON s.id = p.species_id
+    WHERE p.gender IS NULL OR p.gender=''`);
+  if (!rows.length) return;
+  const { deterministicGender } = await import('./round3.js');
+  for (const r of rows)
+    await q('UPDATE pokemon_instances SET gender=? WHERE id=?',
+      [deterministicGender(r.id, Number(r.species_id),
+        r.gender_rate == null ? null : Number(r.gender_rate)), r.id]);
+  console.log(`[gender-backfill] assigned gender to ${rows.length} legacy pokemon`);
 }
