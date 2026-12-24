@@ -22,13 +22,23 @@ export const RATE_TIERS: { id: keyof EncounterRates; he: string; hint: string }[
 
 let cache: EncounterRates | null = null;
 
+// Invariant: a legendary is never more common than a rare. The legendary
+// weight is capped at the smallest positive weight among the rare tiers
+// above it (uncommon/rare/veryRare); a tier the admin switched off (0)
+// does not drag legendary to 0 with it.
+export function capLegendaryWeight(rates: EncounterRates): EncounterRates {
+  const above = [rates.uncommon, rates.rare, rates.veryRare].filter(w => w > 0);
+  if (!above.length) return rates;
+  const cap = Math.min(...above);
+  return rates.legendary > cap ? { ...rates, legendary: cap } : rates;
+}
 export function sanitizeRates(input: any): EncounterRates {
   const out: any = {};
   for (const t of RATE_TIERS) {
     const n = Number(input?.[t.id]);
     out[t.id] = Number.isFinite(n) ? Math.max(0, Math.min(1000, Math.round(n * 1000) / 1000)) : DEFAULT_RATES[t.id];
   }
-  return out;
+  return capLegendaryWeight(out);
 }
 export async function getRates(): Promise<EncounterRates> {
   if (cache) return cache;
@@ -44,12 +54,30 @@ export async function setRates(rates: EncounterRates) {
   cache = clean;
   return clean;
 }
-// Effective (normalized) percentage per species tier; shiny stays direct.
-export function effectiveRates(rates: EncounterRates) {
+// Effective (normalized) percentage per species tier, common included:
+// the five species tiers always sum to exactly 100.00 (largest-remainder
+// rounding at 2dp, never 99.99/100.01). Shiny is a separate direct
+// percentage per encounter and is not part of that sum.
+export function effectiveRates(ratesIn: EncounterRates) {
+  const rates = capLegendaryWeight(ratesIn);
   const tiers = ['common', 'uncommon', 'rare', 'veryRare', 'legendary'] as const;
-  const total = tiers.reduce((s, t) => s + rates[t], 0) || 1;
+  const total = tiers.reduce((s, t) => s + Math.max(0, rates[t]), 0);
   const out: any = {};
-  for (const t of tiers) out[t] = Math.round((rates[t] / total) * 10000) / 100;
+  if (total <= 0) {
+    for (const t of tiers) out[t] = t === 'common' ? 100 : 0;
+  } else {
+    // Work in hundredths of a percent so the parts sum to 10000 exactly.
+    const exact = tiers.map(t => (Math.max(0, rates[t]) / total) * 10000);
+    const floored = exact.map(v => Math.floor(v));
+    let remainder = 10000 - floored.reduce((s, v) => s + v, 0);
+    const byFraction = tiers.map((_, i) => i)
+      .sort((a, b) => (exact[b] - floored[b]) - (exact[a] - floored[a]));
+    for (const i of byFraction) {
+      if (remainder <= 0) break;
+      floored[i]++; remainder--;
+    }
+    tiers.forEach((t, i) => { out[t] = floored[i] / 100; });
+  }
   out.shiny = Math.min(100, rates.shiny);
   return out as Record<keyof EncounterRates, number>;
 }
@@ -65,7 +93,8 @@ export function rarityTier(sp: any): keyof EncounterRates {
 }
 // Weighted tier roll; falls back to the nearest non-empty tier so an
 // encounter always happens even if a tier has no species in this zone.
-export function rollTier(rates: EncounterRates, available: Set<string>): string {
+export function rollTier(ratesIn: EncounterRates, available: Set<string>): string {
+  const rates = capLegendaryWeight(ratesIn);
   const order = ['common', 'uncommon', 'rare', 'veryRare', 'legendary'] as const;
   const weights = order.map(t => (available.has(t) ? rates[t] : 0));
   const total = weights.reduce((s, w) => s + w, 0);
@@ -180,11 +209,16 @@ export function luckMultiplier(cfg: LuckConfig, countToday: number): number {
   for (const t of cfg.tiers) if (countToday < t.upTo) return t.mult;
   return 1;
 }
-// Boost applies to rare-and-above tiers (נדיר ומעלה); common weight unchanged.
+// Boost applies to rare-and-above tiers (נדיר ומעלה); common weight
+// unchanged, so common's percentage shrinks as the rare tiers grow and
+// the five tiers still sum to 100. The legendary cap is re-applied after
+// boosting so a boosted legendary can never outrank a rare tier.
 export function boostedRates(rates: EncounterRates, mult: number): EncounterRates {
-  if (mult <= 1) return rates;
-  return { ...rates, uncommon: rates.uncommon * mult, rare: rates.rare * mult,
-    veryRare: rates.veryRare * mult, legendary: rates.legendary * mult };
+  const base = capLegendaryWeight(rates);
+  if (!(mult > 1)) return base;
+  return capLegendaryWeight({ ...base, uncommon: base.uncommon * mult,
+    rare: base.rare * mult, veryRare: base.veryRare * mult,
+    legendary: base.legendary * mult });
 }
 // Daily period in Asia/Jerusalem with the admin-chosen global reset time.
 // `day` is the Israel calendar date on which the current period started;
