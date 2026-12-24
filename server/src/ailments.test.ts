@@ -7,7 +7,9 @@ import {
   applyStatChanges, preMoveCheck, endTurnResiduals, ailmentChance,
   flinchChance, statChance, statusImmune, effectiveSpeed, ailmentsDetail,
   tryProtect, isProtectedFrom, tryScreen, tryWorrySeed, activeAbility,
+  typeImmunityBlocksMove, isSelfOrFieldStatusMove, statChangesApplyToSelf,
 } from './ailments.js';
+import { typeEffectiveness } from './data.js';
 
 const mk = (over: Partial<Combatant> = {}): Combatant => ({
   name: 'Testmon', types: ['normal'], abilities: [], level: 50,
@@ -264,4 +266,99 @@ test('worry seed sets Insomnia, wakes sleeper, fails on immune abilities', () =>
   assert.ok(r.events.some(e => e.text.includes('Insomnia')));
   assert.equal(tryWorrySeed(mk(), foe).success, false); // already insomnia
   assert.equal(tryWorrySeed(mk(), mk({ abilities: ['truant'] })).success, false);
+});
+
+test('type immunity blocks opponent-targeted status moves (confuse-ray vs normal)', () => {
+  const blocks = (name: string, type: string, defTypes: string[],
+    atkTypes: string[] = ['ghost'], extra: any = {}) =>
+    typeImmunityBlocksMove(
+      { name, type, power: null, cls: 'status', ...extra },
+      atkTypes, typeEffectiveness(type, defTypes));
+  // The reported case and its canonical siblings.
+  assert.equal(blocks('confuse-ray', 'ghost', ['normal']), true);
+  assert.equal(blocks('nightmare', 'ghost', ['normal']), true);
+  assert.equal(blocks('thunder-wave', 'electric', ['ground'], ['electric']), true);
+  assert.equal(blocks('toxic', 'poison', ['steel'], ['poison']), true);
+  assert.equal(blocks('growl', 'normal', ['ghost'], ['normal'],
+    { target: 'all-opponents' }), true);
+  assert.equal(blocks('sing', 'normal', ['ghost'], ['normal']), true);
+  assert.equal(blocks('supersonic', 'normal', ['ghost'], ['normal']), true);
+  assert.equal(blocks('hypnosis', 'psychic', ['dark'], ['psychic']), true);
+  assert.equal(blocks('dragon-dance', 'dragon', ['fairy'], ['dragon'],
+    { target: 'user' }), false); // self buff, see below
+  // Not immune: the move lands (effectiveness may be >1, but no STAB /
+  // effectiveness multiplier ever applies to a status move).
+  assert.equal(blocks('confuse-ray', 'ghost', ['psychic']), false);
+  assert.equal(blocks('confuse-ray', 'ghost', ['normal', 'flying']), true);
+  assert.equal(blocks('will-o-wisp', 'fire', ['grass'], ['fire']), false);
+});
+
+test('self and field status moves are never blocked by opponent type', () => {
+  const blocks = (move: any, atkTypes: string[], eff: number) =>
+    typeImmunityBlocksMove(move, atkTypes, eff);
+  // By PokeAPI target.
+  assert.equal(blocks({ name: 'swords-dance', type: 'normal', power: null,
+    cls: 'status', target: 'user' }, ['normal'], 0), false);
+  assert.equal(blocks({ name: 'spikes', type: 'ground', power: null,
+    cls: 'status', target: 'opponents-field' }, ['steel'], 0), false);
+  assert.equal(blocks({ name: 'electric-terrain', type: 'electric', power: null,
+    cls: 'status', target: 'entire-field' }, ['electric'], 0), false);
+  assert.equal(blocks({ name: 'trick-room', type: 'psychic', power: null,
+    cls: 'status', target: 'entire-field' }, ['psychic'], 0), false);
+  assert.equal(blocks({ name: 'reflect', type: 'psychic', power: null,
+    cls: 'status', target: 'users-field' }, ['psychic'], 0), false);
+  assert.equal(blocks({ name: 'perish-song', type: 'normal', power: null,
+    cls: 'status', target: 'all-pokemon' }, ['normal'], 0), false);
+  // By name when the cached row has no target.
+  assert.equal(blocks({ name: 'recover', type: 'normal', power: null,
+    cls: 'status' }, ['normal'], 0), false);
+  assert.equal(blocks({ name: 'sunny-day', type: 'fire', power: null,
+    cls: 'status' }, ['fire'], 0), false);
+  assert.equal(isSelfOrFieldStatusMove(
+    { name: 'growl', type: 'normal', power: null, cls: 'status' }, ['normal']), false);
+  // Identification moves hit through immunity by design.
+  assert.equal(blocks({ name: 'foresight', type: 'normal', power: null,
+    cls: 'status', target: 'selected-pokemon' }, ['normal'], 0), false);
+  assert.equal(blocks({ name: 'miracle-eye', type: 'psychic', power: null,
+    cls: 'status', target: 'selected-pokemon' }, ['psychic'], 0), false);
+});
+
+test('curse: ghost user is blocked by normal, non-ghost buffs itself', () => {
+  const curse = { name: 'curse', type: 'ghost', power: null, cls: 'status' };
+  assert.equal(typeImmunityBlocksMove(curse, ['ghost'],
+    typeEffectiveness('ghost', ['normal'])), true);
+  assert.equal(typeImmunityBlocksMove(curse, ['ghost'],
+    typeEffectiveness('ghost', ['psychic'])), false);
+  assert.equal(isSelfOrFieldStatusMove(curse, ['ghost']), false);
+  assert.equal(isSelfOrFieldStatusMove(curse, ['normal']), true);
+  assert.equal(typeImmunityBlocksMove(curse, ['normal'], 0), false);
+});
+
+test('damaging moves are blocked at effectiveness 0 even with self stat changes', () => {
+  const closeCombat = { name: 'close-combat', type: 'fighting', power: 120,
+    cls: 'physical', target: 'user',
+    statChanges: [{ stat: 'defense', change: -1 }] };
+  assert.equal(typeImmunityBlocksMove(closeCombat, ['fighting'], 0), true);
+  assert.equal(statChangesApplyToSelf(closeCombat), true);
+  // Leaf Storm aimed at the opponent still drops the USER's Sp. Atk.
+  assert.equal(statChangesApplyToSelf({ name: 'leaf-storm', type: 'grass',
+    power: 130, cls: 'special', target: 'selected-pokemon',
+    statChanges: [{ stat: 'special-attack', change: -2 }] }), true);
+  // Metal Claw may raise the user's Attack; Iron Tail drops the foe's Def.
+  assert.equal(statChangesApplyToSelf({ name: 'metal-claw', power: 50,
+    cls: 'physical', target: 'selected-pokemon', statChance: 10,
+    statChanges: [{ stat: 'attack', change: 1 }] }), true);
+  assert.equal(statChangesApplyToSelf({ name: 'iron-tail', power: 100,
+    cls: 'physical', target: 'selected-pokemon', statChance: 30,
+    statChanges: [{ stat: 'defense', change: -1 }] }), false);
+  // Swagger raises the opponent's Attack as its drawback.
+  assert.equal(statChangesApplyToSelf({ name: 'swagger', power: null,
+    cls: 'status', target: 'selected-pokemon',
+    statChanges: [{ stat: 'attack', change: 2 }] }), false);
+  assert.equal(statChangesApplyToSelf({ name: 'swords-dance', power: null,
+    cls: 'status', target: 'user',
+    statChanges: [{ stat: 'attack', change: 2 }] }), true);
+  assert.equal(statChangesApplyToSelf({ name: 'growl', power: null,
+    cls: 'status', target: 'all-opponents',
+    statChanges: [{ stat: 'attack', change: -1 }] }), false);
 });
