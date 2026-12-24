@@ -1289,6 +1289,28 @@ function GameSettings({ ctx }: any) {
   };
   return (
     <div className="grid" style={{ gap: 16 }}>
+      <section className="card" style={{ border: '2px solid #d4a017', boxShadow: '0 0 0 3px rgba(212,160,23,.18)' }}>
+        <SectionTitle icon="crown">דרופים מקרבות שדה — אבני מגה וצורות</SectionTitle>
+        <p className="muted" style={EXPLAIN}>
+          הסיכוי (באחוזים) שקרב שדה יפיל חפץ נדיר בסיום הקרב. אבני מגה מפתחות פוקימון
+          לצורת Mega לצמיתות, אבני פרימל ל־Primal, לוחות Arceus משנים את טיפוסו, חפצי צורה
+          משנים צורה (למשל Deoxys, Rotom, מסכות Ogerpon), וחפצי התפתחות מפתחים פוקימונים
+          שדורשים חפץ. החפצים האלה לא נמכרים בחנות — רק נמצאים בקרבות שדה.
+          0 = כבוי. נשמר עם כפתור השמירה למטה ונכנס לתוקף מיד.
+        </p>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {[['megaStoneDropPct','💎 סיכוי אבן מגה %'],['primalDropPct','🔥 סיכוי אבן פרימל %'],
+            ['plateDropPct','✨ סיכוי לוח Arceus %'],['formItemDropPct','🎭 סיכוי חפץ צורה %'],
+            ['evoItemDropPct','🧬 סיכוי חפץ התפתחות %'],
+          ].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} max={100} step={0.5} dir="ltr" style={{ width: 110 }}
+                value={cfg.round3?.[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3, [k]: Number(e.target.value) } })} />
+            </label>
+          ))}
+        </div>
+      </section>
       <section className="card">
         <SectionTitle icon="sun">איפוס יומי גלובלי</SectionTitle>
         <p className="muted" style={EXPLAIN}>
@@ -1464,9 +1486,6 @@ function GameSettings({ ctx }: any) {
             ['farmHelperDays','עוזר — ימים'],['farmHelperYieldBonusPct','עוזר — בונוס תפוקה %'],
             ['apricornGrowMinutes','עץ אפריקורן — דקות'],['apricornYield','עץ אפריקורן — תפוקה'],
             ['battleApricornChancePct','סיכוי אפריקורן מקרב %'],
-            ['megaStoneDropPct','סיכוי אבן מגה בקרב שדה %'],['primalDropPct','סיכוי אבן פרימל %'],
-            ['plateDropPct','סיכוי לוח Arceus %'],['formItemDropPct','סיכוי חפץ צורה %'],
-            ['evoItemDropPct','סיכוי חפץ התפתחות %'],
           ].map(([k, label]: any) => (
             <label key={k}>{label}{' '}
               <input type="number" min={0} step={k === 'farmHelperDays' ? 0.5 : 1} style={{ width: 110 }}
