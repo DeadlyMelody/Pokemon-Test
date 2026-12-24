@@ -14,7 +14,8 @@ export interface Volatile {
   yawnTurns: number; healBlockTurns: number; embargoTurns: number;
   perishTurns: number; ingrain: boolean; silenceTurns: number;
   tauntTurns: number; encoreMove: string; encoreTurns: number;
-  flinch: boolean; identified: boolean; activeTurns: number; lastMove: string;
+  flinch: boolean; identified: boolean; identifiedPsychic: boolean;
+  activeTurns: number; lastMove: string;
   protectedTurn: boolean; protectStreak: number;
   reflectTurns: number; lightScreenTurns: number; abilityOverride: string;
 }
@@ -23,7 +24,7 @@ export const defaultVolatile = (): Volatile => ({
   infatuation: false, nightmare: false, torment: false, disableMove: '',
   disableTurns: 0, yawnTurns: 0, healBlockTurns: 0, embargoTurns: 0,
   perishTurns: 0, ingrain: false, silenceTurns: 0, tauntTurns: 0,
-  encoreMove: '', encoreTurns: 0, flinch: false, identified: false,
+  encoreMove: '', encoreTurns: 0, flinch: false, identified: false, identifiedPsychic: false,
   activeTurns: 0, lastMove: '',
   protectedTurn: false, protectStreak: 0,
   reflectTurns: 0, lightScreenTurns: 0, abilityOverride: '',
@@ -100,12 +101,118 @@ export function statChance(move: any): number {
   // Self-inflicted drops from damaging moves (close-combat, leaf-storm…)
   // are guaranteed; target drops without data use their canonical table
   // entries below, everything else does not proc rather than guessing.
-  if (move.target === 'user' || move.target === 'user-and-allies') return 1;
+  if (statChangesApplyToSelf(move)) return 1;
   const known: Record<string, number> = { acid: 10, 'bubble-beam': 10, 'iron-tail': 30, crunch: 20,
     'shadow-ball': 20, moonblast: 30, 'play-rough': 10, 'energy-ball': 10, 'focus-blast': 10,
     'mud-shot': 100, 'metal-claw': 10, 'flash-cannon': 10, 'bug-buzz': 10, 'psychic': 10,
     'aurora-beam': 10, 'constrict': 10, 'rock-smash': 50, 'lunge': 100, 'skitter-smack': 100 };
   return (known[move.name] ?? 0) / 100;
+}
+
+// ---------- type immunity vs status moves ----------
+// A status move aimed at the opponent respects type immunity exactly like
+// a damaging move: Confuse Ray (Ghost) does nothing to a Normal type,
+// Thunder Wave (Electric) nothing to Ground, Toxic (Poison) nothing to
+// Steel, Growl/Sing/Supersonic (Normal) nothing to Ghost, Hypnosis
+// (Psychic) nothing to Dark. Self-target and field status moves are NOT
+// blocked by the opponent's type (Swords Dance, Recover, Reflect,
+// Sunny Day, Spikes, Electric Terrain, Trick Room…), and the
+// identification moves are meant to hit through immunity.
+// STAB/effectiveness multipliers never apply to status moves (no damage);
+// effectiveness 0 is the only part that matters, as immunity.
+export const SELF_OR_FIELD_TARGETS = new Set([
+  'user', 'user-and-allies', 'users-field', 'opponents-field',
+  'entire-field', 'all-pokemon', 'all-allies', 'ally', 'user-or-ally',
+  'fainted-pokemon',
+]);
+// Fallback for moves whose cached row has no target (static catalog /
+// overrides): self and field status moves by name.
+export const SELF_OR_FIELD_MOVES = new Set([
+  'protect', 'detect', 'kings-shield', 'spiky-shield', 'baneful-bunker',
+  'obstruct', 'silk-trap', 'burning-bulwark', 'reflect', 'light-screen',
+  'aurora-veil', 'rest', 'sleep-talk', 'ingrain', 'recover', 'roost',
+  'soft-boiled', 'milk-drink', 'heal-order', 'moonlight', 'morning-sun',
+  'synthesis', 'shore-up', 'strength-sap', 'life-dew', 'heal-bell',
+  'aromatherapy', 'swords-dance', 'dragon-dance', 'calm-mind', 'bulk-up',
+  'nasty-plot', 'quiver-dance', 'shell-smash', 'cotton-guard', 'iron-defense',
+  'acid-armor', 'amnesia', 'barrier', 'cosmic-power', 'defend-order',
+  'stockpile', 'harden', 'withdraw', 'defense-curl', 'growth', 'work-up',
+  'hone-claws', 'coil', 'shift-gear', 'autotomize', 'agility', 'rock-polish',
+  'tail-glow', 'meditate', 'sharpen', 'howl', 'curse', 'belly-drum',
+  'substitute', 'conversion', 'conversion-2', 'camouflage', 'reflect-type',
+  'sunny-day', 'rain-dance', 'sandstorm', 'hail', 'snowscape', 'trick-room',
+  'magic-room', 'wonder-room', 'gravity', 'electric-terrain', 'grassy-terrain',
+  'misty-terrain', 'psychic-terrain', 'spikes', 'toxic-spikes', 'stealth-rock',
+  'sticky-web', 'tailwind', 'safeguard', 'mist', 'lucky-chant', 'perish-song',
+  'teatime', 'magnetic-flux', 'flower-shield', 'rototiller', 'geomancy',
+  'clangorous-soul', 'no-retreat', 'victory-dance', 'tidy-up', 'shed-tail',
+  'revival-blessing', 'healing-wish', 'lunar-dance',
+  'baton-pass', 'wish', 'focus-energy',
+  'laser-focus', 'charge', 'stockpile', 'swallow', 'spit-up', 'minimize',
+  'double-team', 'acupressure', 'aromatic-mist', 'coaching', 'decorate',
+  'helping-hand', 'hold-hands', 'instruct', 'after-you', 'ally-switch',
+  'quick-guard', 'wide-guard', 'crafty-shield', 'mat-block',
+]);
+// Moves whose whole point is removing type immunity: they hit through it.
+export const IMMUNITY_PIERCING_MOVES = new Set([
+  'foresight', 'odor-sleuth', 'miracle-eye',
+]);
+
+export function isStatusMoveDef(move: any): boolean {
+  return isStatusMove(move);
+}
+// True when a status move does not aim at the opponent, so the opponent's
+// type immunity cannot block it. Curse is the special case: a Ghost user
+// aims it at the opponent (Normal is immune), anyone else buffs itself.
+// Perish Song hits everyone, so it is field for immunity purposes but
+// still applies to the defender — callers special-case its application.
+export function isSelfOrFieldStatusMove(move: any, attackerTypes: string[] = []): boolean {
+  if (!isStatusMove(move)) return false;
+  if (move.name === 'curse') return !attackerTypes.includes('ghost');
+  if (move.target) return SELF_OR_FIELD_TARGETS.has(move.target);
+  return SELF_OR_FIELD_MOVES.has(move.name);
+}
+// The single immunity gate both battle engines use. `effectiveness` is
+// the type-chart multiplier of the move type vs the defender (already
+// adjusted for identification). Damaging moves are always blocked at 0 —
+// including ones whose stat change targets the user (Close Combat vs
+// Ghost) — status moves only when aimed at the opponent.
+export function typeImmunityBlocksMove(move: any, attackerTypes: string[],
+  effectiveness: number): boolean {
+  if (effectiveness !== 0) return false;
+  if (IMMUNITY_PIERCING_MOVES.has(move?.name)) return false;
+  if (!isStatusMove(move)) return true;
+  return !isSelfOrFieldStatusMove(move, attackerTypes);
+}
+
+// Whose stat stages a move's statChanges move. PokeAPI's target is the
+// move's target, not the stat change's: Close Combat / Leaf Storm drop
+// the USER's stats while aimed at the opponent, Metal Claw may raise the
+// user's Attack. Positive changes on a damaging move are the user's;
+// known self-drop damaging moves are listed; Swagger/Flatter raise the
+// OPPONENT's stats as their drawback.
+const SELF_STAT_DROP_MOVES = new Set([
+  'close-combat', 'superpower', 'leaf-storm', 'overheat', 'draco-meteor',
+  'psycho-boost', 'fleur-cannon', 'hammer-arm', 'ice-hammer', 'dragon-ascent',
+  'v-create', 'clangorous-soulblaze', 'armor-cannon', 'make-it-rain',
+  'spin-out', 'torch-song', 'raging-bull',
+]);
+const OPPONENT_STAT_RAISE_MOVES = new Set(['swagger', 'flatter']);
+export function statChangesApplyToSelf(move: any): boolean {
+  if (!move?.statChanges?.length) return false;
+  if (OPPONENT_STAT_RAISE_MOVES.has(move.name)) return false;
+  if (SELF_STAT_DROP_MOVES.has(move.name)) return true;
+  if (move.target === 'user' || move.target === 'user-and-allies'
+    || move.target === 'users-field') return true;
+  if (isStatusMove(move)) {
+    if (move.target) return SELF_OR_FIELD_TARGETS.has(move.target);
+    if (SELF_OR_FIELD_MOVES.has(move.name)) return true;
+    // A status move that only raises stats and is not a known
+    // opponent-raiser buffs the user (static rows without a target).
+    return move.statChanges.every((c: any) => c.change > 0);
+  }
+  // Damaging: raises are the user's secondary effect, drops the target's.
+  return move.statChanges.every((c: any) => c.change > 0);
 }
 
 // PokeAPI ailment name -> engine ailment. Toxic / Poison Fang badly poison.
@@ -309,7 +416,10 @@ export function tryApplyAilment(attacker: Combatant, defender: Combatant, move: 
       return { applied: true, events: [ev('silence', `${defender.name} הושתק — מהלכי קול חסומים!`)] };
     }
     case 'no-type-immunity': {
-      v.identified = true;
+      // Foresight/Odor Sleuth let Normal/Fighting hit Ghost; Miracle
+      // Eye lets Psychic hit Dark. They are not interchangeable.
+      if (move.name === 'miracle-eye') v.identifiedPsychic = true;
+      else v.identified = true;
       defender.stages.eva = 0;
       return { applied: true, events: [ev('identified', `${defender.name} זוהה — חסינויות הטיפוס שלו בוטלו!`)] };
     }
