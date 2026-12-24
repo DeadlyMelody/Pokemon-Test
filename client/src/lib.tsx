@@ -486,6 +486,7 @@ export function ItemIcon({ item, id, size }: any) {
 // lt-surge, lorelei, agatha, champion have no plain sprite).
 const TRAINER_SPRITE_SLUG: any = {
   'lt-surge': 'ltsurge', lorelei: 'lorelei-gen1', agatha: 'agatha-gen1',
+  sabrina: 'sabrina-gen1', koga: 'koga-gen1',
   champion: 'blue', 'larry-elite': 'larry',
 };
 export const trainerSprite = (slug: string) =>

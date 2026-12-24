@@ -944,10 +944,21 @@ export function PokedexView({ ctx, wiki }: any) {
         })}
       </div>
       {data.items.length === 0 && <Empty icon="🔍" text="אין תוצאות לסינון הזה — נסה לנקות מסננים" />}
-      <div className="row center pager">
-        <button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>← הקודם</button>
-        <span>עמוד {data.page}/{Math.max(1, data.pages)} · {data.total} מינים</span>
-        <button className="btn" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>הבא →</button>
+      <div className="guide-pager" style={{ ['--pager' as any]: '#f7d02c' }}>
+        <span className="guide-pager-count">עמוד {data.page}/{Math.max(1, data.pages)} · <b>{fmt(data.total)}</b> מינים</span>
+        <span className="guide-pager-btns">
+          <button disabled={page <= 1} onClick={() => setPage(1)} title="עמוד ראשון">⏮</button>
+          <button disabled={page <= 1} onClick={() => setPage(page - 1)}>› הקודם</button>
+          {[...new Set([1, 2, page - 1, page, page + 1, data.pages - 1, data.pages]
+            .filter((n: number) => n >= 1 && n <= data.pages))].sort((a: number, b: number) => a - b)
+            .map((n: number, i: number, arr: number[]) => (
+              <span key={n} className="guide-pager-numwrap">
+                {i > 0 && arr[i - 1] < n - 1 && <span className="guide-pager-dots">…</span>}
+                <button className={n === page ? 'active' : ''} onClick={() => setPage(n)}>{n}</button>
+              </span>))}
+          <button disabled={page >= data.pages} onClick={() => setPage(page + 1)}>הבא ‹</button>
+          <button disabled={page >= data.pages} onClick={() => setPage(data.pages)} title="עמוד אחרון">⏭</button>
+        </span>
       </div>
       {detail && (
         <Modal title={`#${detail.species.baseId || detail.species.id} ${formName(detail.species)}`} onClose={() => setDetail(null)} wide>

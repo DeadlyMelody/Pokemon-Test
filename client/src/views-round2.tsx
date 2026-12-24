@@ -5,7 +5,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, fmt, timeAgo, capName, moveHe,
   SectionTitle, Empty, Modal, ItemIcon, Icon, CurrencyIcon, PageHead,
-  SearchBox, TypeBadges, confirmDialog, itemSprite, sprite,
+  SearchBox, TypeBadges, confirmDialog, itemSprite, sprite, artwork,
+  trainerSprite, BadgeIcon, ThemeIcon,
 } from './lib';
 import { PokedexView } from './views-world';
 
@@ -201,12 +202,91 @@ export function SnowOverlay({ enabled }: { enabled: boolean }) {
 }
 
 // ---------------- guide / pokepedia ----------------
+// Design standard (set by the owner): every screen is a living, bold,
+// theme-colored experience — artwork nav cards, a hero banner per tab,
+// colorful category/type cards, meters, glowing badges, entrance and
+// hover motion. No flat lists, no generic emoji icons.
 const GUIDE_TABS: any[] = [
-  ['articles', '📖 מאמרים'], ['species', '🔴 מינים'], ['items', '🎒 פריטים'],
-  ['moves', '⚔️ מהלכים'], ['types', '🧩 טיפוסים'], ['natures', '🎭 מצבים'],
-  ['regions', '🗺️ מחוזות'], ['gyms', '🏅 מכונים'], ['achievements', '🏆 הישגים ותארים'],
-  ['farm', '🌱 חווה'],
+  { id: 'articles', he: 'מאמרים', sub: 'איך משחקים', art: 151, color: '#ff6eb4' },
+  { id: 'species', he: 'מינים', sub: 'כל 1,025', art: 25, color: '#f7d02c' },
+  { id: 'items', he: 'פריטים', sub: 'קטלוג מלא', item: 'ultra-ball', color: '#2f7fe0' },
+  { id: 'moves', he: 'מהלכים', sub: 'עוצמה ואפקטים', item: 'tm-normal', color: '#ee8130' },
+  { id: 'types', he: 'טיפוסים', sub: 'טבלת יעילות', art: 133, color: '#7ac74c' },
+  { id: 'natures', he: 'מצבים', sub: '25 Natures', item: 'adamant-mint', color: '#f95587' },
+  { id: 'regions', he: 'מחוזות', sub: '9 עולמות', art: 279, color: '#4da3ff' },
+  { id: 'gyms', he: 'מכונים', sub: '72 תגים', art: 95, color: '#b08968' },
+  { id: 'achievements', he: 'הישגים ותארים', sub: 'פרסים ותארים', item: 'gold-bottle-cap', color: '#ffb020' },
+  { id: 'farm', he: 'חווה', sub: 'פירות וביצים', item: 'oran-berry', color: '#3ddc84' },
 ];
+const tabMeta = (id: string) => GUIDE_TABS.find(t => t.id === id) || GUIDE_TABS[0];
+const CAT_HE: any = {
+  ball: 'כדורי תפיסה', heal: 'ריפוי', revive: 'החייאה', status: 'מרפאי סטטוס',
+  stone: 'אבני התפתחות', candy: 'סוכריות', berry: 'פירות יער', seed: 'זרעים',
+  drink: 'משקאות', vitamin: 'ויטמיני EV', tm: 'מהלכי TM', egg: 'ביצים',
+  boost: 'בוסטים', special: 'מיוחדים', held: 'פריטי החזקה', apricorn: 'Apricorns',
+  service: 'שירותים', premium: 'פרמיום', misc: 'שונות', food: 'מזון',
+};
+const CAT_COLOR: any = {
+  ball: '#e3350d', heal: '#ff6eb4', revive: '#ffb020', status: '#3ddc84',
+  stone: '#7b5ea7', candy: '#4da3ff', berry: '#7ac74c', seed: '#a8a77a',
+  drink: '#57b6ff', vitamin: '#e64980', tm: '#96d9d6', egg: '#e2bf65',
+  boost: '#f26430', special: '#b06ee8', held: '#54709e', apricorn: '#c98a4b',
+};
+function GuideHero({ tab, count, children }: any) {
+  const m = tabMeta(tab);
+  const src = m.art ? artwork(m.art) : itemSprite(m.item);
+  return (
+    <div className="guide-hero" style={{ ['--tab' as any]: m.color }}>
+      <span className="guide-hero-ghost" aria-hidden><img src={src} alt="" /></span>
+      <span className="guide-hero-art"><img src={src} alt="" /></span>
+      <div className="guide-hero-text">
+        <h3>{m.he}{count != null && <span className="guide-hero-count">{fmt(count)}</span>}</h3>
+        <p>{m.sub}</p>
+        {children}
+      </div>
+      <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+    </div>
+  );
+}
+const stagger = (i: number) => ({ ['--i' as any]: Math.min(i, 24) });
+
+export function GuidePager({ page, pages, total, perPage, setPage, color = '#ffb020' }: any) {
+  if (pages <= 1) return total ? (
+    <div className="guide-pager"><span className="guide-pager-count">מציג את כל {fmt(total)}</span></div>
+  ) : null;
+  const from = (page - 1) * perPage + 1, to = Math.min(total, page * perPage);
+  const nums = [...new Set([1, 2, page - 1, page, page + 1, pages - 1, pages]
+    .filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  const goPage = (n: number) => {
+    setPage(Math.max(1, Math.min(pages, n)));
+    document.querySelector('.guide-hero')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  return (
+    <div className="guide-pager" style={{ ['--pager' as any]: color }}>
+      <span className="guide-pager-count">מציג <b dir="ltr">{from}–{to}</b> מתוך <b>{fmt(total)}</b>
+        · עמוד {page}/{pages}</span>
+      <span className="guide-pager-btns">
+        <button disabled={page <= 1} onClick={() => goPage(1)} title="עמוד ראשון">⏮</button>
+        <button disabled={page <= 1} onClick={() => goPage(page - 1)}>› הקודם</button>
+        {nums.map((n, i) => (
+          <span key={n} className="guide-pager-numwrap">
+            {i > 0 && nums[i - 1] < n - 1 && <span className="guide-pager-dots">…</span>}
+            <button className={n === page ? 'active' : ''} onClick={() => goPage(n)}>{n}</button>
+          </span>))}
+        <button disabled={page >= pages} onClick={() => goPage(page + 1)}>הבא ‹</button>
+        <button disabled={page >= pages} onClick={() => goPage(pages)} title="עמוד אחרון">⏭</button>
+      </span>
+    </div>
+  );
+}
+const usePaged = (list: any[], perPage: number, resetKey: string) => {
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [resetKey]);
+  const pages = Math.max(1, Math.ceil(list.length / perPage));
+  const safe = Math.min(page, pages);
+  return { page: safe, pages, setPage, slice: list.slice((safe - 1) * perPage, safe * perPage) };
+};
+
 export function GuideView({ ctx }: any) {
   const { say, go } = ctx;
   const [data, setData] = useState<any>(null);
@@ -219,7 +299,6 @@ export function GuideView({ ctx }: any) {
   const query = q.trim().toLowerCase();
   const match = (...parts: any[]) => !query
     || parts.some(p => String(p || '').toLowerCase().includes(query));
-  // Global search: jump to the tab that has hits.
   const hits = useMemo(() => {
     if (!data || !query) return null;
     return {
@@ -243,8 +322,18 @@ export function GuideView({ ctx }: any) {
     }
   }, [hits]); // eslint-disable-line react-hooks/exhaustive-deps
   const noHits = !!hits && Object.values(hits).every((l: any) => !l.length);
+  const itemsList = hits?.items || data?.items || [];
+  const itemsPaged = usePaged(itemsList, 24, query);
+  const achList = hits?.achievements || data?.achievements || [];
+  const achPaged = usePaged(achList, 24, query);
+  const counts: any = data ? {
+    articles: data.articles.length, species: 1025, items: data.items.length,
+    moves: data.moves.length, types: 18, natures: 25, regions: data.regions.length,
+    gyms: data.gyms.length, achievements: data.achievements.length,
+    farm: data.farm?.berries?.length,
+  } : {};
   return (
-    <div>
+    <div className="guide-page">
       <PageHead theme="wiki" title="מדריך ופוקיפדיה"
         sub="מאמרי עזרה, פריטים, מהלכים, טיפוסים, מצבים, מחוזות, מכונים והישגים" />
       <div className="card guide-search">
@@ -255,128 +344,195 @@ export function GuideView({ ctx }: any) {
             {Object.entries(hits).map(([id, list]: any) => list.length > 0 && (
               <button key={id} className={`chip btn-chip ${tab === id ? 'active' : ''}`}
                 onClick={() => setTab(id)}>
-                {GUIDE_TABS.find(t => t[0] === id)?.[1]} ({list.length})</button>))}
+                {tabMeta(id).he} ({list.length})</button>))}
             {noHits &&
               <span className="muted">לא נמצאו תוצאות ל״{q.trim()}״ במדריך — נסה מילה אחרת, או חפש מין בלשונית המינים</span>}
           </div>)}
       </div>
-      <div className="tabs">
-        {GUIDE_TABS.map(([id, label]: any) => (
-          <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>))}
-      </div>
+      <nav className="guide-nav" aria-label="מדורי המדריך">
+        {GUIDE_TABS.map((t, i) => (
+          <button key={t.id} className={`guide-nav-card ${tab === t.id ? 'active' : ''}`}
+            style={{ ['--tab' as any]: t.color, ...stagger(i) }}
+            onClick={() => { setTab(t.id); setOpenArticle(null); }}>
+            <span className="guide-nav-art">
+              <img src={t.art ? artwork(t.art) : itemSprite(t.item)} alt="" loading="lazy"
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+            </span>
+            <span className="guide-nav-text"><b>{t.he}</b><small>{t.sub}</small></span>
+            {counts[t.id] != null && <span className="guide-nav-count">{fmt(counts[t.id])}</span>}
+          </button>))}
+      </nav>
       {noHits && tab !== 'species' && (
         <section className="card"><Empty icon="search"
           text={`אין תוצאות ל״${q.trim()}״ — נסה שם בעברית או באנגלית, או נקה את החיפוש.`}>
           <button className="btn primary" onClick={() => setQ('')}>נקה חיפוש</button>
         </Empty></section>)}
-      {tab === 'species' && <PokedexView ctx={ctx} wiki />}
+      {tab === 'species' && <><GuideHero tab="species" count={1025} /><PokedexView ctx={ctx} wiki /></>}
       {!data && tab !== 'species' && <p className="muted center">טוען מדריך…</p>}
       {data && !noHits && tab === 'articles' && (
         openArticle ? (
-          <section className="card">
+          <section className="card guide-article-open">
+            <GuideHero tab="articles" />
             <button className="link-btn" onClick={() => setOpenArticle(null)}>← כל המאמרים</button>
-            <h2>{openArticle.icon} {openArticle.he}</h2>
+            <h2>{openArticle.he}</h2>
             {openArticle.body.map((p: string, i: number) => <p key={i} className="guide-para">{p}</p>)}
           </section>
         ) : (
-          <div className="tiles">
-            {(hits?.articles || data.articles).map((a: any) => (
-              <button key={a.id} className="tile" onClick={() => setOpenArticle(a)}>
-                <span className="tile-icon guide-tile-icon">{a.icon}</span>
-                <span><b>{a.he}</b><small>{a.body[0].slice(0, 90)}…</small></span>
-                <span className="tile-arrow">←</span>
-              </button>))}
-          </div>))}
+          <>
+            <GuideHero tab="articles" count={(hits?.articles || data.articles).length} />
+            <div className="guide-cards">
+              {(hits?.articles || data.articles).map((a: any, i: number) => (
+                <button key={a.id} className="guide-article-card" style={stagger(i)}
+                  onClick={() => setOpenArticle(a)}>
+                  <span className="guide-article-num">{i + 1}</span>
+                  <span className="guide-article-text"><b>{a.he}</b>
+                    <small>{a.body[0].slice(0, 110)}…</small></span>
+                  <span className="tile-arrow">←</span>
+                </button>))}
+            </div>
+          </>))}
       {data && !noHits && tab === 'items' && (
-        <section className="card">
-          <SectionTitle icon="bag">קטלוג הפריטים ({(hits?.items || data.items).length})</SectionTitle>
-          <div className="guide-grid">
-            {(hits?.items || data.items).map((i: any) => (
-              <div key={i.id} className="guide-item">
-                <ItemIcon item={i} size={40} />
-                <span><b>{i.he}</b> <small className="muted" dir="ltr">{i.en || i.id}</small>
-                  <small className="guide-item-desc">{i.description}</small>
-                  <small className="muted">
-                    {i.gold ? `${i.gold} זהב` : i.price ? `${fmt(i.price)} כסף` : 'לא נמכר בחנות'}
-                    {i.category ? ` · ${i.category}` : ''}</small></span>
-              </div>))}
+        <section className="card guide-panel">
+          <GuideHero tab="items" count={itemsList.length} />
+          <div className="guide-cards items">
+            {itemsPaged.slice.map((it: any, i: number) => {
+              const color = CAT_COLOR[it.category] || '#54709e';
+              return (
+                <article key={it.id} className="guide-item-card"
+                  style={{ ['--cat' as any]: color, ...stagger(i) }}>
+                  <span className="guide-item-disc"><ItemIcon item={it} size={54} /></span>
+                  <div className="guide-item-body">
+                    <b>{it.he}</b>
+                    <small className="guide-item-en" dir="ltr">{it.en || it.id}</small>
+                    {it.description && <small className="guide-item-desc">{it.description}</small>}
+                    <span className="guide-item-foot">
+                      <span className="guide-cat-chip">{CAT_HE[it.category] || it.category || 'פריט'}</span>
+                      <span className={`guide-price ${it.gold ? 'gold' : ''}`}>
+                        <CurrencyIcon kind={it.gold ? 'gold' : 'silver'} size={16} />
+                        {it.gold ? `${it.gold} זהב` : it.price ? `${fmt(it.price)} כסף` : 'לא נמכר'}
+                      </span>
+                    </span>
+                  </div>
+                </article>);
+            })}
           </div>
+          <GuidePager {...itemsPaged} total={itemsList.length} perPage={24} color="#2f7fe0" />
         </section>)}
       {data && !noHits && tab === 'moves' && <GuideMoves moves={hits?.moves || data.moves} query={query} />}
       {data && !noHits && tab === 'types' && <GuideTypes chart={data.typeChart} types={data.types} />}
       {data && !noHits && tab === 'natures' && (
-        <section className="card">
-          <SectionTitle icon="sparkle">25 המצבים (Natures)</SectionTitle>
-          <p className="muted">מצב מחזק סטטיסטיקה אחת ב־10% ומחליש אחרת ב־10%. חמישה מצבים ניטרליים.</p>
-          <div className="guide-grid">
-            {(hits?.natures || data.natures).map((n: any) => (
-              <div key={n.id} className="guide-item">
-                <span className="guide-tile-icon">🎭</span>
-                <span><b dir="ltr">{capName(n.id)}</b> <small className="muted">{n.he}</small>
-                  <small className="guide-item-desc">
-                    {n.up ? <>⬆️ {STAT_HE[n.up]} · ⬇️ {STAT_HE[n.down]}</> : 'ניטרלי — בלי שינוי'}</small></span>
-              </div>))}
+        <section className="card guide-panel">
+          <GuideHero tab="natures" count={25}>
+            <p className="guide-hero-note">מצב מחזק סטטיסטיקה אחת ב־10% ומחליש אחרת ב־10%. חמישה ניטרליים.</p>
+          </GuideHero>
+          <div className="guide-cards natures">
+            {(hits?.natures || data.natures).map((n: any, i: number) => (
+              <article key={n.id} className={`guide-nature-card ${n.up ? '' : 'neutral'}`} style={stagger(i)}>
+                <span className="guide-nature-disc">
+                  <img src={itemSprite(`${n.id}-mint`)} alt="" loading="lazy"
+                    onError={(e: any) => { e.currentTarget.src = itemSprite('adamant-mint'); }} />
+                </span>
+                <b dir="ltr">{capName(n.id)}</b>
+                <small className="muted">{n.he}</small>
+                {n.up ? (
+                  <span className="guide-nature-stats">
+                    <span className="stat-up">▲ {STAT_HE[n.up]} +10%</span>
+                    <span className="stat-down">▼ {STAT_HE[n.down]} −10%</span>
+                  </span>
+                ) : <span className="guide-nature-neutral">ניטרלי · בלי שינוי</span>}
+              </article>))}
           </div>
         </section>)}
       {data && !noHits && tab === 'regions' && (
-        <div className="tiles region-tiles">
-          {(hits?.regions || data.regions).map((r: any) => (
-            <button key={r.id} className="tile region-card" style={{ ['--region' as any]: r.color }}
-              onClick={() => go('regions')}>
-              <span className="tile-icon"><img src={sprite(r.starter)} alt="" /></span>
-              <span><b>{r.he} · <span dir="ltr">{r.id}</span></b>
-                <small>דור {r.gen} · {r.landmark}</small><small>{r.desc}</small></span>
-              <span className="tile-arrow">←</span>
-            </button>))}
-        </div>)}
+        <>
+          <GuideHero tab="regions" count={data.regions.length} />
+          <div className="guide-cards regions">
+            {(hits?.regions || data.regions).map((r: any, i: number) => (
+              <button key={r.id} className="guide-region-card"
+                style={{ ['--region' as any]: r.color || '#4da3ff', ...stagger(i) }}
+                onClick={() => go('regions')}>
+                <span className="guide-region-ghost" aria-hidden><img src={artwork(r.starter)} alt="" /></span>
+                <img className="guide-region-art" src={artwork(r.starter)} alt="" loading="lazy" />
+                <span className="guide-region-text">
+                  <b>{r.he} · <span dir="ltr">{r.id}</span></b>
+                  <small>דור {r.gen} · {r.landmark}</small>
+                  <small>{r.desc}</small>
+                </span>
+                <span className="tile-arrow">←</span>
+              </button>))}
+          </div>
+        </>)}
       {data && !noHits && tab === 'gyms' && (
-        <section className="card">
-          <SectionTitle icon="badge">72 המכונים והליגות</SectionTitle>
+        <section className="card guide-panel">
+          <GuideHero tab="gyms" count={data.gyms.length} />
           {data.regions.map((r: any) => {
             const gyms = (hits?.gyms || data.gyms).filter((g: any) => g.region === r.id);
             if (!gyms.length) return null;
             return (
-              <div key={r.id}>
-                <h4>{r.he} · <span dir="ltr">{r.id}</span></h4>
-                <div className="guide-grid">
-                  {gyms.map((g: any) => (
-                    <div key={g.id} className="guide-item">
-                      <img src={itemSprite(g.badgeSlug)} alt="" width={36} height={36}
-                        onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
-                      <span><b>{g.he}</b> <small className="muted" dir="ltr">{g.en}</small>
+              <div key={r.id} className="guide-gym-region">
+                <h4 className="guide-region-title" style={{ ['--region' as any]: r.color || '#4da3ff' }}>
+                  <img src={sprite(r.starter)} alt="" /> {r.he} · <span dir="ltr">{r.id}</span>
+                  <span className="guide-region-title-count">{gyms.length} מכונים</span>
+                </h4>
+                <div className="guide-cards gyms">
+                  {gyms.map((g: any, i: number) => (
+                    <article key={g.id} className="guide-gym-card"
+                      style={{ ['--type' as any]: TYPE_COLOR[g.type] || '#888', ...stagger(i) }}>
+                      <span className="guide-gym-stage">
+                        <img className="guide-gym-leader" src={trainerSprite(g.leader)} alt={g.en} loading="lazy"
+                          onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                        <span className="guide-gym-badge">
+                          <BadgeIcon slug={g.badgeSlug} seed={g.id} owned size={46}
+                            color={TYPE_COLOR[g.type]} />
+                        </span>
+                      </span>
+                      <div className="guide-gym-body">
+                        <b>{g.he} <small className="muted" dir="ltr">{g.en}</small></b>
                         <small className="guide-item-desc">{g.badge} · <span dir="ltr">{g.badgeEn}</span></small>
-                        <TypeBadges types={[g.type]} /></span>
-                    </div>))}
+                        <span className="guide-gym-foot">
+                          <TypeBadges types={[g.type]} />
+                          <span className="guide-gym-team">
+                            {(g.team || []).slice(0, 4).map(([sp, lvl]: any) => (
+                              <img key={sp} src={sprite(sp)} alt="" title={`רמה ${lvl}`} loading="lazy" />))}
+                          </span>
+                        </span>
+                      </div>
+                    </article>))}
                 </div>
               </div>);
           })}
         </section>)}
       {data && !noHits && tab === 'achievements' && (
-        <section className="card">
-          <SectionTitle icon="trophy" action={
-            <button className="link-btn" onClick={() => go('achievements')}>ההישגים שלי ←</button>}>
-            הישגים ותארים</SectionTitle>
-          <div className="guide-grid">
-            {(hits?.achievements || data.achievements).map((a: any) => (
-              <div key={a.id} className="guide-item">
-                <span className="guide-tile-icon">{a.icon}</span>
-                <span><b>{a.he}</b> <small className="muted">{a.category}</small>
-                  <small className="guide-item-desc">תואר: "{a.title}" · פרס {rewardText(a)}</small></span>
-              </div>))}
+        <section className="card guide-panel">
+          <GuideHero tab="achievements" count={achList.length}>
+            <button className="btn primary small" onClick={() => go('achievements')}>ההישגים שלי ←</button>
+          </GuideHero>
+          <div className="guide-cards achievements">
+            {achPaged.slice.map((a: any, i: number) => (
+              <article key={a.id} className="guide-ach-card" style={stagger(i)}>
+                <span className="guide-ach-disc"><ThemeIcon name="leaderboard" size={44} /></span>
+                <div>
+                  <b>{a.he}</b> <small className="muted">{a.category}</small>
+                  <small className="guide-item-desc">תואר: "{a.title}"</small>
+                  <span className="guide-price gold">{rewardText(a)}</span>
+                </div>
+              </article>))}
           </div>
         </section>)}
       {data && !noHits && tab === 'farm' && (
-        <section className="card">
-          <SectionTitle icon="sprout">החווה והמדגרה</SectionTitle>
-          <p className="guide-para">{data.farm.plots} חלקות שתילה. שותלים זרע או פרי, משקים כדי לקצר זמן,
-            וקוצרים כמה פירות. {data.farm.juice}. ביצה במדגרה בוקעת אחרי כ־{data.farm.eggMinutes} דקות.</p>
-          <div className="guide-grid">
-            {data.farm.berries.map((b: any) => (
-              <div key={b.id} className="guide-item">
-                <img src={itemSprite(b.id)} alt="" width={36} height={36} />
-                <span><b dir="ltr">{capName(b.id)}</b>
-                  <small className="guide-item-desc">זמן גדילה: כ־{b.minutes} דקות</small></span>
-              </div>))}
+        <section className="card guide-panel">
+          <GuideHero tab="farm" count={data.farm.berries.length}>
+            <p className="guide-hero-note">{data.farm.plots} חלקות שתילה · {data.farm.juice} ·
+              ביצה בוקעת אחרי כ־{data.farm.eggMinutes} דקות</p>
+          </GuideHero>
+          <div className="guide-cards farm">
+            {data.farm.berries.map((b: any, i: number) => (
+              <article key={b.id} className="guide-berry-card" style={stagger(i)}>
+                <span className="guide-item-disc berry"><img src={itemSprite(b.id)} alt="" loading="lazy" /></span>
+                <b dir="ltr">{capName(b.id)}</b>
+                <small className="guide-item-desc">זמן גדילה: כ־{b.minutes} דקות</small>
+                <span className="guide-berry-bar"><i style={{ width: Math.min(100, b.minutes) + '%' }} /></span>
+              </article>))}
           </div>
           <button className="btn primary" onClick={() => go('farm')}>לחווה שלי ←</button>
         </section>)}
@@ -384,40 +540,66 @@ export function GuideView({ ctx }: any) {
   );
 }
 
+function Meter({ label, value, max, text, color }: any) {
+  const pct = value == null ? 0 : Math.max(4, Math.min(100, (value / max) * 100));
+  return (
+    <span className="guide-meter">
+      <small>{label}</small>
+      <span className="guide-meter-track"><i style={{ width: pct + '%', background: color }} /></span>
+      <b dir="ltr">{text}</b>
+    </span>
+  );
+}
 function GuideMoves({ moves, query }: any) {
   const [type, setType] = useState('');
-  const list = moves.filter((m: any) => !type || m.type === type).slice(0, 300);
+  const filtered = moves.filter((m: any) => !type || m.type === type);
+  const paged = usePaged(filtered, 24, type + '|' + query);
+  const list = paged.slice;
   const clsHe: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
+  const clsIcon: any = { physical: 'sword', special: 'sparkle', status: 'shield' };
   return (
-    <section className="card">
-      <SectionTitle icon="sword">מהלכים ({moves.length})</SectionTitle>
-      <div className="chips">
-        <button className={`chip btn-chip ${!type ? 'active' : ''}`} onClick={() => setType('')}>כל הטיפוסים</button>
+    <section className="card guide-panel">
+      <GuideHero tab="moves" count={moves.length} />
+      <div className="guide-type-chips">
+        <button className={`guide-type-chip all ${!type ? 'active' : ''}`} onClick={() => setType('')}>
+          כל הטיפוסים</button>
         {Object.keys(TYPE_HE).map(t => (
-          <button key={t} className={`chip btn-chip ${type === t ? 'active' : ''}`}
-            style={type === t ? { background: TYPE_COLOR[t], color: '#fff' } : undefined}
-            onClick={() => setType(t)}>{TYPE_HE[t]}</button>))}
+          <button key={t} className={`guide-type-chip ${type === t ? 'active' : ''}`}
+            style={{ ['--type' as any]: TYPE_COLOR[t] }}
+            onClick={() => setType(type === t ? '' : t)}>{TYPE_HE[t]}</button>))}
       </div>
-      {!query && !type && <p className="muted">מוצגים {list.length} ראשונים — חפש בחיפוש הגלובלי או סנן לפי טיפוס.</p>}
-      <div className="guide-moves">
-        {list.map((m: any) => (
-          <div key={m.name} className="guide-move">
-            <b dir="ltr">{moveHe(m.name)}</b>
-            <span className="type" style={{ background: TYPE_COLOR[m.type] }}>{TYPE_HE[m.type] || m.type}</span>
-            <span className="muted">{clsHe[m.cls] || m.cls}</span>
-            <span>{m.power ? `עוצמה ${m.power}` : '—'}</span>
-            <span className="muted">{m.accuracy ? `דיוק ${m.accuracy}%` : 'תמיד פוגע'}</span>
-            <span className="muted">PP {m.pp ?? '—'}</span>
-            <small className="muted">
-              {m.ailment ? `אפקט: ${m.ailment}${m.ailmentChance ? ` (${m.ailmentChance}%)` : ''}` : ''}
-              {m.priority ? ` · עדיפות ${m.priority > 0 ? '+' : ''}${m.priority}` : ''}
-              {m.drain ? ` · יניקת חיים ${m.drain}%` : ''}
-              {m.healing ? ` · ריפוי ${m.healing}%` : ''}
-              {(m.statChanges || []).length
-                ? ' · ' + m.statChanges.map((c: any) => `${c.stat} ${c.change > 0 ? '+' : ''}${c.change}`).join(', ') : ''}
-            </small>
-          </div>))}
+      <p className="muted">{fmt(filtered.length)} מהלכים{type ? ` מטיפוס ${TYPE_HE[type]}` : ''} — {Math.ceil(filtered.length / 24)} עמודים, בלי גלילה אינסופית.</p>
+      <div className="guide-cards moves">
+        {list.map((m: any, i: number) => {
+          const color = TYPE_COLOR[m.type] || '#888';
+          const effect = [
+            m.ailment ? `${m.ailment}${m.ailmentChance ? ` ${m.ailmentChance}%` : ''}` : '',
+            m.flinchChance ? `הרתעה ${m.flinchChance}%` : '',
+            m.priority ? `עדיפות ${m.priority > 0 ? '+' : ''}${m.priority}` : '',
+            m.drain ? `יניקת חיים ${m.drain}%` : '',
+            m.healing ? `ריפוי ${m.healing}%` : '',
+            ...(m.statChanges || []).map((c: any) =>
+              `${STAT_HE[c.stat] || c.stat} ${c.change > 0 ? '+' : ''}${c.change}`),
+          ].filter(Boolean).join(' · ');
+          return (
+            <article key={m.name} className="guide-move-card"
+              style={{ ['--type' as any]: color, ...stagger(i) }}>
+              <header>
+                <b dir="ltr">{moveHe(m.name)}</b>
+                <span className="guide-move-cls"><Icon name={clsIcon[m.cls] || 'sword'} size={14} />
+                  {clsHe[m.cls] || m.cls}</span>
+              </header>
+              <span className="type" style={{ background: color }}>{TYPE_HE[m.type] || m.type}</span>
+              <Meter label="עוצמה" value={m.power} max={150} color={color}
+                text={m.power ?? '—'} />
+              <Meter label="דיוק" value={m.accuracy ?? 100} max={100} color="#2fbf71"
+                text={m.accuracy ? m.accuracy + '%' : 'תמיד'} />
+              <Meter label="PP" value={m.pp} max={40} color="#4da3ff" text={m.pp ?? '—'} />
+              {effect && <small className="guide-move-effect">{effect}</small>}
+            </article>);
+        })}
       </div>
+      <GuidePager {...paged} total={filtered.length} perPage={24} color="#ee8130" />
     </section>
   );
 }
@@ -425,48 +607,71 @@ function GuideMoves({ moves, query }: any) {
 function GuideTypes({ chart, types }: any) {
   const [atk, setAtk] = useState('fire');
   const [def, setDef] = useState<string[]>(['grass']);
+  const [hover, setHover] = useState<any>(null);
   const toggleDef = (t: string) => setDef(cur =>
     cur.includes(t) ? cur.filter(x => x !== t) : [...cur.slice(-1), t]);
   const mult = def.reduce((m, t) => m * (chart[atk]?.[t] ?? 1), 1);
   const cell = (a: string, d: string) => chart[a]?.[d] ?? 1;
-  const cellCls = (v: number) => v === 0 ? 'eff-0' : v < 1 ? 'eff-half' : v > 1 ? 'eff-2' : '';
+  const cellCls = (v: number) => v === 0 ? 'eff-0' : v < 1 ? 'eff-half' : v > 1 ? 'eff-2' : 'eff-1';
   return (
-    <section className="card">
-      <SectionTitle icon="sparkle">טבלת יעילות טיפוסים</SectionTitle>
-      <p className="muted">בחר טיפוס תוקף ועד שני טיפוסי מגן — המכפיל מתעדכן מיד. או קרא את הטבלה המלאה.</p>
+    <section className="card guide-panel">
+      <GuideHero tab="types" count={18}>
+        <p className="guide-hero-note">בחר תוקף ועד שני מגנים, או רחף ולחץ על תא בטבלה.</p>
+      </GuideHero>
       <div className="guide-type-picker">
-        <div><b>תוקף:</b><div className="chips">
-          {types.map((t: string) => (
-            <button key={t} className={`chip btn-chip ${atk === t ? 'active' : ''}`}
-              style={atk === t ? { background: TYPE_COLOR[t], color: '#fff' } : undefined}
-              onClick={() => setAtk(t)}>{TYPE_HE[t]}</button>))}
-        </div></div>
-        <div><b>מגן (עד 2):</b><div className="chips">
-          {types.map((t: string) => (
-            <button key={t} className={`chip btn-chip ${def.includes(t) ? 'active' : ''}`}
-              style={def.includes(t) ? { background: TYPE_COLOR[t], color: '#fff' } : undefined}
-              onClick={() => toggleDef(t)}>{TYPE_HE[t]}</button>))}
-        </div></div>
-        <div className={`guide-eff-result eff-${mult}`}>
-          <TypeBadges types={[atk]} /> מול <TypeBadges types={def.length ? def : ['normal']} />
+        <div><b>תוקף:</b>
+          <div className="guide-type-chips">
+            {types.map((t: string) => (
+              <button key={t} className={`guide-type-chip ${atk === t ? 'active' : ''}`}
+                style={{ ['--type' as any]: TYPE_COLOR[t] }}
+                onClick={() => setAtk(t)}>{TYPE_HE[t]}</button>))}
+          </div></div>
+        <div><b>מגן (עד 2):</b>
+          <div className="guide-type-chips">
+            {types.map((t: string) => (
+              <button key={t} className={`guide-type-chip ${def.includes(t) ? 'active' : ''}`}
+                style={{ ['--type' as any]: TYPE_COLOR[t] }}
+                onClick={() => toggleDef(t)}>{TYPE_HE[t]}</button>))}
+          </div></div>
+        <div className={`guide-eff-result eff-${mult}`} key={`${atk}-${def.join('-')}`}>
+          <TypeBadges types={[atk]} /> <span className="guide-eff-vs">נגד</span>
+          <TypeBadges types={def.length ? def : ['normal']} />
           <b dir="ltr">×{mult}</b>
           <span>{mult === 0 ? 'אין השפעה' : mult >= 4 ? 'יעיל בטירוף!' : mult > 1 ? 'יעיל מאוד'
             : mult < 1 ? 'לא יעיל במיוחד' : 'נזק רגיל'}</span>
         </div>
       </div>
       <div className="guide-type-table-wrap">
-        <table className="guide-type-table">
-          <thead><tr><th>תוקף ↓ / מגן ←</th>
-            {types.map((t: string) => <th key={t} style={{ background: TYPE_COLOR[t] }}>{TYPE_HE[t]}</th>)}</tr></thead>
+        <table className="guide-type-table" onMouseLeave={() => setHover(null)}>
+          <thead><tr><th className="guide-type-corner">תוקף ↓ · מגן ←</th>
+            {types.map((t: string) => (
+              <th key={t} style={{ background: TYPE_COLOR[t] }}
+                className={hover?.d === t ? 'hl' : ''}>{TYPE_HE[t]}</th>))}</tr></thead>
           <tbody>
             {types.map((a: string) => (
-              <tr key={a}><th style={{ background: TYPE_COLOR[a] }}>{TYPE_HE[a]}</th>
+              <tr key={a} className={hover?.a === a ? 'hl-row' : ''}>
+                <th style={{ background: TYPE_COLOR[a] }}
+                  className={hover?.a === a ? 'hl' : ''}>{TYPE_HE[a]}</th>
                 {types.map((d: string) => {
                   const v = cell(a, d);
-                  return <td key={d} className={cellCls(v)}>{v === 1 ? '·' : v === 0 ? '0' : v === 0.5 ? '½' : '2'}</td>;
+                  const active = hover?.a === a && hover?.d === d;
+                  return (
+                    <td key={d}
+                      className={`${cellCls(v)} ${hover?.d === d ? 'hl-col' : ''} ${active ? 'hl-cell' : ''}`}
+                      title={`${TYPE_HE[a]} נגד ${TYPE_HE[d]}: ×${v}`}
+                      onMouseEnter={() => setHover({ a, d })}
+                      onClick={() => { setAtk(a); setDef([d]); }}>
+                      {v === 1 ? '·' : v === 0 ? '0' : v === 0.5 ? '½' : '2'}
+                    </td>);
                 })}</tr>))}
           </tbody>
         </table>
+      </div>
+      <div className="guide-type-legend">
+        <span className="eff-2">2 יעיל מאוד</span>
+        <span className="eff-half">½ לא יעיל</span>
+        <span className="eff-0">0 אין השפעה</span>
+        <span className="eff-1">· רגיל</span>
       </div>
     </section>
   );
