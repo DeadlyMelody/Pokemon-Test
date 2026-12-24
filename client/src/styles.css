@@ -3431,12 +3431,6 @@ html { scroll-padding-bottom: 190px; }
 .battle-v3 .battle-sprite { animation: bobV3 calc(3.1s / var(--battle-speed, 1)) ease-in-out infinite;
   filter: drop-shadow(0 22px 18px rgba(10,22,64,.45)) drop-shadow(0 0 20px color-mix(in srgb, var(--fighter, #3ca9ff) 38%, transparent)); }
 @keyframes bobV3 { 0%,100% { transform: translateY(0) rotate(-.6deg); } 50% { transform: translateY(-13px) rotate(.8deg); } }
-.battle-v3 .platform { position: relative; overflow: visible; }
-.battle-v3 .platform::after { content: ''; position: absolute; inset: -9px -14px; border-radius: 50%;
-  border: 2.5px dashed rgba(255,233,173,.85); opacity: .75;
-  animation: platformSpin 14s linear infinite; }
-.battle-v3 .platform.foe::after { border-color: rgba(255,190,160,.85); animation-direction: reverse; }
-@keyframes platformSpin { to { transform: rotate(360deg) scaleY(.96); } }
 
 /* ---- Living ailment chips + hover tooltip ---- */
 .ailment-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
@@ -3605,7 +3599,7 @@ html { scroll-padding-bottom: 190px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .battle-v3 .arena-rays, .battle-v3 .arena-horizon, .battle-v3 .arena-particles i,
-  .battle-v3 .battle-sprite, .battle-v3 .platform::after, .battle-v3 .fighter.low-hp .fighter-info,
+  .battle-v3 .battle-sprite, .battle-v3 .fighter.low-hp .fighter-info,
   .ailment-btn, .ailment-icon, .ailment-aura .aura, .ailment-aura .aura i,
   .battle-v3 .battle-log-pill, .battle-v3 .log-line.last { animation: none !important; }
   .ailment-aura .aura i { opacity: .8; }
