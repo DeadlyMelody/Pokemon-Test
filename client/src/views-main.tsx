@@ -901,7 +901,6 @@ const fmtChance = (frac: number) => {
   const pct = Math.max(0, Math.min(100, frac * 100));
   return pct >= 99.95 ? '100' : pct < 10 ? String(Math.round(pct * 10) / 10) : String(Math.round(pct));
 };
-const fmtMult = (n: number) => String(Math.round(n * 100) / 100);
 // Preserve the page scroll position across a battle start/end render.
 const restoreScroll = (y: number) => {
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1708,10 +1707,7 @@ export function BattleView({ ctx }: any) {
               <AilmentChips fighter={opp} battle={battle} side="opponent" />
             </div>
             <HpBar hp={opp.hp} max={opp.maxHp} big />
-            {battle.canCatch && <small className="catch-hint">מד תפיסה: <bdi dir="ltr">{meterLabel}</bdi>
-              {bestBall ? ` (${bestBall.ball.he} ×${fmtMult(bestBall.mult)})` : ''}
-              {statusBonus > 1 ? ` · סטטוס ×${fmtMult(statusBonus)}` : ''}
-              {Number.isFinite(captureRate) ? ` · שיעור ${captureRate}/255` : ''}</small>}
+            {battle.canCatch && <small className="catch-hint">מד תפיסה: <bdi dir="ltr">{meterLabel}</bdi></small>}
           </div>
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
@@ -1835,20 +1831,12 @@ export function BattleView({ ctx }: any) {
         )}
         {tab === 'balls' && (
           <div className="battle-panel">
-            <p className="battle-panel-hint"><Icon name="target" size={16} /> מד תפיסה נוכחי <b dir="ltr">{meterLabel}</b>
-              {bestBall ? <> עם {bestBall.ball.he} (כדור <bdi dir="ltr">×{fmtMult(bestBall.mult)}</bdi>)</> : ''}
-              {statusBonus > 1 ? <> · בונוס סטטוס <bdi dir="ltr">×{fmtMult(statusBonus)}</bdi></> : ' · בלי בונוס סטטוס'}
-              {Number.isFinite(captureRate) ? <> · שיעור תפיסה <bdi dir="ltr">{captureRate}/255</bdi></> : ''}
-              {' '}— החלש את {pname(opp)} וגרום לסטטוס כדי לשפר סיכויים. זריקה צורכת תור.</p>
             <div className="battle-item-grid">
-              {ballChances.map(({ ball: b, chance, mult }: any) => (
+              {ballChances.map(({ ball: b, chance }: any) => (
                 <button key={b.itemId} className="battle-item-card ball" disabled={busy || needSwitch} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
                   <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small>
-                    <small className="ball-desc">{b.desc}</small>
-                    <small>סיכוי תפיסה <bdi dir="ltr">{chance == null ? 'מחשב…' : `${fmtChance(chance)}%`}</bdi>
-                      {' '}· כדור <bdi dir="ltr">×{fmtMult(mult)}</bdi>
-                      {statusBonus > 1 ? <> · סטטוס <bdi dir="ltr">×{fmtMult(statusBonus)}</bdi></> : ''}</small></span>
+                    <small className="ball-desc">{b.desc}</small></span>
                   <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">{chance == null ? '…' : `${fmtChance(chance)}%`}</span><small>סיכוי</small></span>
                   <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
                 </button>
