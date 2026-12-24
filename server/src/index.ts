@@ -8,29 +8,30 @@ import { fileURLToPath } from 'node:url';
 import { q, one, run, migrate, uid, now, usingPostgres, tx } from './db.js';
 import { seedLocalSpecies, syncAllSpecies, getMove, parse } from './pokeapi.js';
 import {
-  getSpecies, serializeSpecies, serializeInstance, loadInstance, userPokemon, createInstance,
+  getSpecies, serializeSpecies, loadInstance, userPokemon, createInstance,
   grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus,
   bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
 } from './game.js';
-import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion, learnsetFor, spriteUrl, artworkUrl } from './data.js';
+import { ZONES, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion, learnsetFor, spriteUrl, artworkUrl } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { TM_BY_MOVE } from './tm-catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates,
   getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates,
-  getDailyResetConfig, setDailyResetConfig, sanitizeDailyReset, dailyResetTime,
+  setDailyResetConfig, sanitizeDailyReset, dailyResetTime,
   currentDailyPeriod, previousDailyDay,
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert,
   getTurnTimerConfig, setTurnTimerConfig, sanitizeTurnTimer, turnDeadline,
   getFleeConfig, setFleeConfig, sanitizeFlee, fleeChance, fleeCost,
   getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge } from './settings.js';
-import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
+import { sanitizeRich, richPlainText } from './richtext.js';
+import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
-  buildObtain, obtainMethods, evYield, recommendedNature, typeMatchups, catchTable,
+  buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
 import { getSpeciesIndex, warmSpeciesIndex, invalidateSpeciesIndex } from './species-index.js';
 import { REGION_DEFS, regionDef, ALL_GYMS, gymsOfRegion, LEAGUES, ALL_LEAGUE, badgesOfRegion,
@@ -49,7 +50,7 @@ import { dailyWeather, weatherMultiplier, type ZoneWeather } from './weather.js'
 export { dailyWeather };
 import { DEFAULT_ROUND3, sanitizeRound3, APRICORNS, APRICORN_IDS, RECIPES,
   recipeById, craftMinutes, recipeSilver, recipeEnabled, pcCapacity, pcHasRoom,
-  rollGender, sanitizeGender, oppositeGenders, GENDER_HE, relearnableMoves,
+  rollGender, sanitizeGender, oppositeGenders, relearnableMoves,
   forgetMove, reorderMoves, BERRY_IDS, cropSellPrice, harvestYield,
   helperIsActive } from './round3.js';
 import { DEFAULT_ROUND4, sanitizeRound4, sanitizePvpRules, pvpLevelFor, pvpRulesHe,
@@ -2597,68 +2598,6 @@ async function gameConfig() {
     expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
     round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4) };
 }
-const DEFAULT_BANNED = ['זונה','בן זונה','כוס','זין','חרא','מניאק','מפגר','דפוק','תמות','אני אהרוג',
-  'fuck','shit','bitch','asshole','nigger','faggot','kill yourself','kys','free robux','bitcoin giveaway'];
-async function bannedWords(): Promise<string[]> {
-  const row = await one("SELECT value FROM game_settings WHERE key='banned_words'");
-  const saved = parse(row?.value, null);
-  return Array.isArray(saved) ? saved : DEFAULT_BANNED;
-}
-// Censors banned words / suspicious links / spam; logs an event; auto-mutes repeat offenders.
-async function moderate(user: any, source: string, raw: string) {
-  if (Number(user.is_admin) === 1) return { body: raw, flagged: false, eventId: '' };
-  const words = await bannedWords();
-  let body = raw; const matched: string[] = [];
-  for (const w of words) {
-    if (!w) continue;
-    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(esc, 'gi');
-    if (re.test(body)) { matched.push(w); body = body.replace(re, '***'); }
-  }
-  const linkRe = /(https?:\/\/|www\.)[^\s]+/gi;
-  if (linkRe.test(body)) { matched.push('קישור'); body = body.replace(linkRe, '[קישור הוסר]'); }
-  if (/(.)\1{9,}/.test(body)) { matched.push('ספאם'); body = body.replace(/(.)\1{9,}/g, '$1$1$1'); }
-  if (!matched.length) return { body, flagged: false, eventId: '' };
-  const eventId = uid();
-  await run(`INSERT INTO moderation_events (id,user_id,username,source,body,matched,action,status,created_at)
-    VALUES (?,?,?,?,?,?, 'censored','pending',?)`,
-    [eventId, user.id, user.trainer_name, source, raw, matched.join(', '), now()]);
-  const strikes = await one(`SELECT COUNT(*) AS c FROM moderation_events
-    WHERE user_id=? AND created_at > ?`, [user.id, now() - 24 * 3600 * 1000]);
-  const n = Number(strikes.c);
-  if (n >= 3) {
-    const muteMs = n >= 5 ? 24 * 3600 * 1000 : 3600 * 1000;
-    await run('UPDATE users SET muted_until=? WHERE id=?', [now() + muteMs, user.id]);
-    await run("UPDATE moderation_events SET action=? WHERE id=?",
-      [n >= 5 ? 'auto-mute-24h' : 'auto-mute-1h', eventId]);
-  }
-  await notify(user.id, '⚠️ ההודעה שלך צונזרה בגלל שפה לא נאותה. הפרות חוזרות יובילו להשתקה.');
-  return { body, flagged: true, eventId };
-}
-// Rich posts (forum/news): sanitize HTML, censor banned words in text
-// nodes only (links/images are a feature here, not spam), log strikes.
-const RICH_MAX = 900_000;
-async function moderateRich(user: any, source: string, rawHtml: string) {
-  const clean = sanitizeRich(String(rawHtml || '').slice(0, RICH_MAX));
-  if (Number(user.is_admin) === 1) return { body: clean, flagged: false };
-  const { html, matched } = censorRichText(clean, await bannedWords());
-  if (!matched.length) return { body: html, flagged: false };
-  const eventId = uid();
-  await run(`INSERT INTO moderation_events (id,user_id,username,source,body,matched,action,status,created_at)
-    VALUES (?,?,?,?,?,?, 'censored','pending',?)`,
-    [eventId, user.id, user.trainer_name, source, richPlainText(clean).slice(0, 1000), matched.join(', '), now()]);
-  const strikes = await one(`SELECT COUNT(*) AS c FROM moderation_events
-    WHERE user_id=? AND created_at > ?`, [user.id, now() - 24 * 3600 * 1000]);
-  const n = Number(strikes.c);
-  if (n >= 3) {
-    const muteMs = n >= 5 ? 24 * 3600 * 1000 : 3600 * 1000;
-    await run('UPDATE users SET muted_until=? WHERE id=?', [now() + muteMs, user.id]);
-    await run("UPDATE moderation_events SET action=? WHERE id=?",
-      [n >= 5 ? 'auto-mute-24h' : 'auto-mute-1h', eventId]);
-  }
-  await notify(user.id, '⚠️ הפוסט שלך צונזר בגלל שפה לא נאותה. הפרות חוזרות יובילו להשתקה.');
-  return { body: html, flagged: true };
-}
 app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
     return res.status(403).json({ error: `הושתקת מהצ׳אט עד ${new Date(Number(req.user.muted_until)).toLocaleString('he-IL')}` });
@@ -2719,6 +2658,8 @@ app.get('/api/forum', auth, wrap(async (req: any, res: any) => {
     unreadTotal: rows.filter((t: any) => t.unread).length });
 }));
 app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
+  if (Number(req.user.muted_until || 0) > now())
+    return res.status(403).json({ error: 'הושתקת מהפורום' });
   const cfg4 = await round4Cfg();
   const cat = forumCategoryOf(cfg4.forumCategories, req.body.category);
   if (!cat.enabled && !Number(req.user.is_admin))
@@ -2756,6 +2697,8 @@ app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
     categories: cfg4.forumCategories });
 }));
 app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
+  if (Number(req.user.muted_until || 0) > now())
+    return res.status(403).json({ error: 'הושתקת מהפורום' });
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'האשכול לא נמצא' });
   if (Number(thread.locked) && !Number(req.user.is_admin))
@@ -2784,6 +2727,8 @@ app.get('/api/messages', auth, wrap(async (req: any, res: any) => {
     messageFrom: sanitizeSettings(parse(req.user.settings, {})).messageFrom });
 }));
 app.post('/api/messages', auth, wrap(async (req: any, res: any) => {
+  if (Number(req.user.muted_until || 0) > now())
+    return res.status(403).json({ error: 'הושתקת מהודעות פרטיות' });
   const toUser = String(req.body.toUser || '');
   const target = toUser ? await one('SELECT * FROM users WHERE id=?', [toUser]) : null;
   if (!target) return res.status(404).json({ error: 'הנמען לא נמצא' });
@@ -4279,8 +4224,9 @@ app.post('/api/admin/forum/threads/:id/pin', ...admin, wrap(async (req: any, res
 app.put('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
-  const title = String(req.body.title ?? thread.title).normalize('NFC').slice(0, 120).trim();
-  const body = sanitizeRich(String(req.body.body ?? thread.body).slice(0, RICH_MAX));
+  const title = (await moderate(req.user, 'forum',
+    String(req.body.title ?? thread.title).normalize('NFC').slice(0, 120).trim())).body;
+  const body = (await moderateRich(req.user, 'forum', String(req.body.body ?? thread.body))).body;
   if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
     return res.status(400).json({ error: 'חסרים כותרת/תוכן' });
   const cat = req.body.category
@@ -4296,7 +4242,7 @@ app.put('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any
 app.put('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: any) => {
   const post = await one('SELECT * FROM forum_posts WHERE id=?', [req.params.id]);
   if (!post) return res.status(404).json({ error: 'תגובה לא נמצאה' });
-  const body = sanitizeRich(String(req.body.body ?? post.body).slice(0, RICH_MAX));
+  const body = (await moderateRich(req.user, 'forum', String(req.body.body ?? post.body))).body;
   if (!richPlainText(body).trim() && !/<img/i.test(body))
     return res.status(400).json({ error: 'הודעה ריקה' });
   await run('UPDATE forum_posts SET body=?, edited_at=? WHERE id=?', [body, now(), req.params.id]);

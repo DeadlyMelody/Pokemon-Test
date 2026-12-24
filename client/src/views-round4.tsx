@@ -2,7 +2,7 @@
 // members, guild chat board, treasury donations, guild leaderboard.
 // Redesign round 4 (community): hero banner, banner-disc identity, living
 // guild cards, treasury panel, message bubbles, designed pagination.
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api, fmt, timeAgo, Empty, ProfileAvatar, confirmDialog, PageHero, HeroChip,
   Icon, CurrencyIcon, itemSprite, artwork,

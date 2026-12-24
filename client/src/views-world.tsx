@@ -1,9 +1,8 @@
 // Shop/bag, gyms/league, trainers, pokedex, farm, town, news, winter,
 // move master, power calc, workshop screens.
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg } from './lib';
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 import { NEWS_CAT_HE, GuidePager } from './views-round2';

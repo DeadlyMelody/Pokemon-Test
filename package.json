@@ -12,7 +12,7 @@
     "db:migrate": "tsx server/src/migrate.ts",
     "db:seed": "tsx server/src/seed.ts",
     "db:sync": "tsx server/src/sync.ts",
-    "test": "tsx --test server/src/ailments.test.ts server/src/expansion.test.ts server/src/round2.test.ts server/src/round3.test.ts server/src/round4.test.ts server/src/round5.test.ts server/src/legendary-alert.test.ts server/src/release.test.ts server/src/daily-reset.test.ts server/src/sprites.test.ts server/src/battle-switch.test.ts server/src/turn-timer.test.ts"
+    "test": "tsx --test server/src/ailments.test.ts server/src/expansion.test.ts server/src/round2.test.ts server/src/round3.test.ts server/src/round4.test.ts server/src/round5.test.ts server/src/legendary-alert.test.ts server/src/release.test.ts server/src/daily-reset.test.ts server/src/sprites.test.ts server/src/battle-switch.test.ts server/src/turn-timer.test.ts server/src/moderation.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
