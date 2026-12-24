@@ -124,6 +124,57 @@ export function OriginBadge({ p, className = '' }: any) {
   );
 }
 export const capName = (s: string) => (s || '').split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
+// A status move deals no direct damage: STAB / type-effectiveness tags
+// must never be shown for it (tooltip, move card, PvP, move master…).
+export const isStatusMove = (m: any) =>
+  !m || m.cls === 'status' || m.damage_class === 'status' || !Number(m.power);
+// Weather bonus display: one source of truth everywhere (home, field
+// zones, battle chip). Prefer a per-zone server field when it exists,
+// otherwise the global daily weather — never the zone's static affinity
+// type, which is not the weather actually applied in battle.
+export const weatherBonusPct = (w: any): number => {
+  const pct = Number(w?.bonusPct ?? w?.bonusPercent ?? w?.pct);
+  if (Number.isFinite(pct) && pct > 0) return Math.round(pct);
+  const mult = Number(w?.bonusMultiplier ?? w?.multiplier ?? (Number(w?.bonus) > 1 ? w.bonus : NaN));
+  if (Number.isFinite(mult) && mult > 1) return Math.round((mult - 1) * 100);
+  return 20;
+};
+export const zoneWeather = (boot: any, zone: any) =>
+  zone?.weatherInfo || zone?.weatherToday || zone?.todayWeather || zone?.dailyWeather
+  || (zone?.weather && typeof zone.weather === 'object' ? zone.weather : null)
+  || boot?.weather || null;
+// Battle-log text cleanup (client-side, server strings stay untouched):
+// real spaces around names/punctuation, Capitalized pretty names instead
+// of raw slugs (thunder-shock -> Thunder Shock, pikachu -> Pikachu),
+// stat/status keys in Hebrew, and משותק spelled correctly.
+const LOG_STAT_HE: any = { hp: 'HP', atk: 'התקפה', def: 'הגנה', spa: 'התקפה מיוחדת', spd: 'הגנה מיוחדת', spe: 'מהירות' };
+const LOG_KEEP_UPPER = new Set(['hp', 'pp', 'ev', 'xp', 'exp', 'iv', 'tm', 'pc', 'vip']);
+export function cleanBattleLog(text: any, names: string[] = []): string {
+  let s = String(text || '');
+  // Known fighter names first: raw slug -> pretty display name.
+  for (const n of [...new Set(names.filter(Boolean))]) {
+    const pretty = /^[a-z][a-z0-9-]*$/i.test(n) ? capName(n.toLowerCase()) : n;
+    s = s.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), pretty);
+  }
+  s = s
+    .replace(/\bEV\s+(hp|atk|def|spa|spd|spe)\b/gi, (_m, k) => `EV ${LOG_STAT_HE[k.toLowerCase()]}`)
+    .replace(/\bSilver\b/g, 'כסף')
+    .replace(/\bparalysis\b/gi, 'שיתוק').replace(/\bparalyzed\b/gi, 'משותק')
+    .replace(/(?<![א-ת])שותק(?![א-ת])/g, 'משותק').replace(/משתק(?![א-ת])/g, 'משותק')
+    // Hyphenated slugs and lone lowercase Latin words -> Pretty Name.
+    .replace(/[a-z][a-z0-9]*(?:-[a-z0-9]+)+/g, m => capName(m))
+    .replace(/\b[a-z][a-z0-9']*\b/g, m => LOG_KEEP_UPPER.has(m) ? m.toUpperCase() : capName(m))
+    // Hebrew prefix glued to a Latin name (לPikachu / בThunder) gets a maqaf;
+    // a Latin name glued to Hebrew text gets a real space.
+    .replace(/([א-ת])([A-Z])/g, '$1־$2')
+    .replace(/([A-Za-z0-9])([א-ת])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.!?,;:…])/g, '$1')
+    .replace(/([.!?])(?=[א-תA-Za-z])/g, '$1 ')
+    .replace(/\s*—\s*/g, ' — ')
+    .trim();
+  return s;
+}
 export const parseTs = (ts: any) => { const n = Number(ts); return Number.isFinite(n) && n > 0 ? n : 0; };
 export const fmtDate = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleDateString('he-IL') : '—'; };
 export const fmtTime = (ts: any) => { const n = parseTs(ts); return n ? new Date(n).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''; };
@@ -641,14 +692,53 @@ export const trainerSprite = (slug: string) =>
   `https://play.pokemonshowdown.com/sprites/trainers/${TRAINER_SPRITE_SLUG[slug] || slug}.png`;
 // Game clock: one game day = two real hours, anchored to epoch like the
 // server (expansion.ts gameClock), so client and server always agree.
+// One game minute = 5 real seconds, so displays must tick every second
+// (a 20-30s tick lags the toolbar clock by several game minutes).
 export function gameClockNow(clockCfg?: any, at = Date.now()) {
-  const cycle = 2 * 3600 * 1000;
+  const cycle = Number(clockCfg?.cycleMs) > 0 ? Number(clockCfg.cycleMs) : 2 * 3600 * 1000;
   const mins = Math.floor((((at % cycle) + cycle) % cycle) / cycle * 24 * 60);
   const hour = Math.floor(mins / 60), minute = mins % 60;
   const enabled = clockCfg?.enabled !== false;
   const isNight = enabled && (hour < 6 || hour >= 18);
   return { enabled, hour, minute, isNight,
+    nightEffects: clockCfg?.nightEffects !== false,
     label: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
+}
+// Live game clock for React: re-renders every second and anchors to the
+// server snapshot (serverTime / hour+minute) when one is provided, so
+// day/night and the label always match the server's game clock even if
+// the device clock is skewed.
+export function useGameClock(clockCfg?: any) {
+  const [now, setNow] = React.useState(() => Date.now());
+  const anchor = React.useRef<any>(null);
+  const serverTime = Number(clockCfg?.serverTime) || 0;
+  const cfgHour = Number(clockCfg?.hour), cfgMinute = Number(clockCfg?.minute);
+  const key = serverTime ? `t${serverTime}`
+    : Number.isFinite(cfgHour) && Number.isFinite(cfgMinute) ? `h${cfgHour}:${cfgMinute}` : '';
+  if (key && anchor.current?.key !== key) {
+    const cycle = Number(clockCfg?.cycleMs) > 0 ? Number(clockCfg.cycleMs) : 2 * 3600 * 1000;
+    anchor.current = { key, receivedAt: Date.now(), cycle,
+      serverTime: serverTime || ((cfgHour * 60 + cfgMinute) / (24 * 60)) * cycle };
+  }
+  React.useEffect(() => {
+    setNow(Date.now());
+    // Poll twice a second but only re-render when the (server-anchored)
+    // game minute flips — label is never more than ~0.5s late.
+    const gameMinute = () => {
+      const a = anchor.current;
+      const at = a ? a.serverTime + Math.max(0, Date.now() - a.receivedAt) : Date.now();
+      return Math.floor(at / 5000);
+    };
+    let bucket = gameMinute();
+    const t = setInterval(() => {
+      const b = gameMinute();
+      if (b !== bucket) { bucket = b; setNow(Date.now()); }
+    }, 500);
+    return () => clearInterval(t);
+  }, []);
+  const a = anchor.current;
+  const at = a && key ? a.serverTime + Math.max(0, now - a.receivedAt) : now;
+  return gameClockNow(clockCfg, at);
 }
 // Every badge gets its own silhouette (shape class hashed from the gym
 // seed, so same-slug badges in different regions still differ) plus a
