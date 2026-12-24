@@ -5,6 +5,10 @@ import { NATURES, MOVES } from './data.js';
 import { rollGender, genderOf, pickEvolution, evolutionOptions,
   knownMoveTypes, sanitizeGender } from './round3.js';
 import { currentDailyPeriod } from './settings.js';
+import { EVOLUTION_DATA } from './evolution-data.js';
+import { FORM_CHANGES, formChangesForSpecies } from './form-changes.js';
+import { EVOLUTION_FORMS } from './evolution-forms.js';
+import { dailyWeather } from './weather.js';
 
 export const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 export const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
@@ -142,14 +146,39 @@ export function serializeSpecies(r: any) {
   const bst = STAT_KEYS.reduce((s, k) => s + (base[k] || 0), 0);
   return {
     id: r.id, name: r.name, hebrew: r.hebrew_name || '', types: parse(r.types, []), base, bst,
-    abilities: parse(r.abilities, []), learnset: parse(r.learnset, []), evolutions: parse(r.evolutions, []),
+    abilities: parse(r.abilities, []), learnset: parse(r.learnset, []),
+    evolutions: EVOLUTION_DATA[Number(r.id)] || parse(r.evolutions, []),
     captureRate: r.capture_rate, evYield: parse(r.ev_yield, {}), generation: r.generation, legendary: !!r.is_legendary, mythical: !!r.is_mythical,
     genderRate: r.gender_rate == null ? null : Number(r.gender_rate),
     height: r.height, weight: r.weight, baseExperience: r.base_experience, flavor: r.flavor, genus: r.genus,
     sprite: r.sprite, spriteShiny: r.sprite_shiny, artwork: r.artwork,
   };
 }
-export function serializeInstance(r: any, species: any) {
+// Permanent form change (mega/primal/plate/mask…): the instance keeps
+// its species_id, form_id overrides types/base stats/name/sprites.
+export function formOf(row: any) {
+  const formId = Number(row?.form_id || 0);
+  if (!formId) return null;
+  const fc = FORM_CHANGES.find(f => f.formId === formId
+    && f.speciesId === Number(row.species_id));
+  if (fc) return fc;
+  const ef = EVOLUTION_FORMS.find(f => f.formId === formId
+    && f.speciesId === Number(row.species_id));
+  return ef ? { ...ef, kind: 'form', formIdKind: ef.spriteId ? undefined : 'pokemon-form' } : null;
+}
+export function applyForm(species: any, row: any) {
+  const fc = formOf(row);
+  if (!fc) return species;
+  const spriteId = fc.formIdKind ? species.id : ((fc as any).spriteId || fc.formId);
+  return { ...species, name: fc.formName, types: fc.types, base: fc.base,
+    bst: STAT_KEYS.reduce((sum, k) => sum + (fc.base[k] || 0), 0),
+    sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${spriteId}.png`,
+    spriteShiny: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${spriteId}.png`,
+    artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${spriteId}.png`,
+    formName: fc.formName, formKind: fc.kind, formSpriteId: fc.formIdKind ? 0 : ((fc as any).spriteId || fc.formId) };
+}
+export function serializeInstance(r: any, speciesIn: any) {
+  const species = applyForm(speciesIn, r);
   const ivs = parse(r.ivs, {});
   const evs = normalizeEvs(parse(r.evs, {}));
   // Clamp on every read: legacy/admin-edited rows can carry level/xp/hp past
@@ -175,6 +204,12 @@ export function serializeInstance(r: any, species: any) {
     sprite: r.shiny ? species.spriteShiny : species.sprite, artwork: species.artwork,
     abilities: species.abilities || [], ability: (species.abilities || [])[0] || '',
     evolutions: species.evolutions, caughtAt: r.caught_at,
+    formId: Number(r.form_id || 0), formName: species.formName || '', formSpriteId: species.formSpriteId || 0,
+    formOptions: formChangesForSpecies(Number(r.species_id)).map(f => ({
+      itemId: f.itemId, itemHe: f.itemHe, formId: f.formId,
+      formName: f.formName, kind: f.kind })),
+    pendingEvo: parse(r.pending_evo, null),
+    evoRefused: parse(r.evo_refused, []),
   };
 }
 export async function loadInstance(id: string) {
@@ -291,8 +326,11 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
     const merged = movesAfterLevelUp(parse(row.moves, []), sp, Number(row.level) || 1, level);
     const hp = oldHp <= 0 ? 0 : Math.min(loaded!.pub.maxHp, oldHp + Math.max(0, loaded!.pub.maxHp - oldMaxHp));
     await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), hp, instanceId]);
-    const evo = await checkEvolution(instanceId, 'level');
-    if (evo) events.push(`evolved:${evo}`);
+    // Level/happiness evolution needs the player's explicit approval in
+    // a mid-battle dialog; refusing blocks it forever. So XP only
+    // creates a pending evolution, never evolves silently.
+    const pending = await maybePendingEvolution(instanceId);
+    if (pending) events.push(`evo-pending:${pending.to}`);
   }
   return events;
 }
@@ -304,12 +342,29 @@ export async function evolutionContext(loaded: any, heldItem?: string | null) {
   const exp = parse(cfgRow?.value, {})?.expansion || {};
   const { gameClock, nightActive } = await import('./expansion.js');
   const clock = gameClock(now(), exp.clockEnabled !== false, exp.nightEffectsEnabled !== false);
+  const team = await q(
+    "SELECT species_id FROM pokemon_instances WHERE user_id=? AND location='team'",
+    [loaded.row.user_id]).catch(() => []);
+  const partySpecies = team.map((t: any) => Number(t.species_id));
+  const partyTypes: string[] = [];
+  for (const id of partySpecies) {
+    const sp = await getSpecies(id).catch(() => null);
+    for (const t of sp?.types || []) if (!partyTypes.includes(t)) partyTypes.push(t);
+  }
   return {
     level: loaded.row.level, happiness: loaded.row.happiness,
     isDay: !nightActive(clock),
     knownMoveTypes: knownMoveTypes(parse(loaded.row.moves, []),
       (m: string) => MOVES[m]?.type),
+    knownMoves: parse(loaded.row.moves, []),
     heldItem: heldItem ?? null,
+    gender: genderOf(loaded.row, loaded.species),
+    partySpecies, partyTypes,
+    atk: loaded.pub.stats.atk, def: loaded.pub.stats.def,
+    beauty: loaded.row.happiness, affection: loaded.row.happiness,
+    refused: parse(loaded.row.evo_refused, []), nature: loaded.row.nature,
+    isRaining: ['rain', 'storm'].includes(
+      dailyWeather(undefined, (await currentDailyPeriod()).day, clock).id),
   };
 }
 // Per-evolution readiness for the detail UI ("פתח עכשיו" button).
@@ -324,19 +379,76 @@ export async function evolutionStatus(instanceId: string) {
       moveType: o.evo.moveType || null, method: o.evo.method || '' }));
 }
 
+// If a level/happiness evolution is ready (and not refused), record it
+// as pending the player's decision. Returns the pending record.
+export async function maybePendingEvolution(instanceId: string) {
+  const loaded = await loadInstance(instanceId);
+  if (!loaded) return null;
+  const existing = parse(loaded.row.pending_evo, null);
+  if (existing?.to) return existing;
+  const ctx = await evolutionContext(loaded);
+  const evo = pickEvolution(loaded.species.evolutions || [], 'level', ctx);
+  if (!evo) return null;
+  const target = await getSpecies(evo.to);
+  const pending = { to: Number(evo.to), from: Number(loaded.row.species_id),
+    toName: target?.name || '', fromName: loaded.species.name,
+    formId: Number(evo.formId || 0), level: Number(loaded.row.level) };
+  await run('UPDATE pokemon_instances SET pending_evo=? WHERE id=?',
+    [JSON.stringify(pending), instanceId]);
+  return pending;
+}
+// Player decision on a pending evolution. Approve evolves now; refuse
+// blocks that evolution forever (moves of the evolved form stay locked
+// because the species never changes).
+export async function evolutionDecision(instanceId: string, approve: boolean) {
+  const loaded = await loadInstance(instanceId);
+  if (!loaded) return null;
+  const pending = parse(loaded.row.pending_evo, null);
+  if (!pending?.to) return null;
+  await run("UPDATE pokemon_instances SET pending_evo='' WHERE id=?", [instanceId]);
+  if (!approve) {
+    const refused = [...new Set([...parse(loaded.row.evo_refused, []), Number(pending.to)])];
+    await run('UPDATE pokemon_instances SET evo_refused=? WHERE id=?',
+      [JSON.stringify(refused), instanceId]);
+    return { refused: Number(pending.to), evolvedTo: null };
+  }
+  const target = await getSpecies(pending.to);
+  if (!target) return null;
+  await run('UPDATE pokemon_instances SET species_id=?, moves=?, form_id=? WHERE id=?',
+    [pending.to, JSON.stringify(movesAfterEvolution(parse(loaded.row.moves, []), target, loaded.row.level)),
+     Number(pending.formId || 0), instanceId]);
+  // Shedinja appears alongside Ninjask when Nincada evolves.
+  if (Number(loaded.row.species_id) === 290 && Number(pending.to) === 291)
+    await createInstance(loaded.row.user_id, 292, loaded.row.level,
+      { shiny: !!loaded.row.shiny, origin: 'evolution' }).catch(() => null);
+  const after = await loadInstance(instanceId);
+  const hp = loaded.pub.hp <= 0 ? 0
+    : Math.min(after!.pub.maxHp, loaded.pub.hp + Math.max(0, after!.pub.maxHp - loaded.pub.maxHp));
+  await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, instanceId]);
+  await bumpStat(loaded.row.user_id, 'evolutions', 1);
+  return { refused: null, evolvedTo: Number(pending.to) };
+}
 export async function checkEvolutionDetailed(instanceId: string, trigger: string,
-  itemId?: string, opts: { heldItem?: string | null } = {}):
+  itemId?: string, opts: { heldItem?: string | null; force?: boolean } = {}):
   Promise<{ to: number; heldItemConsumed: string | null } | null> {
   const loaded = await loadInstance(instanceId);
   if (!loaded) return null;
   const { row, species } = loaded;
+  if ((trigger === 'level' || trigger === 'happiness') && !opts.force) {
+    await maybePendingEvolution(instanceId);
+    return null;
+  }
   const ctx = await evolutionContext(loaded, opts.heldItem);
   const evo = pickEvolution(species.evolutions || [], trigger, ctx, itemId);
   if (!evo) return null;
   const target = await getSpecies(evo.to);
   if (!target) return null;
-  await run('UPDATE pokemon_instances SET species_id=?, moves=? WHERE id=?',
-    [evo.to, JSON.stringify(movesAfterEvolution(parse(row.moves, []), target, row.level)), instanceId]);
+  await run('UPDATE pokemon_instances SET species_id=?, moves=?, form_id=? WHERE id=?',
+    [evo.to, JSON.stringify(movesAfterEvolution(parse(row.moves, []), target, row.level)),
+     Number(evo.formId || 0), instanceId]);
+  if (Number(row.species_id) === 290 && Number(evo.to) === 291)
+    await createInstance(row.user_id, 292, row.level,
+      { shiny: !!row.shiny, origin: 'evolution' }).catch(() => null);
   const after = await loadInstance(instanceId);
   // Keep the same HP (plus any max-HP gain); fainted stays fainted.
   const hp = loaded.pub.hp <= 0 ? 0
@@ -347,7 +459,7 @@ export async function checkEvolutionDetailed(instanceId: string, trigger: string
     heldItemConsumed: trigger === 'trade' && evo.item ? evo.item : null };
 }
 export async function checkEvolution(instanceId: string, trigger: string, itemId?: string,
-  opts: { heldItem?: string | null } = {}): Promise<number | null> {
+  opts: { heldItem?: string | null; force?: boolean } = {}): Promise<number | null> {
   return (await checkEvolutionDetailed(instanceId, trigger, itemId, opts))?.to ?? null;
 }
 
