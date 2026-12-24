@@ -2631,15 +2631,6 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 .species-row-edit input, .species-row-edit select { flex: 1; min-width: 0; }
 .gold-tag { background: linear-gradient(135deg, #f6c453, #e88f2a); color: #4a2c00; }
 @media (max-width: 720px) { .species-stats { grid-template-columns: repeat(2, 1fr); } }
-.chain-chip { position: absolute; top: 58px; right: 12px; z-index: 8; display: inline-flex; gap: 8px;
-  align-items: center; background: rgba(10,22,64,.82); color: #fff; border: 1.5px solid #ffe9ad;
-  border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 13px; font-weight: 800; }
-.chain-chip button { border: 0; border-radius: 999px; background: #f26430; color: #fff;
-  font: inherit; font-size: 12.5px; font-weight: 900; padding: 3px 10px; cursor: pointer; }
-.chain-summary { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin: 10px 0 2px; }
-.chain-summary span, .chain-summary b { background: rgba(245,158,11,.16); border: 1.5px solid rgba(245,158,11,.55);
-  border-radius: 999px; padding: 4px 11px; font-size: 13.5px; font-weight: 800; }
-@media (max-width: 720px) { .chain-chip { top: 50px; right: 8px; font-size: 12px; } }
 
 /* ---------- EV training ---------- */
 .ev-bars { display: grid; gap: 7px; margin: 10px 0; }
@@ -3151,7 +3142,6 @@ html { scroll-padding-bottom: 190px; }
   border: 1.5px solid rgba(255,233,173,.5); }
 /* speed + chain live top-left, clear of the opponent card (right) */
 .battle-speed-btn.in-arena { top: 12px; right: auto; left: 12px; }
-.chain-chip { top: 56px; right: auto; left: 12px; max-width: 46%; flex-wrap: wrap; }
 .battle-controls { border-radius: 24px; }
 .tabs button { border-radius: 15px; background: linear-gradient(180deg,#fff,rgba(219,231,255,.8));
   box-shadow: 0 6px 16px rgba(10,22,64,.14); }
@@ -3174,8 +3164,7 @@ html { scroll-padding-bottom: 190px; }
   .battle-sprite { width: 152px; height: 152px; }
   .fighter.opponent .battle-sprite { width: 126px; height: 126px; }
   .platform { width: 180px; } .platform.foe { width: 156px; }
-  .chain-chip { top: 52px; left: 8px; font-size: 12px; max-width: 58%; }
-  .battle-speed-btn.in-arena { top: 8px; left: 8px; right: auto; }
+    .battle-speed-btn.in-arena { top: 8px; left: 8px; right: auto; }
   .move-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .move-btn { padding: 11px 12px; } .move-name { font-size: 16px; }
 }
@@ -8587,7 +8576,6 @@ body { overflow-x: clip; }
   flex: 0 1 auto; min-height: 0; max-height: 148px;
   overflow-y: auto; overscroll-behavior: contain; width: 100%;
 }
-.chain-summary { flex: none; }
 .battle-result-actions { flex: none; margin-top: auto; padding-top: 14px; }
 
 /* ---- responsive variants of the fixed plates / panels ---- */
