@@ -5,7 +5,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
-  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -630,7 +630,7 @@ function LiveFighterCard({ f, side, active }: any) {
       </div>
       <TypeBadges types={f.types} />
       <HpBar hp={f.hp} max={f.maxHp} big />
-      <small className="muted">{f.hp}/{f.maxHp} HP{f.status ? ` · ${f.status}` : ''}</small>
+      <small className="muted">{f.hp}/{f.maxHp} HP{f.status ? ` · ${STATUS_HE[f.status] || cleanBattleLog(f.status)}` : ''}</small>
       {!!(f.statusTags || []).length && <small className="muted">{f.statusTags.join(' · ')}</small>}
     </div>
   );
@@ -649,7 +649,11 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
     }, 1500);
     return () => clearInterval(t);
   }, [battle.id]);
-  useEffect(() => { logRef.current?.scrollTo(0, 99999); }, [battle.log?.length]);
+  const logStickRef = useRef(true);
+  useEffect(() => { logStickRef.current = true; }, [battle.id]);
+  useEffect(() => {
+    if (logStickRef.current) logRef.current?.scrollTo(0, 99999);
+  }, [battle.log?.length, battle.log?.[battle.log.length - 1]]);
   const act = async (body: any) => {
     if (busy) return;
     setBusy(true);
@@ -657,7 +661,14 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
       const r = await api(`/api/pvp/live/${battle.id}/action`, { body });
       onUpdate(r.battle);
       if (r.battle.status === 'finished') refresh();
-    } catch (e: any) { say(e.message, 'error'); }
+    } catch (e: any) {
+      const target = battle.me?.team?.[body.targetIndex ?? battle.me?.active];
+      say(/כמעט מלא|HP מלא/.test(e.message || '') && target
+        ? (target.hp >= target.maxHp
+          ? `ה־HP של ${pname(target)} כבר מלא: ${target.hp}/${target.maxHp} — הפריט לא נוצל`
+          : `ה־HP של ${pname(target)} לא מלא: ${target.hp}/${target.maxHp} (חסרים ${target.maxHp - target.hp}) — הפריט לא נוצל כדי לא לבזבז אותו`)
+        : e.message, 'error');
+    }
     setBusy(false);
   };
   const me = battle.me; const foe = battle.opponent;
@@ -732,10 +743,10 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
               <button key={m.name} className="btn live-move r4-live-move" disabled={busy || m.currentPp <= 0}
                 style={{ ['--cat' as any]: TYPE_COLOR[m.type] || '#e64980' }}
                 onClick={() => act({ type: 'move', move: m.name })}>
-                <b dir="ltr">{m.name}</b>
+                <b dir="ltr">{moveHe(m.name)}</b>
                 <small><span className="type" style={{ background: TYPE_COLOR[m.type] || '#888' }}>{TYPE_HE[m.type] || m.type}</span>
                   {m.power ? ` עוצמה ${m.power}` : ' סטטוס'}
-                  {m.eff > 1 ? ' · סופר אפקטיבי!' : m.eff === 0 ? ' · אין השפעה' : m.eff < 1 ? ' · חלש' : ''}
+                  {!isStatusMove(m) && m.eff > 1 ? ' · סופר אפקטיבי!' : !isStatusMove(m) && m.eff === 0 ? ' · אין השפעה' : !isStatusMove(m) && m.eff < 1 ? ' · חלש' : ''}
                   {' '}· PP {m.currentPp}/{m.maxPp}</small>
                 <span className="r4-pp-bar"><i style={{ width: Math.max(0, Math.min(100, m.currentPp / Math.max(1, m.maxPp) * 100)) + '%' }} /></span>
               </button>
@@ -775,8 +786,13 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
             }}><Icon name="alert" size={14} /> כניעה</button>
         </div>
       )}
-      <div className="live-log r4-live-log" ref={logRef}>
-        {(battle.log || []).map((line: string, i: number) => <div key={i}>{line}</div>)}
+      <div className="live-log r4-live-log" ref={logRef}
+        onScroll={e => { const el = e.currentTarget;
+          logStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
+        {(battle.log || []).map((line: string, i: number) => (
+          <div key={i}>{cleanBattleLog(line,
+            [myActive?.name, foeActive?.name, ...(me?.team || []).map((f: any) => f.name),
+             ...(foe?.team || []).map((f: any) => f.name)].filter(Boolean))}</div>))}
       </div>
     </section>
   );
@@ -803,7 +819,7 @@ export function PvpView({ ctx }: any) {
     return () => clearInterval(t);
   }, []);
   const startAsync = async (opponentId?: string) => {
-    try { const r = await api('/api/battle/pvp', { body: { opponentId } }); setBattle(r.battle); go('battle'); }
+    try { const r = await api('/api/battle/pvp', { body: { opponentId } }); setBattle(r.battle); go('battle', { preserveScroll: true }); }
     catch (e: any) { say(e.message, 'error'); }
   };
   const invite = async (toUser: string) => {
