@@ -5,7 +5,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
-  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR } from './lib';
+  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -96,11 +96,12 @@ export function MarketView({ ctx }: any) {
     api('/api/pokemon').then(setMine).catch(() => {});
   };
   useEffect(() => { load(); }, []);
-  const act = async (path: string, body: any, msg: string, method?: string) => {
+  const act = async (path: string, body: any, msg: string, method?: string, image?: string) => {
     try {
       const r = await api(path, { body, method }); await load(); await refresh();
       say(r?.evolved ? `${r.evolved.from} התפתח ל־${r.evolved.to} בעקבות הרכישה!` : msg,
-        undefined, { key: 'market-trade' });
+        undefined, { key: 'market-trade',
+          image: r?.evolved?.toId ? artwork(r.evolved.toId) : image });
       return r;
     } catch (e: any) { say(e.message, 'error'); }
   };
@@ -216,7 +217,9 @@ export function MarketView({ ctx }: any) {
           <button className="btn primary" disabled={!sellId && !sellItem}
             onClick={() => act('/api/market/list',
               sellId ? { pokemonId: sellId, price, currency } : { itemId: sellItem, price, currency, qty },
-              'המודעה פורסמה בבסטה!')}>
+              'המודעה פורסמה בבסטה!', undefined,
+              sellId ? pokemonImage(myPokemon.find((p: any) => p.id === sellId))
+                : itemImage(boot.items?.[sellItem], sellItem))}>
             <Icon name="sparkle" size={16} /> פרסם מודעה</button>
         </div>
         <p className="muted">הפוקימון עובר למודעה עד למכירה או ביטול.</p>
@@ -283,9 +286,14 @@ export function MarketView({ ctx }: any) {
                 <span>{l.stall?.name} · {l.seller} · {timeAgo(l.createdAt)}</span>
               </small>
               {l.mine
-                ? <button className="btn small ghost r3-cta" onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה והוחזרה אליך')}>בטל מודעה</button>
+                ? <button className="btn small ghost r3-cta" onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה והוחזרה אליך', undefined,
+                      l.pokemon ? pokemonImage(l.pokemon) : itemImage(l.item, l.itemId))}>בטל מודעה</button>
                 : <button className="btn small primary r3-cta" disabled={balanceOf(l.currency) < l.price}
-                    onClick={() => act('/api/market/buy', { listingId: l.id }, 'נקנה!')}>
+                    onClick={() => act('/api/market/buy', { listingId: l.id },
+                      l.pokemon ? `נקנה! ${pname(l.pokemon)} רמה ${l.pokemon.level} עבר אליך`
+                        : `נקנה! ${l.item?.he || ''}${l.qty > 1 ? ` ×${l.qty}` : ''} נוסף לתיק`,
+                      undefined,
+                      l.pokemon ? pokemonImage(l.pokemon) : itemImage(l.item, l.itemId))}>
                     <Icon name="cart" size={15} />
                     {balanceOf(l.currency) < l.price ? `אין מספיק ${l.currency === 'gold' ? 'זהב' : 'כסף'}` : 'קנה עכשיו'}</button>}
             </div>
@@ -372,12 +380,13 @@ export function TradeView({ ctx }: any) {
   useEffect(() => { load(); }, []);
   const paged = usePaged(data?.trades || [], 6, String((data?.trades || []).length));
   if (!data) return <p className="muted">טוען מסחר…</p>;
-  const act = async (path: string, body: any, msg: string) => {
+  const act = async (path: string, body: any, msg: string, image?: string) => {
     try {
       const r = await api(path, { body }); await load(); await refresh();
       say(r?.evolved?.length
         ? `${r.evolved.map((e: any) => `${e.from} התפתח ל־${e.to}`).join(' · ')} בעקבות ההחלפה!`
-        : msg, undefined, { key: 'market-trade' });
+        : msg, undefined, { key: 'market-trade',
+          image: r?.evolved?.[0]?.toId ? artwork(r.evolved[0].toId) : image });
       return r;
     } catch (e: any) { say(e.message, 'error'); }
   };
@@ -500,7 +509,10 @@ export function TradeView({ ctx }: any) {
               onClick={() => act('/api/trades', {
                 toUser, offerPokemon: offerId || null, offerSilver, offerGold, offerItems,
                 requestPokemon: requestId || null, requestSilver, requestGold, requestItems,
-              }, 'ההצעה נשלחה!')}>
+              }, 'ההצעה נשלחה!',
+              request ? pokemonImage(request)
+                : requestItems[0] ? itemImage(boot.items?.[requestItems[0].itemId], requestItems[0].itemId)
+                : offer ? pokemonImage(offer) : undefined)}>
               <Icon name="mail" size={18} /> שלח הצעת מסחר</button>
             <p className="muted">איך זה עובד: הנמען מאשר, ואז אתה מאשר סופית — ורק אז הכול עובר (עם בדיקת מלאי/יתרות/מקום ב־PC).
               פוקימוני החלפה כמו Kadabra ו־Haunter מתפתחים במסחר; חלקם צריכים פריט החזקה בתיק המקבל.</p>
@@ -579,7 +591,10 @@ export function TradeView({ ctx }: any) {
               <button className="btn small ghost" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'decline' }, 'ההצעה נדחתה')}>דחה</button>
             </div>}
             {t.status === 'confirming' && !t.incoming && <div className="row r4-trade-actions">
-              <button className="btn small primary" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'confirm' }, 'המסחר בוצע!')}>אשר סופית ובצע</button>
+              <button className="btn small primary" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'confirm' }, 'המסחר בוצע!',
+                      t.requestPokemon ? pokemonImage(t.requestPokemon)
+                        : t.requestItems?.[0] ? itemImage(boot.items?.[t.requestItems[0].itemId], t.requestItems[0].itemId)
+                        : undefined)}>אשר סופית ובצע</button>
               <button className="btn small ghost" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'cancel' }, 'ההצעה בוטלה')}>בטל</button>
             </div>}
             {t.status === 'pending' && !t.incoming && <div className="row r4-trade-actions">
@@ -1867,8 +1882,9 @@ export function PublicProfileView({ ctx, username }: any) {
   useEffect(() => { setData(null); load(); }, [username]);
   if (!data) return <p className="muted center">טוען פרופיל…</p>;
   const u = data.user;
-  const act = async (fn: () => Promise<any>, msg?: string) => {
-    try { const r = await fn(); if (r?.user) setData(r); await refresh(); if (msg) say(msg); }
+  const act = async (fn: () => Promise<any>, msg?: string, image?: string) => {
+    try { const r = await fn(); if (r?.user) setData(r); await refresh();
+      if (msg) say(msg, undefined, { image }); }
     catch (e: any) { say(e.message, 'error'); }
   };
   const share = async () => {
@@ -1914,7 +1930,8 @@ export function PublicProfileView({ ctx, username }: any) {
                 onChange={e => setGift({ ...gift, message: e.target.value })} />
               <button className="btn primary" onClick={() => act(async () => {
                 await api(`/api/profile/${u.id}/gift`, { body: gift }); await load();
-              }, `המתנה נשלחה ל${u.trainerName}`)}><Icon name="gift" size={15} /> שלח מתנה</button>
+              }, `המתנה נשלחה ל${u.trainerName} — ${fmt(gift.amount)} ${gift.currency === 'gold' ? 'זהב' : 'כסף'}`,
+              itemSprite(gift.currency === 'gold' ? 'star-piece' : 'nugget'))}><Icon name="gift" size={15} /> שלח מתנה</button>
             </div>
             <small className="muted r4-balance-row">
               <span className="r3-chip light"><CurrencyIcon kind="silver" size={15} /> {fmt(ctx.boot.user.silver)} כסף</span>
@@ -2045,7 +2062,8 @@ export function ProfileView({ ctx }: any) {
     try {
       await api('/api/profile/frame/buy', { body: { frameId: f.id } });
       setForm((x: any) => ({ ...x, frame: f.id }));
-      await load(); await refresh(); say(`מסגרת ${f.label} נרכשה ונבחרה`);
+      await load(); await refresh(); say(`מסגרת ${f.label} נרכשה ונבחרה`, 'success',
+        { image: itemSprite('gold-bottle-cap') });
     } catch (e: any) { say(e.message, 'error'); }
   };
   const upload = (file: File) => {

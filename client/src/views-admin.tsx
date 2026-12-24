@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage } from './lib';
 
 // Living nav cards + hero per tab (same language as the guide redesign):
 // real artwork/item sprites in discs, a color and a subtitle per tab.
@@ -984,7 +984,11 @@ function Grant({ ctx }: any) {
         body.pokemon = { speciesId: poke.speciesId, level: poke.level, shiny: poke.shiny, ivPercent: poke.ivPercent };
       if ((!only && egg.enabled) || only === 'egg') body.egg = { speciesId: egg.speciesId || null };
       const r = await api('/api/admin/grant', { body });
-      say(`הוענק ל־${r.target}: ${r.summary.join(' · ')} 🎁`);
+      say(`הוענק ל־${r.target}: ${r.summary.join(' · ')}`, 'success',
+        { image: body.pokemon?.speciesId ? artwork(body.pokemon.speciesId)
+            : body.egg ? itemImage(boot.items?.egg, 'egg')
+            : body.items?.[0] ? itemImage(boot.items?.[body.items[0].itemId], body.items[0].itemId)
+            : itemSprite('rare-candy') });
       refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);

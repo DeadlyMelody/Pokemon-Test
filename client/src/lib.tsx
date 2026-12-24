@@ -522,6 +522,19 @@ export function ItemIcon({ item, id, size }: any) {
     onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />;
   return <>{item?.icon || '🎒'}</>;
 }
+// Toast picture resolvers: pass the result as toast opts.image so every
+// popup shows the actual object (item / Pokemon / ball / egg), not emoji.
+export const itemImage = (item: any, id?: string): string => {
+  const itemId = id || item?.id || item?.itemId || '';
+  return item?.sprite
+    || (/^(https?:|data:)/.test(item?.icon || '') ? item.icon : '')
+    || ITEM_SPRITE[itemId]
+    || (itemId ? itemSprite(itemId) : '');
+};
+export const pokemonImage = (p: any): string => {
+  const id = Number(p?.speciesId ?? p?.species_id ?? p?.id);
+  return id > 0 ? artwork(id) : '';
+};
 // Showdown sprite slugs that differ from our leader ids (404 otherwise:
 // lt-surge, lorelei, agatha, champion have no plain sprite).
 const TRAINER_SPRITE_SLUG: any = {
@@ -614,11 +627,15 @@ function inferToastKind(msg: string): ToastKind {
   return 'info';
 }
 export type ToastOpts = { key?: string; actionLabel?: string;
-  onAction?: () => void; duration?: number };
+  onAction?: () => void; duration?: number;
+  // Real picture of the object the toast is about (item sprite, Pokemon
+  // artwork, ball, egg, badge…), shown in a festive disc like the coin
+  // on reward toasts. Never an emoji when a sprite exists.
+  image?: string; imageAlt?: string };
 type PromptItem = { id: number; msg: string; kind: ToastKind } & ToastOpts;
 type DialogItem = { id: number; type: 'confirm' | 'prompt'; msg: string; title: string;
   confirmText: string; danger: boolean; defaultValue: string; placeholder: string;
-  resolve: (v: any) => void };
+  image?: string; resolve: (v: any) => void };
 let promptSeq = 0;
 const toastListeners = new Set<(t: PromptItem) => void>();
 const dialogListeners = new Set<(d: DialogItem) => void>();
@@ -644,7 +661,7 @@ function openDialog(type: 'confirm' | 'prompt', msg: string, opts: any = {}) {
       title: opts.title || (type === 'confirm' ? 'רגע, בטוח?' : 'הזנה'),
       confirmText: opts.confirmText || (type === 'confirm' ? 'כן, המשך' : 'אישור'),
       danger: !!opts.danger, defaultValue: opts.defaultValue ?? '',
-      placeholder: opts.placeholder || '', resolve };
+      placeholder: opts.placeholder || '', image: opts.image || '', resolve };
     dialogListeners.forEach(fn => fn(item));
   });
 }
@@ -697,8 +714,14 @@ export function PromptHost() {
             ? clean.replace(/\+\s*[\d,]+\s*(כסף|זהב)!?/, '').replace(/^[\s!·—-]+|[\s·—-]+$/g, '')
             : clean;
           return (
-          <div key={t.id} className={`toast prompt-card kind-${t.kind} ${reward ? 'toast-reward' : ''}`} role="status">
-            {reward ? (
+          <div key={t.id} className={`toast prompt-card kind-${t.kind} ${reward || t.image ? 'toast-reward' : ''}`} role="status">
+            {t.image ? (
+              <span className="prompt-icon reward-disc toast-image-disc">
+                <img src={t.image} alt={t.imageAlt || ''} loading="lazy"
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                <i className="reward-spark s1" /><i className="reward-spark s2" /><i className="reward-spark s3" />
+              </span>
+            ) : reward ? (
               <span className="prompt-icon reward-disc">
                 <CurrencyIcon kind={reward[2] === 'זהב' ? 'gold' : 'silver'} size={34} />
                 <i className="reward-spark s1" /><i className="reward-spark s2" /><i className="reward-spark s3" />
@@ -727,7 +750,11 @@ export function PromptHost() {
             role="alertdialog" aria-modal="true" aria-label={current.title}
             onClick={e => e.stopPropagation()}>
             <div className="prompt-dialog-head">
-              <span className="prompt-icon big"><Icon name={current.danger ? 'alert' : 'info'} size={24} /></span>
+              {current.image
+                ? <span className="prompt-icon big reward-disc toast-image-disc">
+                    <img src={current.image} alt="" loading="lazy"
+                      onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+                : <span className="prompt-icon big"><Icon name={current.danger ? 'alert' : 'info'} size={24} /></span>}
               <h3>{current.title}</h3>
             </div>
             <p className="prompt-dialog-msg">{current.msg}</p>

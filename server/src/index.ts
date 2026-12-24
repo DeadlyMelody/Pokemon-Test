@@ -2891,7 +2891,8 @@ app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
   const prize = prizes[prizeIndex];
   if (prize.kind === 'item' && prize.itemId) await giveItem(req.user.id, prize.itemId, Math.max(1, Number(prize.amount) || 1));
   else await addCurrency(req.user.id, prize.kind === 'gold' ? 'gold' : 'silver', Math.max(0, Number(prize.amount) || 0));
-  res.json({ ok: true, prize: prize.label, prizeIndex, prizes: prizes.map(p => p.label) });
+  res.json({ ok: true, prize: prize.label, prizeIndex, prizes: prizes.map(p => p.label),
+    prizeKind: prize.kind, prizeItemId: prize.itemId || '', prizeAmount: Number(prize.amount) || 0 });
 }));
 app.get('/api/town/quests', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT stats FROM users WHERE id=?', [req.user.id]);

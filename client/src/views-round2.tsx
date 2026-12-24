@@ -32,7 +32,7 @@ export function OnboardingPanel({ ctx }: any) {
     try {
       const r = await api(`/api/onboarding/${step.id}/claim`, { body: {} });
       setState(r.onboarding);
-      say(`🎁 קיבלת ${rewardText(r)} על "${step.he}"`);
+      say(`קיבלת +${rewardText(r)} על "${step.he}"`, 'success');
       refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
@@ -730,7 +730,8 @@ export function AchievementsView({ ctx }: any) {
     setBusy(a.id);
     try {
       const r = await api(`/api/achievements/${a.id}/claim`, { body: {} });
-      say(`🏆 "${a.he}" — קיבלת ${rewardText(r)} ופתחת את התואר "${r.title}"!`);
+      say(`"${a.he}" — קיבלת +${rewardText(r)} ופתחת את התואר "${r.title}"!`, 'success',
+        { image: itemSprite('gold-bottle-cap') });
       await load(); refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');

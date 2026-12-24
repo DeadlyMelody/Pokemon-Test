@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { OnboardingPanel, GuidePager } from './views-round2';
@@ -1069,6 +1069,14 @@ export function BattleView({ ctx }: any) {
               ballsLeftNow(r.result === 'caught', r.inventory))
           : null;
         if (next?.pending) {
+          // Fast mode skips the result panel, so the toast carries the
+          // picture: caught Pokemon artwork / evolution / badge.
+          if (r.result === 'caught' && r.caught)
+            say(`תפסת את ${pname(r.caught)}! רמה ${r.caught.level} · IV ${r.caught.ivPercent}%`,
+              'success', { key: 'catch', image: pokemonImage(r.caught), imageAlt: pname(r.caught) });
+          else if ((r.xpEvents || []).some((e: string) => e.startsWith('evolved:')))
+            say('הפוקימון שלך התפתח!', 'success',
+              { key: 'evolve', image: pokemonImage(r.activeAfter) });
           // Stay in the arena: keep the finished battle on screen under the
           // summary overlay and request the next encounter right now.
           // Refresh runs in parallel instead of blocking the transition.
@@ -1614,7 +1622,8 @@ export function TeamView({ ctx }: any) {
   const act = async (fn: () => Promise<any>, msg?: string) => {
     try {
       const r = await fn();
-      if (r?.evolvedTo) say('הפוקימון התפתח!');
+      if (r?.evolvedTo) say(`הפוקימון התפתח ל־${r.pokemon ? pname(r.pokemon) : 'צורה חדשה'}!`,
+        'success', { image: artwork(Number(r.evolvedTo)) });
       else if (msg) say(msg);
       await load(); await refresh();
       return r;
@@ -2028,7 +2037,7 @@ export function EvTrainingView({ ctx }: any) {
     setBusy(key);
     try {
       const r = await fn();
-      say(done(r), 'success', { key: 'ev' });
+      say(done(r), 'success', { key: 'ev', image: pokemonImage(p), imageAlt: pname(p) });
       await load(); await refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
@@ -2146,7 +2155,8 @@ export function CenterView({ ctx }: any) {
     try {
       await api('/api/heal', { body: {} });
       await refresh();
-      setHealed(true); say('הצוות רופא במלואו!', 'success', { key: 'heal' });
+      setHealed(true); say('הצוות רופא במלואו!', 'success',
+        { key: 'heal', image: itemSprite('full-restore') });
     } catch (e: any) { say(e.message, 'error'); }
     setHealing(false);
   };

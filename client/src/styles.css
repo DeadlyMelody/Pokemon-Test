@@ -4848,6 +4848,9 @@ select { appearance: none; -webkit-appearance: none; cursor: pointer; font-weigh
     inset 0 2px 3px #fff !important;
   animation: rewardPop .55s cubic-bezier(.2,1.6,.4,1); }
 .reward-disc img { filter: drop-shadow(0 3px 4px rgba(146,64,14,.5)); image-rendering: pixelated; }
+.toast-image-disc img { width: 46px; height: 46px; object-fit: contain;
+  filter: drop-shadow(0 4px 6px rgba(16,32,74,.45)); }
+.prompt-dialog-head .toast-image-disc { width: 58px; height: 58px; }
 @keyframes rewardPop { from { transform: scale(.4) rotate(-24deg); } }
 .reward-spark { position: absolute; width: 7px; height: 7px; border-radius: 2px;
   background: #ffe45e; box-shadow: 0 0 10px #ffd75e; animation: sparkFly .8s ease-out both; }

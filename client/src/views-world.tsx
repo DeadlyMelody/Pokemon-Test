@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr, itemImage, pokemonImage } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 import { NEWS_CAT_HE, GuidePager } from './views-round2';
@@ -56,7 +56,7 @@ export function ShopView({ ctx, tab }: any) {
       const balance = premium ? fresh?.user?.gold : fresh?.user?.silver;
       say(`נקנה בהצלחה! ${i.he} ×${q} · שולם ${fmt(unit * q)} ${premium ? 'זהב' : 'כסף'}`
         + (balance != null ? ` · יתרה ${fmt(balance)}` : ''),
-        'success', { key: 'purchase' });
+        'success', { key: 'purchase', image: itemImage(i), imageAlt: i.en || i.he });
     } catch (e: any) { say(e.message, 'error'); }
   };
   const doSell = async (i: any) => {
@@ -67,7 +67,7 @@ export function ShopView({ ctx, tab }: any) {
       const fresh = await refresh();
       say(`נמכר בהצלחה! ${i.he} ×${q} · התקבל ${fmt(unit * q)} כסף`
         + (fresh?.user?.silver != null ? ` · יתרה ${fmt(fresh.user.silver)}` : ''),
-        'success', { key: 'purchase' });
+        'success', { key: 'purchase', image: itemImage(i), imageAlt: i.en || i.he });
     } catch (e: any) { say(e.message, 'error'); }
   };
   const openUse = async (i: any) => {
@@ -80,7 +80,8 @@ export function ShopView({ ctx, tab }: any) {
   const applyItem = async (pokemonId: string, extra: any = {}) => {
     try {
       const r = await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId, ...extra } });
-      say(r.learned ? `הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`);
+      say(r.learned ? `הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`,
+        'success', { image: itemImage(useItem), imageAlt: useItem.en || useItem.he });
       setUseItem(null); setTeachState(null); await refresh();
     } catch (e: any) {
       try {
@@ -308,11 +309,12 @@ export function ServicesPanel({ ctx }: any) {
   const [busy, setBusy] = useState('');
   if (!svc) return <Empty icon="cart" text="השירותים נטענים…" />;
   const cfg = svc.config;
-  const buy = async (kind: string, label: string) => {
+  const buy = async (kind: string, label: string, icon?: string) => {
     setBusy(kind);
     try {
       await api('/api/shop/service', { body: { kind } });
-      await refresh(); say(`${label} הופעל בהצלחה!`, 'success');
+      await refresh(); say(`${label} הופעל בהצלחה!`, 'success',
+        { image: icon ? itemImage(boot.items?.[icon], icon) : itemSprite('gold-bottle-cap') });
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
@@ -334,7 +336,7 @@ export function ServicesPanel({ ctx }: any) {
       </div>
       <div className="progress r3-bar"><i style={{ width: pct + '%' }} /></div>
       <small className="muted">בשימוש <Ltr>{c.used}/{c.capacity}</Ltr> · פנוי <Ltr>{Math.max(0, c.capacity - c.used)}</Ltr></small>
-      <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price} onClick={() => buy(kind, label)}>
+      <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price} onClick={() => buy(kind, label, icon)}>
         <Icon name="sparkle" size={15} /> הרחב · {fmt(price)} כסף</button>
     </section>
     );
@@ -397,7 +399,7 @@ export function ServicesPanel({ ctx }: any) {
               </div>
               <small className="muted r3-card-desc">{desc}</small>
               <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price}
-                onClick={() => buy(kind, label)}>
+                onClick={() => buy(kind, label, icon)}>
                 <Icon name="bolt" size={15} /> {active ? 'הארך ב־24 שעות' : 'הפעל'} · {fmt(price)} כסף</button>
             </section>
           );
@@ -419,7 +421,8 @@ export function ExchangePanel({ ctx }: any) {
       await refresh();
       say(direction === 'silver-to-gold'
         ? `הומרו ${fmt(amount * rate)} כסף ל־${amount} זהב · יתרה ${fmt(r.gold)} זהב`
-        : `הומרו ${amount} זהב ל־${fmt(amount * rate)} כסף · יתרה ${fmt(r.silver)} כסף`, 'success');
+        : `הומרו ${amount} זהב ל־${fmt(amount * rate)} כסף · יתרה ${fmt(r.silver)} כסף`, 'success',
+        { image: itemSprite(direction === 'silver-to-gold' ? 'star-piece' : 'nugget') });
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
@@ -486,7 +489,8 @@ export function RegionsView({ ctx }: any) {
     try {
       const res = await api('/api/travel/fly', { body: { region: r.id } });
       await refresh();
-      say(`נחתת ב${r.id} (${r.he})! שולם ${fmt(res.price)} כסף · יתרה ${fmt(res.silver)}`, 'success');
+      say(`נחתת ב${r.id} (${r.he})! שולם ${fmt(res.price)} כסף · יתרה ${fmt(res.silver)}`, 'success',
+        { image: artwork(r.starter || 95), imageAlt: r.id });
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
@@ -574,7 +578,8 @@ export function GymsView({ ctx }: any) {
   const flyHere = async () => {
     try {
       const r = await api('/api/travel/fly', { body: { region } });
-      await refresh(); say(`נחתת ב${region}! שולם ${fmt(r.price)} כסף`, 'success');
+      await refresh(); say(`נחתת ב${region}! שולם ${fmt(r.price)} כסף`, 'success',
+        { image: artwork(regionInfo.starter || 95), imageAlt: region });
     } catch (e: any) { say(e.message, 'error'); }
   };
   const nextGym = gyms.find((g: any, i: number) => here && !badgeOwned(badges, g.id)
@@ -1200,7 +1205,7 @@ export function CollectionBookView({ ctx }: any) {
     setBusy(c.id);
     try {
       const r = await api(`/api/collections/${c.id}/claim`, { body: {} });
-      say(`אספת ${r.reward} זהב על "${c.title}"!`);
+      say(`אספת +${r.reward} זהב על "${c.title}"!`, 'success');
       await load(); await refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
@@ -1331,9 +1336,11 @@ export function FarmView({ ctx }: any) {
     try {
       const r = await api(path, { body });
       say(r.hatched ? `בקע ${pname(r.hatched)} רמה ${r.hatched.level}!`
-        : r.soldSilver ? `נקצר ונמכר: ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId} תמורת ${fmt(r.soldSilver)} כסף!`
+        : r.soldSilver ? `נקצר ונמכר: ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId} תמורת +${fmt(r.soldSilver)} כסף!`
         : r.itemId && r.berries ? `קצרת ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId}!`
-        : r.silver ? `נמכר תמורת ${fmt(r.silver)} כסף!` : msg);
+        : r.silver ? `נמכר תמורת +${fmt(r.silver)} כסף!` : msg,
+        'success', { image: r.hatched ? pokemonImage(r.hatched)
+          : r.itemId ? itemImage(boot.items[r.itemId], r.itemId) : undefined });
       if (r.farm) setData(r.farm); else await load();
       await refresh();
       return r;
@@ -1544,7 +1551,14 @@ export function TownView({ ctx }: any) {
       const r = await api('/api/town/wheel', { body: {} });
       const idx = r.prizeIndex ?? 0;
       setSpinDeg(prev => prev + 1800 + ((360 - (idx * seg + seg / 2)) - (prev % 360) + 360) % 360);
-      setTimeout(async () => { await refresh(); load(); say(`זכית בגלגל המזל: ${r.prize}`, 'success', { key: 'wheel' }); setSpinning(false); }, 3400);
+      setTimeout(async () => { await refresh(); load();
+        say(r.prizeKind === 'item' ? `זכית בגלגל המזל: ${r.prize}`
+            : `זכית בגלגל המזל: +${fmt(r.prizeAmount || 0)} ${r.prizeKind === 'gold' ? 'זהב' : 'כסף'}!`,
+          'success', { key: 'wheel',
+            image: r.prizeKind === 'item' && r.prizeItemId
+              ? itemImage(boot.items?.[r.prizeItemId], r.prizeItemId) : undefined,
+            imageAlt: r.prize });
+        setSpinning(false); }, 3400);
     } catch (e: any) { say(e.message, 'error'); setSpinning(false); }
   };
   const streak = boot.user.dailyStreak || 0;
@@ -2001,7 +2015,8 @@ export function WinterView({ ctx }: any) {
           <h3>השלג יורד על העולם!</h3>
           <p>אספו מתנת שלג יומית, צברו ממתקי אירוע 🍬 (יש לך {boot.user.candies}) ופנקו את הצוות בעוגיות חורף.</p>
           <button className="btn primary big-btn" disabled={!boot.winterAvailable} onClick={async () => {
-            try { const r = await api('/api/winter/claim', { body: {} }); await refresh(); say(`🎁 +${r.candies} ממתקים ו־${r.cookies} עוגיות חורף!`, 'success', { key: 'winter' }); }
+            try { const r = await api('/api/winter/claim', { body: {} }); await refresh(); say(`+${r.candies} ממתקים ו־${r.cookies} עוגיות חורף!`, 'success',
+            { key: 'winter', image: itemImage(boot.items?.['winter-cookie'], 'winter-cookie') }); }
             catch (e: any) { say(e.message, 'error'); }
           }}>{boot.winterAvailable ? '🎁 אסוף מתנת שלג' : '✓ נאסף היום, חזור מחר'}</button>
         </div>
@@ -2073,7 +2088,7 @@ export function MoveMasterView({ ctx }: any) {
   const visiblePage = visible.slice((mmPage - 1) * MM_PER_PAGE, mmPage * MM_PER_PAGE);
   const after = async (msg: string) => {
     await Promise.all([refresh(), loadMine(), loadData(selected.id)]);
-    say(msg, 'success', { key: 'move-master' });
+    say(msg, 'success', { key: 'move-master', image: pokemonImage(selected), imageAlt: pname(selected) });
   };
   const teach = async () => {
     if (!confirmMove || busy) return;
@@ -2393,7 +2408,8 @@ export function WorkshopView({ ctx }: any) {
       say(r.collected
         ? `אספת ${r.collected.map((c: any) => `${c.he} ×${c.qty}`).join(', ')} לתיק!`
         : r.readyAt ? `הייצור התחיל — מוכן בעוד ${Math.max(1, Math.ceil((r.readyAt - Date.now()) / 60000))} דקות`
-        : msg);
+        : msg, 'success',
+        { image: r.collected?.[0] ? itemImage(boot.items[r.collected[0].itemId], r.collected[0].itemId) : undefined });
       return r;
     } catch (e: any) { say(e.message, 'error'); }
   };
