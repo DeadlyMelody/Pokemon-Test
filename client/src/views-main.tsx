@@ -845,62 +845,6 @@ function battleNeedsSwitch(b: any): boolean {
   const team = b.team?.length ? b.team : [];
   return b.active.hp <= 0 && team.some((p: any) => p.id !== b.active.id && p.hp > 0);
 }
-// Capture math mirrors the server exactly:
-//   chance = min(1, captureRate/255 * hpFactor * ballMult * statusBonus * 2.6)
-//   hpFactor = (3*maxHp - 2*hp) / (3*maxHp); sleep/freeze x2, other status x1.5.
-const MOON_EVOLVERS = new Set([35, 39, 300, 517]);
-const ULTRA_BEASTS = new Set([793, 794, 795, 796, 797, 798, 799, 803, 804, 805, 806]);
-function ballMultiplierClient(ball: any, battle: any, opp: any, active: any, isNight: boolean): number {
-  const serverMult = Number(ball?.effectivePower ?? ball?.multiplier ?? ball?.mult ?? ball?.ballMultiplier);
-  if (Number.isFinite(serverMult) && serverMult > 0) return serverMult;
-  const id = ball?.itemId || ball?.id || '';
-  const base = Number(ball?.power) || 1;
-  const turn = Number(battle?.turn) || 0;
-  const zone = battle?.zone?.id || '';
-  const types = opp?.types || [];
-  switch (id) {
-    case 'master-ball': return 255;
-    case 'dusk-ball': return (isNight || zone === 'cave' || zone === 'haunted') ? 3 : 1;
-    case 'quick-ball': return turn === 0 ? 5 : 1;
-    case 'timer-ball': return Math.min(4, 1 + turn * 0.3);
-    case 'repeat-ball': return (battle?.alreadyCaught || opp?.alreadyCaught || opp?.caught) ? 3.5 : 1;
-    case 'nest-ball': return Math.max(1, (41 - (opp?.level || 1)) / 10);
-    case 'net-ball': return types.includes('water') || types.includes('bug') ? 3.5 : 1;
-    case 'dive-ball': return types.includes('water') || zone === 'lake' || zone === 'beach' ? 3.5 : 1;
-    case 'lure-ball': return zone === 'lake' || zone === 'beach' ? 4 : 1;
-    case 'moon-ball': return MOON_EVOLVERS.has(opp?.speciesId) ? 4 : 1;
-    case 'fast-ball': return (opp?.base?.spe || opp?.baseSpeed || 0) >= 100 ? 4 : 1;
-    case 'heavy-ball': {
-      const kg = (opp?.weight || opp?.weightHg || 0) / 10;
-      return kg >= 300 ? 4 : kg >= 200 ? 3 : kg >= 100 ? 2 : 1;
-    }
-    case 'level-ball': {
-      const mine = active?.level || 1, theirs = opp?.level || 1;
-      return mine >= theirs * 4 ? 8 : mine >= theirs * 2 ? 4 : mine > theirs ? 2 : 1;
-    }
-    case 'love-ball': {
-      const opposite = (active?.gender === 'male' && opp?.gender === 'female')
-        || (active?.gender === 'female' && opp?.gender === 'male');
-      return active?.speciesId === opp?.speciesId && opposite ? 8 : 1;
-    }
-    case 'dream-ball': return opp?.status === 'sleep' ? 4 : 1;
-    case 'beast-ball': return ULTRA_BEASTS.has(opp?.speciesId) ? 5 : 0.1;
-    case 'sport-ball': case 'safari-ball': case 'park-ball': return 1.5;
-    case 'luxury-ball': case 'friend-ball': case 'heal-ball':
-    case 'premier-ball': case 'cherish-ball': return 1;
-    default: return base;
-  }
-}
-function captureChanceClient(captureRate: number, opp: any, ballMult: number, statusBonus: number): number {
-  const maxHp = Math.max(1, Number(opp?.maxHp) || 1);
-  const hp = Math.max(0, Math.min(maxHp, Number(opp?.hp) || 0));
-  const hpFactor = (3 * maxHp - 2 * hp) / (3 * maxHp);
-  return Math.min(1, ((captureRate / 255) * hpFactor * ballMult * statusBonus) * 2.6);
-}
-const fmtChance = (frac: number) => {
-  const pct = Math.max(0, Math.min(100, frac * 100));
-  return pct >= 99.95 ? '100' : pct < 10 ? String(Math.round(pct * 10) / 10) : String(Math.round(pct));
-};
 // Preserve the page scroll position across a battle start/end render.
 const restoreScroll = (y: number) => {
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -949,27 +893,6 @@ export function BattleView({ ctx }: any) {
   // Live game clock (1s tick, server-anchored): night/day + label in the
   // arena always match the toolbar clock.
   const clock = useGameClock(boot.clock || battle?.clock);
-  // Capture meter needs the species captureRate when the battle payload
-  // does not carry it: fetch it once per species (cached), never guess 33%.
-  const [speciesRate, setSpeciesRate] = useState<any>(null);
-  const rateCache = useRef<any>({});
-  useEffect(() => {
-    const opp = battle?.opponent;
-    if (!battle?.canCatch || !opp?.speciesId) return;
-    if (opp.captureRate != null || battle.captureRate != null) return;
-    if (rateCache.current[opp.speciesId] != null) {
-      setSpeciesRate({ id: opp.speciesId, rate: rateCache.current[opp.speciesId] }); return;
-    }
-    let live = true;
-    api(`/api/species/${opp.speciesId}`).then(r => {
-      const rate = Number(r.species?.captureRate);
-      if (live && Number.isFinite(rate)) {
-        rateCache.current[opp.speciesId] = rate;
-        setSpeciesRate({ id: opp.speciesId, rate });
-      }
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [battle?.canCatch, battle?.opponent?.speciesId, battle?.opponent?.captureRate, battle?.captureRate]);
   // Capture sequence timing: phases run on their own clock (not gated on
   // API latency) and fast mode is capped so the suck-in + 3 wiggles stay
   // clearly visible. Inline animationDuration matches these exactly.
@@ -1589,45 +1512,6 @@ export function BattleView({ ctx }: any) {
   const teamNow = battle.team?.length ? battle.team : boot.team;
   const zoneBg = zoneBgStyle(battle.zone?.id || 'meadow');
   const needSwitch = needSwitchNow;
-  // Capture meter: server-computed chance when the payload carries one
-  // (battle/opponent/ball fields), otherwise the exact server formula
-  // from captureRate + HP + ball multiplier + status bonus. Never a
-  // fixed 33% at full HP.
-  const statusBonus = Number(battle.capture?.statusBonus)
-    || (opp.status === 'sleep' || opp.status === 'freeze' ? 2
-      : ['paralysis', 'poison', 'badly-poisoned', 'burn'].includes(opp.status) ? 1.5 : 1);
-  const captureRate = Number(battle.capture?.captureRate ?? opp.captureRate ?? battle.captureRate
-    ?? opp.species?.captureRate
-    ?? (speciesRate?.id === opp.speciesId ? speciesRate.rate : NaN));
-  const serverBalls: any[] = battle.capture?.balls || [];
-  const nightForBall = clock.isNight && clock.nightEffects !== false;
-  const ballChance = (b: any): number | null => {
-    const sb = serverBalls.find((x: any) => x.itemId === b?.itemId || x.id === b?.itemId);
-    const serverChance = Number(sb?.chancePercent ?? sb?.chance
-      ?? b?.captureChance ?? b?.catchChance ?? b?.chancePercent ?? b?.chance);
-    if (Number.isFinite(serverChance) && serverChance >= 0)
-      return serverChance > 1 ? Math.min(1, serverChance / 100) : serverChance;
-    if (!Number.isFinite(captureRate)) return null;
-    return captureChanceClient(captureRate, opp,
-      ballMultiplierClient(b, battle, opp, active, nightForBall), statusBonus);
-  };
-  const serverMeter = Number(battle.captureChance ?? battle.catchChance
-    ?? opp.captureChance ?? opp.catchChance ?? battle.capture?.chance);
-  const ballChances = balls.map((b: any) => {
-    const sb = serverBalls.find((x: any) => x.itemId === b.itemId || x.id === b.itemId);
-    return { ball: b, chance: ballChance(b),
-      mult: Number(sb?.ballMultiplier) || ballMultiplierClient(b, battle, opp, active, nightForBall) };
-  });
-  const bestBall = ballChances.filter(x => x.chance != null)
-    .sort((a, b) => (b.chance || 0) - (a.chance || 0))[0];
-  const meterChance: number | null = !battle.canCatch ? null
-    : Number.isFinite(serverMeter) && serverMeter >= 0
-      ? (serverMeter > 1 ? Math.min(1, serverMeter / 100) : serverMeter)
-      : bestBall ? bestBall.chance
-      : Number.isFinite(captureRate)
-        ? captureChanceClient(captureRate, opp, 1, statusBonus) : null;
-  const meterLabel = meterChance == null ? 'מחשב…'
-    : `${fmtChance(meterChance)}%`;
   const logNames = [pname(active), pname(opp), active.name, opp.name,
     ...teamNow.map((x: any) => x.name)].filter(Boolean);
   return (
@@ -1707,7 +1591,6 @@ export function BattleView({ ctx }: any) {
               <AilmentChips fighter={opp} battle={battle} side="opponent" />
             </div>
             <HpBar hp={opp.hp} max={opp.maxHp} big />
-            {battle.canCatch && <small className="catch-hint">מד תפיסה: <bdi dir="ltr">{meterLabel}</bdi></small>}
           </div>
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
@@ -1832,12 +1715,11 @@ export function BattleView({ ctx }: any) {
         {tab === 'balls' && (
           <div className="battle-panel">
             <div className="battle-item-grid">
-              {ballChances.map(({ ball: b, chance }: any) => (
+              {balls.map((b: any) => (
                 <button key={b.itemId} className="battle-item-card ball" disabled={busy || needSwitch} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
                   <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small>
                     <small className="ball-desc">{b.desc}</small></span>
-                  <span className="battle-item-meta"><span className="battle-item-power" dir="ltr">{chance == null ? '…' : `${fmtChance(chance)}%`}</span><small>סיכוי</small></span>
                   <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
                 </button>
               ))}
