@@ -648,17 +648,38 @@ export function PromptHost() {
   return createPortal(
     <>
       <div className="toast-stack" aria-live="polite">
-        {toasts.map(t => (
-          <div key={t.id} className={`toast prompt-card kind-${t.kind}`} role="status">
-            <span className="prompt-icon"><Icon name={TOAST_ICON[t.kind]} size={19} /></span>
-            <span className="prompt-text">{t.msg}</span>
+        {toasts.map(t => {
+          // Reward toasts ("🎁 +700 כסף!") get a festive card: real coin
+          // sprite in a gold disc, the amount huge, the rest as subtitle.
+          const reward = t.msg.match(/\+\s*([\d,]+)\s*(כסף|זהב)/);
+          const clean = t.msg.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}️]/gu, '').trim();
+          const rest = reward
+            ? clean.replace(/\+\s*[\d,]+\s*(כסף|זהב)!?/, '').replace(/^[\s!·—-]+|[\s·—-]+$/g, '')
+            : clean;
+          return (
+          <div key={t.id} className={`toast prompt-card kind-${t.kind} ${reward ? 'toast-reward' : ''}`} role="status">
+            {reward ? (
+              <span className="prompt-icon reward-disc">
+                <CurrencyIcon kind={reward[2] === 'זהב' ? 'gold' : 'silver'} size={34} />
+                <i className="reward-spark s1" /><i className="reward-spark s2" /><i className="reward-spark s3" />
+              </span>
+            ) : (
+              <span className="prompt-icon"><Icon name={TOAST_ICON[t.kind]} size={20} /></span>
+            )}
+            <span className="prompt-text">
+              {reward && <b className="reward-amount" dir="ltr">+{reward[1]}</b>}
+              {reward && <b className="reward-currency">{reward[2]}</b>}
+              <span className="prompt-msg">{reward ? (rest || 'פרס התקבל!') : rest}</span>
+            </span>
             {t.actionLabel && (
               <button type="button" className="prompt-action"
                 onClick={() => { t.onAction?.(); dismiss(t); }}>{t.actionLabel}</button>)}
             <button type="button" className="prompt-close" aria-label="סגור"
               onClick={() => dismiss(t)}>✕</button>
+            <i className="toast-timer" style={{ animationDuration: `${t.duration || 4200}ms` }} />
           </div>
-        ))}
+          );
+        })}
       </div>
       {current && (
         <div className="modal-backdrop prompt-backdrop" onClick={() => close(current.type === 'confirm' ? false : null)}>

@@ -4814,3 +4814,95 @@ select { appearance: none; -webkit-appearance: none; cursor: pointer; font-weigh
 .guide-pager-btns button:disabled { opacity: .35; cursor: default; }
 .guide-pager-numwrap { display: inline-flex; align-items: center; gap: 6px; }
 .guide-pager-dots { opacity: .7; font-weight: 900; }
+
+/* ============================================================
+   Toast redesign + equal-height card grids (2026-12-24)
+   Toasts: festive reward card, side column below the topbar —
+   never over the center of the content. Cards: one plane,
+   button always pinned to the same bottom line.
+   ============================================================ */
+.toast-stack { top: 78px; bottom: auto; inset-inline: auto; inset-inline-end: 18px;
+  width: min(384px, calc(100vw - 24px)); align-items: stretch; padding: 0; }
+.toast { width: 100%; box-sizing: border-box; gap: 13px; padding: 14px 15px 16px;
+  border-radius: 22px; align-items: center;
+  background:
+    radial-gradient(120% 160% at 88% -30%, rgba(255,215,94,.38), transparent 55%),
+    linear-gradient(150deg, rgba(22,42,96,.97), rgba(10,22,64,.95) 58%, rgba(30,54,120,.96));
+  box-shadow: 0 26px 56px rgba(6,14,40,.55), 0 0 0 1px rgba(255,255,255,.08),
+    inset 0 1px 0 rgba(255,255,255,.28);
+  animation: toastSlideIn .5s cubic-bezier(.2,1.35,.35,1); }
+@keyframes toastSlideIn {
+  from { opacity: 0; transform: translateX(-34px) translateY(-8px) scale(.94); }
+  60% { opacity: 1; }
+}
+.toast .prompt-icon { width: 46px; height: 46px; border-radius: 16px; }
+.toast .prompt-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.prompt-msg { flex-basis: 100%; font-size: 15px; font-weight: 850; line-height: 1.45; }
+.toast-reward { border-color: rgba(255,215,94,.95);
+  box-shadow: 0 26px 56px rgba(6,14,40,.55), 0 0 34px rgba(255,176,32,.4),
+    inset 0 1px 0 rgba(255,255,255,.3); }
+.reward-disc { position: relative; width: 58px !important; height: 58px !important;
+  border-radius: 50% !important;
+  background: radial-gradient(90% 90% at 34% 26%, #fff7dd, #ffd75e 55%, #f59e0b) !important;
+  box-shadow: 0 10px 24px rgba(245,158,11,.55), inset 0 -4px 8px rgba(146,64,14,.35),
+    inset 0 2px 3px #fff !important;
+  animation: rewardPop .55s cubic-bezier(.2,1.6,.4,1); }
+.reward-disc img { filter: drop-shadow(0 3px 4px rgba(146,64,14,.5)); image-rendering: pixelated; }
+@keyframes rewardPop { from { transform: scale(.4) rotate(-24deg); } }
+.reward-spark { position: absolute; width: 7px; height: 7px; border-radius: 2px;
+  background: #ffe45e; box-shadow: 0 0 10px #ffd75e; animation: sparkFly .8s ease-out both; }
+.reward-spark.s1 { top: 2px; inset-inline-start: 8px; --sx: -14px; --sy: -16px; }
+.reward-spark.s2 { top: 8px; inset-inline-end: 2px; --sx: 16px; --sy: -12px; animation-delay: .08s; }
+.reward-spark.s3 { bottom: 4px; inset-inline-start: 2px; --sx: -16px; --sy: 12px; animation-delay: .16s; }
+@keyframes sparkFly {
+  from { opacity: 1; transform: translate(0,0) rotate(0); }
+  to { opacity: 0; transform: translate(var(--sx), var(--sy)) rotate(160deg) scale(.4); }
+}
+.reward-amount { font-size: 30px; font-weight: 950; line-height: 1.05; letter-spacing: .2px;
+  background: linear-gradient(180deg, #fff3c4, #ffd75e 55%, #f59e0b);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
+.reward-currency { font-size: 16px; font-weight: 900; color: #ffe9a8; }
+.toast-reward .prompt-msg { color: rgba(255,255,255,.88); font-size: 13.5px; }
+.prompt-close { width: 30px; height: 30px; align-self: flex-start; font-size: 14px;
+  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.25);
+  transition: background .15s, transform .15s; }
+.prompt-close:hover { background: rgba(255,107,107,.55); transform: rotate(90deg); }
+.toast-timer { position: absolute; inset-inline-start: 0; bottom: 0; height: 4px; width: 100%;
+  transform-origin: inset-inline-start; border-radius: 0 0 22px 22px;
+  background: linear-gradient(90deg, #3ddc84, #ffd75e, #f26430);
+  animation: toastTimer linear both; }
+@keyframes toastTimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.kind-error .toast-timer { background: linear-gradient(90deg, #ff6b6b, #ffb020); }
+@media (max-width: 640px) {
+  .toast-stack { top: 66px; inset-inline-end: 12px; width: calc(100vw - 24px); }
+  .reward-amount { font-size: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast, .reward-disc, .reward-spark { animation: none; }
+}
+
+/* ---- Equal-height card grids: one plane, buttons on one line ---- */
+.tiles, .item-grid, .shop-grid, .zone-grid, .quest-grid, .news-grid,
+.farm-grid, .steps-grid, .admin-stat-grid, .admin-char-grid,
+.ev-train-grid, .guide-grid, .global-grid, .mm-grid, .battle-item-grid {
+  align-items: stretch; }
+.tiles > *, .item-grid > *, .shop-grid > *, .zone-grid > *, .quest-grid > *,
+.news-grid > *, .farm-grid > *, .steps-grid > *, .admin-stat-grid > *,
+.admin-char-grid > *, .ev-train-grid > *, .guide-grid > *, .global-grid > *,
+.mm-grid > *, .battle-item-grid > * { height: 100%; box-sizing: border-box; }
+.tiles > .card, .item-grid > .card, .shop-grid > .card, .zone-grid > .card,
+.quest-grid > .card, .news-grid > .card, .farm-grid > .card,
+.ev-train-grid > .card, .guide-grid > .card, .mm-grid > .card {
+  display: flex; flex-direction: column; }
+.tiles > .card > .btn:last-child, .item-grid > .card > .btn:last-child,
+.shop-grid > .card > .btn:last-child, .zone-grid > .card > .btn:last-child,
+.quest-grid > .card > .btn:last-child, .farm-grid > .card > .btn:last-child,
+.ev-train-grid > .card > .btn:last-child, .guide-grid > .card > .btn:last-child,
+.mm-grid > .card > .btn:last-child { margin-top: auto; }
+/* Service cards (expansions / boosts): head, body, button — same plane */
+.service-tiles { align-items: stretch; }
+.service-card { display: flex; flex-direction: column; gap: 9px; height: 100%; }
+.service-card .service-head { min-height: 46px; }
+.service-card > small { line-height: 1.5; }
+.service-card > .btn { margin-top: auto; width: 100%; }
