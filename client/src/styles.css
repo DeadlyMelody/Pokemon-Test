@@ -7902,33 +7902,37 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   .home2 .home-meta-chips { flex-wrap: wrap; }
 }
 
-/* The profile card belongs inside the stage's glass container
-   (inset: 18px 12% 18px 30%), not against the stage's right edge.
+/* The profile card belongs inside the stage's glass container.
+   The glass reaches further right than before (inset right 4%
+   instead of 12%) so the card and trainer sit comfortably with
+   balanced gutters, while the currency pills / icon buttons and
+   the arena CTA on the left stay clear of it.
    Keep a 14px inner gutter on the glass's right side and cap the
-   card to the glass width (58% of the stage) minus both gutters.
+   card to the glass width (66% of the stage) minus both gutters.
    The stage itself stays at its original 430px height. */
+.home2 .stage-glass { inset: 18px 4% 18px 30%; }
 .home2 .profile-panel {
   top: 24px;
   inset-inline-start: auto;
-  right: calc(12% + 14px);
-  width: min(332px, calc(58% - 28px));
-  max-width: calc(58% - 28px);
+  right: calc(4% + 14px);
+  width: min(332px, calc(66% - 28px));
+  max-width: calc(66% - 28px);
   max-height: calc(100% - 48px);
   animation: none;
 }
-/* Shift the trainer and buddy left so the card, now inside the
-   glass, does not cover them. */
-.home2 .stage-trainer { transform: translateX(-88%); }
-.home2 .stage-buddy { left: 37%; }
+/* With the wider glass the trainer and buddy move back toward
+   the centre, still clear of the card on the right. */
+.home2 .stage-trainer { transform: translateX(-78%); }
+.home2 .stage-buddy { left: 40%; }
 @media (max-width: 1100px) {
   /* Card is in flow here; align it to the same glass bounds. */
   .home2 .profile-panel {
     position: relative;
     top: auto;
     right: auto;
-    width: min(332px, calc(58% - 28px));
-    max-width: calc(58% - 28px);
-    margin: 32px calc(12% + 14px) 32px auto;
+    width: min(332px, calc(66% - 28px));
+    max-width: calc(66% - 28px);
+    margin: 32px calc(4% + 14px) 32px auto;
   }
 }
 @media (max-width: 860px) {
