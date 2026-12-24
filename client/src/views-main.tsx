@@ -7,6 +7,7 @@ import {
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
+import { visibleAlertBanner } from './alert-banner';
 import { OnboardingPanel, GuidePager } from './views-round2';
 import { Pager } from './views-admin';
 
@@ -980,11 +981,16 @@ export function BattleView({ ctx }: any) {
   const [alertBanner, setAlertBanner] = useState<any>(null);
   const alertSeenRef = useRef('');
   useEffect(() => {
-    if (!battle?.alert || battle.kind !== 'wild') return;
+    // The banner belongs to one battle only: a new battle (chain roll,
+    // flee + re-encounter) or battle end clears any previous banner
+    // immediately — its auto-hide timer is cancelled by the cleanup
+    // below, so without this it would linger over the next opponent.
+    if (!battle?.alert || battle.kind !== 'wild') { setAlertBanner(null); return; }
     if (alertSeenRef.current === battle.id) return;
     alertSeenRef.current = battle.id;
     const a = battle.alert, opp = battle.opponent;
-    setAlertBanner({ ...a, name: pname(opp), level: opp.level,
+    setAlertBanner({ ...a, battleId: battle.id, speciesId: opp.speciesId,
+      name: pname(opp), level: opp.level,
       image: opp.artwork || artwork(opp.speciesId), zone: battle.zone?.he || '' });
     say(`${a.tierHe} הופיע! ${pname(opp)}${a.shiny && a.tier !== 'shiny' ? ' שייני' : ''} · רמה ${opp.level}`,
       'success', { key: 'encounter-alert', duration: 7000,
@@ -1395,6 +1401,9 @@ export function BattleView({ ctx }: any) {
   }
 
   const opp = battle.opponent, active = battle.active;
+  // Render guard: a banner from a previous battle never shows over this
+  // opponent, even for the frame before the clearing effect runs.
+  const shownAlertBanner = visibleAlertBanner(alertBanner, battle);
   const invNow = battle.inventory?.length ? battle.inventory : boot.inventory;
   const balls = invNow.filter((i: any) => i.kind === 'ball');
   const items = invNow.filter((i: any) => ['heal', 'cure', 'revive'].includes(i.kind));
@@ -1438,14 +1447,14 @@ export function BattleView({ ctx }: any) {
             <b>{intro}</b>
           </div>
         )}
-        {alertBanner && (
-          <div className={`legendary-alert tier-${alertBanner.tier}`} dir="rtl" role="alert">
+        {shownAlertBanner && (
+          <div className={`legendary-alert tier-${shownAlertBanner.tier}`} dir="rtl" role="alert">
             <span className="legendary-alert-rays" aria-hidden />
-            <img src={alertBanner.image} alt={alertBanner.name} />
+            <img src={shownAlertBanner.image} alt={shownAlertBanner.name} />
             <span className="legendary-alert-txt">
-              <small>{alertBanner.tier === 'shiny' ? '✨ שייני נדיר!' : alertBanner.tier === 'veryRare' ? '🌟 כמעט־אגדי הופיע!' : `👑 ${alertBanner.tierHe} הופיע!`}</small>
-              <b dir="ltr">{alertBanner.name}{alertBanner.shiny && alertBanner.tier !== 'shiny' ? ' ✨' : ''}</b>
-              <span>רמה {alertBanner.level}{alertBanner.zone ? ` · ${alertBanner.zone}` : ''} — אל תיתן לו לברוח!</span>
+              <small>{shownAlertBanner.tier === 'shiny' ? '✨ שייני נדיר!' : shownAlertBanner.tier === 'veryRare' ? '🌟 כמעט־אגדי הופיע!' : `👑 ${shownAlertBanner.tierHe} הופיע!`}</small>
+              <b dir="ltr">{shownAlertBanner.name}{shownAlertBanner.shiny && shownAlertBanner.tier !== 'shiny' ? ' ✨' : ''}</b>
+              <span>רמה {shownAlertBanner.level}{shownAlertBanner.zone ? ` · ${shownAlertBanner.zone}` : ''} — אל תיתן לו לברוח!</span>
             </span>
             <button type="button" aria-label="סגור התראה" onClick={() => setAlertBanner(null)}>✕</button>
           </div>

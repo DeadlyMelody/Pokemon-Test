@@ -45,3 +45,25 @@ test('personal opt-outs: very-rare/shiny only, legendary mandatory', () => {
   assert.equal(encounterAlert(sp({ captureRate: 10 }), true, cfg, { alertShiny: false })?.tier, 'veryRare');
   assert.equal(encounterAlert(sp({ captureRate: 10 }), true, cfg, { alertVeryRare: false })?.tier, 'shiny');
 });
+
+import { visibleAlertBanner } from '../../client/src/alert-banner.ts';
+
+test('alert banner is bound to its battle and cleared on battle change', () => {
+  // Regice banner raised in battle b1 (species 378).
+  const banner = { battleId: 'b1', speciesId: 378, tier: 'legendary', name: 'Regice' };
+  const regiceBattle = { id: 'b1', kind: 'wild', alert: { tier: 'legendary' }, opponent: { speciesId: 378 } };
+  assert.equal(visibleAlertBanner(banner, regiceBattle), banner);
+  // Chain rolled on to a Huntail battle: the Regice banner must not show.
+  const huntailBattle = { id: 'b2', kind: 'wild', alert: null, opponent: { speciesId: 367 } };
+  assert.equal(visibleAlertBanner(banner, huntailBattle), null);
+  // Even if the next battle has its own alert, the old banner stays hidden.
+  assert.equal(visibleAlertBanner(banner,
+    { ...huntailBattle, alert: { tier: 'shiny' } }), null);
+  // Battle ended / no battle on screen.
+  assert.equal(visibleAlertBanner(banner, null), null);
+  // Same battle id but a different opponent (id reuse): still hidden.
+  assert.equal(visibleAlertBanner(banner,
+    { ...regiceBattle, opponent: { speciesId: 367 } }), null);
+  // Legacy banner without a battleId never renders.
+  assert.equal(visibleAlertBanner({ speciesId: 378 }, regiceBattle), null);
+});
