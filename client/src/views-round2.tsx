@@ -433,7 +433,6 @@ export function GuideView({ ctx }: any) {
                     onError={(e: any) => { e.currentTarget.src = itemSprite('adamant-mint'); }} />
                 </span>
                 <b dir="ltr">{capName(n.id)}</b>
-                <small className="muted">{n.he}</small>
                 {n.up ? (
                   <span className="guide-nature-stats">
                     <span className="stat-up">▲ {STAT_HE[n.up]} +10%</span>

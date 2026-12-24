@@ -76,13 +76,21 @@ export function Home({ ctx }: any) {
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
           <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}</h3>
-          <small>{greet}, מאמן · {u.region} · דרגה {u.level} · תגים {u.badges.length}/72{u.isPremium ? ' · פרמיום' : ''}</small>
+          <div className="home-greet">{greet}, מאמן</div>
+          <div className="home-meta-chips">
+            <span className="home-meta-chip"><Icon name="compass" size={13} /> <bdi dir="ltr">{u.region}</bdi></span>
+            <span className="home-meta-chip"><Icon name="star" size={13} /> דרגה {u.level}</span>
+            <span className="home-meta-chip"><Icon name="badge" size={13} /> תגים <bdi dir="ltr">{u.badges.length}/72</bdi></span>
+            {u.isPremium && <span className="home-meta-chip premium"><Icon name="crown" size={13} /> פרמיום</span>}
+          </div>
           <div className="xp-line">
-            <span>XP {u.xp >= u.xpNext
-              ? <bdi dir="ltr">{fmt(u.xpNext)} · MAX</bdi>
-              : <bdi dir="ltr">{fmt(u.xp)} / {fmt(u.xpNext)}</bdi>}</span>
-            <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
-            <small className="muted">עוד {fmt(Math.max(0, u.xpNext - u.xp))} XP לדרגה הבאה</small>
+            <div className="xp-head">
+              <span>XP {u.xp >= u.xpNext
+                ? <bdi dir="ltr">{fmt(u.xpNext)} · MAX</bdi>
+                : <bdi dir="ltr">{fmt(u.xp)} / {fmt(u.xpNext)}</bdi>}</span>
+              <small className="muted">עוד {fmt(Math.max(0, u.xpNext - u.xp))} XP לדרגה הבאה</small>
+            </div>
+            <div className="progress gold" dir="ltr"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div>
           </div>
           <div className="stat-pills">
             <span><Icon name="book" size={16} /> {boot.caughtCount ?? '—'}<small>פוקידקס</small></span>
@@ -92,7 +100,7 @@ export function Home({ ctx }: any) {
           </div>
           {ace && <div className="ace-line" onClick={() => go('team')}>
             <b><Icon name="star" size={15} /> {pname(ace)}{ace.shiny ? ' · שייני' : ''}</b>
-            <span className="muted">רמה {ace.level} · {moodOf(ace).label}</span>
+            <span className="muted">רמה {ace.level} · מצב <bdi dir="ltr">{ace.natureEn || ace.natureHe}</bdi> · מצב רוח {moodOf(ace).label}</span>
             <HpBar hp={ace.hp} max={ace.maxHp} />
           </div>}
           <div className="trainer-picker" title="בחר דמות מאמן">
@@ -1830,7 +1838,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           <TypeBadges types={p.types} />
           <div className="pd-facts">
             <span><Icon name="sparkle" size={14} /> מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi>{p.natureUp ? ` (+${STAT_HE[p.natureUp]} / −${STAT_HE[p.natureDown]})` : ' (ניטרלי)'}</span>
-            <span><Icon name="heart" size={14} /> {mood.label}</span>
+            <span><Icon name="heart" size={14} /> מצב רוח {mood.label}</span>
             {p.gender && <span>מין <GenderBadge gender={p.gender} withLabel /></span>}
             <span><Icon name="target" size={14} /> נתפס: {p.caughtAt ? fmtDate(p.caughtAt) : '—'}</span>
             <span><Icon name="bolt" size={14} /> סך סטטים <b dir="ltr">{fmt(totalStats)}</b></span>
