@@ -222,9 +222,10 @@ export const pokeapiShowdown = (id: number, opts: { back?: boolean; shiny?: bool
   `${POKEAPI_SHOWDOWN}/${opts.back ? 'back/' : ''}${opts.shiny ? 'shiny/' : ''}${opts.female ? 'female/' : ''}${id}.gif`;
 const isMegaPrimal = (p: any) => /-(mega|primal)(-|$)/.test(String(p?.name || ''));
 export function pokemonSpriteCandidates(p: any, back = false): string[] {
-  const id = Number(p?.speciesId ?? p?.species_id ?? p?.id) || 0;
+  const id = Number(p?.formSpriteId) > 0 ? Number(p.formSpriteId)
+    : Number(p?.speciesId ?? p?.species_id ?? p?.id) || 0;
   const canonical = id >= 1 && id <= 1025;
-  const form = id > 1025 && isMegaPrimal(p);
+  const form = id > 1025 && (isMegaPrimal(p) || Number(p?.formSpriteId) > 0);
   const out: string[] = [];
   const push = (src: any) => { if (src && !out.includes(src)) out.push(src); };
   if (canonical || form) {
@@ -341,6 +342,13 @@ export const evoText = (e: any, items?: any) => {
   if (e.method === 'trade') parts.push('החלפה עם שחקן');
   if (e.moveType) parts.push(`יודע מהלך ${TYPE_HE[e.moveType] || e.moveType}`);
   if (e.location) parts.push(`במיקום ${String(e.location).replace(/-/g, ' ')}`);
+  if (e.heldItem) parts.push(`מחזיק ${items?.[e.heldItem]?.he || e.heldItem.replace(/-/g, ' ')}`);
+  if (e.knownMove) parts.push(`יודע ${capName(e.knownMove)}`);
+  if (e.gender) parts.push(e.gender === 'female' ? 'נקבה בלבד' : 'זכר בלבד');
+  if (e.rain) parts.push('בגשם');
+  if (e.upsideDown) parts.push('בהיפוך');
+  if (e.partyType) parts.push(`עם ${TYPE_HE[e.partyType] || e.partyType} בצוות`);
+  if (e.beauty) parts.push(`יופי ${e.beauty}+`);
   if (!parts.length) parts.push(e.method === 'use-item' ? 'עם חפץ' : 'עליית רמה');
   return parts.join(' · ');
 };
@@ -704,8 +712,9 @@ export const itemImage = (item: any, id?: string): string => {
     || (itemId ? itemSprite(itemId) : '');
 };
 export const pokemonImage = (p: any): string => {
-  const id = Number(p?.speciesId ?? p?.species_id ?? p?.id);
-  if ((id >= 1 && id <= 1025) || (id > 1025 && isMegaPrimal(p)))
+  const id = Number(p?.formSpriteId) > 0 ? Number(p.formSpriteId)
+    : Number(p?.speciesId ?? p?.species_id ?? p?.id);
+  if ((id >= 1 && id <= 1025) || id > 1025)
     return pokeapiShowdown(id, { shiny: !!p.shiny, female: p?.gender === 'female' });
   return p?.artwork || (id > 0 ? artwork(id) : '');
 };
