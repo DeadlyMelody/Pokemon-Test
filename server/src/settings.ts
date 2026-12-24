@@ -155,3 +155,65 @@ export function luckPeriod(resetHour: number, at = now()) {
   const day = startDate.toISOString().slice(0, 10);
   return { day, periodStart: start, resetsAt };
 }
+
+// ---------- Legendary encounter alert (admin-tunable) ----------
+// Dramatic in-arena banner + toast + sound + system chat announcement when
+// a rare encounter appears in a field battle, and the fast chain stops so
+// it is never rolled past. Tiers are individually switchable.
+export type AlertTier = 'legendary' | 'mythical' | 'veryRare' | 'shiny';
+export interface LegendaryAlertConfig {
+  enabled: boolean; chat: boolean; sound: boolean; stopChain: boolean;
+  tiers: Record<AlertTier, boolean>;
+}
+export const DEFAULT_LEGENDARY_ALERT: LegendaryAlertConfig = {
+  enabled: true, chat: true, sound: true, stopChain: true,
+  tiers: { legendary: true, mythical: true, veryRare: true, shiny: true },
+};
+export const ALERT_TIER_HE: Record<AlertTier, string> = {
+  legendary: 'אגדי', mythical: 'מיתולוגי', veryRare: 'כמעט־אגדי', shiny: 'שייני',
+};
+export function sanitizeLegendaryAlert(input: any): LegendaryAlertConfig {
+  const t = input?.tiers || {};
+  return {
+    enabled: input?.enabled !== false,
+    chat: input?.chat !== false,
+    sound: input?.sound !== false,
+    stopChain: input?.stopChain !== false,
+    tiers: {
+      legendary: t.legendary !== false, mythical: t.mythical !== false,
+      veryRare: t.veryRare !== false, shiny: t.shiny !== false,
+    },
+  };
+}
+let alertCache: LegendaryAlertConfig | null = null;
+export async function getLegendaryAlertConfig(): Promise<LegendaryAlertConfig> {
+  if (alertCache) return alertCache;
+  const row = await one("SELECT value FROM game_settings WHERE key='legendary_alert'");
+  alertCache = row ? sanitizeLegendaryAlert(parse(row.value, {})) : structuredClone(DEFAULT_LEGENDARY_ALERT);
+  return alertCache;
+}
+export async function setLegendaryAlertConfig(cfg: LegendaryAlertConfig) {
+  const clean = sanitizeLegendaryAlert(cfg);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('legendary_alert',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(clean), now()]);
+  alertCache = clean;
+  return clean;
+}
+// Highest-priority alert tier for an encounter, or null. A shiny legendary
+// reports as legendary with shiny=true so the banner can say both.
+export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfig,
+  userPrefs?: { alertVeryRare?: boolean; alertShiny?: boolean }):
+  { tier: AlertTier; tierHe: string; shiny: boolean; sound: boolean; stopChain: boolean } | null {
+  if (!cfg.enabled || !sp) return null;
+  // Personal opt-outs cover very-rare and shiny only. Legendary/mythical
+  // alerts are mandatory — no user setting can silence them.
+  let tier: AlertTier | null = null;
+  if (sp.legendary && cfg.tiers.legendary) tier = 'legendary';
+  else if (sp.mythical && cfg.tiers.mythical) tier = 'mythical';
+  else if (shiny && cfg.tiers.shiny && userPrefs?.alertShiny !== false) tier = 'shiny';
+  else if (rarityTier(sp) === 'veryRare' && cfg.tiers.veryRare && userPrefs?.alertVeryRare !== false) tier = 'veryRare';
+  if (!tier) return null;
+  return { tier, tierHe: ALERT_TIER_HE[tier], shiny: !!shiny,
+    sound: cfg.sound, stopChain: cfg.stopChain };
+}

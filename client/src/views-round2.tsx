@@ -1068,6 +1068,18 @@ export function SettingsView({ ctx }: any) {
         <section className="card" style={{ ['--set' as any]: '#ffb020', ...stagger(3) }}>
           {catHead(itemSprite('lucky-egg'), 'העדפות התראות', 'על מה לעדכן אותך')}
           <p className="muted">כיבוי סוג התראה מונע יצירת התראות מאותו סוג מרגע הכיבוי.</p>
+          <p className="muted">התראת מפגש נדיר בקרב שדה — באנר דרמטי, טוסט וצליל, והשרשרת המהירה עוצרת.</p>
+          <label className="settings-toggle">
+            <input type="checkbox" checked disabled />
+            <span><b>👑 התראת אגדי ומיתולוגי</b>
+              <small className="muted" style={{ display: 'block' }}>חובה לכולם — אי אפשר לכבות, כדי שלא תפספס אגדי.</small></span>
+          </label>
+          {toggle('🌟 התראת כמעט־אגדי', s.alertVeryRare !== false,
+            v => save({ settings: { alertVeryRare: v } },
+              v ? 'התראת כמעט־אגדי הופעלה' : 'התראת כמעט־אגדי כובתה'))}
+          {toggle('✨ התראת שייני', s.alertShiny !== false,
+            v => save({ settings: { alertShiny: v } },
+              v ? 'התראת שייני הופעלה' : 'התראת שייני כובתה'))}
           {(data.notifKinds || []).map((k: any) => (
             <React.Fragment key={k.id}>
               {toggle(k.he, s.notifPrefs?.[k.id] !== false,

@@ -1056,10 +1056,12 @@ function Rates({ ctx }: any) {
   const [rates, setRates] = useState<any>(null);
   const [luck, setLuck] = useState<any>(null);
   const [luckTarget, setLuckTarget] = useState('');
+  const [alertCfg, setAlertCfg] = useState<any>(null);
   useEffect(() => { if (data?.rates) setRates({ ...data.rates }); }, [data?.rates]);
   useEffect(() => { if (data?.luck) setLuck(JSON.parse(JSON.stringify(data.luck))); }, [data?.luck]);
+  useEffect(() => { if (data?.legendaryAlert) setAlertCfg(JSON.parse(JSON.stringify(data.legendaryAlert))); }, [data?.legendaryAlert]);
   if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
-  if (!data || !rates || !luck) return <section className="card">טוען…</section>;
+  if (!data || !rates || !luck || !alertCfg) return <section className="card">טוען…</section>;
   const tiers = data.tiers;
   const speciesTiers = tiers.filter((t: any) => t.id !== 'shiny');
   const total = speciesTiers.reduce((s: number, t: any) => s + (Number(rates[t.id]) || 0), 0) || 1;
@@ -1068,9 +1070,9 @@ function Rates({ ctx }: any) {
     : Math.round(((Number(rates[id]) || 0) / total) * 10000) / 100;
   const save = async () => {
     try {
-      const r = await api('/api/admin/rates', { method: 'PUT', body: { rates, luck } });
-      setRates({ ...r.rates }); if (r.luck) setLuck(r.luck);
-      say('אחוזי ההופעה ו־Luck Boost נשמרו ומשפיעים מיד 🎲');
+      const r = await api('/api/admin/rates', { method: 'PUT', body: { rates, luck, legendaryAlert: alertCfg } });
+      setRates({ ...r.rates }); if (r.luck) setLuck(r.luck); if (r.legendaryAlert) setAlertCfg(r.legendaryAlert);
+      say('אחוזי ההופעה, Luck Boost והתראת האגדי נשמרו ומשפיעים מיד 🎲');
     } catch (e: any) { say(e.message, 'error'); }
   };
   const reset = async () => {
@@ -1141,6 +1143,34 @@ function Rates({ ctx }: any) {
           ))}
         </tbody>
       </table></div>
+      <SectionTitle icon="crown">התראת אגדי בקרב שדה</SectionTitle>
+      <p className="muted" style={EXPLAIN}>
+        כשמופיע פוקימון נדיר במפגש שדה: באנר דרמטי בזירה עם ארטוורק וזוהר, טוסט עם תמונה,
+        צליל חגיגי, הודעת מערכת בצ׳אט לכולם, והשרשרת המהירה עוצרת כדי שלא יתפספס.
+      </p>
+      <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
+        {[['enabled','התראה פעילה'],['chat','הודעת מערכת בצ׳אט'],['sound','צליל חגיגי'],['stopChain','עצירת שרשרת מהירה']].map(([k, label]: any) => (
+          <label key={k} className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={!!alertCfg[k]}
+              onChange={e => setAlertCfg({ ...alertCfg, [k]: e.target.checked })} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <div className="row wrap" style={{ gap: 18, alignItems: 'center', marginTop: 10 }}>
+        <span className="muted">דרגות שמפעילות התראה:</span>
+        {[['legendary','👑 אגדי'],['mythical','🔮 מיתולוגי'],['veryRare','🌟 כמעט־אגדי'],['shiny','✨ שייני']].map(([k, label]: any) => (
+          <label key={k} className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={!!alertCfg.tiers?.[k]}
+              onChange={e => setAlertCfg({ ...alertCfg, tiers: { ...alertCfg.tiers, [k]: e.target.checked } })} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <div className="admin-form-actions">
+        <button className="btn primary" onClick={save}>💾 שמור התראת אגדי</button>
+      </div>
+
       <div className="admin-form-actions">
         <button className="btn primary" onClick={save}>💾 שמור Luck Boost</button>
         <input placeholder="שם משתמש לאיפוס מונה" value={luckTarget}

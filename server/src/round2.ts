@@ -62,10 +62,13 @@ export interface UserSettings {
   music: boolean; snow: boolean; effects: boolean;
   confirmIrreversible: boolean; // warn before release/delete
   messageFrom: 'all' | 'friends' | 'none'; // round-4: who may DM me
+  // Personal encounter-alert opt-outs. Legendary/mythical alerts are
+  // mandatory for everyone — deliberately no field to turn them off.
+  alertVeryRare: boolean; alertShiny: boolean;
 }
 export const DEFAULT_SETTINGS: UserSettings = {
   notifPrefs: {}, music: true, snow: true, effects: true, confirmIrreversible: true,
-  messageFrom: 'all',
+  messageFrom: 'all', alertVeryRare: true, alertShiny: true,
 };
 export function sanitizeSettings(input: any): UserSettings {
   const prefs: Record<string, boolean> = {};
@@ -80,6 +83,8 @@ export function sanitizeSettings(input: any): UserSettings {
     confirmIrreversible: bool(input?.confirmIrreversible, true),
     messageFrom: input?.messageFrom === 'friends' || input?.messageFrom === 'none'
       ? input.messageFrom : 'all',
+    alertVeryRare: bool(input?.alertVeryRare, true),
+    alertShiny: bool(input?.alertShiny, true),
   };
 }
 export const notifEnabled = (settings: UserSettings, kind: string) =>

@@ -7975,3 +7975,45 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .stage-status-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; margin-inline: 8px;
   box-shadow: inset 0 -3px 6px rgba(0,0,0,.25), 0 2px 6px rgba(0,0,0,.2); }
 @media (max-width: 1100px) { .stage-status { width: auto; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
+
+/* ---- legendary encounter alert ---- */
+.legendary-alert { position: absolute; z-index: 12; top: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px; max-width: min(92%, 560px);
+  padding: 12px 18px 12px 14px; border-radius: 22px; color: #fff; overflow: hidden;
+  background: linear-gradient(120deg, rgba(58,32,4,.92), rgba(146,84,4,.92) 45%, rgba(58,32,4,.92));
+  border: 2px solid #ffd166; box-shadow: 0 0 0 4px rgba(255,209,102,.25), 0 18px 44px rgba(40,20,0,.55), 0 0 42px rgba(255,183,3,.55);
+  animation: legendaryIn .55s cubic-bezier(.2,1.35,.4,1); }
+.legendary-alert.tier-mythical { background: linear-gradient(120deg, rgba(46,8,64,.94), rgba(124,38,160,.92) 45%, rgba(46,8,64,.94));
+  border-color: #e0aaff; box-shadow: 0 0 0 4px rgba(224,170,255,.25), 0 18px 44px rgba(30,4,50,.55), 0 0 42px rgba(190,90,255,.55); }
+.legendary-alert.tier-shiny { background: linear-gradient(120deg, rgba(6,48,64,.94), rgba(8,120,150,.92) 45%, rgba(6,48,64,.94));
+  border-color: #7df9ff; box-shadow: 0 0 0 4px rgba(125,249,255,.25), 0 18px 44px rgba(2,30,44,.55), 0 0 42px rgba(64,224,255,.55); }
+.legendary-alert.tier-veryRare { background: linear-gradient(120deg, rgba(10,40,26,.94), rgba(20,110,66,.92) 45%, rgba(10,40,26,.94));
+  border-color: #8dffb0; box-shadow: 0 0 0 4px rgba(141,255,176,.22), 0 18px 44px rgba(4,34,18,.55), 0 0 38px rgba(80,255,150,.45); }
+.legendary-alert-rays { position: absolute; inset: -60%; pointer-events: none; opacity: .35;
+  background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.5) 0 6deg, transparent 6deg 18deg);
+  animation: legendaryRays 9s linear infinite; }
+@keyframes legendaryRays { to { transform: rotate(360deg); } }
+@keyframes legendaryIn { 0% { opacity: 0; transform: translateX(-50%) translateY(-34px) scale(.88); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+.legendary-alert img { position: relative; width: 76px; height: 76px; object-fit: contain; flex: none;
+  filter: drop-shadow(0 0 14px rgba(255,220,120,.9)) drop-shadow(0 10px 16px rgba(0,0,0,.5));
+  animation: legendaryFloat 1.6s ease-in-out infinite alternate; }
+@keyframes legendaryFloat { from { transform: translateY(3px) scale(1); } to { transform: translateY(-5px) scale(1.06); } }
+.legendary-alert-txt { position: relative; display: grid; gap: 1px; text-align: right; }
+.legendary-alert-txt small { font-weight: 900; letter-spacing: .04em; color: #ffe9a8; font-size: 13px; }
+.legendary-alert.tier-mythical .legendary-alert-txt small { color: #f0c8ff; }
+.legendary-alert.tier-shiny .legendary-alert-txt small { color: #b8fbff; }
+.legendary-alert.tier-veryRare .legendary-alert-txt small { color: #c2ffd4; }
+.legendary-alert-txt b { font-size: clamp(24px, 3.6vw, 36px); font-weight: 900; line-height: 1.05;
+  text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 10px 26px rgba(0,0,0,.5); }
+.legendary-alert-txt span { font-weight: 800; font-size: 13.5px; color: rgba(255,255,255,.92); }
+.legendary-alert > button { position: relative; flex: none; align-self: flex-start; width: 28px; height: 28px;
+  border-radius: 50%; border: 1px solid rgba(255,255,255,.5); background: rgba(0,0,0,.3); color: #fff;
+  font-weight: 900; cursor: pointer; }
+.legendary-alert > button:hover { background: rgba(0,0,0,.55); transform: rotate(90deg); transition: transform .25s; }
+.battle-sprite.legendary-glow { filter: drop-shadow(0 0 22px rgba(255,205,66,.95)) drop-shadow(0 14px 22px rgba(20,10,0,.5)); }
+.chip.legendary-chip { background: linear-gradient(120deg, #b7791f, #f6c453); color: #2a1802;
+  border-color: #ffe1a0; font-weight: 900; box-shadow: 0 4px 16px rgba(246,196,83,.5); }
+@media (prefers-reduced-motion: reduce) {
+  .legendary-alert, .legendary-alert img, .legendary-alert-rays { animation: none; }
+}

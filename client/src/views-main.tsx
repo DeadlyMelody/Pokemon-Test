@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { OnboardingPanel, GuidePager } from './views-round2';
@@ -975,6 +975,25 @@ export function BattleView({ ctx }: any) {
     const t = setTimeout(() => setIntro(''), 1050 / battleSpeed);
     return () => clearTimeout(t);
   }, [battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
+  // Legendary/mythical/very-rare/shiny encounter alert: dramatic banner,
+  // toast with artwork and a fanfare, once per battle.
+  const [alertBanner, setAlertBanner] = useState<any>(null);
+  const alertSeenRef = useRef('');
+  useEffect(() => {
+    if (!battle?.alert || battle.kind !== 'wild') return;
+    if (alertSeenRef.current === battle.id) return;
+    alertSeenRef.current = battle.id;
+    const a = battle.alert, opp = battle.opponent;
+    setAlertBanner({ ...a, name: pname(opp), level: opp.level,
+      image: opp.artwork || artwork(opp.speciesId), zone: battle.zone?.he || '' });
+    say(`${a.tierHe} הופיע! ${pname(opp)}${a.shiny && a.tier !== 'shiny' ? ' שייני' : ''} · רמה ${opp.level}`,
+      'success', { key: 'encounter-alert', duration: 7000,
+        image: opp.artwork || artwork(opp.speciesId), imageAlt: pname(opp) });
+    if (a.sound) playEncounterAlert(a.tier);
+    const t = setTimeout(() => setAlertBanner(null), a.tier === 'legendary' || a.tier === 'mythical' ? 5200 : 3800);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [battle?.id, battle?.alert]);
   const showTip = (e: any, m: any, pinned = false) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const w = Math.min(310, window.innerWidth - 16);
@@ -1029,17 +1048,29 @@ export function BattleView({ ctx }: any) {
       }
       if (fromChain) { skipIntroRef.current = true; setTab('moves'); }
       setBattle(r.battle);
+      // A rare encounter stops the fast chain cold so it is never rolled
+      // past: fast turns off, the battle stays on screen to play manually.
+      const alertStop = r.battle?.alert?.stopChain && path === '/api/battle/wild';
       if (!fromChain) {
         // Land on the arena, not the top of the page.
         setTimeout(() => document.querySelector('.battle-arena')
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-        // Entering a field battle with מהיר on arms the automatic chain.
-        if (fast && path === '/api/battle/wild')
+        // Entering a field battle with מהיר on arms the automatic chain —
+        // unless a rare encounter just appeared and must not be skipped.
+        if (alertStop) {
+          setFast(false);
+          setChainBoth({ ...freshChain(body.zone || zone, body.levelLow ?? levelLow),
+            stoppedReason: `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
+        } else if (fast && path === '/api/battle/wild')
           setChainBoth(freshChain(body.zone || zone, body.levelLow ?? levelLow));
       } else if (holdRef.current?.gen === gen) {
         // New battle swapped straight in — no summary banner, no beat.
         holdRef.current.swapped = true;
-        if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false });
+        if (alertStop) {
+          setFast(false);
+          setChainBoth({ ...(chainRef.current || freshChain(body.zone || zone, body.levelLow ?? levelLow)),
+            pending: false, stoppedReason: `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
+        } else if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false });
         clearHold();
       }
       setBusy(false); setSearching(false);
@@ -1380,6 +1411,7 @@ export function BattleView({ ctx }: any) {
           {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he}</span>}
           {battle.rewardSilver > 0 && <span className="chip">פרס: {fmt(battle.rewardSilver)} כסף</span>}
           {battle.fieldBattleNumber && <span className="chip">⚔️ קרב שדה #{fmt(battle.fieldBattleNumber)}</span>}
+          {battle.alert && <span className="chip legendary-chip">👑 {battle.alert.tierHe}{battle.alert.shiny && battle.alert.tier !== 'shiny' ? ' שייני' : ''}</span>}
           {battle.clock && <span className="chip">{battle.clock.isNight ? '🌙' : '☀️'} {battle.clock.label} · תור {(battle.turn || 0) + 1}</span>}
         </div>
       </div>
@@ -1404,6 +1436,18 @@ export function BattleView({ ctx }: any) {
             <span className="battle-intro-flash" aria-hidden />
             <Pokeball size={58} spinning />
             <b>{intro}</b>
+          </div>
+        )}
+        {alertBanner && (
+          <div className={`legendary-alert tier-${alertBanner.tier}`} dir="rtl" role="alert">
+            <span className="legendary-alert-rays" aria-hidden />
+            <img src={alertBanner.image} alt={alertBanner.name} />
+            <span className="legendary-alert-txt">
+              <small>{alertBanner.tier === 'shiny' ? '✨ שייני נדיר!' : alertBanner.tier === 'veryRare' ? '🌟 כמעט־אגדי הופיע!' : `👑 ${alertBanner.tierHe} הופיע!`}</small>
+              <b dir="ltr">{alertBanner.name}{alertBanner.shiny && alertBanner.tier !== 'shiny' ? ' ✨' : ''}</b>
+              <span>רמה {alertBanner.level}{alertBanner.zone ? ` · ${alertBanner.zone}` : ''} — אל תיתן לו לברוח!</span>
+            </span>
+            <button type="button" aria-label="סגור התראה" onClick={() => setAlertBanner(null)}>✕</button>
           </div>
         )}
         <div className="battle-log-pill" dir="rtl">{(battle.log || []).slice(-1)[0] || 'תורך לתקוף!'}</div>
@@ -1446,7 +1490,7 @@ export function BattleView({ ctx }: any) {
             {(opp.volatile?.reflectTurns > 0 || opp.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${opp.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${opp.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
-            <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
+            <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
               src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
               onError={(e: any) => { e.target.src = opp.sprite; }} />
             <div className="platform foe" aria-hidden />

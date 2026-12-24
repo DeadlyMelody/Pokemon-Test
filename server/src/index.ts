@@ -18,7 +18,8 @@ import { ZONES, GYMS, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NAT
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
 import { TM_BY_MOVE } from './tm-catalog.js';
 import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES, RATE_TIERS, sanitizeRates,
-  getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates, luckPeriod } from './settings.js';
+  getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates, luckPeriod,
+  getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
@@ -898,7 +899,7 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   // and belong to whoever is currently active.
   playerStates?: Record<string, { status: string; sleepTurns: number; toxicCounter?: number }>;
   playerVolatile?: Volatile; playerStages?: Record<string, number>;
-  evGained?: Record<string, number> }
+  evGained?: Record<string, number>; alert?: any }
 const battles = new Map<string, Battle>();
 
 const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
@@ -1053,7 +1054,7 @@ async function battleView(userId: string, b: Battle) {
     playerAilments: ailmentsDetail(playerCombatant),
     opponentAilments: oppCombatant ? ailmentsDetail(oppCombatant) : [],
     inventory: await inventory(userId), team: await userPokemon(userId, 'team'),
-    log: b.log.slice(-12), canCatch: b.kind === 'wild',
+    log: b.log.slice(-12), canCatch: b.kind === 'wild', alert: b.alert || null,
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh, weather: dailyWeather(zone?.id), rewardSilver: b.rewardSilver,
     turn: b.turn || 0, clock: await clockNow(),
     // קרב שדה #N — this battle's number in the player's cumulative count.
@@ -1131,7 +1132,17 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const level = rand(levelLow, levelHigh);
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
-  await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh });
+  const alertCfg = await getLegendaryAlertConfig();
+  // Personal alert respects the player's very-rare/shiny opt-outs
+  // (legendary/mythical are mandatory); the chat announcement is governed
+  // by the admin switch alone, so the whole server hears about it.
+  const alert = encounterAlert(sp, shiny, alertCfg, sanitizeSettings(parse(req.user.settings, {})));
+  const chatAlert = encounterAlert(sp, shiny, alertCfg);
+  if (chatAlert && alertCfg.chat) { const alert = chatAlert;
+    const icon = alert.tier === 'shiny' ? '✨' : alert.tier === 'veryRare' ? '🌟' : '👑';
+    await systemChat(`${icon} ${alert.tierHe} הופיע! ${req.user.trainer_name} פגש ${sp.name}${alert.shiny && alert.tier !== 'shiny' ? ' שייני' : ''} ברמה ${level} ב${zone.he} · ${req.user.region || 'Kanto'}!`).catch(() => {});
+  }
+  await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh, alert });
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   const gym = ALL_GYMS.find(g => g.id === req.body.gymId);
@@ -3792,7 +3803,8 @@ app.post('/api/admin/users/:id/give-item', ...admin, wrap(async (req: any, res: 
 app.get('/api/admin/rates', ...admin, wrap(async (_req: any, res: any) => {
   const rates = await getRates();
   res.json({ rates, effective: effectiveRates(rates), defaults: DEFAULT_RATES, tiers: RATE_TIERS,
-    luck: await getLuckConfig(), luckDefaults: DEFAULT_LUCK });
+    luck: await getLuckConfig(), luckDefaults: DEFAULT_LUCK,
+    legendaryAlert: await getLegendaryAlertConfig(), legendaryAlertDefaults: DEFAULT_LEGENDARY_ALERT });
 }));
 app.put('/api/admin/rates', ...admin, wrap(async (req: any, res: any) => {
   const rates = await setRates(sanitizeRates(req.body?.rates || req.body || {}));
@@ -3803,15 +3815,23 @@ app.put('/api/admin/rates', ...admin, wrap(async (req: any, res: any) => {
       `enabled=${luck.enabled} resetHour=${luck.resetHour} tiers=` +
       luck.tiers.map(t => `≤${t.upTo}:×${t.mult}`).join(', '));
   }
+  let legendaryAlert = await getLegendaryAlertConfig();
+  if (req.body?.legendaryAlert) {
+    legendaryAlert = await setLegendaryAlertConfig(sanitizeLegendaryAlert(req.body.legendaryAlert));
+    await adminLog(req, 'legendary_alert.update', 'legendary_alert',
+      `enabled=${legendaryAlert.enabled} chat=${legendaryAlert.chat} sound=${legendaryAlert.sound} stopChain=${legendaryAlert.stopChain} tiers=` +
+      Object.entries(legendaryAlert.tiers).filter(([, v]) => v).map(([k]) => k).join(','));
+  }
   await adminLog(req, 'rates.update', 'encounter_rates',
     Object.entries(rates).map(([k, v]) => `${k}=${v}`).join(', '));
-  res.json({ ok: true, rates, effective: effectiveRates(rates), luck });
+  res.json({ ok: true, rates, effective: effectiveRates(rates), luck, legendaryAlert });
 }));
 app.post('/api/admin/rates/reset', ...admin, wrap(async (req: any, res: any) => {
   const rates = await setRates({ ...DEFAULT_RATES });
   const luck = await setLuckConfig(structuredClone(DEFAULT_LUCK));
+  const legendaryAlert = await setLegendaryAlertConfig(structuredClone(DEFAULT_LEGENDARY_ALERT));
   await adminLog(req, 'rates.reset', 'encounter_rates', 'אופס לברירת מחדל (כולל Luck Boost)');
-  res.json({ ok: true, rates, effective: effectiveRates(rates), luck });
+  res.json({ ok: true, rates, effective: effectiveRates(rates), luck, legendaryAlert });
 }));
 // Reset today's Luck encounter counter for one player (by username/id) or all.
 app.post('/api/admin/luck/reset-counter', ...admin, wrap(async (req: any, res: any) => {

@@ -967,3 +967,29 @@ export function ProfileAvatar({ boot, user, size = 84, frame }: any) {
     </span>
   );
 }
+
+// Dramatic fanfare for a legendary/mythical/shiny encounter — original
+// WebAudio arpeggio, no audio files. Browsers require a prior gesture;
+// field battles start from a click, so the context can resume.
+export function playEncounterAlert(tier: string) {
+  try {
+    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC();
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const gain = ac.createGain(); gain.gain.value = 0.12; gain.connect(ac.destination);
+    const notes = tier === 'shiny' ? [88, 93, 95, 100]
+      : tier === 'veryRare' ? [76, 81, 84, 88]
+      : [69, 76, 81, 84, 88, 93];
+    notes.forEach((midi, i) => {
+      const at = ac.currentTime + i * 0.13;
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle';
+      o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      g.gain.setValueAtTime(0.9, at);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.55);
+      o.connect(g); g.connect(gain); o.start(at); o.stop(at + 0.6);
+    });
+    setTimeout(() => ac.close().catch(() => {}), 1600);
+  } catch { /* audio unavailable — banner still shows */ }
+}
