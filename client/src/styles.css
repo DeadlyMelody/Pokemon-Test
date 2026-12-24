@@ -7901,3 +7901,44 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   .home2 .profile-panel { max-height: none; margin-bottom: 0; }
   .home2 .home-meta-chips { flex-wrap: wrap; }
 }
+
+/* The profile card belongs inside the stage's glass container
+   (inset: 18px 12% 18px 30%), not against the stage's right edge.
+   Keep a 14px inner gutter on the glass's right side and cap the
+   card to the glass width (58% of the stage) minus both gutters.
+   The stage itself stays at its original 430px height. */
+.home2 .profile-panel {
+  top: 24px;
+  inset-inline-start: auto;
+  right: calc(12% + 14px);
+  width: min(332px, calc(58% - 28px));
+  max-width: calc(58% - 28px);
+  max-height: calc(100% - 48px);
+  animation: none;
+}
+/* Shift the trainer and buddy left so the card, now inside the
+   glass, does not cover them. */
+.home2 .stage-trainer { transform: translateX(-88%); }
+.home2 .stage-buddy { left: 37%; }
+@media (max-width: 1100px) {
+  /* Card is in flow here; align it to the same glass bounds. */
+  .home2 .profile-panel {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: min(332px, calc(58% - 28px));
+    max-width: calc(58% - 28px);
+    margin: 32px calc(12% + 14px) 32px auto;
+  }
+}
+@media (max-width: 860px) {
+  /* On small screens the glass spans the stage width (as before),
+     and the card sits inside it with a clear gutter on every side. */
+  .home2 .stage-glass { inset: 14px 10px 84px; height: auto; }
+  .home2 .profile-panel {
+    width: auto;
+    max-width: none;
+    margin: 14px 10px 18px;
+  }
+  .home2 .stage-buddy { left: 54%; }
+}
