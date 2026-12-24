@@ -1,8 +1,8 @@
 /* ---- legendary / mythical holographic FRAMES (margins only) ----
    Gold crown for legendary, purple for mythical. The holography lives
-   ONLY in the card margins: an animated spectral-rainbow border plus a
-   thin inner rainbow ring hugging the edge. The card body itself is
-   untouched — no foil, glare or sparkles over the art/content.
+   ONLY in the outer card margin: a single animated spectral-rainbow
+   border, with no inner ring. The card body itself is untouched — no
+   foil, glare or sparkles over the art/content.
    Applies to PokeCard (team/PC/home/switch), market listings, trade
    sides and the pokemon detail modal via .legend-frame.tier-*. */
 
@@ -37,24 +37,6 @@
 .poke-card.legend-frame[role="button"]:hover, .r4-listing.legend-frame:hover {
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--leg-a) 80%, #fff),
     0 24px 52px var(--leg-glow), var(--shadow);
-}
-/* inner rainbow ring, masked to a 2.5px line just inside the border —
-   still margin only, never over the art or text */
-.poke-card.legend-frame::before, .r4-listing.legend-frame::before {
-  content: ''; position: absolute; inset: 3px; z-index: 4; pointer-events: none;
-  border-radius: 14px; padding: 2.5px;
-  background: var(--rainbow);
-  background-size: 320% 320%;
-  animation: legendHoloRing 6s ease-in-out infinite;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  opacity: .9;
-}
-@keyframes legendHoloRing {
-  0%, 100% { background-position: 100% 50%; }
-  50% { background-position: 0% 50%; }
 }
 /* trade side already uses ::before as its top strip — rainbow it (edge) */
 .r4-trade-side.legend-frame::before {
@@ -126,7 +108,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .poke-card.legend-frame, .r4-listing.legend-frame,
-  .poke-card.legend-frame::before, .r4-listing.legend-frame::before,
   .r4-trade-side.legend-frame::before, .modal.legend-frame,
   .modal.legend-frame .pd-hero::after, .legend-crown { animation: none; }
 }
