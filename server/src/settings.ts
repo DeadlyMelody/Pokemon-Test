@@ -334,3 +334,72 @@ export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfi
   return { tier, tierHe: ALERT_TIER_HE[tier], shiny: !!shiny,
     sound: cfg.sound, stopChain: cfg.stopChain };
 }
+
+// ---------- Battle turn timer (admin-tunable) ----------
+// Visible countdown per turn in every battle. On expiry: regular battles
+// auto-play a safe random move (or auto-switch when a replacement is
+// owed); live PvP loses the turn. Admin sets seconds or switches it off.
+export interface TurnTimerConfig { enabled: boolean; seconds: number }
+export const DEFAULT_TURN_TIMER: TurnTimerConfig = { enabled: true, seconds: 60 };
+export function sanitizeTurnTimer(input: any): TurnTimerConfig {
+  const n = Number(input?.seconds);
+  return {
+    enabled: input?.enabled !== false,
+    seconds: Number.isFinite(n) ? Math.max(5, Math.min(600, Math.round(n))) : DEFAULT_TURN_TIMER.seconds,
+  };
+}
+let turnTimerCache: TurnTimerConfig | null = null;
+export async function getTurnTimerConfig(): Promise<TurnTimerConfig> {
+  if (turnTimerCache) return turnTimerCache;
+  const row = await one("SELECT value FROM game_settings WHERE key='turn_timer'");
+  turnTimerCache = row ? sanitizeTurnTimer(parse(row.value, {})) : { ...DEFAULT_TURN_TIMER };
+  return turnTimerCache;
+}
+export async function setTurnTimerConfig(cfg: any): Promise<TurnTimerConfig> {
+  const clean = sanitizeTurnTimer(cfg);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('turn_timer',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(clean), now()]);
+  turnTimerCache = clean;
+  return clean;
+}
+// Deadline for a fresh turn, or 0 when the timer is off.
+export const turnDeadline = (cfg: TurnTimerConfig, at = now()) =>
+  cfg.enabled ? at + cfg.seconds * 1000 : 0;
+
+// ---------- Fleeing a wild battle (admin-tunable cost) ----------
+// Confirm dialog shows the escape chance (speed + level) and the cost:
+// a percentage of the player's Silver, charged by the server only on a
+// successful escape. A failed escape consumes the turn.
+export interface FleeConfig { costPct: number }
+export const DEFAULT_FLEE: FleeConfig = { costPct: 5 };
+export function sanitizeFlee(input: any): FleeConfig {
+  const n = Number(input?.costPct);
+  return { costPct: Number.isFinite(n) ? Math.max(0, Math.min(50, Math.round(n * 10) / 10)) : DEFAULT_FLEE.costPct };
+}
+let fleeCache: FleeConfig | null = null;
+export async function getFleeConfig(): Promise<FleeConfig> {
+  if (fleeCache) return fleeCache;
+  const row = await one("SELECT value FROM game_settings WHERE key='flee_cost'");
+  fleeCache = row ? sanitizeFlee(parse(row.value, {})) : { ...DEFAULT_FLEE };
+  return fleeCache;
+}
+export async function setFleeConfig(cfg: any): Promise<FleeConfig> {
+  const clean = sanitizeFlee(cfg);
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('flee_cost',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(clean), now()]);
+  fleeCache = clean;
+  return clean;
+}
+// Escape chance %: equal speed/level = 65%, double speed caps at 95%,
+// half speed drops to ~30%; level gap shifts it, each failed attempt
+// adds +10% so nobody is trapped forever.
+export function fleeChance(playerSpe: number, oppSpe: number,
+  playerLevel: number, oppLevel: number, attempts = 0): number {
+  const ratio = Math.max(1, playerSpe) / Math.max(1, oppSpe);
+  const raw = 65 + 35 * Math.log2(ratio) + (playerLevel - oppLevel) * 1.5 + attempts * 10;
+  return Math.round(Math.max(10, Math.min(95, raw)));
+}
+export const fleeCost = (silver: number, costPct: number) =>
+  Math.max(0, Math.floor(Math.max(0, silver) * costPct / 100));
