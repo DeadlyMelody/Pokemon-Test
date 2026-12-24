@@ -1,0 +1,63 @@
+/* ---- Card buttons on one plane ----
+   Every card grid: equal height per row, action pinned to the bottom,
+   so buttons line up regardless of name/description length. */
+
+/* Shop / bag / sell item cards (the reported case) */
+.shop-grid { align-items: stretch; }
+.shop-card { height: 100%; }
+.shop-card-body { display: flex; flex-direction: column; }
+.shop-card-body > .shop-price-row { margin-top: auto; padding-top: 7px; }
+.shop-card-body > .shop-buy-btn,
+.shop-card-body > .shop-desc:last-child { margin-top: auto; }
+.shop-card-body > .shop-buy-row { margin-top: 7px; }
+
+/* Pokemon cards (team / PC / market / trade / switch) */
+.poke-grid { align-items: stretch; }
+.poke-grid > * { height: 100%; box-sizing: border-box; }
+.poke-card { display: flex; flex-direction: column; height: 100%; }
+.poke-card-body { flex: 1; display: flex; flex-direction: column; }
+.poke-card-body > .btn:last-child,
+.poke-card-body > .row:last-child { margin-top: auto; padding-top: 8px; }
+
+/* Generic vertical card grids not covered by 03 */
+.collection-grid, .quest-grid2, .news-grid2, .ach-grid, .dex-grid2,
+.farm-grid, .mega-convert-grid, .home-quest-grid, .tiles2 {
+  align-items: stretch; }
+.collection-grid > *, .quest-grid2 > *, .news-grid2 > *, .ach-grid > *,
+.dex-grid2 > *, .farm-grid > *, .mega-convert-grid > *,
+.home-quest-grid > *, .tiles2 > * { height: 100%; box-sizing: border-box; }
+
+/* Collection cards: claim/toggle pinned (sticker list flows after when open) */
+.collection-card { display: flex; flex-direction: column; }
+.collection-card > .collection-claim,
+.collection-card > .collection-toggle,
+.collection-card > .collection-stamp { margin-top: auto; }
+.collection-card.open > .collection-claim,
+.collection-card.open > .collection-toggle { margin-top: 0; }
+
+/* Farm plots */
+.plot { display: flex; flex-direction: column; align-items: center; }
+.plot > .btn, .plot > .row:last-child { margin-top: auto; }
+
+/* Daily quest trophies */
+.quest-trophy > .quest-claim { margin-top: auto; }
+
+/* News cards */
+.news-card2 { display: flex; flex-direction: column; }
+.news-card-body { flex: 1; display: flex; flex-direction: column; }
+.news-card-foot { margin-top: auto; padding-top: 10px; }
+
+/* Achievements */
+.ach-card .ach-actions { margin-top: auto; padding-top: 10px; }
+
+/* EV training cells */
+.ev-train-cell { display: flex; flex-direction: column; height: 100%; }
+.ev-train-cell > .row:last-child,
+.ev-train-cell > .btn:last-child { margin-top: auto; padding-top: 8px; }
+
+/* Move-master cards */
+.mm-grid { align-items: stretch; }
+.mm-grid > * { height: 100%; box-sizing: border-box; }
+.mm-move { display: flex; flex-direction: column; height: 100%; }
+.mm-move > .btn:last-child, .mm-move > .mm-known-tag:last-child {
+  margin-top: auto; }
