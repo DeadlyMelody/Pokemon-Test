@@ -9,7 +9,7 @@ import { q, one, run, migrate, uid, now, usingPostgres, tx } from './db.js';
 import { seedLocalSpecies, syncAllSpecies, getMove, parse } from './pokeapi.js';
 import {
   getSpecies, serializeSpecies, loadInstance, userPokemon, createInstance,
-  grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus,
+  grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus, evolutionDecision, maybePendingEvolution,
   bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
@@ -30,6 +30,7 @@ import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-serv
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
+import { FORM_CHANGES, formChangesForItem } from './form-changes.js';
 import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
@@ -735,7 +736,7 @@ app.post('/api/pokemon/:id/evolve-now', auth, wrap(async (req: any, res: any) =>
   if (wanted && !wanted.ready)
     return res.status(400).json({ error: `עוד אי אפשר להתפתח: ${wanted.reasonHe}` });
   const trigger = wanted?.kind === 'happiness' ? 'happiness' : 'level';
-  const evo = await checkEvolution(req.params.id, trigger);
+  const evo = await checkEvolution(req.params.id, trigger, undefined, { force: true });
   if (!evo) {
     const first = options.find(o => o.kind === 'happiness' || o.kind === 'level');
     return res.status(400).json({ error: first
@@ -772,8 +773,8 @@ app.post('/api/pokemon/:id/care', auth, wrap(async (req: any, res: any) => {
   const happiness = Math.min(255, loaded.row.happiness + gain);
   await run('UPDATE pokemon_instances SET happiness=? WHERE id=?', [happiness, req.params.id]);
   await bumpStat(req.user.id, 'pets', 1);
-  const evo = await checkEvolution(req.params.id, 'level');
-  res.json({ happiness, evolvedTo: evo });
+  const pending = await maybePendingEvolution(req.params.id);
+  res.json({ happiness, evolvedTo: null, pendingEvo: pending });
 }));
 app.post('/api/pokemon/:id/evolve-stone', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
@@ -783,6 +784,40 @@ app.post('/api/pokemon/:id/evolve-stone', auth, wrap(async (req: any, res: any) 
   const evo = await checkEvolution(req.params.id, 'stone', itemId);
   if (!evo) { await giveItem(req.user.id, itemId, 1); return res.status(400).json({ error: 'האבן לא מתאימה לפוקימון הזה' }); }
   res.json({ evolvedTo: evo });
+}));
+// Approve/refuse a pending level evolution (mid-battle dialog).
+// Refusal is permanent for that evolution.
+app.post('/api/pokemon/:id/evolution-decision', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const result = await evolutionDecision(req.params.id, !!req.body?.approve);
+  if (!result) return res.status(400).json({ error: 'אין התפתחות ממתינה להחלטה' });
+  const after = await loadInstance(req.params.id);
+  res.json({ ok: true, ...result, pokemon: after!.pub });
+}));
+// Use a form-change item (mega stone / primal orb / plate / mask…):
+// permanent — the pokemon stays in that form.
+app.post('/api/pokemon/:id/use-form-item', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const itemId = String(req.body?.itemId || '');
+  const options = formChangesForItem(itemId)
+    .filter(f => f.speciesId === Number(loaded.row.species_id));
+  if (!options.length) return res.status(400).json({ error: 'החפץ לא מתאים לפוקימון הזה' });
+  const fc = req.body?.formId
+    ? options.find(f => f.formId === Number(req.body.formId)) : options[0];
+  if (!fc) return res.status(400).json({ error: 'צורה לא מוכרת לחפץ הזה' });
+  if (Number(loaded.row.form_id || 0) === fc.formId)
+    return res.status(400).json({ error: 'הפוקימון כבר בצורה הזו' });
+  if (!(await takeItem(req.user.id, itemId)))
+    return res.status(400).json({ error: 'החפץ לא בתיק' });
+  await run('UPDATE pokemon_instances SET form_id=? WHERE id=?', [fc.formId, req.params.id]);
+  const after = await loadInstance(req.params.id);
+  const hp = loaded.pub.hp <= 0 ? 0
+    : Math.min(after!.pub.maxHp, loaded.pub.hp + Math.max(0, after!.pub.maxHp - loaded.pub.maxHp));
+  await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [hp, req.params.id]);
+  const final = await loadInstance(req.params.id);
+  res.json({ ok: true, formName: fc.formName, pokemon: final!.pub });
 }));
 // ---------- EV training ----------
 export const EV_TRAIN = { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 };
@@ -1693,6 +1728,36 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     b.log.push(`🌰 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
     return drop;
   };
+  // Mega stones / primal orbs / plates / form items / evolution items
+  // are found in field battles; each category chance is admin-editable.
+  const EVO_DROP_ITEMS = ['fire-stone','water-stone','thunder-stone','leaf-stone',
+    'moon-stone','sun-stone','shiny-stone','dusk-stone','dawn-stone','ice-stone',
+    'sweet-apple','tart-apple','syrupy-apple','galarica-cuff','galarica-wreath',
+    'auspicious-armor','malicious-armor','scroll-of-darkness','scroll-of-waters',
+    'unremarkable-teacup','masterpiece-teacup','chipped-pot','cracked-pot',
+    'black-augurite','peat-block','metal-alloy','linking-cord',
+    'strawberry-sweet','love-sweet','berry-sweet','clover-sweet','flower-sweet',
+    'star-sweet','ribbon-sweet'];
+  const formDrop = async (): Promise<string | null> => {
+    if (b.kind !== 'wild') return null;
+    const cfg3 = await round3Cfg();
+    const pools: [number, string[]][] = [
+      [cfg3.megaStoneDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'mega').map(f => f.itemId))]],
+      [cfg3.primalDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'primal').map(f => f.itemId))]],
+      [cfg3.plateDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'plate').map(f => f.itemId))]],
+      [cfg3.formItemDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'form').map(f => f.itemId))]],
+      [cfg3.evoItemDropPct, EVO_DROP_ITEMS],
+    ];
+    for (const [pct, pool] of pools) {
+      if (pct > 0 && pool.length && Math.random() * 100 < pct) {
+        const drop = pool[Math.floor(Math.random() * pool.length)];
+        await giveItem(req.user.id, drop, 1);
+        b.log.push(`💎 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
+        return drop;
+      }
+    }
+    return null;
+  };
   const blockedItem = async (error: string) => res.status(400).json({ error, consumed: false,
     itemId, itemQty: itemId ? await itemQty(req.user.id, itemId) : 0,
     inventory: await inventory(req.user.id), battle: await battleView(req.user.id, b) });
@@ -1930,6 +1995,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const xpEvents = await grantXp(b.activeId, xpGain);
     if (xpEvents.some(e => e.startsWith('level'))) b.log.push(`${displayName(activeNow)} עלה רמה!`);
     if (xpEvents.some(e => e.startsWith('evolved'))) b.log.push(`✨ ${displayName(activeNow)} התפתח!`);
+    if (xpEvents.some(e => e.startsWith('evo-pending'))) b.log.push(`✨ ${displayName(activeNow)} רוצה להתפתח!`);
     b.idx++;
     if (b.idx >= b.opponents.length) {
       const rewardSilver = Math.round(b.rewardSilver * await boostMult(req.user.id, 'money'));
@@ -1952,7 +2018,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       await run('UPDATE users SET xp=?, level=? WHERE id=?', [xp, level, req.user.id]);
       b.log.push(`ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
       const drop = await apricornDrop();
-      return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop,
+      return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop, formDrop: await formDrop(),
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
