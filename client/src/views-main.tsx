@@ -852,6 +852,31 @@ const restoreScroll = (y: number) => {
   }));
 };
 
+
+// Mid-battle evolution consent: approve evolves now; refusing blocks
+// that evolution forever (server-enforced).
+export function EvolutionPrompt({ pokemon, onDecide, busy }: any) {
+  const pending = pokemon?.pendingEvo;
+  if (!pending?.to) return null;
+  return (
+    <Modal title="✨ התפתחות!" onClose={() => {}}>
+      <div style={{ textAlign: 'center', display: 'grid', gap: 10, justifyItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <img src={artwork(pending.from)} alt={pending.fromName} width={96} height={96} />
+          <span style={{ fontSize: 28 }}>←</span>
+          <img src={artwork(pending.to)} alt={pending.toName} width={110} height={110} />
+        </div>
+        <b>{pname(pokemon)} רוצה להתפתח ל־{capName(pending.toName || '')}!</b>
+        <small className="muted">אם תסרב, ההתפתחות הזו לא תוצע שוב לעולם — והמהלכים של הצורה המפותחת לא יהיו זמינים גם ברמה 100.</small>
+        <div className="row" style={{ gap: 10 }}>
+          <button className="btn primary" disabled={busy} onClick={() => onDecide(true)}>פתח עכשיו ✨</button>
+          <button className="btn ghost danger" disabled={busy} onClick={() => onDecide(false)}>לא, לעולם לא</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -877,6 +902,22 @@ export function BattleView({ ctx }: any) {
   // Ball, Ultra as Ultra, and so on for every ball.
   const [thrownBall, setThrownBall] = useState<any>(null);
   const [result, setResult] = useState<any>(null);
+  const [evoBusy, setEvoBusy] = useState(false);
+  const evoPokemon = battle?.active?.pendingEvo ? battle.active
+    : result?.activeAfter?.pendingEvo ? result.activeAfter : null;
+  const decideEvolution = async (approve: boolean) => {
+    if (!evoPokemon || evoBusy) return;
+    setEvoBusy(true);
+    try {
+      const r = await api(`/api/pokemon/${evoPokemon.id}/evolution-decision`, { body: { approve } });
+      say(approve ? `✨ ${pname(r.pokemon)} התפתח!` : 'ההתפתחות בוטלה לצמיתות', approve ? 'success' : 'warn',
+        { image: pokemonImage(r.pokemon) });
+      setResult((prev: any) => prev ? { ...prev, activeAfter: r.pokemon } : prev);
+      setBattle((prev: any) => prev ? { ...prev, active: { ...prev.active, ...r.pokemon } } : prev);
+      await refresh();
+    } catch (e: any) { say(e.message, 'error'); }
+    setEvoBusy(false);
+  };
   const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
   const [tip, setTip] = useState<any>(null);
   const [intro, setIntro] = useState('');
@@ -1074,7 +1115,7 @@ export function BattleView({ ctx }: any) {
   // so the player can always halt the chain.
   const autoRolledFor = useRef<any>(null);
   useEffect(() => {
-    if (!fast || battle || searching || !result || result.kind !== 'wild') return;
+    if (!fast || battle || searching || !result || result.kind !== 'wild' || result.activeAfter?.pendingEvo) return;
     if (result.result !== 'won' && result.result !== 'caught') return;
     if (chain?.pending || chain?.stoppedReason) return;
     if (autoRolledFor.current === result) return;
@@ -1222,7 +1263,7 @@ export function BattleView({ ctx }: any) {
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
         // Lost / fled / out of balls come back not-pending and stop below.
-        const next = fast && battle.kind === 'wild'
+        const next = fast && battle.kind === 'wild' && !r.activeAfter?.pendingEvo
           ? advanceChain(chainRef.current, r,
               battle.zone?.id || zone, battle.levelLow ?? levelLow,
               ballsLeftNow(r.result === 'caught', r.inventory), battleId)
@@ -1392,6 +1433,7 @@ export function BattleView({ ctx }: any) {
             onHome={() => { stopChain(''); setResult(null); go('home'); }}
             onCenter={() => { stopChain(''); go('center'); }} onTeam={() => { stopChain(''); go('team'); }} />
         )}
+        {evoPokemon && <EvolutionPrompt pokemon={evoPokemon} busy={evoBusy} onDecide={decideEvolution} />}
 
         <div className="zone-grid field-grid">
           {boot.zones.map((z: any, i: number) => {
@@ -2260,7 +2302,18 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
       {((p.evolutions || []).length > 0 || chain.length > 1) && (
         <section className="pd-panel">
           <div className="pd-panel-head"><h4><Icon name="sparkle" size={17} /> התפתחות</h4></div>
-          {(p.evolutions || []).map((e: any, i: number) => {
+          {p.pendingEvo?.to && (
+            <div className="evo-row" style={{ borderColor: '#ffd166' }}>
+              <span className="evo-art"><img src={artwork(p.pendingEvo.to)} alt="" /></span>
+              <div style={{ flex: 1 }}><b>{pname(p)} רוצה להתפתח ל־{capName(p.pendingEvo.toName || '')}!</b>
+                <small className="muted"> סירוב = ההתפתחות לא תוצע שוב לעולם.</small></div>
+              <button className="btn small primary" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolution-decision`, { body: { approve: true } }))}>פתח ✨</button>
+              <button className="btn small ghost danger" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolution-decision`, { body: { approve: false } }))}>לעולם לא</button>
+            </div>
+          )}
+          {(p.evolutions || []).filter((e: any, i: number, arr: any[]) =>
+            arr.findIndex(x => x.to === e.to && x.item === e.item && x.method === e.method) === i)
+            .map((e: any, i: number) => {
             const target = chain.find((s: any) => s.id === e.to);
             const progress = e.level ? Math.min(100, p.level / e.level * 100)
               : (e.happiness || e.method === 'happiness')
@@ -2285,7 +2338,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
                     )}
                   </>;
                 })()}
-                {e.item && boot.items[e.item] && (e.method === 'use-item' || e.method === 'stone') && (
+                {e.item && boot.items[e.item] && (e.method === 'use-item' || e.method === 'stone') && !(p.evoRefused || []).includes(e.to) && (
                   <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolve-stone`, { body: { itemId: e.item } }))}>
                     פתח עם {boot.items[e.item].he}</button>
                 )}
@@ -2305,6 +2358,30 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
               ))}
             </div>
           )}
+        </section>
+      )}
+
+      {(p.formOptions || []).length > 0 && (
+        <section className="pd-panel">
+          <div className="pd-panel-head"><h4><Icon name="sparkle" size={17} /> צורות מיוחדות</h4></div>
+          {p.formName && <small className="muted">צורה נוכחית: {capName(p.formName)} (קבועה)</small>}
+          {(p.formOptions || []).map((f: any, i: number) => {
+            const qty = (boot.inventory || []).find((x: any) => x.itemId === f.itemId)?.qty || 0;
+            const current = p.formId === f.formId;
+            return (
+              <div key={i} className="evo-row">
+                <span className="evo-art"><img src={itemSprite(f.itemId)} alt="" /></span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <b>{capName(f.formName)}</b>
+                  <small className="muted"> {f.itemHe} · בתיק: {qty} · נמצא בקרבות שדה</small>
+                </div>
+                <button className="btn small primary" disabled={!qty || current}
+                  onClick={() => act(() => api(`/api/pokemon/${p.id}/use-form-item`,
+                    { body: { itemId: f.itemId, formId: f.formId } }))}>
+                  {current ? 'הצורה הנוכחית' : 'שנה צורה לצמיתות'}</button>
+              </div>
+            );
+          })}
         </section>
       )}
 
