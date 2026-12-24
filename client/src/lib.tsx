@@ -635,7 +635,10 @@ export type ToastOpts = { key?: string; actionLabel?: string;
 type PromptItem = { id: number; msg: string; kind: ToastKind } & ToastOpts;
 type DialogItem = { id: number; type: 'confirm' | 'prompt'; msg: string; title: string;
   confirmText: string; danger: boolean; defaultValue: string; placeholder: string;
-  image?: string; resolve: (v: any) => void };
+  image?: string;
+  // Optional roster shown in the dialog (e.g. bulk release): artwork + name.
+  images?: { src: string; label: string; sub?: string }[];
+  resolve: (v: any) => void };
 let promptSeq = 0;
 const toastListeners = new Set<(t: PromptItem) => void>();
 const dialogListeners = new Set<(d: DialogItem) => void>();
@@ -661,7 +664,8 @@ function openDialog(type: 'confirm' | 'prompt', msg: string, opts: any = {}) {
       title: opts.title || (type === 'confirm' ? 'רגע, בטוח?' : 'הזנה'),
       confirmText: opts.confirmText || (type === 'confirm' ? 'כן, המשך' : 'אישור'),
       danger: !!opts.danger, defaultValue: opts.defaultValue ?? '',
-      placeholder: opts.placeholder || '', image: opts.image || '', resolve };
+      placeholder: opts.placeholder || '', image: opts.image || '',
+      images: Array.isArray(opts.images) ? opts.images : undefined, resolve };
     dialogListeners.forEach(fn => fn(item));
   });
 }
@@ -758,6 +762,18 @@ export function PromptHost() {
               <h3>{current.title}</h3>
             </div>
             <p className="prompt-dialog-msg">{current.msg}</p>
+            {!!current.images?.length && (
+              <div className="prompt-dialog-images" role="list" aria-label="הפוקימונים שנבחרו">
+                {current.images.map((im, i) => (
+                  <span key={i} className="prompt-dialog-image" role="listitem" title={im.label}>
+                    <img src={im.src} alt={im.label} loading="lazy"
+                      onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                    <b>{im.label}</b>
+                    {im.sub && <small>{im.sub}</small>}
+                  </span>
+                ))}
+              </div>
+            )}
             {current.type === 'prompt' && (
               <input className="prompt-dialog-input" autoFocus value={value}
                 placeholder={current.placeholder}

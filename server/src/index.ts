@@ -21,6 +21,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   getLuckConfig, setLuckConfig, sanitizeLuck, DEFAULT_LUCK, luckMultiplier, boostedRates, luckPeriod,
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert } from './settings.js';
 import { sanitizeRich, richPlainText, censorRichText } from './richtext.js';
+import { planBulkRelease } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
@@ -3249,6 +3250,40 @@ app.post('/api/pokemon/:id/release', auth, wrap(async (req: any, res: any) => {
   }
   await run('DELETE FROM pokemon_instances WHERE id=?', [req.params.id]);
   res.json({ ok: true });
+}));
+// Bulk release from the PC ("שחרר נבחרים"). Server-enforced: only the
+// owner's PC pokemon are deleted — never the team/lead, never a market
+// listing, never a pokemon locked in a pending trade.
+app.post('/api/pokemon/bulk-release', auth, wrap(async (req: any, res: any) => {
+  const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  if (!rawIds.length) return res.status(400).json({ error: 'לא נבחרו פוקימונים לשחרור' });
+  const wanted = [...new Set(rawIds.map((id: any) => String(id || '').trim()).filter(Boolean))];
+  const rows = wanted.length
+    ? await q(`SELECT id, user_id, species_id, nickname, level, shiny, location
+        FROM pokemon_instances WHERE id IN (${wanted.map(() => '?').join(',')})`, wanted)
+    : [];
+  const locked = new Set<string>();
+  for (const t of await q(
+    `SELECT offer_pokemon, request_pokemon FROM trades
+      WHERE status='pending' AND (from_user=? OR to_user=?)`, [req.user.id, req.user.id])) {
+    if (t.offer_pokemon) locked.add(String(t.offer_pokemon));
+    if (t.request_pokemon) locked.add(String(t.request_pokemon));
+  }
+  const plan = planBulkRelease(rows, req.user.id, rawIds, locked);
+  const released: any[] = [];
+  for (const row of plan.release) {
+    // Re-check ownership + PC location in the DELETE itself, so a race
+    // (moved to team / listed / traded meanwhile) can never delete it.
+    await run("DELETE FROM pokemon_instances WHERE id=? AND user_id=? AND location='pc'",
+      [row.id, req.user.id]);
+    const still = await one('SELECT id FROM pokemon_instances WHERE id=?', [row.id]);
+    if (!still) released.push({ id: row.id, speciesId: Number(row.species_id),
+      nickname: row.nickname || '', level: Number(row.level || 0), shiny: !!Number(row.shiny || 0) });
+    else plan.skipped.push({ id: row.id, reason: 'המצב השתנה בינתיים' });
+  }
+  console.log(`[release] ${req.user.username} bulk-released ${released.length} pokemon` +
+    (plan.skipped.length ? ` (${plan.skipped.length} skipped)` : ''));
+  res.json({ ok: true, released, releasedCount: released.length, skipped: plan.skipped });
 }));
 app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
   const ids: string[] = Array.isArray(req.body.ids) ? req.body.ids.slice(0, 60) : [];

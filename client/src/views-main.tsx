@@ -1732,6 +1732,33 @@ export function TeamView({ ctx }: any) {
     if (r) { say(r.message || `הועברו ${r.moved} פוקימונים`, r.pcFull ? 'warn' : undefined);
       setChecked(new Set()); }
   };
+  // Release selected PC pokemon (also used for a single card). Always
+  // confirms with the full roster — bulk release is irreversible.
+  const releaseMany = async (list: any[]) => {
+    if (!list.length) return;
+    const shiny = list.filter((p: any) => p.shiny);
+    const ok = await confirmDialog(
+      `לשחרר ${list.length === 1 ? `את ${pname(list[0])}` : `${list.length} פוקימונים`} לטבע?\n` +
+      'אי אפשר לבטל — הם יימחקו לצמיתות מהחשבון.' +
+      (shiny.length ? `\nשים לב: ${shiny.length === 1 ? 'אחד מהם שייני' : `${shiny.length} מהם שייני`}!` : ''),
+      { title: 'שחרור לטבע', confirmText: list.length === 1 ? 'שחרר לטבע' : `שחרר ${list.length} לטבע`,
+        danger: true, image: pokemonImage(list[0]),
+        images: list.map((p: any) => ({ src: pokemonImage(p),
+          label: pname(p) + (p.shiny ? ' ✦' : ''), sub: `רמה ${p.level} · IV ${p.ivPercent}%` })) });
+    if (!ok) return;
+    const r = await act(() => api('/api/pokemon/bulk-release', { body: { ids: list.map((p: any) => p.id) } }));
+    if (!r) return;
+    const gone = new Set((r.released || []).map((x: any) => x.id));
+    setChecked(prev => new Set([...prev].filter(id => !gone.has(id))));
+    if (selected && gone.has(selected)) setSelected(null);
+    if (r.releasedCount) {
+      const first = list.find((p: any) => gone.has(p.id)) || list[0];
+      say(r.releasedCount === 1 ? `${pname(first)} שוחרר לטבע` : `${r.releasedCount} פוקימונים שוחררו לטבע`,
+        'success', { image: pokemonImage(first), imageAlt: pname(first) });
+    }
+    if (r.skipped?.length)
+      say(`${r.skipped.length} לא שוחררו: ${r.skipped[0].reason}`, 'warn');
+  };
   const teamPower = data.team.reduce((s: number, p: any) => s + (Object.values(p.stats || {}) as any[]).reduce((a: number, v: any) => a + Number(v || 0), 0), 0);
   const readyCount = data.team.filter((p: any) => p.hp > 0).length;
   const shinyCount = [...data.team, ...data.pc].filter((p: any) => p.shiny).length;
@@ -1835,6 +1862,9 @@ export function TeamView({ ctx }: any) {
           <div className="pc-bulk-bar">
             <span className="pc-bulk-count"><Icon name="check" size={15} /> נבחרו {checked.size}</span>
             <button className="btn small primary" onClick={() => bulk('team')}><Icon name="swap" size={14} /> העבר לצוות</button>
+            <button className="btn small ghost danger pc-bulk-release"
+              onClick={() => releaseMany(data.pc.filter((p: any) => checked.has(p.id)))}>
+              <Icon name="alert" size={14} /> שחרר נבחרים ({checked.size})</button>
             <button className="btn small ghost" onClick={() => setChecked(new Set())}>נקה בחירה</button>
           </div>
         )}
@@ -1846,9 +1876,15 @@ export function TeamView({ ctx }: any) {
                 <span className="pc-check-box"><Icon name="check" size={13} /></span>
               </label>
               <PokeCard p={cappedXp(p)} selected={checked.has(p.id)} onClick={() => setSelected(p.id)}>
-                <button className="btn small poke-move-btn" disabled={data.team.length >= 6}
-                  onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
-                  <Icon name="swap" size={14} /> {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
+                <div className="pc-card-actions">
+                  <button className="btn small poke-move-btn" disabled={data.team.length >= 6}
+                    onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
+                    <Icon name="swap" size={14} /> {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>
+                  <button className="btn small ghost danger pc-card-release" title={`שחרר את ${pname(p)} לטבע`}
+                    aria-label={`שחרר את ${pname(p)} לטבע`}
+                    onClick={e => { e.stopPropagation(); releaseMany([p]); }}>
+                    <Icon name="alert" size={14} /> שחרר</button>
+                </div>
               </PokeCard>
             </div>
           ))}
@@ -1864,7 +1900,11 @@ export function TeamView({ ctx }: any) {
 
       {detail && (
         <PokemonDetail p={detail} boot={boot} act={act} say={say} close={() => setSelected(null)}
-          onRelease={async () => { await act(() => api(`/api/pokemon/${detail.id}/release`, { body: {} }), 'שוחרר לטבע'); setSelected(null); }} />
+          onRelease={async () => {
+            const r = await act(() => api(`/api/pokemon/${detail.id}/release`, { body: {} }));
+            if (r) { say(`${pname(detail)} שוחרר לטבע`, 'success',
+              { image: pokemonImage(detail), imageAlt: pname(detail) }); setSelected(null); }
+          }} />
       )}
     </div>
   );
