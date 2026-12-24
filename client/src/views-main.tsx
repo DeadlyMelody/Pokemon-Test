@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, PlayerBattleSprite,
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
   TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
@@ -73,7 +73,7 @@ export function Home({ ctx }: any) {
         <span className="stage-clouds" aria-hidden><i /><i /><i /></span>
         <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך"
           style={{ height: 'min(364px, calc(100% - 40px))', bottom: 20, maxWidth: '40%', objectFit: 'contain', objectPosition: 'bottom center' }} />
-        {ace && <img className="stage-buddy" src={ace.artwork || ace.sprite} alt={pname(ace)}
+        {ace && <PokeImg p={ace} className="stage-buddy" alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
           <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}</h3>
@@ -234,7 +234,7 @@ export function Home({ ctx }: any) {
               <div key={p.id} className="wanderer" style={{ left: `${6 + i * 15}%`, animationDelay: `${i * 1.3}s`, animationDuration: `${7 + i}s` }}
                 title={`${pname(p)} · ${moodOf(p).label}`} onClick={() => go('team')}>
                 <span className="mood-bubble"><Icon name="heart" size={12} /></span>
-                <img src={p.sprite} alt={pname(p)} />
+                <PokeImg p={p} alt={pname(p)} />
                 <small className="heal-name" dir="ltr">{pname(p)}</small>
               </div>
             ))}
@@ -328,7 +328,7 @@ export function Home({ ctx }: any) {
         {catches.length === 0 && <Empty icon="grass" text="עדיין אין תפיסות בקטגוריה הזו… היה הראשון!" />}
         {shownCatches.map((c: any, i: number) => (
           <div key={i} className={`catch-row rarity-${c.rarity}`}>
-            <span className="catch-disc"><img src={c.sprite || sprite(c.species_id, !!c.shiny)} alt="" loading="lazy" />
+            <span className="catch-disc"><PokeImg p={c} alt="" loading="lazy" />
               {c.shiny ? <span className="catch-shiny"><Icon name="sparkle" size={12} /></span> : null}</span>
             <span>
               <b>{speciesName(c)}</b> רמה {c.level}{c.shiny ? ' · שייני' : ''}
@@ -504,9 +504,8 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
     <section className={`battle-result ${r}`}>
       {(r === 'won' || r === 'caught') && <Confetti />}
       <div className="battle-result-hero">
-        {hero && <img className={`battle-result-art ${r === 'won' ? 'fainted-art' : ''} ${r === 'lost' ? 'dim-art' : ''}`}
-          src={hero.artwork || artwork(hero.speciesId)} alt={pname(hero)}
-          onError={(e: any) => { e.target.src = hero.sprite; }} />}
+        {hero && <PokeImg p={hero} className={`battle-result-art ${r === 'won' ? 'fainted-art' : ''} ${r === 'lost' ? 'dim-art' : ''}`}
+          alt={pname(hero)} />}
         {r === 'caught' && (
           <span className="battle-result-ball" title={`נלכד ב־${capName(catchBallId)}`}>
             <img src={itemImage(null, catchBallId)} alt={capName(catchBallId)}
@@ -514,7 +513,7 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, o
           </span>)}
         {r === 'won' && <span className="battle-result-badge"><Icon name="trophy" size={30} /></span>}
         {result.activeAfter && r !== 'lost' && (
-          <img className="battle-result-ace" src={result.activeAfter.artwork || result.activeAfter.sprite}
+          <PokeImg p={result.activeAfter} className="battle-result-ace"
             alt={pname(result.activeAfter)} title={pname(result.activeAfter)} />)}
       </div>
       <h3>{title}</h3>
@@ -1003,10 +1002,10 @@ export function BattleView({ ctx }: any) {
     const a = battle.alert, opp = battle.opponent;
     setAlertBanner({ ...a, battleId: battle.id, speciesId: opp.speciesId,
       name: pname(opp), level: opp.level,
-      image: opp.artwork || artwork(opp.speciesId), zone: battle.zone?.he || '' });
+      image: pokeImgUrl(opp), zone: battle.zone?.he || '' });
     say(`${a.tierHe} הופיע! ${pname(opp)}${a.shiny && a.tier !== 'shiny' ? ' שייני' : ''} · רמה ${opp.level}`,
       'success', { key: 'encounter-alert', duration: 7000,
-        image: opp.artwork || artwork(opp.speciesId), imageAlt: pname(opp) });
+        image: pokeImgUrl(opp), imageAlt: pname(opp) });
     if (a.sound) playEncounterAlert(a.tier);
     const t = setTimeout(() => setAlertBanner(null), a.tier === 'legendary' || a.tier === 'mythical' ? 5200 : 3800);
     return () => clearTimeout(t);
@@ -1265,7 +1264,7 @@ export function BattleView({ ctx }: any) {
             </button>
           </div>
           {(sel.examples || []).slice(0, 3).map((ex: any, i: number) => (
-            <img key={ex.id} className={`field-hero-mon mon-${i}`} src={ex.sprite} alt="" loading="lazy" />
+            <PokeImg key={ex.id} p={ex} className={`field-hero-mon mon-${i}`} alt="" loading="lazy" />
           ))}
         </section>
 
@@ -1301,7 +1300,7 @@ export function BattleView({ ctx }: any) {
                 onClick={() => setZone(z.id)} aria-pressed={zone === z.id}>
                 <span className="field-card-shade" aria-hidden />
                 {(z.examples || []).slice(0, 3).map((ex: any, j: number) => (
-                  <img key={ex.id} className={`field-peek peek-${j}`} src={ex.sprite}
+                  <PokeImg key={ex.id} p={ex} className={`field-peek peek-${j}`}
                     alt="" title={capName(ex.name)} loading="lazy"
                     style={z.premium ? [
                       { width: 80, height: 80, top: 60, insetInlineEnd: 14 },
@@ -1387,8 +1386,8 @@ export function BattleView({ ctx }: any) {
                   <span key={sp.id} className={`zone-species-chip ${sp.caught ? 'caught' : ''} rarity-${sp.rarity}`}
                     style={{ gap: 8, padding: '7px 10px', minHeight: 54 }}
                     title={`${capName(sp.name)} · ${sp.rarityHe}${sp.caught ? ' · נתפס' : ' · טרם נתפס'}`}>
-                    <img src={sp.sprite} alt="" loading="lazy"
-                      style={{ width: 40, height: 40, flex: 'none' }} />
+                    <PokeImg p={sp} alt="" loading="lazy"
+                      style={{ width: 40, height: 40, flex: 'none', objectFit: 'contain' }} />
                     {/* dir=ltr + left align: English names ellipsis only at the end,
                         never clipped from both sides inside the RTL chip. */}
                     <span className="zs-name" dir="ltr" title={capName(sp.name)}
@@ -1462,7 +1461,7 @@ export function BattleView({ ctx }: any) {
         <div className="opp-preview">
           {battle.opponentsPreview.map((o: any, i: number) => (
             <span key={i} className={`opp-slot ${o.fainted ? 'fainted' : ''} ${o.current ? 'current' : ''}`} title={`${speciesName(o)} רמה ${o.level}`}>
-              <img src={o.sprite} alt="" />
+              <PokeImg p={o} alt="" />
             </span>
           ))}
         </div>
@@ -1541,9 +1540,8 @@ export function BattleView({ ctx }: any) {
             {(opp.volatile?.reflectTurns > 0 || opp.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${opp.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${opp.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
-            <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${['catching', 'catch-wiggle', 'catch-success'].includes(anim) ? 'sucked' : ''} ${anim === 'catch-fail' ? 'breakout' : ''}`}
-              src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
-              onError={(e: any) => { e.target.src = opp.sprite; }} />
+            <PokeImg p={opp} className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${['catching', 'catch-wiggle', 'catch-success'].includes(anim) ? 'sucked' : ''} ${anim === 'catch-fail' ? 'breakout' : ''}`}
+              alt={pname(opp)} />
             <div className="platform foe" aria-hidden />
           </div>
         </div>
@@ -2010,8 +2008,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
         <span className="pd-hero-ring" aria-hidden />
         {p.shiny && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
         <div className="pd-hero-art">
-          <img src={p.artwork || p.sprite} alt={pname(p)}
-            onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
+          <PokeImg p={p} alt={pname(p)} />
           <span className="pd-hero-shadow" aria-hidden />
         </div>
         <div className="pd-hero-info">
@@ -2135,7 +2132,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
                 ? Math.min(100, p.happiness / Math.max(220, e.happiness || 0) * 100) : null;
             return (
               <div key={i} className="evo-row">
-                <span className="evo-art"><img src={target?.artwork || target?.sprite || sprite(e.to)} alt="" /></span>
+                <span className="evo-art">{target ? <PokeImg p={target} alt="" /> : <img src={sprite(e.to)} alt="" />}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b>{target ? speciesName(target) : '#' + e.to}</b>
                   <small className="muted"> {evoText(e, boot.items)}
@@ -2166,7 +2163,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
                 <React.Fragment key={s.id}>
                   {i > 0 && <span className="chain-arrow" aria-hidden>←</span>}
                   <span className={`chain-item ${s.id === p.speciesId ? 'current' : ''}`}>
-                    <img src={s.artwork || s.sprite} alt="" />{speciesName(s)}
+                    <PokeImg p={s} alt="" />{speciesName(s)}
                     {(s.evolutions || []).map((e: any, j: number) => <small key={j}>→ {evoText(e, boot.items)}</small>)}
                   </span>
                 </React.Fragment>
@@ -2257,7 +2254,7 @@ export function EvTrainingView({ ctx }: any) {
       <PageHero theme="evtraining" color="#e64980" kicker="חדר הכושר"
         title="אימון EV"
         sub="חזק את הסטטים: עד 252 לסטט ו-510 בסך הכול · כל 4 EV מוסיפים נקודה אחת לסטט"
-        art={p ? (p.artwork || p.sprite) : undefined}>
+        art={p ? pokeImgUrl(p) : undefined}>
         {p && <HeroChip icon="bolt" hot>{pname(p)} · EV <b dir="ltr">{p.evTotal || 0}/510</b></HeroChip>}
         <HeroChip img={itemSprite('nugget')}>יתרה {fmt(boot.user.silver)} כסף</HeroChip>
         <HeroChip img={itemSprite('star-piece')}>יתרה {fmt(boot.user.gold)} זהב</HeroChip>
@@ -2271,7 +2268,7 @@ export function EvTrainingView({ ctx }: any) {
           {pickItems.map((x: any) => (
             <button key={x.id} className={`ev-pick ${x.id === p.id ? 'active' : ''}`} onClick={() => setSelected(x.id)}
               style={{ ['--cat' as any]: TYPE_COLOR[(x.types || [])[0]] || '#e64980' }}>
-              <img src={x.sprite} alt="" />
+              <PokeImg p={x} alt="" />
               <b>{pname(x)}</b><small><bdi dir="ltr">Lv.{x.level} · EV {x.evTotal || 0}/510</bdi></small>
               <span className="ev-pick-bar" aria-hidden>
                 <i style={{ width: Math.min(100, (x.evTotal || 0) / 510 * 100) + '%' }} /></span>
@@ -2287,7 +2284,7 @@ export function EvTrainingView({ ctx }: any) {
         <div className="ev-hero r3-ev-hero"
           style={{ ['--cat' as any]: TYPE_COLOR[(p.types || [])[0]] || '#e64980' }}>
           <span className="r3-calc-ring" aria-hidden />
-          <img className="ev-hero-img" src={p.artwork || p.sprite} alt={pname(p)} />
+          <PokeImg p={p} className="ev-hero-img" alt={pname(p)} />
           <div>
             <h3>{pname(p)} · רמה {p.level}</h3>
             <TypeBadges types={p.types} />
@@ -2385,7 +2382,7 @@ export function CenterView({ ctx }: any) {
             <div key={p.id} className={`heal-slot r3-heal-slot ${healing ? 'healing' : ''} ${p.hp <= 0 && !healed ? 'fainted' : ''}`}
               style={{ ['--cat' as any]: TYPE_COLOR[(p.types || [])[0]] || '#ff6eb4' }}>
               <Pokeball size={40} spinning={healing} />
-              <img src={p.sprite} alt={pname(p)} />
+              <PokeImg p={p} alt={pname(p)} />
               <small>{pname(p)} · Lv.{p.level}</small>
               <HpBar hp={healed ? p.maxHp : p.hp} max={p.maxHp} />
               <span className={`r3-heal-state ${healed || p.hp >= p.maxHp ? 'ok' : p.hp <= 0 ? 'bad' : 'hurt'}`}>

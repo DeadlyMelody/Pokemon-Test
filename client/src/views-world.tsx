@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr, itemImage, pokemonImage } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr, itemImage, pokemonImage, PokeImg } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 import { NEWS_CAT_HE, GuidePager } from './views-round2';
@@ -1030,11 +1030,11 @@ export function PokedexView({ ctx, wiki }: any) {
           <div className="global-grid">
             <div className="global-stat"><span>📊</span><b>{g.avgBst}</b><small>עוצמה ממוצעת (BST)</small></div>
             <button className="global-stat clickable" onClick={() => g.strongest && open(g.strongest.id)}>
-              {g.strongest && <img src={g.strongest.sprite} alt="" />}<b>{speciesName(g.strongest)} · {g.strongest?.bst}</b><small>💪 החזק ביותר</small></button>
+              {g.strongest && <PokeImg p={g.strongest} alt="" />}<b>{speciesName(g.strongest)} · {g.strongest?.bst}</b><small>💪 החזק ביותר</small></button>
             <button className="global-stat clickable" onClick={() => g.fastest && open(g.fastest.id)}>
-              {g.fastest && <img src={g.fastest.sprite} alt="" />}<b>{speciesName(g.fastest)} · {g.fastest?.base.spe}</b><small>⚡ המהיר ביותר</small></button>
+              {g.fastest && <PokeImg p={g.fastest} alt="" />}<b>{speciesName(g.fastest)} · {g.fastest?.base.spe}</b><small>⚡ המהיר ביותר</small></button>
             <button className="global-stat clickable" onClick={() => g.tankiest && open(g.tankiest.id)}>
-              {g.tankiest && <img src={g.tankiest.sprite} alt="" />}<b>{speciesName(g.tankiest)}</b><small>🛡️ העמיד ביותר</small></button>
+              {g.tankiest && <PokeImg p={g.tankiest} alt="" />}<b>{speciesName(g.tankiest)}</b><small>🛡️ העמיד ביותר</small></button>
           </div>
           <div className="iv-bars">
             {Object.keys(STAT_HE).map(k => (
@@ -1070,8 +1070,7 @@ export function PokedexView({ ctx, wiki }: any) {
                 {s.form && <span className="dex-form-tag">{s.form === 'primal' ? '🌋 Primal' : '✨ Mega'}</span>}
                 {!s.form && s.legendary && <span className="dex-form-tag">👑</span>}
                 {s.caught && <span className="dex-caught-tag" title="נתפס">✓</span>}
-                <img src={s.artwork || s.sprite} alt={formName(s)} loading="lazy" decoding="async"
-                  onError={(e: any) => { e.currentTarget.src = s.sprite; }} />
+                <PokeImg p={s} alt={formName(s)} loading="lazy" />
               </span>
               <span className="dex-card2-body">
                 <b className="dex-name2">{formName(s)}</b>
@@ -1110,8 +1109,7 @@ export function PokedexView({ ctx, wiki }: any) {
         <Modal title={`#${detail.species.baseId || detail.species.id} ${formName(detail.species)}`} onClose={() => setDetail(null)} wide>
           <div className="detail-grid">
             <div className="detail-side">
-              <img className="detail-img" src={detail.species.artwork || detail.species.sprite} alt=""
-                onError={(e: any) => { e.currentTarget.src = detail.species.sprite; }} />
+              <PokeImg p={detail.species} className="detail-img" alt="" />
               <TypeBadges types={detail.species.types} />
               <div className="detail-facts">
                 <span>{detail.species.genus || '—'}</span>
@@ -1146,7 +1144,7 @@ export function PokedexView({ ctx, wiki }: any) {
               <div className="chain-row">
                 {detail.chain.map((s: any) => (
                   <button key={s.id} className={`chain-item ${s.id === (detail.species.baseId || detail.species.id) ? 'current' : ''}`} onClick={() => open(s.id)}>
-                    <img src={s.sprite} alt="" />{speciesName(s)}
+                    <PokeImg p={s} alt="" />{speciesName(s)}
                     {(s.evolutions || []).map((e: any, i: number) => <small key={i}>→ {evoText(e, boot.items)}</small>)}
                   </button>
                 ))}
@@ -1213,8 +1211,7 @@ export function CollectionBookView({ ctx }: any) {
   const sticker = (m: any) => (
     <span key={m.id} className={`sticker ${m.caught ? 'caught' : 'missing'}`}
       title={m.caught ? speciesName(m) : 'טרם נלכד'}>
-      <img src={m.artwork || m.sprite} alt={m.caught ? speciesName(m) : ''} loading="lazy"
-        onError={(e: any) => { e.currentTarget.src = m.sprite; }} />
+      <PokeImg p={m} alt={m.caught ? speciesName(m) : ''} loading="lazy" />
       <small>{m.caught ? speciesName(m) : '???'}</small>
       <em dir="ltr">#{String(m.id).padStart(4, '0')}</em>
     </span>
@@ -2176,8 +2173,7 @@ export function MoveMasterView({ ctx }: any) {
             <span><Icon name="sparkle" size={15} /> {data?.relearnable?.length || 0} להזכרה</span>
           </div>
         </div>
-        <img className="mm-hero-mon" src={selected.artwork || artwork(selected.speciesId)} alt=""
-          onError={(e: any) => { e.currentTarget.src = selected.sprite; }} />
+        <PokeImg p={selected} className="mm-hero-mon" alt="" />
         <img className="mm-hero-trainer" src={trainerSprite('sabrina')} alt="" loading="lazy"
           onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
       </section>
@@ -2189,8 +2185,7 @@ export function MoveMasterView({ ctx }: any) {
             <button key={p.id} className={`mm-team-pick ${selected.id === p.id ? 'active' : ''}`}
               style={{ ['--move' as any]: TYPE_COLOR[(p.types || [])[0]] || '#4da3ff' }}
               onClick={() => setPokemonId(p.id)}>
-              <span className="mm-pick-art"><img src={p.artwork || p.sprite} alt="" loading="lazy"
-                onError={(e: any) => { e.currentTarget.src = p.sprite; }} /></span>
+              <span className="mm-pick-art"><PokeImg p={p} alt="" loading="lazy" /></span>
               <b>{pname(p)}</b>
               <small>Lv.{p.level} · {p.moves.length}/4 מהלכים · {p.location === 'team' ? 'צוות' : 'PC'}</small>
               <TypeBadges types={p.types} />
@@ -2262,7 +2257,7 @@ export function MoveMasterView({ ctx }: any) {
           onClose={() => setConfirmMove(null)}>
           <div className="mm-confirm">
             <div className="mm-confirm-head" style={{ ['--move' as any]: TYPE_COLOR[confirmMove.type] || '#888' }}>
-              <img src={selected.sprite} alt="" />
+              <PokeImg p={selected} alt="" />
               <div>
                 <b>{moveHe(confirmMove.move)}</b>
                 <small>{TYPE_HE[confirmMove.type] || confirmMove.type} · {classHe(confirmMove)}
@@ -2355,7 +2350,7 @@ export function PowerCalcView({ ctx }: any) {
             <div className="detail-side r3-calc-stage"
               style={{ ['--cat' as any]: TYPE_COLOR[(sp.types || [])[0]] || '#57b6ff' }}>
               <span className="r3-calc-ring" aria-hidden />
-              <img className="detail-img" src={sp.artwork || sp.sprite} alt="" />
+              <PokeImg p={sp} className="detail-img" alt="" />
               <h3><span dir="ltr">#{sp.id}</span> {speciesName(sp)}</h3>
               <TypeBadges types={sp.types} />
               <div className="r3-calc-kpis">

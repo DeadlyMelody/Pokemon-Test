@@ -8081,13 +8081,12 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   .legendary-alert, .legendary-alert img, .legendary-alert-rays { animation: none; }
 }
 
-/* Player Pokemon from behind (animated back sprite), facing the foe like
-   the games. Showdown's Gen V back GIFs are cropped to the Pokemon, so
-   scale from natural size by one foreground factor: relative species sizes
-   survive (Pikachu ~170px, Charizard/Kyogre near the cap) and smooth
-   interpolation replaces the old coarse pixelated upscale. */
+/* Player Pokemon from behind (Showdown ani back GIF), facing the foe like
+   the games. Cropped to the Pokemon, so scale from natural size by one
+   foreground factor: relative species sizes survive (Pikachu ~195px wide,
+   Charizard/Kyogre near the cap), smooth-shaded, no pixel blocks. */
 .battle-v3 .fighter.player .battle-sprite-back {
-  --back-scale: 3.4;
+  --back-scale: 3.0;
   width: calc(var(--back-natural-w, 96) * var(--back-scale) * 1px);
   height: auto;
   max-width: min(338px, 44vw);
@@ -8097,25 +8096,25 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 }
 @media (max-height: 820px) and (min-width: 861px) {
   .battle-v3 .fighter.player .battle-sprite-back {
-    --back-scale: 2.9;
+    --back-scale: 2.6;
     max-height: min(252px, 34vh);
   }
 }
 @media (max-height: 700px) and (min-width: 861px) {
   .battle-v3 .fighter.player .battle-sprite-back {
-    --back-scale: 2.55;
+    --back-scale: 2.3;
     max-height: min(214px, 32vh);
   }
 }
 @media (max-width: 860px) {
   .battle-v3 .fighter.player .battle-sprite-back {
-    --back-scale: 2.3;
+    --back-scale: 2.1;
     max-width: 46vw;
     max-height: clamp(132px, 22dvh, 196px);
   }
 }
 .live-fighter .r4-fighter-stage img.back-sprite {
-  --back-scale: 2.7;
+  --back-scale: 2.4;
   width: calc(var(--back-natural-w, 96) * var(--back-scale) * 1px);
   height: auto;
   max-width: min(236px, 92%);
@@ -8125,7 +8124,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 }
 @media (max-width: 720px) {
   .live-fighter .r4-fighter-stage img.back-sprite {
-    --back-scale: 2.15;
+    --back-scale: 1.9;
     max-height: 158px;
   }
 }

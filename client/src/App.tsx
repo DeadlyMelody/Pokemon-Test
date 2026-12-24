@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useRef, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, gameClockNow, Modal, itemSprite, trainerSprite, TYPE_COLOR } from './lib';
+import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, gameClockNow, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -281,8 +281,7 @@ export default function App() {
             {(boot.team || []).slice(0, 6).map((p: any) => (
               <span key={p.id} className={`trainer-foot-mon ${p.hp <= 0 ? 'fainted' : ''}`}
                 title={`${p.nickname || p.name || ''} · Lv.${p.level}`}>
-                <img src={p.sprite || sprite(p.speciesId || p.id, p.shiny)} alt="" loading="lazy"
-                  onError={(e: any) => { e.currentTarget.src = sprite(p.speciesId || p.id, p.shiny); }} />
+                <PokeImg p={p} alt="" loading="lazy" />
                 <i aria-hidden />
               </span>
             ))}
@@ -642,8 +641,7 @@ function StarterScreen({ boot, refresh, say }: any) {
                   style={{ ['--type' as any]: typeColor }}
                   aria-pressed={picked === id} onClick={() => setPicked(id)}>
                   <span className="starter-card-art">
-                    <img src={artwork(id)} alt={sp ? speciesName(sp) : ''} loading="lazy"
-                      onError={(e: any) => { e.target.src = sprite(id); }} />
+                    <PokeImg p={sp || { id }} alt={sp ? speciesName(sp) : ''} loading="lazy" />
                   </span>
                   {picked === id && <span className="starter-check"><Icon name="check" size={15} /></span>}
                   <b>{sp ? speciesName(sp) : `#${id}`}</b>
@@ -658,7 +656,7 @@ function StarterScreen({ boot, refresh, say }: any) {
       <div className="starter-confirm">
         {pickedSp
           ? <span className="starter-confirm-pick">
-              <img src={artwork(picked as number)} alt="" onError={(e: any) => { e.currentTarget.src = sprite(picked as number); }} />
+              <PokeImg p={pickedSp} alt="" />
               בחרת ב־<b>{speciesName(pickedSp)}</b> — שותף מצוין למסע!</span>
           : <span className="muted">לחץ על פוקימון כדי לבחור אותו</span>}
         <button className="btn primary big-btn starter-go" disabled={!picked || busy} onClick={choose}>

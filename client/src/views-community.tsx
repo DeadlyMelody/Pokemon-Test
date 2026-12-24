@@ -5,7 +5,7 @@ import {
   api, TYPE_HE, pname, speciesName, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
-  itemSprite, artwork, sprite, PlayerBattleSprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -259,8 +259,7 @@ export function MarketView({ ctx }: any) {
               <div className="r4-listing-stage">
                 <span className="r4-stage-ring" aria-hidden />
                 <span className="r4-lvl-tag">Lv.{l.pokemon.level}</span>
-                <img src={l.pokemon.artwork || artwork(l.pokemon.speciesId || l.pokemon.id)} alt="" loading="lazy"
-                  onError={(e: any) => { e.currentTarget.src = l.pokemon.sprite; }} />
+                <PokeImg p={l.pokemon} alt="" loading="lazy" />
               </div>
               <div className="r4-listing-name">{pname(l.pokemon)} <GenderBadge gender={l.pokemon.gender} />
                 {l.pokemon.shiny && <span className="shiny-tag"><Icon name="sparkle" size={12} /> שייני</span>}</div>
@@ -402,8 +401,7 @@ export function TradeView({ ctx }: any) {
         <div className="r4-trade-stage">
           <span className="r4-stage-ring" aria-hidden />
           <span className="r4-lvl-tag">Lv.{p.level}</span>
-          <img src={p.artwork || artwork(p.speciesId || p.id)} alt="" loading="lazy"
-            onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
+          <PokeImg p={p} alt="" loading="lazy" />
         </div>
         <b className="r4-trade-name">{pname(p)} <GenderBadge gender={p.gender} />
           {p.shiny && <span className="shiny-tag"><Icon name="sparkle" size={12} /> שייני</span>}</b>
@@ -626,8 +624,7 @@ function LiveFighterCard({ f, side, active }: any) {
       <div className="r4-fighter-stage">
         <span className="r4-stage-ring" aria-hidden />
         {side === 'foe'
-          ? <img src={f.artwork || artwork(f.speciesId || f.id)} alt="" loading="lazy"
-              onError={(e: any) => { e.currentTarget.src = f.sprite; }} />
+          ? <PokeImg p={f} alt="" loading="lazy" />
           : <PlayerBattleSprite p={f} className="back-sprite" alt="" loading="lazy" />}
         {f.hp <= 0 && <span className="poke-fainted-tag">מעולף</span>}
       </div>
@@ -2018,7 +2015,7 @@ function TrainerCard({ ctx }: any) {
           <div className="trainer-card-team">
             {(boot.team || []).map((p: any) => (
               <span key={p.id} title={`${pname(p)} · רמה ${p.level}`}>
-                <img src={p.sprite || sprite(p.speciesId, !!p.shiny)} alt={pname(p)} />
+                <PokeImg p={p} alt={pname(p)} />
                 <small>{pname(p)}</small>
               </span>))}
           </div>
@@ -2131,7 +2128,7 @@ export function ProfileView({ ctx }: any) {
               <button key={p.id} title={pname(p)}
                 className={`picker-item ${form.picture === `pokemon:${p.speciesId}` ? 'selected' : ''}`}
                 onClick={() => setForm({ ...form, picture: `pokemon:${p.speciesId}` })}>
-                <img src={artwork(p.speciesId)} alt="" /><small>{pname(p)}</small>
+                <PokeImg p={p} alt="" /><small>{pname(p)}</small>
               </button>
             ))}
             <button className={`picker-item upload ${form.picture.startsWith('data:') ? 'selected' : ''}`}
