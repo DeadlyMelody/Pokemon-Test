@@ -2,9 +2,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { visibleAlertBanner } from './alert-banner';
