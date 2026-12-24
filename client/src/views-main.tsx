@@ -551,16 +551,6 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
         <div className="battle-result-log">
           {result.log.map((l: string, i: number) => <div key={i}><i aria-hidden /><span><LogText text={l} names={logNames} /></span></div>)}
         </div>)}
-      {fast && r !== 'fled' && chain && chain.count > 0 && (
-        <div className="chain-summary" role="status">
-          {result.fieldBattleNumber && <span>קרב שדה #{fmt(result.fieldBattleNumber)} בסך הכול</span>}
-          <span>⚡ שרשרת מהירה: {chain.count} קרבות</span>
-          <span>🏆 {chain.wins} ניצחונות</span>
-          <span>🔴 {chain.caught} נתפסו</span>
-          <span dir="ltr">+{fmt(chain.silver)} כסף</span>
-          <span dir="ltr">+{fmt(chain.xp)} EXP</span>
-          {chain.stoppedReason && <b>{chain.stoppedReason}</b>}
-        </div>)}
       <div className="battle-result-actions">
         {r === 'lost'
           ? <button className="btn primary big-btn" onClick={onCenter}>לפוקי־סנטר לריפוי</button>
@@ -1691,15 +1681,6 @@ export function BattleView({ ctx }: any) {
         )}
         <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
         {speedButton('in-arena')}
-        {fast && battle.kind === 'wild' && chain && (
-          <span className="chain-chip" dir="rtl" role="status">
-            <span>⚡ שרשרת מהירה · קרב {chain.count + 1}</span>
-            <span>🏆 {chain.wins}</span>
-            <span>🔴 {chain.caught}</span>
-            <span dir="ltr">+{fmt(chain.silver)} כסף</span>
-            <span dir="ltr">+{fmt(chain.xp)} EXP</span>
-            <button type="button" onClick={toggleFast}>עצור</button>
-          </span>)}
         <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)} <GenderBadge gender={active.gender} />{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
