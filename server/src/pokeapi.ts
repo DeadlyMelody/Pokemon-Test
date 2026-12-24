@@ -34,22 +34,69 @@ async function fetchJson(url: string) {
   return r.json();
 }
 
+// Full evolution requirements from a PokeAPI chain: EVERY alternative
+// (deduped across version groups), with every condition field the audit
+// found (docs/evolutions-audit.md). Special triggers are normalized to
+// playable equivalents: spin/use-move/recoil/take-damage/crits/steps/
+// coins/candies/towers become level-up with their item/move condition,
+// so no species is stuck with an impossible evolution.
+const SPECIAL_TRIGGER_LEVEL = new Set(['spin', 'use-move', 'recoil-damage',
+  'take-damage', 'three-critical-hits', 'strong-style-move',
+  'agile-style-move', 'in-battle-level-up', 'three-defeated-bisharp',
+  'meltan-candies', 'gimmighoul-coins', 'tower-of-darkness',
+  'tower-of-waters', 'shed']);
 function evoRequirements(chainNode: any, out: any[] = []) {
   for (const next of chainNode.evolves_to || []) {
-    const details = (next.evolution_details || [])[0] || {};
     const toId = Number(String(next.species.url).split('/').filter(Boolean).pop());
-    out.push({
-      from: Number(String(chainNode.species.url).split('/').filter(Boolean).pop()),
-      to: toId,
-      method: details.trigger?.name || 'level-up',
-      level: details.min_level || null,
-      item: details.item?.name || details.held_item?.name || null,
-      heldItem: details.held_item?.name || null,
-      happiness: details.min_happiness || null,
-      time: details.time_of_day || null,
-      moveType: details.known_move_type?.name || null,
-      location: details.location?.name || null,
-    });
+    const fromId = Number(String(chainNode.species.url).split('/').filter(Boolean).pop());
+    const seen = new Set<string>();
+    for (const details of next.evolution_details || [{}]) {
+      const trigger = details.trigger?.name || 'level-up';
+      const evo: any = {
+        from: fromId, to: toId,
+        method: SPECIAL_TRIGGER_LEVEL.has(trigger) ? 'level-up' : trigger,
+        trigger,
+        level: details.min_level ?? null,
+        item: details.item?.name || null,
+        heldItem: details.held_item?.name || null,
+        happiness: details.min_happiness ?? null,
+        time: details.time_of_day || null,
+        moveType: details.known_move_type?.name || null,
+        knownMove: details.known_move?.name || details.used_move?.name || null,
+        location: details.location?.name || null,
+        gender: details.gender === 1 ? 'female' : details.gender === 2 ? 'male' : null,
+        relativeStats: details.relative_physical_stats ?? null,
+        partySpecies: details.party_species
+          ? Number(String(details.party_species.url).split('/').filter(Boolean).pop()) : null,
+        partyType: details.party_type?.name || null,
+        tradeSpecies: details.trade_species
+          ? Number(String(details.trade_species.url).split('/').filter(Boolean).pop()) : null,
+        rain: !!details.needs_overworld_rain,
+        upsideDown: !!details.turn_upside_down,
+        beauty: details.min_beauty ?? null,
+        affection: details.min_affection ?? null,
+        nearRock: !!details.near_special_rock,
+        region: details.region?.name || null,
+        formId: details.evolved_pokemon_form
+          ? Number(String(details.evolved_pokemon_form.url).split('/').filter(Boolean).pop()) : null,
+        requiredFormId: details.required_pokemon_form
+          ? Number(String(details.required_pokemon_form.url).split('/').filter(Boolean).pop()) : null,
+        condition: details.condition_expression
+          ? { chance: details.condition_expression.percentage_chance ?? null } : null,
+      };
+      // Milcery spin: the held sweet decides the Alcremie form; make it a
+      // plain use-item evolution with that sweet.
+      if (trigger === 'spin' && evo.heldItem) {
+        evo.method = 'use-item'; evo.item = evo.heldItem; evo.heldItem = null;
+      }
+      // Location-only evolutions (Magneton, Nosepass, Eevee moss/ice…)
+      // also have stone alternatives in newer games; keep both, but a
+      // location we cannot reproduce must not block the stone path.
+      const key = JSON.stringify(evo);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(evo);
+    }
     evoRequirements(next, out);
   }
   return out;
