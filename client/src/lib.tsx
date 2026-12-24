@@ -699,7 +699,13 @@ export function ItemIcon({ item, id, size }: any) {
   const src = item?.sprite || (/^(https?:|data:)/.test(item?.icon || '') ? item.icon : ITEM_SPRITE[itemId]);
   if (src) return <img className="item-sprite" src={src} alt={item?.en || itemId} loading="lazy"
     style={size ? { width: size, height: size } : undefined}
-    onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />;
+    onError={(e: any) => {
+      // Newer form items (Z-A mega stones, masks) have no PokeAPI sprite
+      // yet — show a key stone instead of a blank hole in the bag.
+      const fb = itemSprite('key-stone');
+      if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+      else e.currentTarget.style.display = 'none';
+    }} />;
   return <>{item?.icon || '🎒'}</>;
 }
 // Toast picture resolvers: pass the result as toast opts.image so every
@@ -944,7 +950,11 @@ export function PromptHost() {
             {t.image ? (
               <span className="prompt-icon reward-disc toast-image-disc">
                 <img src={t.image} alt={t.imageAlt || ''} loading="lazy"
-                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                  onError={(e: any) => {
+                    const fb = itemSprite('key-stone');
+                    if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+                    else e.currentTarget.style.display = 'none';
+                  }} />
                 <i className="reward-spark s1" /><i className="reward-spark s2" /><i className="reward-spark s3" />
               </span>
             ) : reward ? (

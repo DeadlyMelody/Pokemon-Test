@@ -11,7 +11,7 @@ import { NEWS_CAT_HE, GuidePager } from './views-round2';
 const SHOP_CAT_COLOR: any = {
   ball: '#e63946', heal: '#ff6eb4', stone: '#7b5ea7', tm: '#1b9aaa',
   food: '#f4841c', seed: '#4cbb17', candy: '#e6a700', premium: '#e6a700',
-  material: '#b08968', held: '#e2bf65',
+  material: '#b08968', held: '#e2bf65', form: '#e6a700',
 };
 export function ShopView({ ctx, tab }: any) {
   const { boot, say, refresh, go } = ctx;
@@ -26,7 +26,7 @@ export function ShopView({ ctx, tab }: any) {
   useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
   useEffect(() => { setPage(1); }, [mode, cat, search]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false && !i.hidden);
-  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM · דור IX', food: 'פירות ומזון', seed: 'חווה', material: 'אפריקורנים וחומרים', held: 'פריטי החזקה', candy: 'מיוחד' };
+  const cats: any = { all: 'הכול', ball: 'כדורי תפיסה', heal: 'ריפוי', stone: 'אבני התפתחות', tm: 'TM · דור IX', food: 'פירות ומזון', seed: 'חווה', material: 'אפריקורנים וחומרים', held: 'פריטי החזקה', form: 'אבני מגה, לוחות וצורות', candy: 'מיוחד' };
   const catOf = (i: any) => i.category || (i.kind === 'revive' || i.kind === 'cure' ? 'heal' : i.kind === 'egg' ? 'seed' : i.kind);
   const premium = tab === 'premium';
   let visible = premium ? items.filter(i => i.gold > 0) : items.filter(i => !(i.gold > 0 && !(i.price > 0)));
@@ -38,11 +38,18 @@ export function ShopView({ ctx, tab }: any) {
   const shopPages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
   const shopPage = Math.min(page, shopPages);
   const visiblePage = visible.slice((shopPage - 1) * PER_PAGE, shopPage * PER_PAGE);
-  const bagPages = Math.max(1, Math.ceil(boot.inventory.length / PER_PAGE));
+  // Bag sorted so rare finds surface first: mega/plates/forms, then
+  // evolution stones, balls, healing, the rest by name.
+  const BAG_ORDER: any = { form: 0, stone: 1, ball: 2, heal: 3, tm: 4, held: 5, material: 6, seed: 7, food: 8, candy: 9 };
+  const bagSorted = [...boot.inventory].sort((a: any, b: any) =>
+    (BAG_ORDER[catOf(a)] ?? 10) - (BAG_ORDER[catOf(b)] ?? 10)
+    || String(a.he).localeCompare(String(b.he), 'he'));
+  const bagFiltered = cat === 'all' ? bagSorted : bagSorted.filter((i: any) => catOf(i) === cat);
+  const bagPages = Math.max(1, Math.ceil(bagFiltered.length / PER_PAGE));
   const bagPage = Math.min(page, bagPages);
-  const bagPageItems = boot.inventory.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
+  const bagPageItems = bagFiltered.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
-  const sellable = boot.inventory.filter((i: any) => (cat === 'all' || catOf(i) === cat));
+  const sellable = boot.inventory.filter((i: any) => i.kind !== 'form' && !i.hidden && (cat === 'all' || catOf(i) === cat));
   const sellPages = Math.max(1, Math.ceil(sellable.length / PER_PAGE));
   const sellPage = Math.min(page, sellPages);
   const sellPageItems = sellable.slice((sellPage - 1) * PER_PAGE, sellPage * PER_PAGE);
@@ -197,9 +204,11 @@ export function ShopView({ ctx, tab }: any) {
             <SearchBox className="shop-search-box" value={search} onChange={setSearch}
               placeholder="חיפוש פריט / מהלך (למשל Surf)…" />
           )}
-          {(mode === 'buy' || mode === 'sell') && (
+          {(mode === 'buy' || mode === 'sell' || mode === 'bag') && (
             <div className="shop-cats">
-              {Object.entries(cats).filter(([id]) => id === 'all' || items.some(i => catOf(i) === id && (premium ? i.gold > 0 : true)))
+              {Object.entries(cats).filter(([id]) => id === 'all'
+                || (mode === 'bag' ? boot.inventory.some((i: any) => catOf(i) === id)
+                  : items.some(i => catOf(i) === id && (premium ? i.gold > 0 : true))))
                 .map(([id, label]: any) => (
                 <button key={id} className={`shop-cat-chip ${cat === id ? 'active' : ''}`}
                   style={{ ['--cat' as any]: SHOP_CAT_COLOR[id] || '#2f7fe0' }}
@@ -239,6 +248,7 @@ export function ShopView({ ctx, tab }: any) {
                     {usable(i)
                       ? <button className="shop-buy-btn wide" onClick={() => openUse(i)}>{i.kind === 'tm' ? 'למד מהלך' : 'השתמש'}</button>
                       : i.kind === 'ball' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('battle')}>לקרב תפיסה</button>
+                      : i.kind === 'form' ? <button className="shop-buy-btn wide" onClick={() => go('team')}>לצוות · שינוי צורה</button>
                       : i.kind === 'stone' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('team')}>לצוות</button>
                       : i.kind === 'material' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('workshop')}>לסדנה</button>
                       : i.kind === 'held' ? <button className="shop-buy-btn wide ghosty" onClick={() => go('trade')}>למסחר</button>
@@ -250,7 +260,8 @@ export function ShopView({ ctx, tab }: any) {
             })}
           </div>
           {boot.inventory.length === 0 && <Empty icon="bag" text="התיק ריק. קפוץ לקנייה ומלא אותו." />}
-          <GuidePager page={bagPage} pages={bagPages} total={boot.inventory.length} perPage={PER_PAGE} setPage={setPage} color="#2f7fe0" />
+          {boot.inventory.length > 0 && bagFiltered.length === 0 && <Empty icon="bag" text="אין פריטים בקטגוריה הזו בתיק." />}
+          <GuidePager page={bagPage} pages={bagPages} total={bagFiltered.length} perPage={PER_PAGE} setPage={setPage} color="#2f7fe0" />
         </section>
       ) : (
         <section className="shop-shelf">

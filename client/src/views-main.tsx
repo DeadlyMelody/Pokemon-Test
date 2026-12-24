@@ -542,6 +542,10 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
         {levelUps.length > 0 && <span className="reward-chip gold"><img src={itemSprite('rare-candy')} alt="" width={26} height={26} />
           <b>רמה {levelUps[levelUps.length - 1]}</b><small>{pname(result.activeAfter)} עלה רמה!</small></span>}
         {evolved && <span className="reward-chip gold"><Icon name="sparkle" size={26} /><b>התפתחות!</b><small>הפוקימון שלך התפתח</small></span>}
+        {(result.drops || []).map((d: any) => (
+          <span key={d.itemId} className="reward-chip gold">
+            <ItemIcon item={d} id={d.itemId} size={26} />
+            <b>{d.he}</b><small>מצאת בקרב · נוסף לתיק</small></span>))}
         {result.trainerLevelUp && <span className="reward-chip gold"><Icon name="star" size={26} /><b>דרגת מאמן {result.trainerLevel}</b><small>טווחי שדה חדשים נפתחו</small></span>}
         {result.activeAfter && <span className="reward-chip"><Icon name="heart" size={24} />
           <b dir="ltr">{result.activeAfter.hp}/{result.activeAfter.maxHp} HP</b>
@@ -1257,6 +1261,13 @@ export function BattleView({ ctx }: any) {
           say(r.fleeCost > 0
             ? `ברחת בשלום — שילמת ${fmt(r.fleeCost)} כסף (${r.fleeCostPct}% מהכסף שלך)`
             : 'ברחת בשלום', 'warn', { key: 'flee', image: itemSprite('poke-ball') });
+        // Field drops (mega stone / plate / form item / apricorn): a
+        // prominent toast with the item picture — the log line alone
+        // was easy to miss, especially in fast chain mode.
+        for (const d of (r.drops || []))
+          say(`מצאת ${d.he}! נוסף לתיק`, 'success',
+            { key: `drop-${d.itemId}`, duration: 7000,
+              image: d.sprite || itemImage(null, d.itemId), imageAlt: d.en || d.he });
         if (r.result === 'lost' && r.lossPenalty > 0)
           say(`הפסדת בקרב — שילמת ${fmt(r.lossPenalty)} כסף`, 'error',
             { key: 'loss-penalty', image: itemSprite('poke-ball') });

@@ -1758,6 +1758,18 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     }
     return null;
   };
+  // Drop detail for the client toast/result chip: name + sprite, so a
+  // found mega stone is impossible to miss (log line alone was missed).
+  const dropDetail = async (ids: (string | null)[]) => {
+    const out: any[] = [];
+    for (const id of ids) {
+      if (!id) continue;
+      const it = await getItem(id);
+      out.push({ itemId: id, he: it?.he || id, en: it?.en || id,
+        kind: it?.kind || '', sprite: it?.sprite || '' });
+    }
+    return out;
+  };
   const blockedItem = async (error: string) => res.status(400).json({ error, consumed: false,
     itemId, itemQty: itemId ? await itemQty(req.user.id, itemId) : 0,
     inventory: await inventory(req.user.id), battle: await battleView(req.user.id, b) });
@@ -1854,8 +1866,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const catchXp = Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
       const xpEvents = await grantXp(b.activeId, catchXp);
       const drop = await apricornDrop();
+      const fDrop = await formDrop();
       return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
-        apricornDrop: drop,
+        apricornDrop: drop, formDrop: fDrop, drops: await dropDetail([fDrop, drop]),
         // The exact ball that caught it (also stored as caught.origin),
         // so the result screen can show that ball's real sprite.
         catchBall: itemId, captureAttempt: b.lastCaptureAttempt,
@@ -2018,7 +2031,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       await run('UPDATE users SET xp=?, level=? WHERE id=?', [xp, level, req.user.id]);
       b.log.push(`ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
       const drop = await apricornDrop();
-      return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop, formDrop: await formDrop(),
+      const fDrop = await formDrop();
+      return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop, formDrop: fDrop,
+        drops: await dropDetail([fDrop, drop]),
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
