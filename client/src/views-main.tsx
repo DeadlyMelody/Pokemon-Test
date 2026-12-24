@@ -853,6 +853,10 @@ export function BattleView({ ctx }: any) {
   const battleRef = useRef<any>(null);
   useEffect(() => { battleRef.current = battle; }, [battle]);
   const [anim, setAnim] = useState('');
+  // The exact ball thrown (item row, so custom/admin balls keep their
+  // sprite too) — the arena animation must show Master Ball as Master
+  // Ball, Ultra as Ultra, and so on for every ball.
+  const [thrownBall, setThrownBall] = useState<any>(null);
   const [result, setResult] = useState<any>(null);
   const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
   const [tip, setTip] = useState<any>(null);
@@ -1115,10 +1119,29 @@ export function BattleView({ ctx }: any) {
     setBusy(true); setTip(null);
     const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
     if (body.action === 'move') setAnim('lunge-player');
-    if (body.action === 'catch') setAnim('catching');
+    const catchStartedAt = Date.now();
+    if (body.action === 'catch') {
+      const ball = [...(battle.inventory || []), ...(boot.inventory || [])]
+        .find((i: any) => i.itemId === body.itemId);
+      setThrownBall(ball || { itemId: body.itemId });
+      setAnim('catching');
+    }
     try {
       const r = await api('/api/battle/action', { body: { ...body, battleId } });
-      if (body.action === 'catch') await new Promise(res => setTimeout(res, 1100 / battleSpeed));
+      if (body.action === 'catch') {
+        // Full capture sequence with the thrown ball's real sprite:
+        // throw + suck-in, three wiggles on the ground, then the click
+        // of success or the breakout on failure. The server result is
+        // applied only after the sequence, so HP/log never spoil it.
+        const wait = (ms: number) => new Promise(res => setTimeout(res, ms / battleSpeed));
+        const throwLeft = 1050 - (Date.now() - catchStartedAt) * battleSpeed;
+        if (throwLeft > 0) await wait(throwLeft);
+        setAnim('catch-wiggle');
+        await wait(1080);
+        setAnim(r.result === 'caught' ? 'catch-success' : 'catch-fail');
+        await wait(r.result === 'caught' ? 680 : 620);
+        setThrownBall(null);
+      }
       if (r.battle) {
         setBattle(r.battle);
         if (['catch', 'item', 'switch'].includes(body.action)) refresh();
@@ -1164,7 +1187,7 @@ export function BattleView({ ctx }: any) {
         }
       }
     } catch (e: any) {
-      setAnim('');
+      setAnim(''); setThrownBall(null);
       if (e.code === 'STALE_BATTLE') {
         // Double-click / chain roll-over: this action belonged to a battle
         // that already ended. Ignore silently — never toast, never touch
@@ -1502,12 +1525,21 @@ export function BattleView({ ctx }: any) {
           </div>
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
-            {anim === 'catching' && <span className="throw-ball"><Pokeball size={44} spinning /></span>}
+            {thrownBall && anim.startsWith('catch') && (
+              <span className={`throw-ball phase-${anim}`} role="img"
+                aria-label={thrownBall.en || capName(thrownBall.itemId)}>
+                <img src={itemImage(thrownBall, thrownBall.itemId)}
+                  alt={thrownBall.en || capName(thrownBall.itemId)}
+                  onError={(e: any) => { e.currentTarget.src = itemSprite('poke-ball'); }} />
+                {anim === 'catch-success' && <><i className="catch-star s1" aria-hidden>✦</i>
+                  <i className="catch-star s2" aria-hidden>✦</i>
+                  <i className="catch-star s3" aria-hidden>✦</i></>}
+              </span>)}
             <AilmentAura fighter={opp} battle={battle} side="opponent" />
             {(opp.volatile?.reflectTurns > 0 || opp.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${opp.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${opp.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
-            <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${anim === 'catching' ? 'sucked' : ''}`}
+            <img className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${['catching', 'catch-wiggle', 'catch-success'].includes(anim) ? 'sucked' : ''} ${anim === 'catch-fail' ? 'breakout' : ''}`}
               src={opp.artwork || artwork(opp.speciesId)} alt={pname(opp)}
               onError={(e: any) => { e.target.src = opp.sprite; }} />
             <div className="platform foe" aria-hidden />

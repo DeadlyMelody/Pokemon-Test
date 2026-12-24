@@ -459,10 +459,47 @@ button.empty-slot:hover { background: rgba(16,32,74,.85); color: #cfe4ff; }
 .battle-sprite.sucked { animation: sucked 1.05s ease forwards; }
 @keyframes sucked { 40% { transform: scale(.55) rotate(14deg); filter: brightness(2.4); }
   100% { transform: scale(.05) translateY(46px); opacity: 0; filter: brightness(3); } }
-.throw-ball { position: absolute; z-index: 6; left: 50%; top: 30%;
+.throw-ball { position: absolute; z-index: 6; left: 50%; top: 30%; width: 54px; height: 54px;
   animation: throwBall 1.05s cubic-bezier(.3,.7,.4,1) forwards; }
-@keyframes throwBall { 0% { transform: translate(-340px, 190px) scale(.7); }
-  55% { transform: translate(-30px,-70px) scale(1.05); } 100% { transform: translate(-22px, 30px); } }
+.throw-ball img { width: 54px; height: 54px; object-fit: contain; image-rendering: pixelated;
+  filter: drop-shadow(0 10px 12px rgba(10,22,64,.45)); }
+@keyframes throwBall { 0% { transform: translate(-340px, 190px) scale(.7) rotate(-160deg); }
+  55% { transform: translate(-30px,-70px) scale(1.08) rotate(120deg); }
+  100% { transform: translate(-22px, 30px) rotate(360deg); } }
+/* Capture sequence after the throw: the actual thrown ball lands and
+   wiggles three times, then clicks shut (success, with stars) or
+   bursts open as the Pokemon breaks out (failure). */
+.throw-ball.phase-catch-wiggle { transform-origin: 50% 92%;
+  animation: catchWiggle 1.08s ease-in-out forwards; }
+@keyframes catchWiggle {
+  0%, 18%, 52%, 86%, 100% { transform: translate(-22px, 30px) rotate(0deg); }
+  9% { transform: translate(-27px, 28px) rotate(-17deg); }
+  35% { transform: translate(-17px, 28px) rotate(17deg); }
+  69% { transform: translate(-27px, 28px) rotate(-15deg); } }
+.throw-ball.phase-catch-success { animation: catchClick .68s cubic-bezier(.2,1.4,.4,1) forwards; }
+@keyframes catchClick {
+  0% { transform: translate(-22px, 30px) scale(1); }
+  35% { transform: translate(-22px, 24px) scale(1.16);
+    filter: drop-shadow(0 0 18px rgba(255,215,94,.95)); }
+  100% { transform: translate(-22px, 30px) scale(1);
+    filter: drop-shadow(0 0 10px rgba(255,215,94,.75)); } }
+.throw-ball .catch-star { position: absolute; color: #ffd75e; font-style: normal;
+  text-shadow: 0 0 10px rgba(255,176,32,.9); animation: catchStar .68s ease-out forwards; }
+.throw-ball .catch-star.s1 { left: -14px; top: -8px; font-size: 20px; }
+.throw-ball .catch-star.s2 { right: -14px; top: -12px; font-size: 16px; animation-delay: .08s; }
+.throw-ball .catch-star.s3 { left: 18px; top: -24px; font-size: 14px; animation-delay: .16s; }
+@keyframes catchStar { 0% { opacity: 0; transform: translateY(8px) scale(.4); }
+  35% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px) scale(1.25) rotate(40deg); } }
+.throw-ball.phase-catch-fail { animation: catchBreak .62s ease-in forwards; }
+@keyframes catchBreak {
+  0% { transform: translate(-22px, 30px) scale(1); opacity: 1; }
+  30% { transform: translate(-22px, 26px) scale(1.18) rotate(-8deg);
+    filter: brightness(2.2) drop-shadow(0 0 16px rgba(255,255,255,.9)); }
+  100% { transform: translate(-10px, 58px) scale(.72) rotate(38deg); opacity: 0; } }
+.battle-sprite.breakout { animation: breakout .62s cubic-bezier(.2,1.3,.4,1) forwards; }
+@keyframes breakout { 0% { transform: scale(.08) translateY(46px); opacity: 0; filter: brightness(3); }
+  55% { transform: scale(1.09) translateY(-8px); opacity: 1; filter: brightness(1.7); }
+  100% { transform: scale(1) translateY(0); opacity: 1; filter: none; } }
 .battle-controls { padding-top: 12px; }
 .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 13px; }
 .tabs button { flex: 1; min-width: 104px; padding: 12px; border-radius: 14px; font-weight: 900; font-size: 15.5px;
@@ -2556,6 +2593,11 @@ button.chat-avatar { cursor: pointer; padding: 0; }
 .battle-speed-scope .sprite-wrap.hurt .battle-sprite { animation-duration: calc(.5s / var(--battle-speed, 1)); }
 .battle-speed-scope .battle-sprite.sucked { animation-duration: calc(1.05s / var(--battle-speed, 1)); }
 .battle-speed-scope .throw-ball { animation-duration: calc(1.05s / var(--battle-speed, 1)); }
+.battle-speed-scope .throw-ball.phase-catch-wiggle { animation-duration: calc(1.08s / var(--battle-speed, 1)); }
+.battle-speed-scope .throw-ball.phase-catch-success,
+.battle-speed-scope .throw-ball .catch-star { animation-duration: calc(.68s / var(--battle-speed, 1)); }
+.battle-speed-scope .throw-ball.phase-catch-fail,
+.battle-speed-scope .battle-sprite.breakout { animation-duration: calc(.62s / var(--battle-speed, 1)); }
 .battle-speed-scope .impact-burst { animation-duration: calc(.5s / var(--battle-speed, 1)); }
 .battle-speed-scope .battle-intro-flash,
 .battle-speed-scope .battle-intro b,
