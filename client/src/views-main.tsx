@@ -1212,6 +1212,10 @@ export function BattleView({ ctx }: any) {
       } else {
         setAnim('');
         const res = { ...r, zone: battle.zone?.id || zone, _chainKey: battleId };
+        if (r.result === 'fled')
+          say(r.fleeCost > 0
+            ? `ברחת בשלום — שילמת ${fmt(r.fleeCost)} כסף (${r.fleeCostPct}% מהכסף שלך)`
+            : 'ברחת בשלום', 'warn', { key: 'flee', image: itemSprite('poke-ball') });
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
         // Lost / fled / out of balls come back not-pending and stop below.
@@ -1272,6 +1276,38 @@ export function BattleView({ ctx }: any) {
     setTimeout(() => setAnim(''), 650 / battleSpeed);
     if (!rolling) setBusy(false);
   };
+
+  // Turn timer: visible countdown in the arena; on expiry a safe
+  // automatic action plays (random usable move, or first healthy
+  // replacement when a switch is owed). Admin sets seconds / off.
+  const [timerNow, setTimerNow] = useState(Date.now());
+  const timerFiredRef = useRef('');
+  const turnTimer = battle?.turnTimer;
+  useEffect(() => {
+    if (!turnTimer?.enabled || !turnTimer?.deadline) return;
+    const t = setInterval(() => setTimerNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [turnTimer?.enabled, turnTimer?.deadline]);
+  const timerRemain = turnTimer?.enabled && turnTimer?.deadline
+    ? Math.max(0, Math.ceil((turnTimer.deadline - timerNow) / 1000)) : null;
+  useEffect(() => {
+    if (!battle || busy || searching || result) return;
+    if (!turnTimer?.enabled || !turnTimer?.deadline) return;
+    if (Date.now() < turnTimer.deadline) return;
+    const key = `${battle.id}|${turnTimer.deadline}`;
+    if (timerFiredRef.current === key) return;
+    timerFiredRef.current = key;
+    say('⏰ הזמן נגמר — פעולה אוטומטית', 'warn', { key: 'turn-timer' });
+    if (battleNeedsSwitch(battle)) {
+      const teamNow = battle.team?.length ? battle.team : boot.team;
+      const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);
+      if (sub) { act({ action: 'switch', switchTo: sub.id, timeout: true }); return; }
+    }
+    const usable = (battle.moveDetails || []).filter((m: any) => (m.pp ?? m.currentPp ?? 1) > 0);
+    const pool = usable.length ? usable : (battle.moveDetails || []);
+    if (pool.length) act({ action: 'move', move: pool[Math.floor(Math.random() * pool.length)].name, timeout: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerNow, busy, battle?.id, turnTimer?.deadline]);
 
   if (!battle) {
     const badges = boot.user.badges.length;
@@ -1563,6 +1599,16 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
+        {timerRemain != null && (
+          <div className={`battle-turn-timer ${timerRemain <= 10 ? 'urgent' : ''}`} dir="rtl" role="timer"
+            aria-label={`נשארו ${timerRemain} שניות לתור`}>
+            <span className="battle-turn-timer-num" dir="ltr">{timerRemain}</span>
+            <span className="battle-turn-timer-bar" aria-hidden>
+              <i style={{ width: `${Math.max(0, Math.min(100, timerRemain / Math.max(1, turnTimer.seconds) * 100))}%` }} />
+            </span>
+            <small>שנ׳ לתור</small>
+          </div>
+        )}
         {speedButton('in-arena')}
         <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
@@ -1644,7 +1690,14 @@ export function BattleView({ ctx }: any) {
             <span className="tab-txt"><b>החלפה</b><small>{needSwitch ? 'בחר מחליף!' : 'החלף לוחם'}</small></span>
           </button>
           {battle.canCatch && (
-            <button className="run-btn" disabled={busy || needSwitch} onClick={() => act({ action: 'run' })}>
+            <button className="run-btn" disabled={busy || needSwitch} onClick={async () => {
+              const f = battle.flee;
+              const ok = await confirmDialog(f
+                ? `לברוח מהקרב?\nסיכויי בריחה: ${f.chance}% (לפי מהירות ורמה${f.attempts ? `, אחרי ${f.attempts} ניסיונות` : ''}).\nעלות בריחה מוצלחת: ${fmt(f.costSilver)} כסף (${f.costPct}% מה־${fmt(f.silver)} כסף שיש לך).\nאם הבריחה תיכשל — התור יאבד והיריב יתקוף.`
+                : 'לברוח מהקרב?', { title: 'בריחה מהקרב', confirmText: 'כן, לברוח', danger: true,
+                  image: pokeImgUrl(opp) });
+              if (ok) act({ action: 'run' });
+            }}>
               <span className="tab-ico run"><Icon name="compass" size={19} /></span>
               <span className="tab-txt"><b>ברח</b><small>סיים קרב</small></span>
             </button>)}
