@@ -534,6 +534,7 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
       <p className="battle-result-sub">{sub}</p>
       <div className="battle-rewards" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         {result.rewardSilver > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">+{fmt(result.rewardSilver)}</b><small>כסף</small></span>}
+        {r === 'lost' && result.lossPenalty > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">−{fmt(result.lossPenalty)}</b><small>כסף · קנס הפסד</small></span>}
         {(r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} /><b dir="ltr">+{fmt(expGain)} EXP</b><small>{result.activeAfter?.xpNext ? `${pname(result.activeAfter)} · EXP ${fmt(Math.min(result.activeAfter.xp || 0, result.activeAfter.xpNext))}/${fmt(result.activeAfter.xpNext)}` : 'EXP לצוות'}</small></span>}
         {(r === 'won' || r === 'caught') && evEntries.map(([k, v]: any) => (
           <span key={k} className="reward-chip"><img src={itemSprite('macho-brace')} alt="" width={26} height={26} />
@@ -1216,6 +1217,9 @@ export function BattleView({ ctx }: any) {
           say(r.fleeCost > 0
             ? `ברחת בשלום — שילמת ${fmt(r.fleeCost)} כסף (${r.fleeCostPct}% מהכסף שלך)`
             : 'ברחת בשלום', 'warn', { key: 'flee', image: itemSprite('poke-ball') });
+        if (r.result === 'lost' && r.lossPenalty > 0)
+          say(`הפסדת בקרב — שילמת ${fmt(r.lossPenalty)} כסף`, 'error',
+            { key: 'loss-penalty', image: itemSprite('poke-ball') });
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
         // Lost / fled / out of balls come back not-pending and stop below.
