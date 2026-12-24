@@ -1,15 +1,61 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork } from './lib';
 
+// Living nav cards + hero per tab (same language as the guide redesign):
+// real artwork/item sprites in discs, a color and a subtitle per tab.
 const TABS: any[] = [
-  ['overview', '📊 סקירה'], ['species', '🔴 פוקימונים'], ['items', '🛒 פריטים'], ['grant', '🎁 הענקה'],
-  ['rates', '🎲 אחוזי הופעה'], ['characters', '🧑‍🎨 דמויות'],
-  ['users', '👥 משתמשים'], ['chat', '💬 צ׳אט'], ['moderation', '🛡️ מודרציה'],
-  ['settings', '⚙️ הגדרות משחק'], ['news', '📰 חדשות'], ['bugs', '🐞 דיווחי באגים'],
-  ['achievements', '🏆 הישגים'], ['collections', '📖 אוספים'], ['logs', '📜 לוגים'],
+  { id: 'overview', he: 'סקירה', sub: 'דופק האתר חי', item: 'master-ball', color: '#7b2ff7',
+    note: 'כל המספרים החיים של האתר במקום אחד — לחץ על כרטיס כדי לקפוץ לניהול שלו.' },
+  { id: 'species', he: 'פוקימונים', sub: 'מינים ומיקומים', art: 25, color: '#f7d02c',
+    note: 'עריכת מיקום, נדירות וסטטים כשכבה מעל PokeAPI, ויצירת מינים משלך.' },
+  { id: 'items', he: 'פריטים', sub: 'קטלוג החנות', item: 'ultra-ball', color: '#2f7fe0',
+    note: 'מחירים, סוגים, TM וספרייטים — כל מה שנמכר בחנות ובפרמיום.' },
+  { id: 'grant', he: 'הענקה', sub: 'מתנות לשחקנים', item: 'rare-candy', color: '#ff6eb4',
+    note: 'מטבעות, פריטים, פוקימון וביצה — לעצמך או לכל שחקן, עם התראה ולוג.' },
+  { id: 'rates', he: 'אחוזי הופעה', sub: 'נדירות ומזל', item: 'lucky-egg', color: '#3ddc84',
+    note: 'משקלי הופעה במפגשי שדה, שייני ו־Luck Boost יומי — נכנס לתוקף מיד.' },
+  { id: 'characters', he: 'דמויות', sub: 'מאמנים לבחירה', art: 133, color: '#b06ee8',
+    note: 'דמויות המאמן שהשחקנים בוחרים בפרופיל שלהם.' },
+  { id: 'users', he: 'משתמשים', sub: 'חשבונות וצוותים', art: 448, color: '#4da3ff',
+    note: 'חיפוש, עריכת מטבעות ודרגה, הענקות, חסימה, השתקה ומחיקה.' },
+  { id: 'chat', he: 'צ׳אט', sub: 'הודעות חיות', art: 39, color: '#ff9ec7',
+    note: 'ההודעות האחרונות בצ׳אט הכללי — מחיקה, השתקה וניקוי מלא.' },
+  { id: 'moderation', he: 'מודרציה', sub: 'צנזורה אוטומטית', item: 'kings-rock', color: '#e64980',
+    note: 'תור האירועים שהצנזורה תפסה ורשימת המילים האסורות.' },
+  { id: 'settings', he: 'הגדרות משחק', sub: 'מחירים וחוקים', item: 'metal-coat', color: '#54709e',
+    note: 'עירייה, גלגל, שדה, מחוזות, סדנה, חווה, PvP, קבוצות ופרסים.' },
+  { id: 'news', he: 'חדשות', sub: 'פוסטים והכרזות', item: 'town-map', color: '#ee8130',
+    note: 'כתיבה ועריכה של חדשות, יומן שינויים ויומיות בעורך עשיר.' },
+  { id: 'bugs', he: 'דיווחי באגים', sub: 'תור טיפול', art: 10, color: '#7ac74c',
+    note: 'דיווחי השחקנים לפי סטטוס, עם הערת הנהלה שנשלחת בהתראה.' },
+  { id: 'achievements', he: 'הישגים', sub: 'הענקה ואיפוס', item: 'gold-bottle-cap', color: '#ffb020',
+    note: 'פתיחת הישג לאיסוף פרס או איפוס הישגים של שחקן.' },
+  { id: 'collections', he: 'אוספים', sub: 'ספר האוספים', art: 493, color: '#e6a700',
+    note: 'השלמות ספר האוספים שנאספו ואיפוס לפרס חוזר.' },
+  { id: 'logs', he: 'לוגים', sub: 'הכול מתועד', item: 'exp-share', color: '#96d9d6',
+    note: 'פעולות אדמין, צ׳אט, פורום, שוק, מסחר וקרבות.' },
 ];
+const tabMeta = (id: string) => TABS.find(t => t.id === id) || TABS[0];
+const stagger = (i: number) => ({ ['--i' as any]: Math.min(i, 24) });
+function AdminHero({ tab }: any) {
+  const m = tabMeta(tab);
+  const src = m.art ? artwork(m.art) : itemSprite(m.item);
+  return (
+    <div className="guide-hero admin-hero" style={{ ['--tab' as any]: m.color }}>
+      <span className="guide-hero-ghost" aria-hidden><img src={src} alt="" /></span>
+      <span className="guide-hero-art"><img src={src} alt="" /></span>
+      <div className="guide-hero-text">
+        <h3>{m.he}</h3>
+        <p className="admin-hero-note">{m.note}</p>
+      </div>
+      <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+    </div>
+  );
+}
+const Chip = ({ kind = 'off', children }: any) =>
+  <span className={`status-chip ${kind}`}>{children}</span>;
 const KIND_HE: any = {
   ball: 'כדור תפיסה', heal: 'ריפוי HP', revive: 'החייאה', cure: 'ריפוי סטטוס',
   candy: 'סוכרייה (רמה)', stone: 'אבן התפתחות', seed: 'זרע/חווה', food: 'מזון/אושר', egg: 'ביצה', tm: 'TM/HM (לימוד מהלך)',
@@ -35,21 +81,21 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   return (
-    <div>
-      <PageHead theme="admin" title="פאנל אדמין" sub="שליטה מלאה באתר ובמשחק" />
-      <p className="muted" style={EXPLAIN}>ניהול המשחק דרך המשתמש שלך. כל פעולה נרשמת בלוג האדמין.</p>
-      <div className="tabs admin-tabs">
-        {TABS.map(([id, label]) => {
-          const sp = label.indexOf(' ');
-          return (
-            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}
-              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, lineHeight: 1.25 }}>
-              <span aria-hidden style={{ flexShrink: 0, lineHeight: 1 }}>{label.slice(0, sp)}</span>
-              <span>{label.slice(sp + 1)}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="admin-page">
+      <PageHead theme="admin" title="פאנל אדמין" sub="שליטה מלאה באתר ובמשחק — כל פעולה נרשמת בלוג האדמין" />
+      <nav className="admin-nav" aria-label="מדורי האדמין">
+        {TABS.map((t, i) => (
+          <button key={t.id} className={`guide-nav-card ${tab === t.id ? 'active' : ''}`}
+            style={{ ['--tab' as any]: t.color, ...stagger(i) }}
+            onClick={() => setTab(t.id)}>
+            <span className="guide-nav-art">
+              <img src={t.art ? artwork(t.art) : itemSprite(t.item)} alt="" loading="lazy"
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+            </span>
+            <span className="guide-nav-text"><b>{t.he}</b><small>{t.sub}</small></span>
+          </button>))}
+      </nav>
+      <AdminHero tab={tab} />
       {tab === 'overview' && <Overview ctx={ctx} go={setTab} />}
       {tab === 'species' && <SpeciesAdmin ctx={ctx} />}
       {tab === 'items' && <Items ctx={ctx} />}
@@ -79,41 +125,58 @@ function useLoad(path: string, deps: any[] = []) {
 
 function Overview({ ctx, go }: any) {
   const { data, error } = useLoad('/api/admin/overview');
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
   const stats: any[] = [
-    ['👥 משתמשים', data.users, 'users'], ['🟢 מחוברים עכשיו', data.online, 'users'],
-    ['📅 פעילים היום', data.activeToday, 'users'], ['🛡️ אדמינים', data.admins, 'users'],
-    ['🚫 חסומים', data.banned, 'users'], ['🔴 פוקימונים בעולם', data.pokemon, 'users'],
-    ['💬 הודעות צ׳אט', data.chatMessages, 'chat'], ['🗣️ אשכולות פורום', data.forumThreads, 'logs'],
-    ['🏪 מודעות שוק פתוחות', data.marketOpen, 'logs'], ['💰 עסקאות שוק', data.marketSold, 'logs'],
-    ['🔄 מסחרים', data.trades, 'logs'], ['⚔️ קרבות', data.battles, 'logs'],
-    ['🛒 פריטים בחנות', `${data.itemsActive}/${data.items}`, 'items'],
-    ['🧑‍🎨 דמויות פעילות', data.characters, 'characters'],
-    ['📕 מינים מסונכרנים', `${data.speciesSynced}/1025`, 'logs'],
+    { label: 'משתמשים רשומים', value: data.users, tab: 'users', art: 448, color: '#4da3ff' },
+    { label: 'מחוברים עכשיו', value: data.online, tab: 'users', art: 25, color: '#3ddc84', live: true },
+    { label: 'פעילים היום', value: data.activeToday, tab: 'users', item: 'lucky-egg', color: '#ffb020' },
+    { label: 'אדמינים', value: data.admins, tab: 'users', item: 'master-ball', color: '#7b2ff7' },
+    { label: 'חסומים', value: data.banned, tab: 'users', item: 'kings-rock', color: '#e64980' },
+    { label: 'פוקימונים בעולם', value: data.pokemon, tab: 'species', art: 151, color: '#ff6eb4' },
+    { label: 'הודעות צ׳אט', value: data.chatMessages, tab: 'chat', art: 39, color: '#ff9ec7' },
+    { label: 'אשכולות פורום', value: data.forumThreads, tab: 'logs', item: 'town-map', color: '#2f7fe0' },
+    { label: 'מודעות שוק פתוחות', value: data.marketOpen, tab: 'logs', item: 'nugget', color: '#f7d02c' },
+    { label: 'עסקאות שוק', value: data.marketSold, tab: 'logs', item: 'star-piece', color: '#e6a700' },
+    { label: 'מסחרים', value: data.trades, tab: 'logs', item: 'exp-share', color: '#b06ee8' },
+    { label: 'קרבות', value: data.battles, tab: 'logs', art: 6, color: '#ee8130' },
+    { label: 'פריטים בחנות', value: `${data.itemsActive}/${data.items}`, tab: 'items', item: 'ultra-ball', color: '#2f7fe0' },
+    { label: 'דמויות פעילות', value: data.characters, tab: 'characters', art: 133, color: '#b08968' },
+    { label: 'מינים מסונכרנים', value: `${data.speciesSynced}/1025`, tab: 'species', art: 493, color: '#7ac74c' },
   ];
   return (
     <>
-      <div className="admin-stat-grid">
-        {stats.map(([label, value, tab]: any) => (
-          <button key={label} className="admin-stat" onClick={() => go(tab)}>
-            <b>{typeof value === 'number' ? fmt(value) : value}</b><small>{label}</small>
+      <div className="admin-kpi-grid">
+        {stats.map((st, i) => (
+          <button key={st.label} className="admin-kpi" onClick={() => go(st.tab)}
+            style={{ ['--kpi' as any]: st.color, ...stagger(i) }}
+            title={`לניהול: ${st.label}`}>
+            <span className="admin-kpi-disc">
+              <img src={st.art ? artwork(st.art) : itemSprite(st.item)} alt="" loading="lazy"
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+            </span>
+            <span className="admin-kpi-body">
+              <b dir="ltr">{typeof st.value === 'number' ? fmt(st.value) : st.value}</b>
+              <small>{st.live && <span className="admin-live-dot" aria-hidden />}{st.label}</small>
+            </span>
+            <span className="admin-kpi-go" aria-hidden>←</span>
           </button>
         ))}
       </div>
       <div className="admin-two-col">
         <section className="card">
-          <SectionTitle icon="🆕">משתמשים חדשים</SectionTitle>
+          <SectionTitle icon="sparkle">משתמשים חדשים</SectionTitle>
           {data.recentUsers.map((u: any) => (
             <div key={u.id} className="admin-row">
-              <span style={ROW_TEXT}><b>{u.trainer_name}</b> <small className="muted">@{u.username} · דרגה {u.level}{u.is_admin ? ' · 🛡️' : ''}</small></span>
+              <span style={ROW_TEXT}><b>{u.trainer_name}</b> <small className="muted">@{u.username} · דרגה {u.level}</small>
+                {u.is_admin ? <> <Chip kind="gold"><Icon name="shield" size={12} /> אדמין</Chip></> : null}</span>
               <small className="muted" style={TIME_CELL}>{timeAgo(u.created_at)}</small>
             </div>
           ))}
         </section>
         <section className="card">
-          <SectionTitle icon="📜">פעולות אדמין אחרונות</SectionTitle>
-          {data.recentLog.length === 0 && <Empty icon="📜" text="עוד לא בוצעו פעולות אדמין." />}
+          <SectionTitle icon="list">פעולות אדמין אחרונות</SectionTitle>
+          {data.recentLog.length === 0 && <Empty icon="list" text="עוד לא בוצעו פעולות אדמין." />}
           {data.recentLog.map((l: any) => (
             <div key={l.id} className="admin-row">
               <span style={ROW_TEXT}><b>{l.action}</b> <small className="muted">{l.target} · {l.details}</small></span>
@@ -135,7 +198,7 @@ function Items({ ctx }: any) {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [page, setPage] = useState(1);
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
   const categories = [...new Set(data.items.map((i: any) => i.category || i.kind))];
   const filtered = data.items.filter((i: any) =>
@@ -168,7 +231,7 @@ function Items({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="🛒" action={
+      <SectionTitle icon="cart" action={
         <button className="btn small primary" onClick={() => setForm({ ...EMPTY_ITEM, isNew: true })}>＋ פריט חדש</button>
       }>קטלוג החנות ({data.items.length})</SectionTitle>
       <div className="admin-filter-row">
@@ -187,10 +250,10 @@ function Items({ ctx }: any) {
             <tr key={i.id} className={i.active ? '' : 'dim-row'}>
               <td><span className="item-icon small-icon"><ItemIcon item={i} /></span> <b>{i.he}</b>
                 <small className="muted block" dir="ltr">{i.en || i.id}</small></td>
-              <td>{KIND_HE[i.kind] || i.kind}</td>
-              <td>{i.gold ? `⭐ ${i.gold}` : `🪙 ${fmt(i.price)}`}</td>
+              <td><Chip kind="warn">{KIND_HE[i.kind] || i.kind}</Chip></td>
+              <td><span className="ach-reward" style={{ padding: '2px 10px' }}><CurrencyIcon kind={i.gold ? 'gold' : 'silver'} size={16} />{i.gold ? i.gold : fmt(i.price)}</span></td>
               <td dir="ltr">{i.power ? fmtDecimal(i.power) : '—'}</td>
-              <td>{i.active ? '✅ בחנות' : '🙈 מוסתר'}</td>
+              <td>{i.active ? <Chip kind="ok"><span className="dot" />בחנות</Chip> : <Chip kind="off">מוסתר</Chip>}</td>
               <td className="admin-actions">
                 <button className="btn small" onClick={() => setForm({ ...i })}>✏️ ערוך</button>
                 <button className="btn small ghost" onClick={() => toggle(i)}>{i.active ? 'הסתר' : 'הצג'}</button>
@@ -254,7 +317,7 @@ function Characters({ ctx }: any) {
   const { say, refresh } = ctx;
   const { data, error, load } = useLoad('/api/admin/characters');
   const [form, setForm] = useState<any>(null);
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
   const save = async () => {
     try {
@@ -273,16 +336,16 @@ function Characters({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="🧑‍🎨" action={
+      <SectionTitle icon="trainer" action={
         <button className="btn small primary" onClick={() => setForm({ id: '', label: '', imageUrl: '', active: true, sort: 999, isNew: true })}>＋ דמות חדשה</button>
       }>דמויות מאמן לבחירת השחקנים</SectionTitle>
       <div className="admin-char-grid">
-        {data.characters.map((c: any) => (
-          <div key={c.id} className={`admin-char ${c.active ? '' : 'dim-row'}`}>
+        {data.characters.map((c: any, i: number) => (
+          <div key={c.id} className={`admin-char ${c.active ? '' : 'dim-row'}`} style={stagger(i)}>
             <img src={characterSrc(c)} alt={c.label} loading="lazy" />
             <b>{c.label}</b>
             <small className="muted" dir="ltr">{c.id}</small>
-            <small className="muted">{c.users} שחקנים · {c.active ? '✅ פעילה' : '🙈 מושבתת'}</small>
+            <small className="muted">{c.users} שחקנים</small>{c.active ? <Chip kind="ok"><span className="dot" />פעילה</Chip> : <Chip kind="off">מושבתת</Chip>}
             <div className="admin-actions">
               <button className="btn small" onClick={() => setForm({ ...c })}>✏️ ערוך</button>
               <button className="btn small ghost danger" onClick={() => remove(c)}>🗑️</button>
@@ -323,24 +386,26 @@ function Users({ ctx }: any) {
   const [search, setSearch] = useState('');
   const { data, error, load } = useLoad('/api/admin/users?search=' + encodeURIComponent(search), [search]);
   const [selected, setSelected] = useState<string | null>(null);
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   return (
     <section className="card">
-      <SectionTitle icon="👥">משתמשים{data ? ` (${data.users.length})` : ''}</SectionTitle>
-      <input className="admin-search" placeholder="חיפוש לפי שם משתמש / שם מאמן…"
-        value={search} onChange={e => setSearch(e.target.value)} />
+      <SectionTitle icon="team">משתמשים{data ? ` (${data.users.length})` : ''}</SectionTitle>
+      <div className="admin-filter-row">
+        <SearchBox value={search} placeholder="חיפוש לפי שם משתמש / שם מאמן…"
+          onChange={(v: string) => setSearch(v)} />
+      </div>
       {!data ? 'טוען…' : (
         <div className="admin-table-wrap"><table className="admin-table">
           <thead><tr><th>משתמש</th><th>דרגה</th><th>מטבעות</th><th>פוקימונים</th><th>סטטוס</th><th>פעילות אחרונה</th><th /></tr></thead>
           <tbody>
             {data.users.map((u: any) => (
               <tr key={u.id} className={u.banned ? 'dim-row' : ''}>
-                <td><b>{u.trainerName}</b> {u.isAdmin && '🛡️'}
+                <td><b>{u.trainerName}</b> {u.isAdmin && <Chip kind="gold"><Icon name="shield" size={12} /> אדמין</Chip>}
                   <small className="muted block" dir="ltr">@{u.username}</small></td>
                 <td>{u.level}</td>
-                <td>🪙 {fmt(u.silver)} · ⭐ {u.gold}</td>
+                <td><span className="ach-reward" style={{ padding: '2px 10px' }}><CurrencyIcon kind="silver" size={15} />{fmt(u.silver)}</span>{' '}<span className="ach-reward gold" style={{ padding: '2px 10px' }}><CurrencyIcon kind="gold" size={15} />{u.gold}</span></td>
                 <td>{u.pokemonCount}</td>
-                <td>{u.banned ? '🚫 חסום' : u.mutedUntil > Date.now() ? '🔇 מושתק' : u.online ? '🟢 מחובר' : '⚪ לא מחובר'}</td>
+                <td>{u.banned ? <Chip kind="bad">חסום</Chip> : u.mutedUntil > Date.now() ? <Chip kind="warn">מושתק</Chip> : u.online ? <Chip kind="ok"><span className="dot" />מחובר</Chip> : <Chip kind="off">לא מחובר</Chip>}</td>
                 <td>{timeAgo(u.lastSeen)}</td>
                 <td><button className="btn small primary" onClick={() => setSelected(u.id)}>ניהול</button></td>
               </tr>
@@ -360,7 +425,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
   const [grant, setGrant] = useState<any>({ speciesId: 25, level: 5, shiny: false, gender: '' });
   const [give, setGive] = useState({ itemId: 'poke-ball', qty: 1 });
   useEffect(() => { if (data?.user) setEdit({ ...data.user }); }, [data?.user?.id]);
-  if (error) return <Modal title="משתמש" onClose={close}><Empty icon="⛔" text={error} /></Modal>;
+  if (error) return <Modal title="משתמש" onClose={close}><Empty icon="alert" text={error} /></Modal>;
   if (!data || !edit) return <Modal title="משתמש" onClose={close}>טוען…</Modal>;
   const u = data.user;
   const isSelf = u.id === boot.user.id;
@@ -422,7 +487,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
         {!isSelf && <button className="btn danger" onClick={deleteUser}>🗑️ מחק משתמש</button>}
       </div>
 
-      <h4>🎁 הענקת פוקימון / פריט</h4>
+      <h4>הענקת פוקימון / פריט</h4>
       <div className="admin-form">
         <label>מספר מין (1–1025)<input type="number" min="1" max="1025" value={grant.speciesId}
           onChange={e => setGrant({ ...grant, speciesId: Number(e.target.value) })} /></label>
@@ -451,7 +516,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
           עדכן מלאי</button>
       </div>
 
-      <h4>👥 צוות ({data.team.length}) ו־PC ({data.pc.length})</h4>
+      <h4>צוות ({data.team.length}) ו־PC ({data.pc.length})</h4>
       <div className="admin-poke-list">
         {[...data.team, ...data.pc].map((p: any) => (
           <div key={p.id} className="admin-row">
@@ -491,15 +556,15 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
             </span>
           </div>
         ))}
-        {data.team.length + data.pc.length === 0 && <Empty icon="🔴" text="אין פוקימונים." />}
+        {data.team.length + data.pc.length === 0 && <Empty icon="target" text="אין פוקימונים." />}
       </div>
 
-      <h4>🎒 מלאי</h4>
+      <h4>מלאי</h4>
       <p>{data.inventory.length
         ? data.inventory.map((i: any) => `${i.he} ×${i.qty}`).join(' · ')
         : 'התיק ריק.'}</p>
       {!!data.chat.length && <>
-        <h4>💬 הודעות צ׳אט אחרונות</h4>
+        <h4>הודעות צ׳אט אחרונות</h4>
         {data.chat.map((m: any) => (
           <div key={m.id} className="admin-row"><span style={ROW_TEXT}>{m.body}</span><small className="muted" dir="ltr" style={TIME_CELL}>{dt(m.created_at)}</small></div>
         ))}
@@ -511,14 +576,14 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
 function ChatModeration({ ctx }: any) {
   const { say } = ctx;
   const { data, error, load } = useLoad('/api/admin/chat');
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
   const act = async (fn: () => Promise<any>, msg: string) => {
     try { await fn(); say(msg); load(); } catch (e: any) { say(e.message, 'error'); }
   };
   return (
     <section className="card">
-      <SectionTitle icon="💬" action={
+      <SectionTitle icon="chat" action={
         <button className="btn small danger" onClick={async () => {
           if (await confirmDialog('לנקות את כל הצ׳אט? כל ההודעות יימחקו.', { confirmText: 'נקה הכול' }))
             act(() => api('/api/admin/chat/clear', { body: { confirm: 'CLEAR' } }), 'הצ׳אט נוקה 🧹');
@@ -539,14 +604,14 @@ function ChatModeration({ ctx }: any) {
           </span>
         </div>
       ))}
-      {data.messages.length === 0 && <Empty icon="💬" text="אין הודעות בצ׳אט." />}
+      {data.messages.length === 0 && <Empty icon="chat" text="אין הודעות בצ׳אט." />}
     </section>
   );
 }
 
 const LOG_TYPES: any[] = [
-  ['admin', '🛡️ פעולות אדמין'], ['chat', '💬 צ׳אט'], ['forum', '🗣️ פורום'],
-  ['market', '🏪 שוק'], ['trades', '🔄 מסחר'], ['battles', '⚔️ קרבות'],
+  ['admin', 'פעולות אדמין', '#7b2ff7'], ['chat', 'צ׳אט', '#ff6eb4'], ['forum', 'פורום', '#2f7fe0'],
+  ['market', 'שוק', '#e6a700'], ['trades', 'מסחר', '#b06ee8'], ['battles', 'קרבות', '#ee8130'],
 ];
 function Logs({ ctx }: any) {
   const { say } = ctx;
@@ -570,15 +635,16 @@ function Logs({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="📜">לוגים</SectionTitle>
+      <SectionTitle icon="list">לוגים</SectionTitle>
       <div className="chips">
-        {LOG_TYPES.map(([id, label]) => (
-          <button key={id} className={`chip btn-chip ${type === id ? 'active' : ''}`} onClick={() => setType(id)}>{label}</button>
+        {LOG_TYPES.map(([id, label, color]) => (
+          <button key={id} className={`chip btn-chip ${type === id ? 'active' : ''}`}
+            style={{ ['--chip' as any]: color }} onClick={() => setType(id)}>{label}</button>
         ))}
-        <button className="chip btn-chip" onClick={load}>↻ רענן</button>
+        <button className="chip btn-chip" style={{ ['--chip' as any]: '#3ddc84' }} onClick={load}>↻ רענן</button>
       </div>
-      {error ? <Empty icon="⛔" text={error} /> : !data ? 'טוען…' : data.rows.length === 0
-        ? <Empty icon="📜" text="אין רשומות." />
+      {error ? <Empty icon="alert" text={error} /> : !data ? 'טוען…' : data.rows.length === 0
+        ? <Empty icon="list" text="אין רשומות." />
         : data.rows.map((r: any) => (
           <div key={r.id} className="admin-row" style={{ alignItems: 'flex-start' }}>
             <span style={ROW_TEXT}>{line(r)}</span>
@@ -596,17 +662,26 @@ export function Pager({ page, pages, total, perPage, setPage }: any) {
   if (total === 0) return <p className="muted pager-line">אין פריטים להצגה</p>;
   const from = (page - 1) * perPage + 1;
   const to = Math.min(total, page * perPage);
-  const nums = [...new Set([1, page - 1, page, page + 1, pages].filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  const nums = [...new Set([1, 2, page - 1, page, page + 1, pages - 1, pages]
+    .filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
   return (
     <div className="pager">
-      <span className="muted">מציג {from}–{to} מתוך {total}</span>
+      <span className="muted">מציג <b dir="ltr">{from}–{to}</b> מתוך <b>{fmt(total)}</b>
+        {pages > 1 && <> · עמוד {page}/{pages}</>}</span>
       <span className="pager-btns">
-        <button className="btn small ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>› הקודם</button>
+        <button className="btn small ghost" disabled={page <= 1}
+          onClick={() => setPage(1)} title="עמוד ראשון">⏮</button>
+        <button className="btn small ghost" disabled={page <= 1}
+          onClick={() => setPage(page - 1)}>› הקודם</button>
         {nums.map((n, i) => (
           <span key={n}>{i > 0 && nums[i - 1] < n - 1 && <span className="muted">…</span>}
-            <button className={`btn small ${n === page ? 'primary' : 'ghost'}`} onClick={() => setPage(n)}>{n}</button></span>
+            <button className={`btn small ${n === page ? 'primary' : 'ghost'}`}
+              onClick={() => setPage(n)}>{n}</button></span>
         ))}
-        <button className="btn small ghost" disabled={page >= pages} onClick={() => setPage(page + 1)}>הבא ‹</button>
+        <button className="btn small ghost" disabled={page >= pages}
+          onClick={() => setPage(page + 1)}>הבא ‹</button>
+        <button className="btn small ghost" disabled={page >= pages}
+          onClick={() => setPage(pages)} title="עמוד אחרון">⏭</button>
       </span>
     </div>
   );
@@ -640,7 +715,7 @@ function SpeciesAdmin({ ctx }: any) {
   };
   useEffect(() => { const t = setTimeout(load, search ? 300 : 0); return () => clearTimeout(t); },
     [search, gen, type, filter, page]);
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card">טוען פוקימונים…</section>;
   const meta = data.meta;
   const zoneHe = (id: string) => id === 'premium' ? 'פרימיום ★' : meta.zones.find((z: any) => z.id === id)?.he || id;
@@ -678,7 +753,7 @@ function SpeciesAdmin({ ctx }: any) {
     zoneIds: form.zoneIds.includes(id) ? form.zoneIds.filter((z: string) => z !== id) : [...form.zoneIds, id] });
   return (
     <section className="card">
-      <SectionTitle icon="🔴" action={
+      <SectionTitle icon="target" action={
         <button className="btn small primary" onClick={() => setForm({ ...EMPTY_SPECIES })}>＋ פוקימון חדש משלי</button>
       }>ניהול פוקימונים ({fmt(data.total)})</SectionTitle>
       <p className="muted" style={EXPLAIN}>עריכת מיקום, נדירות, סטטים וכל השאר — נשמר כשכבה מעל נתוני PokeAPI ולא נדרס בסנכרון. מין חדש שתיצור יופיע בפוקיפדיה ובקרבות השדה לפי המיקום שתקבע.</p>
@@ -713,11 +788,11 @@ function SpeciesAdmin({ ctx }: any) {
                 <small className="block"><TypeBadges types={s.types} /> <span className="muted" dir="ltr">BST {s.bst}</span></small>
               </td>
               <td dir="ltr">{s.region}</td>
-              <td>{s.rarityHe}</td>
+              <td><Chip kind="warn">{s.rarityHe}</Chip></td>
               <td>{!s.wild ? '🚫 לא יוצא בטבע'
                 : s.zones.length ? s.zones.map(zoneHe).join(' · ') : '—'}
                 {Array.isArray(s.zoneIds) && <small className="muted block">מיקום ידני</small>}</td>
-              <td>{!s.active ? '🙈 מוסתר' : s.legendary ? '⭐ אגדי' : s.mythical ? '✨ מיוחד' : '✅ פעיל'}</td>
+              <td>{!s.active ? <Chip kind="off">מוסתר</Chip> : s.legendary ? <Chip kind="gold"><Icon name="crown" size={12} /> אגדי</Chip> : s.mythical ? <Chip kind="warn"><Icon name="sparkle" size={12} /> מיוחד</Chip> : <Chip kind="ok"><span className="dot" />פעיל</Chip>}</td>
               <td className="admin-actions">
                 <button className="btn small" onClick={() => openEdit(s)}>✏️ ערוך</button>
                 {(s.isCustom || s.hasOverride) &&
@@ -916,7 +991,7 @@ function Grant({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="🎁">הענקת משאבים</SectionTitle>
+      <SectionTitle icon="gift">הענקת משאבים</SectionTitle>
       <p className="muted" style={EXPLAIN}>הענק לעצמך או לכל שחקן: מטבעות, פריטים (כולל TM/HM), פוקימון וביצה. המקבל מקבל התראה והכול נרשם בלוג.</p>
       <div className="admin-form">
         <label>מקבל
@@ -926,14 +1001,14 @@ function Grant({ ctx }: any) {
               .map((u: any) => <option key={u.id} value={u.id}>{u.trainerName} (@{u.username})</option>)}
           </select></label>
       </div>
-      <h4>🪙 מטבעות</h4>
+      <h4>מטבעות</h4>
       <div className="admin-form">
         <label>כסף<input type="number" value={money.silver} onChange={e => setMoney({ ...money, silver: Number(e.target.value) })} /></label>
         <label>זהב<input type="number" value={money.gold} onChange={e => setMoney({ ...money, gold: Number(e.target.value) })} /></label>
         <label>ממתקים<input type="number" value={money.candies} onChange={e => setMoney({ ...money, candies: Number(e.target.value) })} /></label>
         <button className="btn" disabled={busy} onClick={() => submit('money')}>הענק מטבעות</button>
       </div>
-      <h4>🎒 פריטים</h4>
+      <h4>פריטים</h4>
       <div className="admin-form">
         <label>פריט
           <select value={item.itemId} onChange={e => setItem({ ...item, itemId: e.target.value })}>
@@ -945,7 +1020,7 @@ function Grant({ ctx }: any) {
           <input type="number" min="0" value={allQty} onChange={e => setAllQty(Number(e.target.value))} /></label>
         <button className="btn" disabled={busy || allQty < 1} onClick={() => submit('all')}>🎒 הענק את כל הפריטים</button>
       </div>
-      <h4>🔴 פוקימון וביצה</h4>
+      <h4>פוקימון וביצה</h4>
       <div className="admin-form">
         <label className="check-label" style={CHECK_LABEL}><input type="checkbox" style={CHECK_INPUT} checked={poke.enabled}
           onChange={e => setPoke({ ...poke, enabled: e.target.checked })} /> הענק פוקימון</label>
@@ -979,7 +1054,7 @@ function Rates({ ctx }: any) {
   const [luckTarget, setLuckTarget] = useState('');
   useEffect(() => { if (data?.rates) setRates({ ...data.rates }); }, [data?.rates]);
   useEffect(() => { if (data?.luck) setLuck(JSON.parse(JSON.stringify(data.luck))); }, [data?.luck]);
-  if (error) return <section className="card"><Empty icon="⛔" text={error} /></section>;
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data || !rates || !luck) return <section className="card">טוען…</section>;
   const tiers = data.tiers;
   const speciesTiers = tiers.filter((t: any) => t.id !== 'shiny');
@@ -1003,7 +1078,7 @@ function Rates({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="🎲">אחוזי הופעה במפגשי שדה</SectionTitle>
+      <SectionTitle icon="sparkle">אחוזי הופעה במפגשי שדה</SectionTitle>
       <p className="muted" style={EXPLAIN}>
         הערכים הם משקלים יחסיים שמנורמלים ל־100% בין דרגות הנדירות — אפשר עשרוניות,
         למשל נפוץ 0.9 ונדיר 0.6. שייני הוא סיכוי ישיר באחוזים לכל מפגש, בנפרד.
@@ -1030,7 +1105,7 @@ function Rates({ ctx }: any) {
         <button className="btn ghost" onClick={reset}>↩️ איפוס לברירת מחדל</button>
       </div>
 
-      <SectionTitle icon="✨">Luck Boost — בוסט נדירות יומי</SectionTitle>
+      <SectionTitle icon="sparkle">Luck Boost — בוסט נדירות יומי</SectionTitle>
       <p className="muted" style={EXPLAIN}>
         מאות המפגשים הראשונים בכל יום מקבלים מכפיל לסיכויי נדיר ומעלה.
         המונה מתאפס בשעת האיפוס (שעון ישראל). שינוי נכנס לתוקף מיד.
@@ -1104,7 +1179,7 @@ function Round4AdminLists({ ctx }: any) {
   };
   return (
     <div>
-      <h4>🛡️ ניהול קבוצות ({guilds.length})</h4>
+      <h4>ניהול קבוצות ({guilds.length})</h4>
       {guilds.length === 0 && <p className="muted">אין קבוצות עדיין.</p>}
       {guilds.map((g: any) => (
         <div key={g.id} className="history-row">
@@ -1123,7 +1198,7 @@ function Round4AdminLists({ ctx }: any) {
           }}>מחק</button>
         </div>
       ))}
-      <h4>⚔️ קרבות PvP חיים</h4>
+      <h4>קרבות PvP חיים</h4>
       {!pvp && <p className="muted">טוען…</p>}
       {pvp && (pvp.battles || []).length === 0 && <p className="muted">אין קרבות PvP חיים עדיין.</p>}
       {(pvp?.battles || []).slice(0, 20).map((b: any) => (
@@ -1166,12 +1241,12 @@ function GameSettings({ ctx }: any) {
   return (
     <div className="grid" style={{ gap: 16 }}>
       <section className="card">
-        <SectionTitle icon="🏛️">עירייה ופרסים</SectionTitle>
+        <SectionTitle icon="town">עירייה ופרסים</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>
           <label>פרס יומי — בסיס {num('dailyBase')}</label>
           <label>תוספת לכל יום רצף {num('dailyStep')}</label>
         </div>
-        <h4>🎡 פרסי גלגל המזל</h4>
+        <h4>פרסי גלגל המזל</h4>
         {cfg.wheel.map((p: any, i: number) => (
           <div key={i} className="row wrap" style={{ marginBottom: 8 }}>
             <b>מקטע {i + 1}</b>
@@ -1193,7 +1268,7 @@ function GameSettings({ ctx }: any) {
         <button className="btn small" disabled={cfg.wheel.length >= 12}
           onClick={() => setCfg({ ...cfg, wheel: [...cfg.wheel, { label: '100 כסף', kind: 'silver', amount: 100, itemId: '' }] })}>
           ➕ הוסף מקטע</button>
-        <h4>📋 תגמולי משימות יומיות</h4>
+        <h4>תגמולי משימות יומיות</h4>
         <div className="row wrap" style={{ gap: 18 }}>
           {quests.map((q: any) => (
             <label key={q.id}>{q.he}{' '}
@@ -1205,7 +1280,7 @@ function GameSettings({ ctx }: any) {
         </div>
       </section>
       <section className="card">
-        <SectionTitle icon="🌿">רמות בקרבות שדה</SectionTitle>
+        <SectionTitle icon="grass">רמות בקרבות שדה</SectionTitle>
         <p className="muted" style={EXPLAIN}>השחקן בוחר טווח רמות בכל האזורים. הרמה המקסימלית הפתוחה = רמת מאמן × מכפיל
           (למשל מאמן רמה 5 עם מכפיל 2 פותח עד רמה 10, מאמן רמה 10 עד 20).</p>
         <div className="row wrap" style={{ gap: 18 }}>
@@ -1228,7 +1303,7 @@ function GameSettings({ ctx }: any) {
         </div>
       </section>
       <section className="card">
-        <SectionTitle icon="✈️">מחוזות, שעון, שירותים ופרמיום</SectionTitle>
+        <SectionTitle icon="compass">מחוזות, שעון, שירותים ופרמיום</SectionTitle>
         <p className="muted" style={EXPLAIN}>מחיר טיסה בין 9 המחוזות, שער המרת כסף↔זהב, מחירי הרחבות ובוסטים,
           פרמיום פנימי בזהב, והפעלה/כיבוי של שעון היום־לילה (יום משחק = שעתיים אמיתיות).</p>
         <div className="row wrap" style={{ gap: 18 }}>
@@ -1258,7 +1333,7 @@ function GameSettings({ ctx }: any) {
         </div>
       </section>
       <section className="card">
-        <SectionTitle icon="🐞">סבב 2: שמות, שלג ומוזיקה</SectionTitle>
+        <SectionTitle icon="alert">סבב 2: שמות, שלג ומוזיקה</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>
           <label>מחיר שינוי שם משתמש (זהב){' '}
             <input type="number" min={0} style={{ width: 110 }}
@@ -1275,7 +1350,7 @@ function GameSettings({ ctx }: any) {
           דיווחי באגים והישגים מנוהלים בלשוניות הייעודיות; קטגוריית חדשות נבחרת בעריכת פוסט.</p>
       </section>
       <section className="card">
-        <SectionTitle icon="🔨">סבב 3: סדנה, מאסטר מהלכים וחווה</SectionTitle>
+        <SectionTitle icon="hammer">סבב 3: סדנה, מאסטר מהלכים וחווה</SectionTitle>
         <p className="muted" style={EXPLAIN}>מחירי מאסטר המהלכים, תור ייצור הסדנה (זמנים/מחירים/הפעלת מתכונים),
           עוזר החווה והשדרוגים, עצי אפריקורן ומכירת יבול. קיבולת PC אישית נערכת בניהול המשתמש.</p>
         <div className="row wrap" style={{ gap: 18 }}>
@@ -1344,7 +1419,7 @@ function GameSettings({ ctx }: any) {
         <p className="muted" style={EXPLAIN}>שדה ריק = ברירת המחדל של המתכון. זמן 0 = ייצור מיידי (עדיין צריך לאסוף).</p>
       </section>
       <section className="card">
-        <SectionTitle icon="🛡️">סבב 4: קהילה — PvP חי, מסחר, בסטות, קבוצות, פורום, טיפים</SectionTitle>
+        <SectionTitle icon="shield">סבב 4: קהילה — PvP חי, מסחר, בסטות, קבוצות, פורום, טיפים</SectionTitle>
         <p className="muted" style={EXPLAIN}>חוקי PvP חי (טיימאאוט, פרסים, אגדיים/פריטים), מס שליחת כסף ומינימום,
           עמלת שוק, עלות יצירת קבוצה, קטגוריות פורום וטיפי הפרופסור בצ׳אט. נשמר עם כפתור השמירה למטה.</p>
         <div className="row wrap" style={{ gap: 18 }}>
@@ -1402,7 +1477,7 @@ function GameSettings({ ctx }: any) {
             ))}
           </tbody>
         </table></div>
-        <h4>🎓 טיפי הפרופסור (טיפ אחד בכל שורה)</h4>
+        <h4>טיפי הפרופסור (טיפ אחד בכל שורה)</h4>
         <textarea rows={6} style={{ width: '100%' }}
           value={(cfg.round4?.professorTips || []).join('\n')}
           onChange={e => setCfg({ ...cfg, round4: { ...cfg.round4,
@@ -1410,7 +1485,7 @@ function GameSettings({ ctx }: any) {
         <Round4AdminLists ctx={ctx} />
       </section>
       <section className="card">
-        <SectionTitle icon="⚔️">תגמולי קרבות</SectionTitle>
+        <SectionTitle icon="sword">תגמולי קרבות</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>
           <label>ניצחון במכון 🪙 {num('gymReward')}</label>
           <label>ניצחון בליגה 🪙 {num('leagueReward')}</label>
@@ -1447,15 +1522,15 @@ function Moderation({ ctx }: any) {
   return (
     <div className="grid" style={{ gap: 16 }}>
       <section className="card">
-        <SectionTitle icon="🛡️">תור מודרציה אוטומטית</SectionTitle>
+        <SectionTitle icon="shield">תור מודרציה אוטומטית</SectionTitle>
         <p className="muted" style={EXPLAIN}>הודעות עם שפה לא נאותה, קישורים או ספאם מצונזרות אוטומטית בצ׳אט, בפורום ובהודעות פרטיות.
           3 הפרות ביום = השתקה לשעה, 5 = השתקה ליממה.</p>
-        {events.length === 0 && <Empty icon="🌤️" text="אין אירועי מודרציה — הכול נקי" />}
+        {events.length === 0 && <Empty icon="sun" text="אין אירועי מודרציה — הכול נקי" />}
         {events.map(ev => (
           <div key={ev.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }}>
               <b>{ev.username}</b> · {SOURCE_HE[ev.source] || ev.source} · {dt(ev.created_at)}
-              {' '}· <span className="role-tag vip">{STATUS_HE[ev.status] || ev.status}</span>
+              {' '}· <Chip kind={ev.status === 'pending' ? 'warn' : ev.status === 'banned' ? 'bad' : 'ok'}>{STATUS_HE[ev.status] || ev.status}</Chip>
               <div style={{ margin: '5px 0' }}>{ev.body}</div>
               <small className="muted">נתפס: {ev.matched} · פעולה: {ev.action}</small>
             </div>
@@ -1471,7 +1546,7 @@ function Moderation({ ctx }: any) {
         ))}
       </section>
       <section className="card">
-        <SectionTitle icon="🚫">מילים אסורות (מילה בכל שורה)</SectionTitle>
+        <SectionTitle icon="alert">מילים אסורות (מילה בכל שורה)</SectionTitle>
         <textarea dir="auto" lang="he" rows={12} style={{ width: '100%' }} value={words}
           onChange={e => setWords(e.target.value)} />
         <button className="btn primary" onClick={saveWords} style={{ marginTop: 10 }}>💾 שמור רשימה</button>
@@ -1502,7 +1577,7 @@ function NewsAdmin({ ctx }: any) {
   return (
     <div className="grid" style={{ gap: 16 }}>
       <section className="card">
-        <SectionTitle icon="✍️">{editId ? 'עריכת פוסט' : 'פוסט חדש'}</SectionTitle>
+        <SectionTitle icon="news">{editId ? 'עריכת פוסט' : 'פוסט חדש'}</SectionTitle>
         <div className="grid" style={{ gap: 10 }}>
           <input dir="auto" lang="he" placeholder="כותרת…" value={title} maxLength={160}
             onChange={e => setTitle(e.target.value)} />
@@ -1522,7 +1597,7 @@ function NewsAdmin({ ctx }: any) {
         </div>
       </section>
       <section className="card">
-        <SectionTitle icon="📰">פוסטים קיימים ({news.length})</SectionTitle>
+        <SectionTitle icon="news">פוסטים קיימים ({news.length})</SectionTitle>
         {news.map(n => (
           <div key={n.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }}>
@@ -1539,7 +1614,7 @@ function NewsAdmin({ ctx }: any) {
             </div>
           </div>
         ))}
-        {news.length === 0 && <Empty icon="📰" text="אין פוסטים עדיין" />}
+        {news.length === 0 && <Empty icon="news" text="אין פוסטים עדיין" />}
       </section>
     </div>
   );
@@ -1560,7 +1635,7 @@ function CollectionsAdmin({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="📖">השלמות אוספים ({claims.length})</SectionTitle>
+      <SectionTitle icon="book">השלמות אוספים ({claims.length})</SectionTitle>
       <p className="muted" style={EXPLAIN}>פרסי ספר האוספים שנאספו. איפוס מוחק את רישום ההשלמה ומאפשר איסוף חוזר.</p>
       {claims.map((c: any) => (
         <div key={c.user_id + c.collection_id} className="quest-row">
@@ -1576,7 +1651,7 @@ function CollectionsAdmin({ ctx }: any) {
           </div>
         </div>
       ))}
-      {claims.length === 0 && <Empty icon="📖" text="אף שחקן עוד לא השלים אוסף" />}
+      {claims.length === 0 && <Empty icon="book" text="אף שחקן עוד לא השלים אוסף" />}
     </section>
   );
 }
@@ -1602,17 +1677,19 @@ function BugsAdmin({ ctx }: any) {
   return (
     <div className="grid" style={{ gap: 16 }}>
       <section className="card">
-        <SectionTitle icon="🐞">תור דיווחי באגים
+        <SectionTitle icon="alert">תור דיווחי באגים
           ({Object.values(data.counts).reduce((a: any, b: any) => a + b, 0) as number})</SectionTitle>
         <div className="chips">
           <button className={`chip btn-chip ${filter === 'all' ? 'active' : ''}`}
+            style={{ ['--chip' as any]: '#10204a' }}
             onClick={() => { setFilter('all'); load('all'); }}>הכול</button>
-          {data.statuses.map((st: any) => (
+          {data.statuses.map((st: any, i: number) => (
             <button key={st.id} className={`chip btn-chip ${filter === st.id ? 'active' : ''}`}
+              style={{ ['--chip' as any]: ['#ffb020', '#2f7fe0', '#3ddc84', '#e64980', '#b06ee8'][i % 5] }}
               onClick={() => { setFilter(st.id); load(st.id); }}>
               {st.he} ({data.counts[st.id] || 0})</button>))}
         </div>
-        {data.reports.length === 0 && <Empty icon="🐞" text="אין דיווחים בסטטוס הזה — נקי!" />}
+        {data.reports.length === 0 && <Empty icon="alert" text="אין דיווחים בסטטוס הזה — נקי!" />}
         {data.reports.map((r: any) => (
           <div key={r.id} className="quest-row" style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1, minWidth: 220 }}>
@@ -1665,7 +1742,7 @@ function AchievementsAdmin({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="🏆">הישגים: הענקה ואיפוס</SectionTitle>
+      <SectionTitle icon="trophy">הישגים: הענקה ואיפוס</SectionTitle>
       <p className="muted" style={EXPLAIN}>הענקה פותחת הישג לאיסוף פרס על ידי השחקן.
         איפוס מוחק איסוף/הענקה ומאפשר השלמה מחדש (וגם מסיר תואר מוצג של אותו הישג).</p>
       <div className="row wrap">

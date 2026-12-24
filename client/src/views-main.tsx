@@ -4,10 +4,11 @@ import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, STAT_SHORT, pname, speciesName, sprite, artwork,
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, itemIcon,
-  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE } from './lib';
+  TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, gameClockNow, GenderBadge, GENDER_HE } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
-import { OnboardingPanel } from './views-round2';
+import { OnboardingPanel, GuidePager } from './views-round2';
+import { Pager } from './views-admin';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
 const cappedXp = (p: any) => {
@@ -23,12 +24,27 @@ export function Home({ ctx }: any) {
   const [trainer, setTrainer] = useState(trainerSrc(boot));
   const [quests, setQuests] = useState<any[]>([]);
   const [news, setNews] = useState<any[]>([]);
+  const [catchPage, setCatchPage] = useState(1);
   useEffect(() => {
     api('/api/town/quests').then(r => setQuests(r.quests)).catch(() => {});
     api('/api/news').then(r => setNews(r.news.slice(0, 3)))
       .catch((e: any) => say('לא הצלחנו לטעון חדשות: ' + e.message, 'error'));
   }, []);
   const catches = (boot.recentCatches || []).filter((c: any) => rarity === 'all' || c.rarity === rarity);
+  const CATCH_PER_PAGE = 8;
+  const catchPages = Math.max(1, Math.ceil(catches.length / CATCH_PER_PAGE));
+  const safeCatchPage = Math.min(catchPage, catchPages);
+  const shownCatches = catches.slice((safeCatchPage - 1) * CATCH_PER_PAGE, safeCatchPage * CATCH_PER_PAGE);
+  const kpis: any[] = [
+    { id: 'pokedex', color: '#d63a2a', img: artwork(151), value: `${boot.caughtCount ?? '—'} / 1025`,
+      label: 'מינים בפוקידקס', sub: 'אסוף את כולם', pct: ((boot.caughtCount || 0) / 1025) * 100 },
+    { id: 'gyms', color: '#ffb020', img: itemSprite('gold-bottle-cap'), value: `${u.badges.length} / 72`,
+      label: 'תגי מכון', sub: '9 ליגות ואלופים', pct: (u.badges.length / 72) * 100 },
+    { id: 'trainers', color: '#35b26f', img: artwork(448), value: fmt(u.stats.wins || 0),
+      label: 'ניצחונות', sub: 'קרבות שדה ומאמנים', pct: null },
+    { id: 'battle', color: '#2f7fe0', img: itemSprite('ultra-ball'), value: fmt(u.stats.catches || 0),
+      label: 'תפיסות', sub: 'פוקימונים שנתפסו', pct: null },
+  ];
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'לילה טוב' : hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב';
   const tiles: any[] = [
@@ -48,17 +64,19 @@ export function Home({ ctx }: any) {
   ];
   const w = boot.weather;
   return (
-    <div className="home-wrap">
+    <div className="home-wrap home2">
       <section className="stage">
         <div className="stage-sun" aria-hidden />
         <div className="stage-glass" aria-hidden />
+        <span className="stage-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /></span>
+        <span className="stage-clouds" aria-hidden><i /><i /><i /></span>
         <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך"
           style={{ height: 'min(364px, calc(100% - 40px))', bottom: 20, maxWidth: '40%', objectFit: 'contain', objectPosition: 'bottom center' }} />
         {ace && <img className="stage-buddy" src={ace.artwork || ace.sprite} alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
-          <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag">🏆 {u.title}</span>}</h3>
-          <small>{greet}, מאמן · {u.region} · דרגה {u.level} · תגים {u.badges.length}/72{u.isPremium ? ' · ⭐ פרמיום' : ''}</small>
+          <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}</h3>
+          <small>{greet}, מאמן · {u.region} · דרגה {u.level} · תגים {u.badges.length}/72{u.isPremium ? ' · פרמיום' : ''}</small>
           <div className="xp-line">
             <span>XP {u.xp >= u.xpNext
               ? <bdi dir="ltr">{fmt(u.xpNext)} · MAX</bdi>
@@ -107,9 +125,29 @@ export function Home({ ctx }: any) {
         {boot.dailyAvailable && <button className="cta-daily" onClick={() => go('town')}><Icon name="gift" size={17} /> פרס יומי מחכה</button>}
       </section>
 
-      <div className="team-strip-head">
-        <h3>הקבוצה שלי ({boot.team.length}/6{boot.pcCount ? ` · עוד ${boot.pcCount} ב-PC` : ''})</h3>
-        <button className="link-btn" onClick={() => go('team')}>לניהול הצוות ←</button>
+      <div className="home-kpi-grid">
+        {kpis.map((k, i) => (
+          <button key={k.id} className="admin-kpi home-kpi" onClick={() => go(k.id)}
+            style={{ ['--kpi' as any]: k.color, ['--i' as any]: i }}>
+            <span className="admin-kpi-disc"><img src={k.img} alt="" loading="lazy"
+              onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+            <span className="admin-kpi-body">
+              <b dir="ltr">{k.value}</b>
+              <small>{k.label} · {k.sub}</small>
+              {k.pct != null && (
+                <span className="home-kpi-bar"><i style={{ width: Math.min(100, k.pct) + '%' }} /></span>)}
+            </span>
+            <span className="admin-kpi-go" aria-hidden>←</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="team-strip-head home-team-head">
+        <h3><span className="home-team-disc"><img src={itemSprite('poke-ball')} alt="" /></span>
+          הקבוצה שלי
+          <span className="home-team-count">{boot.team.length}/6{boot.pcCount ? ` · עוד ${boot.pcCount} ב-PC` : ''}</span>
+        </h3>
+        <button className="link-btn home-team-link" onClick={() => go('team')}>לניהול הצוות ←</button>
       </div>
       <div className="team-strip">
         {boot.team.map((p: any) => <PokeCard key={p.id} p={cappedXp(p)} onClick={() => go('team')} />)}
@@ -126,15 +164,18 @@ export function Home({ ctx }: any) {
       <div className="home-main">
         {boot.clock && (() => { const c = gameClockNow(boot.clock); return (
           <section className={`weather-card clock-home ${c.isNight ? 'night' : ''}`} onClick={() => go('regions')} role="button">
-            <span className="weather-icon">{c.isNight ? '🌙' : '☀️'}</span>
+            <span className="weather-disc"><img src={itemSprite(c.isNight ? 'moon-stone' : 'sun-stone')} alt="" /></span>
             <div><b>שעון המשחק {c.label} · {c.isNight ? 'לילה' : 'יום'}</b>
               <small>{c.isNight ? 'Dusk Ball ×3 · רוח ואופל נפוצים יותר בשדה' : 'עשב ומעופף נפוצים יותר בשדה'} · יום משחק = שעתיים אמיתיות</small></div>
             {(boot.services?.boosts || []).map((b: any) => (
-              <span key={b.kind} className="chip gold-chip">⚡ {b.he} פעיל</span>))}
+              <span key={b.kind} className="chip gold-chip"><Icon name="bolt" size={14} /> {b.he} פעיל</span>))}
           </section>); })()}
         {w && (
           <section className="weather-card">
-            <span className="weather-icon">{w.icon}</span>
+            <span className="weather-disc"><img src={itemSprite(
+              ({ water: 'mystic-water', fire: 'fire-stone', grass: 'leaf-stone', electric: 'thunder-stone',
+                 ice: 'never-melt-ice', rock: 'hard-stone', ground: 'soft-sand', flying: 'sharp-beak' } as any)[w.type]
+              || 'mystic-water')} alt="" /></span>
             <div><b>מזג האוויר היום: {w.he}</b><small>{w.desc} · בכל האזורים</small></div>
             <span className="type" style={{ background: TYPE_COLOR[w.type] }}>{TYPE_HE[w.type]} +20%</span>
           </section>
@@ -147,7 +188,8 @@ export function Home({ ctx }: any) {
               <button key={n.id} className="home-news-item" onClick={() => ctx.openNews ? ctx.openNews(n.id) : go('news')}
                 style={{ display: 'flex', alignItems: 'center', gap: 14, textAlign: 'start' }}>
                 <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 2 }}>
-                  <span className="home-news-date">{i === 0 ? 'חדש · ' : ''}{fmtDate(n.created_at)} · 💬 {n.comments || 0} תגובות</span>
+                  <span className="home-news-date">{i === 0 ? 'חדש · ' : ''}{fmtDate(n.created_at)}
+                    {' · '}<Icon name="chat" size={13} /> {n.comments || 0} תגובות</span>
                   <b>{n.title}</b>
                   <small>{richTextOf(n.body).slice(0, 140) || 'לחץ לקריאת העדכון המלא ←'}</small>
                 </span>
@@ -186,7 +228,11 @@ export function Home({ ctx }: any) {
               {boot.dailyBoard.days.map((d: any) => (
                 <div key={d.day} className={`daily-day ${d.state === 'next' ? 'next' : d.state === 'done' ? 'done' : ''}`}>
                   <small>יום {d.day}</small>
-                  <span className="daily-coin">{d.state === 'done' ? '✓' : d.crown ? '👑' : '🪙'}</span>
+                  <span className="daily-coin">
+                    <img src={itemSprite(d.crown ? 'kings-rock' : d.day >= 5 ? 'star-piece' : 'nugget')} alt=""
+                      onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                    {d.state === 'done' && <span className="daily-check"><Icon name="check" size={12} /></span>}
+                  </span>
                   <b dir="ltr">{fmt(d.reward)}</b>
                 </div>
               ))}
@@ -194,50 +240,72 @@ export function Home({ ctx }: any) {
             <button className="btn primary town-cta" disabled={!boot.dailyAvailable}
               onClick={() => go('town')}>
               {boot.dailyAvailable
-                ? `🎁 אסוף היום ${fmt(boot.dailyBoard.nextReward)} כסף (יום ${boot.dailyBoard.nextDay})`
-                : '✓ נאסף היום — נתראה מחר'}
+                ? <><Icon name="gift" size={18} /> אסוף היום {fmt(boot.dailyBoard.nextReward)} כסף (יום {boot.dailyBoard.nextDay})</>
+                : <><Icon name="check" size={18} /> נאסף היום — נתראה מחר</>}
             </button>
           </section>
         )}
 
         {quests.length > 0 && (
-          <section className="card">
-            <SectionTitle icon="list" action={<button className="link-btn" onClick={() => go('town')}>לכל המשימות ←</button>}>משימות היום</SectionTitle>
-            {quests.slice(0, 3).map(q => (
-              <div key={q.id} className="quest-row">
-                <span className="quest-state">{q.claimed ? <Icon name="check" size={15} /> : q.progress >= q.goal ? <Icon name="gift" size={15} /> : <span className="quest-circle" />} {q.he}</span>
-                <div className="progress"><i style={{ width: (q.progress / q.goal * 100) + '%' }} /></div>
-                <span className="muted quest-reward">{q.progress}/{q.goal} · +{q.reward} <CurrencyIcon kind="silver" size={15} /></span>
-              </div>
-            ))}
+          <section className="card home-quests">
+            <SectionTitle icon="trophy" action={<button className="link-btn" onClick={() => go('town')}>לכל המשימות ←</button>}>משימות היום</SectionTitle>
+            <div className="home-quest-grid">
+              {quests.slice(0, 3).map((q, i) => {
+                const done = q.progress >= q.goal;
+                const pct = Math.min(100, Math.round(q.progress / Math.max(1, q.goal) * 100));
+                return (
+                  <button key={q.id} className={`home-quest-card ${q.claimed ? 'claimed' : done ? 'ready' : ''}`}
+                    style={{ ['--cat' as any]: ['#ffb020', '#2f7fe0', '#35b26f'][i % 3], ['--i' as any]: i }}
+                    onClick={() => go('town')}>
+                    <span className="quest-disc">
+                      <Icon name={q.claimed ? 'check' : done ? 'gift' : 'trophy'} size={22} /></span>
+                    <span className="home-quest-body">
+                      <b>{q.he}</b>
+                      <span className="quest-progress">
+                        <span className="progress quest-bar"><i style={{ width: pct + '%' }} /></span>
+                        <span className="quest-pct" dir="ltr">{pct}%</span>
+                      </span>
+                      <small>
+                        <span dir="ltr">{q.progress}/{q.goal}</span>
+                        {' · פרס '}<CurrencyIcon kind="silver" size={15} /> <b dir="ltr">{fmt(q.reward)}</b>
+                        {done && !q.claimed ? ' · מוכן לאיסוף בעירייה!' : q.claimed ? ' · נאסף' : ''}
+                      </small>
+                    </span>
+                    <span className="home-quest-go" aria-hidden>←</span>
+                  </button>
+                );
+              })}
+            </div>
           </section>
         )}
 
-        <div className="tiles">
-          {tiles.map(([id, label, sub, color, img]: any) => (
-            <button key={label} className="tile" style={{ borderInlineStartColor: color, ['--tile' as any]: color }} onClick={() => go(id)}>
-              <span className="tile-icon" style={{ background: `radial-gradient(circle at 35% 30%, #ffffff, ${color}55)` }}>
-                <img src={img} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
-              </span>
-              <span><b>{label}</b><small>{sub}</small></span>
-              <span className="tile-arrow">←</span>
+        <div className="tiles2">
+          {tiles.map(([id, label, sub, color, img]: any, i: number) => (
+            <button key={label} className="tile2" style={{ ['--tile' as any]: color, ['--i' as any]: i }}
+              onClick={() => go(id)}>
+              <span className="tile2-ghost" aria-hidden><img src={img} alt="" loading="lazy"
+                onError={(e: any) => e.currentTarget.remove()} /></span>
+              <span className="tile2-disc"><img src={img} alt="" loading="lazy"
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+              <span className="tile2-text"><b>{label}</b><small>{sub}</small></span>
+              <span className="tile2-go" aria-hidden>←</span>
             </button>
           ))}
         </div>
-
       </div>
 
-      <aside className="card feed">
+      <aside className="card feed feed2">
         <SectionTitle icon="target">תפיסות אחרונות בשרת</SectionTitle>
         <div className="chips">
           {[['all','הכול'],['shiny','שייני'],['legendary','אגדי'],['veryRare','כמעט אגדי'],['rare','נדיר מאוד'],['uncommon','נדיר'],['common','נפוץ']].map(([id, label]: any) => (
-            <button key={id} className={`chip btn-chip ${rarity === id ? 'active' : ''}`} onClick={() => setRarity(id)}>{label}</button>
+            <button key={id} className={`chip btn-chip ${rarity === id ? 'active' : ''}`} onClick={() => { setRarity(id); setCatchPage(1); }}>{label}</button>
           ))}
         </div>
         {catches.length === 0 && <Empty icon="grass" text="עדיין אין תפיסות בקטגוריה הזו… היה הראשון!" />}
-        {catches.map((c: any, i: number) => (
+        {shownCatches.map((c: any, i: number) => (
           <div key={i} className={`catch-row rarity-${c.rarity}`}>
-            <img src={c.sprite || sprite(c.species_id, !!c.shiny)} alt="" />
+            <span className="catch-disc"><img src={c.sprite || sprite(c.species_id, !!c.shiny)} alt="" loading="lazy" />
+              {c.shiny ? <span className="catch-shiny"><Icon name="sparkle" size={12} /></span> : null}</span>
             <span>
               <b>{speciesName(c)}</b> רמה {c.level}{c.shiny ? ' · שייני' : ''}
               <small>{c.trainer_name} · {timeAgo(c.caught_at)}</small>
@@ -245,6 +313,9 @@ export function Home({ ctx }: any) {
             <span className={`rarity-tag rarity-${c.rarity}`}>{c.rarity === 'shiny' ? 'שייני' : c.rarity === 'legendary' ? 'אגדי' : c.rarity === 'veryRare' ? 'כמעט אגדי' : c.rarity === 'rare' ? 'נדיר מאוד' : c.rarity === 'uncommon' ? 'נדיר' : 'נפוץ'}</span>
           </div>
         ))}
+        {catches.length > CATCH_PER_PAGE && (
+          <Pager page={safeCatchPage} pages={catchPages} total={catches.length}
+            perPage={CATCH_PER_PAGE} setPage={setCatchPage} />)}
         <div className="feed-foot muted"><span className="online-dot" /> {boot.online} מאמנים מחוברים עכשיו · מאגר מינים {boot.speciesSynced}/1025 מסונכרן</div>
       </aside>
       </div>
@@ -860,9 +931,9 @@ export function BattleView({ ctx }: any) {
     </button>
   );
   const [zoneSpecies, setZoneSpecies] = useState<any>(null);
-  const [showAllSpecies, setShowAllSpecies] = useState(false);
+  const [speciesPage, setSpeciesPage] = useState(1);
   useEffect(() => {
-    let live = true; setZoneSpecies(null); setShowAllSpecies(false);
+    let live = true; setZoneSpecies(null); setSpeciesPage(1);
     api(`/api/zones/${zone}/species`).then(r => { if (live) setZoneSpecies(r); }).catch(() => {});
     return () => { live = false; };
   }, [zone, boot.user.region]);
@@ -1193,10 +1264,11 @@ export function BattleView({ ctx }: any) {
               {zoneSpecies
                 ? <span><bdi dir="ltr">{zoneSpecies.caughtCount}/{zoneSpecies.species.length}</bdi> נתפסו</span>
                 : <span>טוען רשימה…</span>}
-              {zoneSpecies && zoneSpecies.species.length > 24 && (
-                <button type="button" className="btn small ghost" onClick={() => setShowAllSpecies(v => !v)}>
-                  {showAllSpecies ? 'הצג פחות' : `הצג את כל ${zoneSpecies.species.length}`}
-                </button>)}
+              {zoneSpecies && zoneSpecies.species.length > 0 && (
+                <span className="zone-species-progress" aria-hidden>
+                  <i style={{ width: Math.min(100, zoneSpecies.species.length
+                    ? zoneSpecies.caughtCount / zoneSpecies.species.length * 100 : 0) + '%' }} />
+                </span>)}
             </div>
             {!zoneSpecies && (
               <p className="muted" style={{ margin: '6px 0 2px', lineHeight: 1.6 }}>
@@ -1205,9 +1277,11 @@ export function BattleView({ ctx }: any) {
             {zoneSpecies && zoneSpecies.species.length === 0 && (
               <Empty icon="grass" text="עדיין אין רשימת מפגשים לאזור הזה. נסה אזור אחר, או חזור לכאן עוד מעט." />)}
             {zoneSpecies && zoneSpecies.species.length > 0 && (
-              <div className={`zone-species-grid ${showAllSpecies ? 'all' : ''}`}
+              <>
+              <div className="zone-species-grid"
                 style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(204px, 1fr))', gap: 10 }}>
-                {(showAllSpecies ? zoneSpecies.species : zoneSpecies.species.slice(0, 24)).map((sp: any) => (
+                {zoneSpecies.species.slice((Math.min(speciesPage, Math.max(1, Math.ceil(zoneSpecies.species.length / 24))) - 1) * 24,
+                  Math.min(speciesPage, Math.max(1, Math.ceil(zoneSpecies.species.length / 24))) * 24).map((sp: any) => (
                   <span key={sp.id} className={`zone-species-chip ${sp.caught ? 'caught' : ''} rarity-${sp.rarity}`}
                     style={{ gap: 8, padding: '7px 10px', minHeight: 54 }}
                     title={`${capName(sp.name)} · ${sp.rarityHe}${sp.caught ? ' · נתפס' : ' · טרם נתפס'}`}>
@@ -1227,7 +1301,11 @@ export function BattleView({ ctx }: any) {
                     <i style={{ flex: 'none', fontSize: 15 }}>{sp.caught ? '✓' : '·'}</i>
                   </span>
                 ))}
-              </div>)}
+              </div>
+              <GuidePager page={Math.min(speciesPage, Math.max(1, Math.ceil(zoneSpecies.species.length / 24)))}
+                pages={Math.max(1, Math.ceil(zoneSpecies.species.length / 24))}
+                total={zoneSpecies.species.length} perPage={24} setPage={setSpeciesPage} color="#3ddc84" />
+              </>)}
           </div>
           <button className="btn primary big-btn field-enter-2" disabled={busy || selLocked || healthy === 0}
             onClick={() => start('/api/battle/wild', { zone, levelLow })}>
@@ -1528,6 +1606,8 @@ export function TeamView({ ctx }: any) {
   const [sort, setSort] = useState('caught');
   const [selected, setSelected] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [pcPage, setPcPage] = useState(1);
+  useEffect(() => { setPcPage(1); }, [search, pcTab, genderFilter, filter, sort]);
   const load = () => api('/api/pokemon').then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">טוען צוות…</p>;
@@ -1563,13 +1643,23 @@ export function TeamView({ ctx }: any) {
   const readyCount = data.team.filter((p: any) => p.hp > 0).length;
   const shinyCount = [...data.team, ...data.pc].filter((p: any) => p.shiny).length;
   const avgIv = data.team.length ? Math.round(data.team.reduce((s: number, p: any) => s + p.ivPercent, 0) / data.team.length) : 0;
+  const PC_PER_PAGE = 18;
+  const pcPages = Math.max(1, Math.ceil(pc.length / PC_PER_PAGE));
+  const safePcPage = Math.min(pcPage, pcPages);
+  const pcPageItems = pc.slice((safePcPage - 1) * PC_PER_PAGE, safePcPage * PC_PER_PAGE);
+  const ace = [...data.team].sort((a: any, b: any) => b.level - a.level || b.ivPercent - a.ivPercent)[0];
   return (
-    <div className="team-page">
-      <PageHead theme="team" title="צוות ו-PC" sub="השישיה שלך, IV, מצב, אושר והתפתחויות">
-        <span className="page-head-chip"><Icon name="team" size={15} /> שישייה {data.team.length}/6</span>
-        <span className="page-head-chip"><Icon name="bag" size={15} /> PC · <bdi dir="ltr">{pcCap.used}/{pcCap.capacity}</bdi></span>
-        {shinyCount > 0 && <span className="page-head-chip gold"><Icon name="sparkle" size={15} /> {shinyCount} שייני</span>}
-      </PageHead>
+    <div className="team-page r3-page">
+      <PageHero theme="team" color="#f7d02c" kicker="הצוות שלי"
+        title="צוות ו-PC"
+        sub="השישייה שלך, IV, מצב, אושר והתפתחויות — לחץ על פוקימון לפרטים מלאים"
+        art={ace ? (ace.artwork || ace.sprite) : undefined}>
+        <HeroChip icon="team" hot>שישייה <b dir="ltr">{data.team.length}/6</b></HeroChip>
+        <HeroChip icon="bag">PC · <bdi dir="ltr">{pcCap.used}/{pcCap.capacity}</bdi></HeroChip>
+        <HeroChip icon="heart">מוכנים לקרב <b dir="ltr">{readyCount}/{data.team.length}</b></HeroChip>
+        <HeroChip icon="bolt">כוח צוות <b dir="ltr">{fmt(teamPower)}</b></HeroChip>
+        {shinyCount > 0 && <HeroChip icon="sparkle" hot>{shinyCount} שייני</HeroChip>}
+      </PageHero>
 
       <section className="card team-section">
         <div className="team-section-head">
@@ -1627,7 +1717,7 @@ export function TeamView({ ctx }: any) {
               { value: 'iv', label: 'IV' }, { value: 'name', label: 'שם' }]} />
           </div>
           <div className="pc-type-chips" role="group" aria-label="סינון לפי טיפוס">
-            {[['all', 'הכול', '#2f7fe0'], ['shiny', '✨ שייני', '#e6a700'], ['fainted', 'מעולפים', '#d63a2a']]
+            {[['all', 'הכול', '#2f7fe0'], ['shiny', 'שייני', '#e6a700'], ['fainted', 'מעולפים', '#d63a2a']]
               .map(([id, label, color]: any) => (
                 <button key={id} className={`pc-type-chip ${filter === id ? 'active' : ''}`}
                   style={{ ['--type' as any]: color }} onClick={() => setFilter(id)}>
@@ -1656,7 +1746,7 @@ export function TeamView({ ctx }: any) {
           </div>
         )}
         <div className="poke-grid pc-grid">
-          {pc.map((p: any) => (
+          {pcPageItems.map((p: any) => (
             <div key={p.id} className={`pc-wrap ${checked.has(p.id) ? 'checked' : ''}`}>
               <label className="pc-check" onClick={e => e.stopPropagation()} title="בחר להעברה מרובה">
                 <input type="checkbox" checked={checked.has(p.id)} onChange={() => toggleCheck(p.id)} />
@@ -1674,6 +1764,9 @@ export function TeamView({ ctx }: any) {
           ? 'אין עדיין פוקימוני שייני ב־PC — הם נדירים, בהצלחה בציד!'
           : data.pc.length ? 'אין תוצאות לסינון הזה' : 'התיבה ריקה — צא לתפוס פוקימונים!'}
           ><button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></Empty>}
+        {pc.length > 0 && (
+          <GuidePager page={safePcPage} pages={pcPages} total={pc.length} perPage={PC_PER_PAGE}
+            setPage={setPcPage} color="#2f7fe0" />)}
       </section>
 
       {detail && (
@@ -1708,7 +1801,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   const totalStats = (Object.values(p.stats || {}) as any[]).reduce((a: number, v: any) => a + Number(v || 0), 0);
   const clsHe: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
   return (
-    <Modal title={`${pname(p)}${p.shiny ? ' ✨' : ''} · רמה ${p.level}`} onClose={close} wide className="poke-detail-modal">
+    <Modal title={`${pname(p)}${p.shiny ? ' · שייני' : ''} · רמה ${p.level}`} onClose={close} wide className="poke-detail-modal">
       <div className="pd-hero" style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}>
         <OriginBadge p={p} className="pd-origin" />
         <span className="pd-hero-ring" aria-hidden />
@@ -1921,6 +2014,7 @@ export function EvTrainingView({ ctx }: any) {
   const [data, setData] = useState<any>(null);
   const [selected, setSelected] = useState<string>('');
   const [busy, setBusy] = useState('');
+  const [pickPage, setPickPage] = useState(1);
   const load = () => api('/api/pokemon').then((d: any) => {
     setData(d);
     setSelected(prev => prev && [...d.team, ...d.pc].some((p: any) => p.id === prev) ? prev : (d.team[0]?.id || d.pc[0]?.id || ''));
@@ -1951,31 +2045,57 @@ export function EvTrainingView({ ctx }: any) {
     act('reset' + (stat || 'all'), () => api(`/api/pokemon/${p.id}/ev-reset`, { body: stat ? { stat } : {} }),
       () => 'ה-EV אופס — אפשר לאמן מחדש!');
   };
+  const PICK_PER_PAGE = 18;
+  const pickPages = Math.max(1, Math.ceil(all.length / PICK_PER_PAGE));
+  const safePickPage = Math.min(pickPage, pickPages);
+  const pickItems = all.slice((safePickPage - 1) * PICK_PER_PAGE, safePickPage * PICK_PER_PAGE);
   return (
-    <div>
-      <PageHead theme="evtraining" title="אימון EV" sub="חזק את הסטטים: עד 252 לסטט ו-510 בסך הכול · כל 4 EV מוסיפים נקודה אחת לסטט" />
+    <div className="r3-page">
+      <PageHero theme="evtraining" color="#e64980" kicker="חדר הכושר"
+        title="אימון EV"
+        sub="חזק את הסטטים: עד 252 לסטט ו-510 בסך הכול · כל 4 EV מוסיפים נקודה אחת לסטט"
+        art={p ? (p.artwork || p.sprite) : undefined}>
+        {p && <HeroChip icon="bolt" hot>{pname(p)} · EV <b dir="ltr">{p.evTotal || 0}/510</b></HeroChip>}
+        <HeroChip img={itemSprite('nugget')}>יתרה {fmt(boot.user.silver)} כסף</HeroChip>
+        <HeroChip img={itemSprite('star-piece')}>יתרה {fmt(boot.user.gold)} זהב</HeroChip>
+        <HeroChip icon="team">{all.length} פוקימונים לאימון</HeroChip>
+      </PageHero>
       {!p ? <section className="card"><Empty icon="team" text="אין פוקימונים לאמן עדיין.">
         <button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></Empty></section> : <>
       <section className="card ev-picker-card">
         <SectionTitle icon="team">בחר פוקימון לאימון</SectionTitle>
         <div className="ev-picker">
-          {all.map((x: any) => (
-            <button key={x.id} className={`ev-pick ${x.id === p.id ? 'active' : ''}`} onClick={() => setSelected(x.id)}>
+          {pickItems.map((x: any) => (
+            <button key={x.id} className={`ev-pick ${x.id === p.id ? 'active' : ''}`} onClick={() => setSelected(x.id)}
+              style={{ ['--cat' as any]: TYPE_COLOR[(x.types || [])[0]] || '#e64980' }}>
               <img src={x.sprite} alt="" />
               <b>{pname(x)}</b><small><bdi dir="ltr">Lv.{x.level} · EV {x.evTotal || 0}/510</bdi></small>
+              <span className="ev-pick-bar" aria-hidden>
+                <i style={{ width: Math.min(100, (x.evTotal || 0) / 510 * 100) + '%' }} /></span>
+              {x.id === p.id && <span className="r3-pick-check"><Icon name="check" size={12} /></span>}
             </button>
           ))}
         </div>
+        {all.length > PICK_PER_PAGE && (
+          <GuidePager page={safePickPage} pages={pickPages} total={all.length} perPage={PICK_PER_PAGE}
+            setPage={setPickPage} color="#e64980" />)}
       </section>
-      <section className="card ev-main-card">
-        <div className="ev-hero">
+      <section className="card ev-main-card r3-ev-main">
+        <div className="ev-hero r3-ev-hero"
+          style={{ ['--cat' as any]: TYPE_COLOR[(p.types || [])[0]] || '#e64980' }}>
+          <span className="r3-calc-ring" aria-hidden />
           <img className="ev-hero-img" src={p.artwork || p.sprite} alt={pname(p)} />
           <div>
             <h3>{pname(p)} · רמה {p.level}</h3>
             <TypeBadges types={p.types} />
-            <p className="muted">מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi> · <bdi dir="ltr">IV {p.ivPercent}% ({p.ivGrade})</bdi> · אימון עולה <bdi dir="ltr">160</bdi> כסף ל־<bdi dir="ltr">+4 EV</bdi></p>
-            <p className="muted">יתרה: <b><bdi dir="ltr">{fmt(boot.user.silver)}</bdi></b> כסף · <b><bdi dir="ltr">{fmt(boot.user.gold)}</bdi></b> זהב</p>
+            <div className="r3-hero-chips dark-chips">
+              <span className="r3-chip light"><Icon name="sparkle" size={14} /> מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi></span>
+              <span className="r3-chip light"><Icon name="target" size={14} /> <bdi dir="ltr">IV {p.ivPercent}% ({p.ivGrade})</bdi></span>
+              <span className="r3-chip light"><CurrencyIcon kind="silver" size={16} /> אימון <bdi dir="ltr">160</bdi> כסף ל־<bdi dir="ltr">+4 EV</bdi></span>
+              <span className="r3-chip light"><Icon name="bolt" size={14} /> EV <bdi dir="ltr">{p.evTotal || 0}/510</bdi></span>
+            </div>
           </div>
+          <span className="r3-pct big" dir="ltr">{Math.round((p.evTotal || 0) / 510 * 100)}%</span>
         </div>
         <EvBars p={p} />
         <div className="ev-train-grid">
@@ -1984,9 +2104,13 @@ export function EvTrainingView({ ctx }: any) {
             const full = cur >= 252 || (p.evTotal || 0) >= 510;
             const vit = owned(VITAMIN_OF[k]);
             return (
-              <div key={k} className="ev-train-cell" style={{ ['--ev' as any]: EV_COLORS[k] }}>
+              <div key={k} className={`ev-train-cell r3-living ${full ? 'is-full' : ''}`} style={{ ['--ev' as any]: EV_COLORS[k], ['--cat' as any]: EV_COLORS[k] }}>
+                {full && <span className="r3-ribbon done">מלא</span>}
                 <b>{STAT_HE[k]}</b>
                 <small className="muted" dir="ltr">{cur}/252 · +{Math.floor(cur / 4)}</small>
+                <div className="progress r3-bar ev-cell-bar" aria-hidden>
+                  <i style={{ width: Math.min(100, cur / 252 * 100) + '%',
+                    background: `linear-gradient(90deg, ${EV_COLORS[k]}, #ffd97a)` }} /></div>
                 <div className="row wrap">
                   <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 1)}>אמן <bdi dir="ltr">+4</bdi></button>
                   <button className="btn small" disabled={full || !!busy} onClick={() => train(k, 5)}><bdi dir="ltr">+20</bdi></button>
@@ -2026,8 +2150,20 @@ export function CenterView({ ctx }: any) {
     } catch (e: any) { say(e.message, 'error'); }
     setHealing(false);
   };
+  const teamHp = boot.team.reduce((n: number, p: any) => n + Math.max(0, p.hp), 0);
+  const teamMaxHp = boot.team.reduce((n: number, p: any) => n + Math.max(1, p.maxHp), 0);
+  const fainted = boot.team.filter((p: any) => p.hp <= 0).length;
   return (
-    <div><PageHead theme="center" title="פוקי־סנטר" sub="ריפוי מלא לצוות — חינם, תמיד" />
+    <div className="r3-page">
+      <PageHero theme="center" color="#ff6eb4" kicker="פוקי־סנטר"
+        title="ריפוי מלא לצוות — חינם, תמיד"
+        sub="אחות ג׳וי ו-Chansey מחכות לך כאן אחרי כל קרב קשה">
+        <HeroChip icon="heart" hot>HP של הצוות <b dir="ltr">{fmt(teamHp)}/{fmt(teamMaxHp)}</b></HeroChip>
+        <HeroChip icon="team">בצוות {boot.team.length}/6</HeroChip>
+        {fainted > 0
+          ? <HeroChip icon="alert" hot>{fainted} מעולפים — לרפא עכשיו</HeroChip>
+          : <HeroChip icon="check">{needHeal ? 'יש פצועים קלות' : 'כולם בריאים'}</HeroChip>}
+      </PageHero>
       <section className="card center-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,255,255,.9)), url("${ASSETS.bgCenter}")` }} onError={undefined}>
         <div className="center-roof">POKÉMON CENTER</div>
         <div className="nurse-row">
@@ -2042,20 +2178,36 @@ export function CenterView({ ctx }: any) {
         </div>
         <div className="heal-machine">
           {boot.team.map((p: any) => (
-            <div key={p.id} className={`heal-slot ${healing ? 'healing' : ''}`}>
+            <div key={p.id} className={`heal-slot r3-heal-slot ${healing ? 'healing' : ''} ${p.hp <= 0 && !healed ? 'fainted' : ''}`}
+              style={{ ['--cat' as any]: TYPE_COLOR[(p.types || [])[0]] || '#ff6eb4' }}>
               <Pokeball size={40} spinning={healing} />
               <img src={p.sprite} alt={pname(p)} />
-              <small>{pname(p)}</small>
+              <small>{pname(p)} · Lv.{p.level}</small>
               <HpBar hp={healed ? p.maxHp : p.hp} max={p.maxHp} />
+              <span className={`r3-heal-state ${healed || p.hp >= p.maxHp ? 'ok' : p.hp <= 0 ? 'bad' : 'hurt'}`}>
+                {healing ? 'מרפא…' : healed || p.hp >= p.maxHp ? 'בריא מלא' : p.hp <= 0 ? 'מעולף' : 'פצוע'}</span>
+            </div>
+          ))}
+          {Array.from({ length: Math.max(0, 6 - boot.team.length) }).map((_, i) => (
+            <div key={'empty' + i} className="heal-slot r3-heal-slot empty">
+              <Pokeball size={40} />
+              <small>משבצת פנויה</small>
             </div>
           ))}
         </div>
-        <button className="btn primary big-btn" disabled={healing} onClick={heal}>
-          {healing ? 'מרפא…' : 'רפא את כל הצוות (חינם)'}
+        <div className="r3-center-hp">
+          <span><Icon name="heart" size={15} /> HP כולל של הצוות</span>
+          <div className="progress r3-bar" aria-hidden>
+            <i style={{ width: Math.min(100, teamMaxHp ? (healed ? 100 : teamHp / teamMaxHp * 100) : 100) + '%' }} /></div>
+          <b dir="ltr">{healed ? 100 : Math.round(teamMaxHp ? teamHp / teamMaxHp * 100 : 100)}%</b>
+        </div>
+        <button className="btn primary big-btn r3-heal-cta" disabled={healing} onClick={heal}>
+          <Icon name="heart" size={18} /> {healing ? 'מרפא…' : 'רפא את כל הצוות (חינם)'}
         </button>
-        <div className="row wrap center">
-          <button className="btn ghost" onClick={() => go('shop')}>לפוקי־מארט</button>
-          <button className="btn ghost" onClick={() => go('battle')}>חזרה לקרבות שדה</button>
+        <div className="row wrap center r3-center-links">
+          <button className="btn ghost" onClick={() => go('shop')}><Icon name="cart" size={15} /> לפוקי־מארט</button>
+          <button className="btn ghost" onClick={() => go('team')}><Icon name="team" size={15} /> לצוות שלי</button>
+          <button className="btn ghost" onClick={() => go('battle')}><Icon name="grass" size={15} /> חזרה לקרבות שדה</button>
         </div>
       </section>
     </div>

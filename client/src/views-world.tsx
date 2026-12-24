@@ -3,10 +3,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, itemIcon,
-  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr } from './lib';
+  TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, gameClockNow, Ltr } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
-import { NEWS_CAT_HE } from './views-round2';
+import { NEWS_CAT_HE, GuidePager } from './views-round2';
 
 // ---------------- Shop / Bag / Premium ----------------
 const SHOP_CAT_COLOR: any = {
@@ -44,6 +44,9 @@ export function ShopView({ ctx, tab }: any) {
   const bagPageItems = boot.inventory.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
   const sellable = boot.inventory.filter((i: any) => (cat === 'all' || catOf(i) === cat));
+  const sellPages = Math.max(1, Math.ceil(sellable.length / PER_PAGE));
+  const sellPage = Math.min(page, sellPages);
+  const sellPageItems = sellable.slice((sellPage - 1) * PER_PAGE, sellPage * PER_PAGE);
   const doBuy = async (i: any) => {
     const q = qty[i.id] || 1;
     const unit = premium ? i.gold : i.price;
@@ -77,7 +80,7 @@ export function ShopView({ ctx, tab }: any) {
   const applyItem = async (pokemonId: string, extra: any = {}) => {
     try {
       const r = await api(`/api/pokemon/${pokemonId}/use-item`, { body: { itemId: useItem.itemId, ...extra } });
-      say(r.learned ? `🎓 הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`);
+      say(r.learned ? `הפוקימון למד ${r.learned}!` : `השתמשת ב${useItem.he}!`);
       setUseItem(null); setTeachState(null); await refresh();
     } catch (e: any) {
       try {
@@ -169,9 +172,10 @@ export function ShopView({ ctx, tab }: any) {
       <div className="shop-controls">
         {(
           <div className="shop-tabs" role="tablist">
-            {(premium ? [['buy', 'פריטי זהב'], ['services', 'שדרוגים ופרמיום'], ['exchange', 'זהב והמרות']] : [['buy', 'קנייה'], ['sell', 'מכירה'], ['bag', 'התיק שלי'], ['services', 'שדרוגים ושירותים'], ['exchange', 'זהב והמרות']]).map(([id, label]: any) => (
+            {(premium ? [['buy', 'פריטי זהב', 'star'], ['services', 'שדרוגים ופרמיום', 'crown'], ['exchange', 'זהב והמרות', 'swap']] : [['buy', 'קנייה', 'cart'], ['sell', 'מכירה', 'swap'], ['bag', 'התיק שלי', 'bag'], ['services', 'שדרוגים ושירותים', 'bolt'], ['exchange', 'זהב והמרות', 'star']]).map(([id, label, icon]: any) => (
               <button key={id} role="tab" aria-selected={mode === id}
-                className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>{label}</button>
+                className={mode === id ? 'active' : ''} onClick={() => setMode(id)}>
+                <Icon name={icon} size={16} />{label}</button>
             ))}
           </div>
         )}
@@ -233,18 +237,19 @@ export function ShopView({ ctx, tab }: any) {
             })}
           </div>
           {boot.inventory.length === 0 && <Empty icon="bag" text="התיק ריק. קפוץ לקנייה ומלא אותו." />}
-          <Pager page={bagPage} pages={bagPages} total={boot.inventory.length} perPage={PER_PAGE} setPage={setPage} />
+          <GuidePager page={bagPage} pages={bagPages} total={boot.inventory.length} perPage={PER_PAGE} setPage={setPage} color="#2f7fe0" />
         </section>
       ) : (
         <section className="shop-shelf">
           <div className="shop-grid">
             {mode === 'sell' && !premium
-              ? sellable.map((i: any) => card({ id: i.itemId, ...i }, true))
+              ? sellPageItems.map((i: any) => card({ id: i.itemId, ...i }, true))
               : visiblePage.map((i: any) => card(i))}
           </div>
           {mode === 'sell' && sellable.length === 0 && <Empty icon="cart" text="אין פריטים למכירה בקטגוריה הזו." />}
           {mode !== 'sell' && visible.length === 0 && <Empty icon="store" text="אין פריטים בקטגוריה הזו." />}
-          {mode === 'buy' && <Pager page={shopPage} pages={shopPages} total={visible.length} perPage={PER_PAGE} setPage={setPage} />}
+          {mode === 'buy' && <GuidePager page={shopPage} pages={shopPages} total={visible.length} perPage={PER_PAGE} setPage={setPage} color="#f26430" />}
+          {mode === 'sell' && !premium && <GuidePager page={sellPage} pages={sellPages} total={sellable.length} perPage={PER_PAGE} setPage={setPage} color="#35b26f" />}
         </section>
       )}
 
@@ -252,7 +257,7 @@ export function ShopView({ ctx, tab }: any) {
         <Modal title={`${useItem.he} — על מי להשתמש?`} onClose={() => { setUseItem(null); setTeachState(null); }} wide={useItem.kind === 'tm'}>
           {teachState?.warning && (
             <div className="teach-warning">
-              <p>⚠️ {teachState.warning}</p>
+              <p><Icon name="alert" size={16} /> {teachState.warning}</p>
               <button className="btn primary" onClick={() => applyItem(teachState.pokemonId, { confirmIncompatible: true })}>למד בכל זאת</button>
               <button className="btn ghost" onClick={() => setTeachState(null)}>ביטול</button>
             </div>
@@ -277,7 +282,7 @@ export function ShopView({ ctx, tab }: any) {
                   {useItem.kind === 'tm' && (
                     <small className="muted block">
                       {p.location === 'pc' ? 'ב־PC · ' : 'בצוות · '}
-                      {p.moves?.includes(useItem.move) ? '✅ כבר יודע את המהלך' : `מהלכים: ${(p.moves || []).join(', ')}`}
+                      {p.moves?.includes(useItem.move) ? 'כבר יודע את המהלך ✓' : `מהלכים: ${(p.moves || []).join(', ')}`}
                     </small>
                   )}
                 </PokeCard>
@@ -307,68 +312,93 @@ export function ServicesPanel({ ctx }: any) {
     setBusy(kind);
     try {
       await api('/api/shop/service', { body: { kind } });
-      await refresh(); say(`✅ ${label} הופעל בהצלחה!`, 'success');
+      await refresh(); say(`${label} הופעל בהצלחה!`, 'success');
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
   const claimDaily = async () => {
     try {
       const r = await api('/api/shop/premium-daily', { body: {} });
-      await refresh(); say(`⭐ בונוס פרמיום: +${fmt(r.silver)} כסף ו־+${r.gold} זהב`, 'success');
+      await refresh(); say(`בונוס פרמיום: +${fmt(r.silver)} כסף ו־+${r.gold} זהב`, 'success');
     } catch (e: any) { say(e.message, 'error'); }
   };
-  const cap = (label: string, c: any, kind: string, price: number, slots: number, icon: string) => (
-    <section className="card service-card">
-      <div className="service-head"><ItemIcon id={icon} size={44} /><b>{label}</b></div>
-      <div className="progress"><i style={{ width: Math.min(100, c.used / Math.max(1, c.capacity) * 100) + '%' }} /></div>
-      <small className="muted">בשימוש <Ltr>{c.used}/{c.capacity}</Ltr> · הרחבה מוסיפה {slots} מקומות</small>
-      <button className="btn primary" disabled={!!busy || boot.user.silver < price} onClick={() => buy(kind, label)}>
-        הרחב · {fmt(price)} כסף</button>
+  const cap = (label: string, c: any, kind: string, price: number, slots: number, icon: string, color: string) => {
+    const pct = Math.min(100, c.used / Math.max(1, c.capacity) * 100);
+    return (
+    <section className="card service-card r3-living" style={{ ['--cat' as any]: color }}>
+      <div className="service-head">
+        <span className="r3-disc"><ItemIcon id={icon} size={42} /></span>
+        <span className="r3-card-title"><b>{label}</b>
+          <small>הרחבה מוסיפה {slots} מקומות</small></span>
+        <span className="r3-pct" dir="ltr">{Math.round(pct)}%</span>
+      </div>
+      <div className="progress r3-bar"><i style={{ width: pct + '%' }} /></div>
+      <small className="muted">בשימוש <Ltr>{c.used}/{c.capacity}</Ltr> · פנוי <Ltr>{Math.max(0, c.capacity - c.used)}</Ltr></small>
+      <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price} onClick={() => buy(kind, label)}>
+        <Icon name="sparkle" size={15} /> הרחב · {fmt(price)} כסף</button>
     </section>
-  );
+    );
+  };
   const boostActive = (kind: string) => (svc.boosts || []).find((b: any) => b.kind === kind);
   const boostPriceOf = (kind: string) => cfg[`boost${kind[0].toUpperCase() + kind.slice(1)}Price`];
   return (
     <div className="services-wrap">
-      <section className="card premium-card">
-        <div className="row-between wrap">
-          <div>
-            <SectionTitle icon="star">פרמיום פנימי — בזהב בלבד, בלי כסף אמיתי</SectionTitle>
-            <p className="muted">אזור הפרימיום בשדה, בונוס יומי של {fmt(cfg.premiumDailySilver)} כסף ו־{cfg.premiumDailyGold} זהב,
+      <section className="card premium-card r3-premium">
+        <span className="r3-premium-ghost" aria-hidden>
+          <img src={artwork(52)} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+        <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+        <div className="r3-premium-main">
+          <span className="r3-disc big gold"><ItemIcon id="star-piece" size={52} /></span>
+          <div className="r3-premium-text">
+            <span className="r3-kicker"><Icon name="crown" size={14} /> אזור VIP</span>
+            <h3>פרמיום פנימי — בזהב בלבד, בלי כסף אמיתי</h3>
+            <p>אזור הפרימיום בשדה, בונוס יומי של {fmt(cfg.premiumDailySilver)} כסף ו־{cfg.premiumDailyGold} זהב,
               ומסגרת זהב מלכותית לפרופיל.</p>
-            {svc.isPremium
-              ? <p><b>⭐ הפרמיום פעיל</b> עד {fmtDate(svc.premiumUntil)}</p>
-              : <p className="muted">הפרמיום לא פעיל כרגע.</p>}
+            <div className="r3-hero-chips">
+              {svc.isPremium
+                ? <HeroChip icon="check" hot>הפרמיום פעיל עד {fmtDate(svc.premiumUntil)}</HeroChip>
+                : <HeroChip icon="moon">הפרמיום לא פעיל כרגע</HeroChip>}
+              <HeroChip img={itemSprite('nugget')}>יתרה {fmt(boot.user.silver)} כסף</HeroChip>
+              <HeroChip img={itemSprite('star-piece')}>יתרה {fmt(boot.user.gold)} זהב</HeroChip>
+            </div>
           </div>
-          <div className="row wrap">
+          <div className="r3-premium-actions">
             <button className="btn gold-btn" disabled={!!busy || boot.user.gold < cfg.premium7Gold}
-              onClick={() => buy('premium7', 'פרמיום 7 ימים')}>7 ימים · {cfg.premium7Gold} זהב</button>
+              onClick={() => buy('premium7', 'פרמיום 7 ימים')}><Icon name="star" size={15} /> 7 ימים · {cfg.premium7Gold} זהב</button>
             <button className="btn gold-btn" disabled={!!busy || boot.user.gold < cfg.premium30Gold}
-              onClick={() => buy('premium30', 'פרמיום 30 יום')}>30 יום · {cfg.premium30Gold} זהב</button>
+              onClick={() => buy('premium30', 'פרמיום 30 יום')}><Icon name="crown" size={15} /> 30 יום · {cfg.premium30Gold} זהב</button>
             {svc.premiumDailyAvailable && (
-              <button className="btn primary" onClick={claimDaily}>אסוף בונוס יומי ⭐</button>)}
+              <button className="btn primary" onClick={claimDaily}><Icon name="gift" size={15} /> אסוף בונוס יומי</button>)}
           </div>
         </div>
       </section>
-      <h3>הרחבות</h3>
+      <h3 className="r3-section-head"><span className="r3-disc sm"><Icon name="bag" size={19} /></span> הרחבות
+        <small>PC, תיק ומקומות שוק</small></h3>
       <div className="tiles service-tiles">
-        {cap('הרחבת PC', svc.pc, 'pc', cfg.pcExpansionPrice, cfg.pcExpansionSlots, 'exp-share')}
-        {cap('הרחבת תיק', svc.bag, 'bag', cfg.bagExpansionPrice, cfg.bagExpansionSlots, 'great-ball')}
-        {cap('מקומות שוק', svc.market, 'market', cfg.marketExpansionPrice, cfg.marketExpansionSlots, 'nugget')}
+        {cap('הרחבת PC', svc.pc, 'pc', cfg.pcExpansionPrice, cfg.pcExpansionSlots, 'exp-share', '#2f7fe0')}
+        {cap('הרחבת תיק', svc.bag, 'bag', cfg.bagExpansionPrice, cfg.bagExpansionSlots, 'great-ball', '#f26430')}
+        {cap('מקומות שוק', svc.market, 'market', cfg.marketExpansionPrice, cfg.marketExpansionSlots, 'nugget', '#e6a700')}
       </div>
-      <h3>בוסטים ל־24 שעות (×{cfg.boostMultiplier})</h3>
+      <h3 className="r3-section-head"><span className="r3-disc sm"><Icon name="bolt" size={19} /></span> בוסטים ל־24 שעות
+        <small>מכפיל ×{cfg.boostMultiplier} · מתחדש בהארכה</small></h3>
       <div className="tiles service-tiles">
         {Object.entries(BOOST_META).map(([kind, [label, icon, desc]]: any) => {
           const active = boostActive(kind);
           const price = boostPriceOf(kind);
+          const color = ({ xp: '#2f7fe0', money: '#e6a700', luck: '#35b26f', friendship: '#ef4d7a' } as any)[kind] || '#ffb020';
           return (
-            <section key={kind} className={`card service-card ${active ? 'boost-on' : ''}`}>
-              <div className="service-head"><ItemIcon id={icon} size={44} /><b>{label}</b>
-                {active && <span className="chip gold-chip">פעיל עד {fmtDate(active.expiresAt)}</span>}</div>
-              <small className="muted">{desc}</small>
-              <button className="btn primary" disabled={!!busy || boot.user.silver < price}
+            <section key={kind} className={`card service-card r3-living ${active ? 'boost-on' : ''}`}
+              style={{ ['--cat' as any]: color }}>
+              {active && <span className="r3-ribbon">פעיל</span>}
+              <div className="service-head">
+                <span className="r3-disc"><ItemIcon id={icon} size={42} /></span>
+                <span className="r3-card-title"><b>{label}</b>
+                  <small>{active ? `פעיל עד ${fmtDate(active.expiresAt)}` : 'ל־24 שעות'}</small></span>
+              </div>
+              <small className="muted r3-card-desc">{desc}</small>
+              <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price}
                 onClick={() => buy(kind, label)}>
-                {active ? 'הארך ב־24 שעות' : 'הפעל'} · {fmt(price)} כסף</button>
+                <Icon name="bolt" size={15} /> {active ? 'הארך ב־24 שעות' : 'הפעל'} · {fmt(price)} כסף</button>
             </section>
           );
         })}
@@ -393,20 +423,50 @@ export function ExchangePanel({ ctx }: any) {
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
+  const setAmt = (n: number) => setAmount(Math.max(1, Math.min(10000, n || 1)));
   return (
-    <section className="card exchange-card">
-      <SectionTitle icon="star">המרת מטבעות</SectionTitle>
-      <p className="muted">שער ההמרה הנוכחי: <b>1 זהב = {fmt(rate)} כסף</b> (נקבע על ידי המנהל).
-        היתרות שלך: {fmt(boot.user.silver)} כסף · {fmt(boot.user.gold)} זהב.</p>
-      <div className="row wrap exchange-row">
-        <label>כמות זהב{' '}
-          <input type="number" min={1} max={10000} value={amount} style={{ width: 110 }}
-            onChange={e => setAmount(Math.max(1, Math.min(10000, Number(e.target.value) || 1)))} /></label>
-        <span className="chip">= {fmt(amount * rate)} כסף</span>
+    <section className="card exchange-card r3-exchange">
+      <div className="r3-exchange-head">
+        <span className="r3-disc"><Icon name="swap" size={24} /></span>
+        <span className="r3-card-title"><b>המרת מטבעות</b>
+          <small>שער ההמרה הנוכחי נקבע על ידי המנהל</small></span>
+        <span className="r3-rate-chip"><CurrencyIcon kind="gold" size={20} /> 1 זהב
+          <Icon name="swap" size={14} /> <CurrencyIcon kind="silver" size={20} /> {fmt(rate)} כסף</span>
+      </div>
+      <div className="r3-exchange-stage">
+        <div className="r3-coin-card silver">
+          <span className="r3-disc big"><CurrencyIcon kind="silver" size={46} /></span>
+          <b dir="ltr">{fmt(boot.user.silver)}</b><small>כסף בתיק</small>
+          <span className="r3-coin-eq">= {fmt(amount * rate)} כסף</span>
+        </div>
+        <span className="r3-exchange-mid" aria-hidden><Icon name="swap" size={26} /></span>
+        <div className="r3-coin-card gold">
+          <span className="r3-disc big gold"><CurrencyIcon kind="gold" size={46} /></span>
+          <b dir="ltr">{fmt(boot.user.gold)}</b><small>זהב בתיק</small>
+          <span className="r3-coin-eq">= {amount} זהב</span>
+        </div>
+      </div>
+      <div className="r3-exchange-controls">
+        <span className="r3-amount-label">כמות זהב</span>
+        <div className="qty-stepper r3-amount" dir="ltr">
+          <button aria-label="פחות" disabled={amount <= 1} onClick={() => setAmt(amount - 1)}>−</button>
+          <input type="number" min={1} max={10000} value={amount} aria-label="כמות זהב"
+            onChange={e => setAmt(Number(e.target.value))} />
+          <button aria-label="עוד" disabled={amount >= 10000} onClick={() => setAmt(amount + 1)}>+</button>
+        </div>
+        <span className="r3-quick-amounts">
+          {[1, 5, 10, 50].map(n => (
+            <button key={n} className={`chip btn-chip ${amount === n ? 'active' : ''}`}
+              onClick={() => setAmt(n)} dir="ltr">×{n}</button>))}
+        </span>
+      </div>
+      <div className="r3-exchange-actions">
         <button className="btn gold-btn" disabled={busy || boot.user.silver < amount * rate}
-          onClick={() => doExchange('silver-to-gold')}>קנה {amount} זהב</button>
+          onClick={() => doExchange('silver-to-gold')}>
+          <CurrencyIcon kind="gold" size={18} /> קנה {amount} זהב · {fmt(amount * rate)} כסף</button>
         <button className="btn primary" disabled={busy || boot.user.gold < amount}
-          onClick={() => doExchange('gold-to-silver')}>מכור {amount} זהב</button>
+          onClick={() => doExchange('gold-to-silver')}>
+          <CurrencyIcon kind="silver" size={18} /> מכור {amount} זהב · {fmt(amount * rate)} כסף</button>
       </div>
     </section>
   );
@@ -426,26 +486,35 @@ export function RegionsView({ ctx }: any) {
     try {
       const res = await api('/api/travel/fly', { body: { region: r.id } });
       await refresh();
-      say(`✈️ נחתת ב${r.id} (${r.he})! שולם ${fmt(res.price)} כסף · יתרה ${fmt(res.silver)}`, 'success');
+      say(`נחתת ב${r.id} (${r.he})! שולם ${fmt(res.price)} כסף · יתרה ${fmt(res.silver)}`, 'success');
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
+  const totalBadges = regions.reduce((n: number, r: any) => n + (r.badges || 0), 0);
   return (
-    <div>
-      <PageHead theme="regions" title="מסוף הטיסות — 9 מחוזות"
-        sub={`טיסה בין מחוזות עולה ${fmt(price)} כסף · המפגשים בשדה והמכונים משתנים לפי המחוז`} />
-      <section className={`card clock-card ${clock.isNight ? 'night' : 'day'}`}>
-        <span className="clock-face" aria-hidden>{clock.isNight ? '🌙' : '☀️'}</span>
+    <div className="r3-page">
+      <PageHero theme="regions" color="#2f7fe0" kicker="מסוף הטיסות"
+        title="9 מחוזות, הרפתקה אחת"
+        sub={`טיסה בין מחוזות עולה ${fmt(price)} כסף · המפגשים בשדה והמכונים משתנים לפי המחוז`}>
+        <HeroChip icon="compass" hot>אתה כרגע ב־<b dir="ltr">{boot.user.region}</b></HeroChip>
+        <HeroChip icon="badge">תגים <b dir="ltr">{totalBadges}/72</b></HeroChip>
+        <HeroChip img={itemSprite('nugget')}>יתרה {fmt(boot.user.silver)} כסף</HeroChip>
+        <HeroChip icon={clock.isNight ? 'moon' : 'sun'}>שעון המשחק <b dir="ltr">{clock.label}</b> · {clock.isNight ? 'לילה' : 'יום'}</HeroChip>
+      </PageHero>
+      <section className={`card clock-card r3-clock ${clock.isNight ? 'night' : 'day'}`}>
+        <span className="clock-face" aria-hidden><Icon name={clock.isNight ? 'moon' : 'sun'} size={30} /></span>
         <div>
           <b>שעון המשחק: <Ltr>{clock.label}</Ltr> · {clock.isNight ? 'לילה' : 'יום'}</b>
           <small className="muted block">יום משחק שלם = שעתיים אמיתיות. בלילה Dusk Ball ×3 ומיני רוח/אופל נפוצים יותר;
             ביום עשב/מעופף. גם התפתחויות חברות יום/לילה הולכות לפי השעון הזה.</small>
+          <div className="progress r3-bar clock-bar" aria-hidden>
+            <i style={{ width: Math.min(100, ((clock.hour ?? 0) / 24) * 100) + '%' }} /></div>
         </div>
-        <span className="chip">אתה כרגע ב־<b dir="ltr">{boot.user.region}</b></span>
+        <span className="r3-here-chip"><Icon name="compass" size={15} /> אתה כרגע ב־<b dir="ltr">{boot.user.region}</b></span>
       </section>
       <div className="tiles region-tiles">
         {regions.map((r: any) => (
-          <section key={r.id} className={`card region-card ${r.current ? 'current' : ''}`}
+          <section key={r.id} className={`card region-card r3-living ${r.current ? 'current' : ''}`}
             style={{ borderTopColor: r.color, ['--region' as any]: r.color }}>
             <div className="region-art">
               <img src={artwork(r.starter)} alt="" loading="lazy"
@@ -456,17 +525,19 @@ export function RegionsView({ ctx }: any) {
             <b className="region-name"><span dir="ltr">{r.id}</span> · {r.he}</b>
             <small className="muted">{r.landmark} — {r.desc}</small>
             <div className="region-badges">
-              <span className="chip">🏅 תגים <Ltr>{r.badges}/8</Ltr></span>
+              <span className="chip"><Icon name="badge" size={14} /> תגים <Ltr>{r.badges}/8</Ltr></span>
               <span className="badge-dots" aria-hidden>
                 {Array.from({ length: 8 }).map((_, i) => (
                   <i key={i} className={i < r.badges ? 'on' : ''} style={i < r.badges ? { background: r.color } : undefined} />
                 ))}
               </span>
             </div>
+            <div className="progress r3-bar region-progress" aria-hidden>
+              <i style={{ width: (r.badges / 8 * 100) + '%', background: `linear-gradient(90deg, ${r.color}, #ffd97a)` }} /></div>
             {r.current
-              ? <button className="btn ghost" onClick={() => go('gyms')}>למכוני {r.id} ←</button>
-              : <button className="btn primary" disabled={!!busy || boot.user.silver < price} onClick={() => fly(r)}>
-                  ✈️ טוס ל־{r.id} · {fmt(price)} כסף</button>}
+              ? <button className="btn ghost r3-cta" onClick={() => go('gyms')}><Icon name="badge" size={15} /> למכוני {r.id}</button>
+              : <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price} onClick={() => fly(r)}>
+                  <Icon name="compass" size={15} /> {busy === r.id ? 'טס…' : <>טוס ל־{r.id} · {fmt(price)} כסף</>}</button>}
           </section>
         ))}
       </div>
@@ -503,13 +574,25 @@ export function GymsView({ ctx }: any) {
   const flyHere = async () => {
     try {
       const r = await api('/api/travel/fly', { body: { region } });
-      await refresh(); say(`✈️ נחתת ב${region}! שולם ${fmt(r.price)} כסף`, 'success');
+      await refresh(); say(`נחתת ב${region}! שולם ${fmt(r.price)} כסף`, 'success');
     } catch (e: any) { say(e.message, 'error'); }
   };
+  const nextGym = gyms.find((g: any, i: number) => here && !badgeOwned(badges, g.id)
+    && (i === 0 || badgeOwned(badges, gyms[i - 1].id)));
   return (
-    <div>
-      <PageHead theme="gyms" title={`מכונים וליגה — ${region}`}
-        sub="72 מכונים בתשעה מחוזות · שמונה תגים בכל מחוז פותחים את הליגה שלו" />
+    <div className="r3-page">
+      <PageHero theme="gyms" color="#b08968" kicker="דרך האלופים"
+        title={`מכונים וליגה — ${region}`}
+        sub="72 מכונים בתשעה מחוזות · שמונה תגים בכל מחוז פותחים את הליגה שלו"
+        art={artwork(regionInfo.starter || 95)}>
+        <HeroChip icon="badge" hot>תגי {region} <b dir="ltr">{regionBadges}/8</b></HeroChip>
+        <HeroChip icon="trophy">סך הכול <b dir="ltr">{badges.length}/72</b> תגים</HeroChip>
+        {nextGym
+          ? <HeroChip icon="sword">הבא בתור: מכון {nextGym.he}</HeroChip>
+          : regionBadges >= 8
+            ? <HeroChip icon="crown">הליגה פתוחה — בהצלחה!</HeroChip>
+            : <HeroChip icon="compass">אתה כרגע ב־{boot.user.region}</HeroChip>}
+      </PageHero>
       <div className="region-picker" role="tablist" aria-label="בחירת מחוז">
         {regions.map((r: any) => (
           <button key={r.id} role="tab" aria-selected={region === r.id}
@@ -526,13 +609,19 @@ export function GymsView({ ctx }: any) {
           <b>המכונים האלה ב{region} ({regionInfo.he}) — אתה כרגע ב{boot.user.region}.</b>
           <span className="row wrap">
             <button className="btn primary" disabled={boot.user.silver < price} onClick={flyHere}>
-              ✈️ טוס ל־{region} · {fmt(price)} כסף</button>
+              <Icon name="compass" size={15} /> טוס ל־{region} · {fmt(price)} כסף</button>
             <button className="btn ghost" onClick={() => go('regions')}>למסוף הטיסות</button>
           </span>
         </section>
       )}
-      <section className="card badge-case">
-        <SectionTitle icon="badge">תיק התגים של {region} ({regionBadges}/8) · סך הכול {badges.length}/72</SectionTitle>
+      <section className="card badge-case r3-badge-case">
+        <div className="r3-badge-case-head">
+          <SectionTitle icon="badge">תיק התגים של {region}</SectionTitle>
+          <span className="r3-badge-count" dir="ltr">{regionBadges}/8</span>
+          <div className="progress r3-bar badge-case-bar" aria-hidden>
+            <i style={{ width: (regionBadges / 8 * 100) + '%' }} /></div>
+          <small className="muted">סך הכול {badges.length}/72 בכל המחוזות</small>
+        </div>
         <div className="badge-row">
           {gyms.map((g: any) => (
             <span key={g.id} className={`badge-slot ${badgeOwned(badges, g.id) ? 'owned' : ''}`}
@@ -548,40 +637,60 @@ export function GymsView({ ctx }: any) {
           const owned = badgeOwned(badges, g.id);
           const locked = !here || (i > 0 && !badgeOwned(badges, gyms[i - 1].id) && !owned);
           return (
-            <section key={g.id} className={`card gym-card ${owned ? 'owned' : ''} ${locked ? 'locked' : ''}`}
-              style={{ borderTopColor: TYPE_COLOR[g.type] }}>
+            <section key={g.id} className={`card gym-card r3-living r3-gym ${owned ? 'owned' : ''} ${locked ? 'locked' : ''} ${nextGym?.id === g.id ? 'next-up' : ''}`}
+              style={{ borderTopColor: TYPE_COLOR[g.type], ['--cat' as any]: TYPE_COLOR[g.type] }}>
+              {nextGym?.id === g.id && <span className="r3-ribbon">הבא בתור</span>}
+              {owned && <span className="r3-ribbon done">התג שלך</span>}
               <div className="row-between">
                 <img className="leader-portrait" src={trainerSprite(g.leader)} alt={g.he} loading="lazy"
                   onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
                 <BadgeIcon slug={g.badgeSlug} seed={g.id} owned={owned} size={36} color={TYPE_COLOR[g.type]} />
                 <TypeBadges types={[g.type]} /></div>
-              <b className="gym-name">מכון {g.he} · <span dir="ltr">{g.en}</span>{locked ? ' 🔒' : ''}{owned ? ' ✅' : ''}</b>
-              <small className="muted gym-sub">{g.badge} · <span dir="ltr">{g.badgeEn}</span> · פרס 1,500 כסף</small>
+              <b className="gym-name">מכון {g.he} · <span dir="ltr">{g.en}</span>
+                {locked && <span className="r3-lock-tag"><Icon name="lock" size={12} /> נעול</span>}
+                {owned && <span className="r3-done-tag"><Icon name="check" size={12} /> ניצחת</span>}</b>
+              <small className="muted gym-sub">{g.badge} · <span dir="ltr">{g.badgeEn}</span> ·
+                <CurrencyIcon kind="silver" size={15} /> פרס 1,500 כסף</small>
               <FighterPreview team={g.team} />
-              <button className="btn primary" disabled={locked} onClick={() => start('/api/battle/gym', { gymId: g.id })}>
+              <button className="btn primary r3-cta" disabled={locked} onClick={() => start('/api/battle/gym', { gymId: g.id })}>
                 {!here ? `טוס ל${region} כדי להילחם` : locked ? `נצח קודם את ${gyms[i - 1].he}` : owned ? 'קרב חוזר' : 'הילחם על התג'}</button>
             </section>
           );
         })}
       </div>
-      <h3>👑 ליגת {region} — Elite Four והאלוף</h3>
-      {regionBadges < 8 && <p className="muted">🔒 הליגה נעולה עד לאיסוף כל 8 תגי {region} (יש לך {regionBadges}/8).</p>}
+      <h3 className="r3-section-head"><span className="r3-disc sm gold"><Icon name="crown" size={19} /></span>
+        ליגת {region} — Elite Four והאלוף
+        <small><CurrencyIcon kind="silver" size={15} /> פרס 4,000 כסף לקרב</small></h3>
+      {regionBadges < 8 && (
+        <section className="card r3-league-lock">
+          <span className="r3-disc"><Icon name="lock" size={22} /></span>
+          <div><b>הליגה נעולה עד לאיסוף כל 8 תגי {region}</b>
+            <div className="progress r3-bar" aria-hidden><i style={{ width: (regionBadges / 8 * 100) + '%' }} /></div>
+            <small className="muted">יש לך {regionBadges}/8 — עוד {8 - regionBadges} תגים והשער נפתח</small></div>
+          <span className="r3-pct" dir="ltr">{regionBadges}/8</span>
+        </section>)}
       <div className="tiles gym-tiles">
         {league.map((l: any) => {
           const won = (boot.user.stats?.[`league_${l.id}`] || 0) > 0;
           const locked = !here || regionBadges < 8;
           return (
-            <section key={l.id} className={`card gym-card league ${locked ? 'locked' : ''} ${won ? 'owned' : ''}`}
-              style={{ borderTopColor: TYPE_COLOR[l.type] }}>
+            <section key={l.id} className={`card gym-card league r3-living r3-gym ${l.champion ? 'champion' : ''} ${locked ? 'locked' : ''} ${won ? 'owned' : ''}`}
+              style={{ borderTopColor: TYPE_COLOR[l.type], ['--cat' as any]: TYPE_COLOR[l.type] }}>
+              {l.champion && <span className="r3-ribbon gold-ribbon">האלוף</span>}
+              {won && !l.champion && <span className="r3-ribbon done">ניצחת</span>}
               <div className="row-between">
                 <img className="leader-portrait" src={trainerSprite(l.leader)} alt={l.he} loading="lazy"
                   onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
                 <TypeBadges types={[l.type]} /></div>
-              <b>{l.champion ? '👑 ' : ''}{l.he} · <span dir="ltr">{l.en}</span>{won ? ' ✅' : ''}</b>
-              <small className="muted">{l.champion ? 'אלוף המחוז · ' : ''}פרס 4,000 כסף{won ? ' · ניצחת בעבר' : ''}</small>
+              <b>{l.champion && <Icon name="crown" size={16} />} {l.he} · <span dir="ltr">{l.en}</span>
+                {won && <span className="r3-done-tag"><Icon name="check" size={12} /> ניצחת</span>}</b>
+              <small className="muted">{l.champion ? 'אלוף המחוז · ' : ''}
+                <CurrencyIcon kind="silver" size={15} /> פרס 4,000 כסף{won ? ' · ניצחת בעבר' : ''}</small>
               <FighterPreview team={l.team} />
-              <button className="btn gold-btn" disabled={locked} onClick={() => start('/api/battle/league', { memberId: l.id })}>
-                {!here ? `טוס ל${region} כדי להילחם` : regionBadges < 8 ? `🔒 צריך 8 תגים (${regionBadges}/8)` : 'הילחם'}</button>
+              <button className="btn gold-btn r3-cta" disabled={locked} onClick={() => start('/api/battle/league', { memberId: l.id })}>
+                {!here ? `טוס ל${region} כדי להילחם` : regionBadges < 8
+                  ? <><Icon name="lock" size={14} /> צריך 8 תגים ({regionBadges}/8)</>
+                  : <><Icon name="sword" size={15} /> הילחם</>}</button>
             </section>
           );
         })}
@@ -598,24 +707,56 @@ export function TrainersView({ ctx }: any) {
     try { const r = await api('/api/battle/trainer', { body: { trainerId: id } }); setBattle(r.battle); go('battle'); }
     catch (e: any) { say(e.message, 'error'); }
   };
+  const spriteOf = (t: any) => trainerSprite({ wandering: 'acetrainer', youngster: 'youngster', lass: 'lass', hiker: 'hiker', ace: 'acetrainer' }[t.id] || 'youngster');
+  const teamLv = (t: any) => Math.max(...(t.team || []).map(([, l]: any) => l || 0), 0);
   return (
-    <div><PageHead theme="trainers" title="זירת מאמנים" sub="מאמן נודד חדש מחכה לך בכל שעה" />
-      <section className="card wandering-card">
-        <SectionTitle icon="🧭">מאמן נודד — מתחלף בעוד {minsLeft} דקות</SectionTitle>
-        <div className="row-between wrap">
-          <div><b className="big-name">{wandering.he}</b>
-            <p className="muted">פרס ניצחון 800🪙 · צוות:</p>
-            <FighterPreview team={wandering.team} /></div>
-          <button className="btn primary big-btn" onClick={() => start(wandering.id)}>⚔️ הילחם</button>
+    <div className="r3-page">
+      <PageHero theme="trainers" color="#7b5ea7" kicker="זירת מאמנים"
+        title="מי מחכה לך בזירה?"
+        sub="מאמן נודד חדש מחכה לך בכל שעה — וכל השאר תמיד מוכנים לקרב חוזר">
+        <HeroChip icon="compass" hot>הנודד מתחלף בעוד {minsLeft} דקות</HeroChip>
+        <HeroChip img={itemSprite('nugget')}>פרס ניצחון 800 כסף</HeroChip>
+        <HeroChip icon="team">{boot.trainers.length} מאמנים בזירה</HeroChip>
+      </PageHero>
+      <section className="card wandering-card r3-wandering">
+        <span className="r3-ribbon">המאמן הנודד</span>
+        <img className="r3-wandering-art" src={spriteOf(wandering)} alt={wandering.he} loading="lazy"
+          onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+        <div className="r3-wandering-main">
+          <span className="r3-kicker dark"><Icon name="compass" size={14} /> מתחלף בעוד {minsLeft} דקות</span>
+          <b className="big-name">{wandering.he}</b>
+          <div className="r3-hero-chips dark-chips">
+            <span className="r3-chip light"><CurrencyIcon kind="silver" size={17} /> פרס ניצחון 800 כסף</span>
+            <span className="r3-chip light"><Icon name="bolt" size={14} /> רמה מקסימלית {teamLv(wandering)}</span>
+            <span className="r3-chip light"><Icon name="team" size={14} /> צוות של {(wandering.team || []).length}</span>
+          </div>
+          <div className="progress r3-bar wandering-bar" aria-hidden
+            title={`מתחלף בעוד ${minsLeft} דקות`}>
+            <i style={{ width: ((60 - minsLeft) / 60 * 100) + '%' }} /></div>
+          <FighterPreview team={wandering.team} />
         </div>
+        <button className="btn primary big-btn r3-wandering-cta" onClick={() => start(wandering.id)}>
+          <Icon name="sword" size={18} /> הילחם עכשיו</button>
       </section>
-      <div className="tiles gym-tiles">{boot.trainers.map((t: any) => (
-        <section key={t.id} className="card gym-card">
-          <img className="leader-portrait" src={trainerSprite({wandering:'acetrainer',youngster:'youngster',lass:'lass',hiker:'hiker',ace:'acetrainer'}[t.id] || 'youngster')} alt={t.he} loading="lazy"
-            onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /><b>{t.he}</b>
-          <small className="muted">פרס 800🪙</small>
+      <h3 className="r3-section-head"><span className="r3-disc sm"><Icon name="team" size={19} /></span> כל המאמנים
+        <small>קרב חוזר בכל זמן</small></h3>
+      <div className="tiles gym-tiles">{boot.trainers.map((t: any, i: number) => (
+        <section key={t.id} className={`card gym-card r3-living r3-trainer ${t.id === wandering.id ? 'is-wandering' : ''}`}
+          style={{ ['--cat' as any]: ['#7b5ea7', '#2f7fe0', '#ef4d7a', '#b08968', '#f26430'][i % 5] }}>
+          {t.id === wandering.id && <span className="r3-ribbon">נודד עכשיו</span>}
+          <span className="r3-trainer-stage">
+            <img className="leader-portrait" src={spriteOf(t)} alt={t.he} loading="lazy"
+              onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+          </span>
+          <b>{t.he}</b>
+          <span className="r3-trainer-meta">
+            <span><CurrencyIcon kind="silver" size={15} /> 800</span>
+            <span><Icon name="bolt" size={13} /> עד Lv.{teamLv(t)}</span>
+            <span><Icon name="team" size={13} /> {(t.team || []).length} בצוות</span>
+          </span>
           <FighterPreview team={t.team} />
-          <button className="btn" onClick={() => start(t.id)}>הילחם</button>
+          <button className="btn primary r3-cta" onClick={() => start(t.id)}>
+            <Icon name="sword" size={15} /> הילחם</button>
         </section>))}
       </div>
     </div>
@@ -1038,6 +1179,7 @@ export function CollectionBookView({ ctx }: any) {
   const [openId, setOpenId] = useState<string>('');
   const [onlyReady, setOnlyReady] = useState(false);
   const [busy, setBusy] = useState('');
+  const [page, setPage] = useState(1);
   const load = () => api('/api/collections').then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   if (!data) return <p className="muted">פותח את ספר האוספים…</p>;
@@ -1048,11 +1190,17 @@ export function CollectionBookView({ ctx }: any) {
   const gens = [...new Set(cols.map((c: any) => c.gen))].sort((a: any, b: any) => (a === 0 ? 99 : a) - (b === 0 ? 99 : b));
   const visible = cols.filter((c: any) =>
     (onlyReady ? (c.complete && !c.claimed) : c.gen === gen));
+  const PER_PAGE = 12;
+  const pages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
+  const safePage = Math.min(page, pages);
+  const pageItems = visible.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE);
+  const totalCaught = cols.reduce((n: number, c: any) => n + (c.caughtCount || 0), 0);
+  const totalSlots = cols.reduce((n: number, c: any) => n + (c.total || 0), 0);
   const claim = async (c: any) => {
     setBusy(c.id);
     try {
       const r = await api(`/api/collections/${c.id}/claim`, { body: {} });
-      say(`📖 אספת ${r.reward} זהב על "${c.title}"!`);
+      say(`אספת ${r.reward} זהב על "${c.title}"!`);
       await load(); await refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
@@ -1067,15 +1215,25 @@ export function CollectionBookView({ ctx }: any) {
     </span>
   );
   return (
-    <div className="collection-page">
-      <PageHead theme="collections" title="ספר האוספים"
-        sub="אלבום המדבקות שלך — לכוד פוקימונים, השלם אוספים וזכה בזהב">
-        <div className="dex-head-stats">
-          <span className="page-head-chip">📖 הושלמו <b dir="ltr">{claimedCount}/{cols.length}</b></span>
-          <span className="page-head-chip">⭐ נאספו <b dir="ltr">{fmt(goldEarned)}</b> זהב</span>
-          {ready.length > 0 && <span className="page-head-chip ready-chip">🎁 {ready.length} פרסים מחכים לאיסוף!</span>}
+    <div className="collection-page r3-page">
+      <PageHero theme="collections" color="#e6a700" kicker="אלבום המדבקות"
+        title="ספר האוספים"
+        sub="לכוד פוקימונים, השלם אוספים וזכה בזהב — כל עמוד הוא גביע קטן">
+        <HeroChip icon="book" hot>הושלמו <b dir="ltr">{claimedCount}/{cols.length}</b> אוספים</HeroChip>
+        <HeroChip img={itemSprite('star-piece')}>נאספו <b dir="ltr">{fmt(goldEarned)}</b> זהב</HeroChip>
+        <HeroChip icon="target">מדבקות <b dir="ltr">{fmt(totalCaught)}/{fmt(totalSlots)}</b></HeroChip>
+        {ready.length > 0 && <HeroChip icon="gift" hot>{ready.length} פרסים מחכים לאיסוף!</HeroChip>}
+      </PageHero>
+      <section className="card r3-collections-progress">
+        <span className="r3-disc"><Icon name="trophy" size={23} /></span>
+        <div className="r3-collections-progress-main">
+          <b>התקדמות האלבום כולו</b>
+          <div className="progress r3-bar" aria-hidden>
+            <i style={{ width: Math.min(100, totalSlots ? totalCaught / totalSlots * 100 : 0) + '%' }} /></div>
+          <small className="muted">{fmt(totalCaught)} מדבקות מתוך {fmt(totalSlots)} בכל האוספים</small>
         </div>
-      </PageHead>
+        <span className="r3-pct big" dir="ltr">{totalSlots ? Math.round(totalCaught / totalSlots * 100) : 0}%</span>
+      </section>
 
       <div className="collection-tabs" role="tablist">
         {gens.map((g: any) => {
@@ -1084,30 +1242,33 @@ export function CollectionBookView({ ctx }: any) {
           const hasReady = inGen.some((c: any) => c.complete && !c.claimed);
           return (
             <button key={g} role="tab" className={`collection-tab ${!onlyReady && gen === g ? 'active' : ''}`}
-              onClick={() => { setGen(g); setOnlyReady(false); setOpenId(''); }}>
-              {g === 0 ? '✨ מיוחדים' : REGIONS_LIST.find(([n]: any) => n === g)?.[1] || `דור ${g}`}
+              onClick={() => { setGen(g); setOnlyReady(false); setOpenId(''); setPage(1); }}>
+              {g === 0 ? <><Icon name="sparkle" size={14} /> מיוחדים</>
+                : REGIONS_LIST.find(([n]: any) => n === g)?.[1] || `דור ${g}`}
               <small dir="ltr">{done}/{inGen.length}</small>
+              <span className="collection-tab-bar" aria-hidden>
+                <i style={{ width: (inGen.length ? done / inGen.length * 100 : 0) + '%' }} /></span>
               {hasReady && <i className="ready-dot" title="יש פרס לאיסוף" />}
             </button>
           );
         })}
         {ready.length > 0 && (
           <button className={`collection-tab ready-tab ${onlyReady ? 'active' : ''}`}
-            onClick={() => { setOnlyReady(true); setOpenId(''); }}>
-            🎁 מוכנים לאיסוף <small dir="ltr">{ready.length}</small>
+            onClick={() => { setOnlyReady(true); setOpenId(''); setPage(1); }}>
+            <Icon name="gift" size={14} /> מוכנים לאיסוף <small dir="ltr">{ready.length}</small>
           </button>
         )}
       </div>
 
       <div className="collection-grid">
-        {visible.map((c: any) => {
+        {pageItems.map((c: any) => {
           const color = c.type ? TYPE_COLOR[c.type]
             : c.kind === 'legendary' ? '#e6a700' : c.kind === 'shiny' ? '#ff6eb4'
             : c.kind === 'starters' ? '#2fbf71' : '#4da3ff';
           const pct = Math.round(c.caughtCount / Math.max(1, c.total) * 100);
           const open = openId === c.id;
           return (
-            <section key={c.id} className={`collection-card ${c.claimed ? 'claimed' : ''} ${c.complete && !c.claimed ? 'ready' : ''} ${open ? 'open' : ''}`}
+            <section key={c.id} className={`collection-card r3-living ${c.claimed ? 'claimed' : ''} ${c.complete && !c.claimed ? 'ready' : ''} ${open ? 'open' : ''}`}
               style={{ ['--col' as any]: color }}>
               <button className="collection-card-head" onClick={() => setOpenId(open ? '' : c.id)}
                 aria-expanded={open}>
@@ -1119,29 +1280,32 @@ export function CollectionBookView({ ctx }: any) {
                 <span className="collection-kind">{KIND_HE[c.kind] || c.kind}</span>
               </button>
               <div className="collection-progress">
-                <div className="progress"><i style={{ width: pct + '%', background: color }} /></div>
+                <div className="progress r3-bar"><i style={{ width: pct + '%', background: `linear-gradient(90deg, ${color}, #ffd97a)` }} /></div>
+                <span className="r3-pct" dir="ltr">{pct}%</span>
                 <span dir="ltr">{c.caughtCount}/{c.total}</span>
                 <span className="collection-reward"><CurrencyIcon kind="gold" size={18} /> {c.reward} זהב</span>
               </div>
               {c.claimed
-                ? <div className="collection-stamp">הושלם ✓</div>
+                ? <div className="collection-stamp"><Icon name="check" size={15} /> הושלם</div>
                 : c.complete
-                  ? <button className="btn collection-claim" disabled={busy === c.id} onClick={() => claim(c)}>
-                      🎁 אסוף פרס — {c.reward} זהב</button>
-                  : <button className="btn ghost small collection-toggle" onClick={() => setOpenId(open ? '' : c.id)}>
-                      {open ? 'סגור את העמוד ▲' : `פתח את העמוד — חסרים ${c.total - c.caughtCount} ▼`}</button>}
+                  ? <button className="btn collection-claim r3-cta" disabled={busy === c.id} onClick={() => claim(c)}>
+                      <Icon name="gift" size={16} /> אסוף פרס — {c.reward} זהב</button>
+                  : <button className="btn ghost small collection-toggle r3-cta" onClick={() => setOpenId(open ? '' : c.id)}>
+                      <Icon name="book" size={14} /> {open ? 'סגור את העמוד' : `פתח את העמוד — חסרים ${c.total - c.caughtCount}`}</button>}
               {open && (
                 c.species.length
                   ? <div className="sticker-grid">{c.species.map(sticker)}</div>
                   : <p className="muted collection-shiny-note">
-                      ✨ לכדת עד כה {data.shinyCount} פוקימונים נוצצים. המשך לצוד בקרבות שדה!
+                      <Icon name="sparkle" size={15} /> לכדת עד כה {data.shinyCount} פוקימונים נוצצים. המשך לצוד בקרבות שדה!
                     </p>
               )}
             </section>
           );
         })}
       </div>
-      {visible.length === 0 && <Empty icon="📖" text="אין אוספים כאן עדיין" />}
+      {visible.length === 0 && <Empty icon="book" text="אין אוספים כאן עדיין" />}
+      <GuidePager page={safePage} pages={pages} total={visible.length} perPage={PER_PAGE}
+        setPage={setPage} color="#e6a700" />
     </div>
   );
 }
@@ -1166,7 +1330,7 @@ export function FarmView({ ctx }: any) {
   const act = async (path: string, body: any, msg: string) => {
     try {
       const r = await api(path, { body });
-      say(r.hatched ? `🐣 בקע ${pname(r.hatched)} רמה ${r.hatched.level}!`
+      say(r.hatched ? `בקע ${pname(r.hatched)} רמה ${r.hatched.level}!`
         : r.soldSilver ? `נקצר ונמכר: ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId} תמורת ${fmt(r.soldSilver)} כסף!`
         : r.itemId && r.berries ? `קצרת ${r.berries} × ${boot.items[r.itemId]?.he || r.itemId}!`
         : r.silver ? `נמכר תמורת ${fmt(r.silver)} כסף!` : msg);
@@ -1184,18 +1348,26 @@ export function FarmView({ ctx }: any) {
   const inc = data.incubator;
   const incReady = inc?.crop && Number(inc.ready_at) <= Date.now();
   const incRemain = inc?.crop ? Math.max(0, Number(inc.ready_at) - Date.now()) : 0;
+  const readyPlots = data.plots.filter((p: any) => p.crop && Number(p.ready_at) <= Date.now()).length;
+  const growingPlots = data.plots.filter((p: any) => p.crop && Number(p.ready_at) > Date.now()).length;
   return (
-    <div><PageHead theme="farm" title="חוות פירות היער" sub="שותלים, משקים, קוצרים — וביצים בוקעות במדגרה">
-        <span className="page-head-chip"><Icon name="sprout" size={15} /> ערוגות <bdi dir="ltr">{data.plotCount}/{data.maxPlots}</bdi></span>
-        {data.helper?.active && <span className="page-head-chip gold">🧑‍🌾 עוזר פעיל עד {new Date(data.helper.until).toLocaleDateString('he-IL')}</span>}
-      </PageHead>
+    <div className="r3-page">
+      <PageHero theme="farm" color="#4cbb17" kicker="חוות פירות היער"
+        title="שותלים, משקים, קוצרים"
+        sub="פירות יער ואפריקורנים גדלים בערוגות — וביצים בוקעות במדגרה">
+        <HeroChip icon="sprout" hot>ערוגות <bdi dir="ltr">{data.plotCount}/{data.maxPlots}</bdi></HeroChip>
+        {readyPlots > 0 && <HeroChip icon="gift" hot>{readyPlots} מוכנים לקציר!</HeroChip>}
+        {growingPlots > 0 && <HeroChip icon="drop">{growingPlots} גדלים עכשיו</HeroChip>}
+        <HeroChip img={itemSprite('lucky-egg')}>ביצים בתיק {eggs}</HeroChip>
+        {data.helper?.active && <HeroChip icon="team">עוזר פעיל עד {new Date(data.helper.until).toLocaleDateString('he-IL')}</HeroChip>}
+      </PageHero>
       {!!data.helperActions?.length && (
         <section className="card farm-helper-banner">
           {data.helperActions.map((a: string, i: number) => <span key={i}>{a}</span>)}
         </section>
       )}
-      <section className="card farm-picker">
-        <SectionTitle icon="🫐">בחר פרי לשתילה</SectionTitle>
+      <section className="card farm-picker r3-farm-picker">
+        <SectionTitle icon="sprout">בחר פרי לשתילה</SectionTitle>
         <div className="berry-row">
           {BERRY_IDS.map(id => {
             const item = boot.items[id];
@@ -1204,12 +1376,13 @@ export function FarmView({ ctx }: any) {
                 <ItemIcon item={item} id={id} size={44} />
                 <b>{item?.he || id}</b>
                 <small dir="ltr">{item?.en || ''}</small>
-                <span className="qty-tag">לשתילה <span dir="ltr">×{plantable(id)}</span></span>
+                <span className={`qty-tag ${plantable(id) ? '' : 'none'}`}>לשתילה <span dir="ltr">×{plantable(id)}</span></span>
+                {selected === id && <span className="r3-pick-check"><Icon name="check" size={12} /></span>}
               </button>
             );
           })}
         </div>
-        <p className="muted">שותלים זרעים או פרי אחד, קוצרים שלושה פירות. זרעים לכל הפירות נמכרים בחנות, בקטגוריית חווה. השקיה מקצרת את זמן הגדילה ב־30%.</p>
+        <p className="muted r3-farm-note"><Icon name="info" size={15} /> שותלים זרעים או פרי אחד, קוצרים שלושה פירות. זרעים לכל הפירות נמכרים בחנות, בקטגוריית חווה. השקיה מקצרת את זמן הגדילה ב־30%.</p>
         <SectionTitle icon="sprout">עצי אפריקורן לסדנה</SectionTitle>
         <div className="berry-row">
           {APRICORN_IDS.map(id => {
@@ -1219,12 +1392,13 @@ export function FarmView({ ctx }: any) {
                 <ItemIcon item={item} id={id} size={44} />
                 <b>{item?.he || id}</b>
                 <small dir="ltr">{item?.en || ''}</small>
-                <span className="qty-tag">לשתילה <span dir="ltr">×{plantable(id)}</span></span>
+                <span className={`qty-tag ${plantable(id) ? '' : 'none'}`}>לשתילה <span dir="ltr">×{plantable(id)}</span></span>
+                {selected === id && <span className="r3-pick-check"><Icon name="check" size={12} /></span>}
               </button>
             );
           })}
         </div>
-        <p className="muted">שותלים אפריקורן אחד, העץ מניב {data.apricornYield} אחרי כ־{data.apricornGrowMinutes} דקות. אפריקורנים הם חומר הגלם לכדורים המיוחדים בסדנה, וגם נופלים מקרבות פרא ונקנים בחנות.</p>
+        <p className="muted r3-farm-note"><Icon name="info" size={15} /> שותלים אפריקורן אחד, העץ מניב {data.apricornYield} אחרי כ־{data.apricornGrowMinutes} דקות. אפריקורנים הם חומר הגלם לכדורים המיוחדים בסדנה, וגם נופלים מקרבות פרא ונקנים בחנות.</p>
       </section>
       <section className="farm-scene" style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.45)), url("${ASSETS.bgFarm}")` }}>
         <div className="farm-grid">
@@ -1240,20 +1414,20 @@ export function FarmView({ ctx }: any) {
               <div key={p.plot} className={`plot soil ${ready ? 'ready' : ''}`}>
                 <div className="soil-rows" aria-hidden><i /><i /><i /></div>
                 {stage === 0 && <span className="plot-empty">ערוגה ריקה</span>}
-                {stage === 1 && <span className="sprout" aria-label="נבט">🌱</span>}
-                {stage === 2 && <span className="sprout big" aria-label="צמח">🌿</span>}
+                {stage === 1 && <span className="sprout r3-sprout" aria-label="נבט"><Icon name="sprout" size={34} /></span>}
+                {stage === 2 && <span className="sprout big r3-sprout" aria-label="צמח"><Icon name="grass" size={46} /></span>}
                 {stage === 3 && cropItem && <span className={`crop-fruit ${ready ? 'bounce' : ''}`}><ItemIcon item={cropItem} id={p.crop} size={54} /></span>}
                 <small>{!p.crop ? `מוכנה ל${boot.items[selected]?.he || ''}`
-                  : ready ? `✨ ${cropItem?.he} מוכן לקציר!`
+                  : ready ? `${cropItem?.he} מוכן לקציר!`
                   : `${cropItem?.he} גדל… עוד ${mm}:${String(ss).padStart(2, '0')}`}</small>
-                {p.crop && !ready && <div className="progress"><i style={{ width: pct + '%' }} /></div>}
+                {p.crop && !ready && <div className="progress r3-bar plot-bar"><i style={{ width: pct + '%' }} /></div>}
                 {!p.crop && <button className="btn small primary" disabled={!plantable(selected)}
                   onClick={() => act('/api/farm/plant', { plot: p.plot, crop: selected }, `נשתל ${boot.items[selected]?.he}!`)}>
-                  שתול {boot.items[selected]?.he}</button>}
-                {p.crop && !ready && <button className="btn small" onClick={() => act('/api/farm/water', { plot: p.plot }, '💧 הושקה! הגדילה התקצרה')}>
-                  💧 השקה</button>}
+                  <Icon name="sprout" size={14} /> שתול {boot.items[selected]?.he}</button>}
+                {p.crop && !ready && <button className="btn small r3-water-btn" onClick={() => act('/api/farm/water', { plot: p.plot }, 'הושקה! הגדילה התקצרה')}>
+                  <Icon name="drop" size={14} /> השקה</button>}
                 {ready && <span className="row wrap tight">
-                  <button className="btn small primary" onClick={() => act('/api/farm/harvest', { plot: p.plot }, 'נקצר!')}>קצור</button>
+                  <button className="btn small primary" onClick={() => act('/api/farm/harvest', { plot: p.plot }, 'נקצר!')}><Icon name="gift" size={14} /> קצור</button>
                   <button className="btn small" onClick={() => act('/api/farm/harvest', { plot: p.plot, sell: true }, 'נקצר ונמכר!')}>קצור ומכור</button>
                 </span>}
               </div>
@@ -1265,7 +1439,7 @@ export function FarmView({ ctx }: any) {
           <div>
             <b>מדגרת ביצים</b>
             <small className="muted block">{!inc?.crop ? `ביצים בתיק: ${eggs} · בקיעה אחרי 10 דקות`
-              : incReady ? '✨ הביצה מוכנה לבקיעה!'
+              : incReady ? 'הביצה מוכנה לבקיעה!'
               : `מתחממת… עוד ${Math.floor(incRemain / 60000)}:${String(Math.floor(incRemain / 1000) % 60).padStart(2, '0')}`}</small>
           </div>
           {!inc?.crop && <button className="btn small" disabled={!eggs} onClick={() => act('/api/farm/plant', { crop: 'egg' }, 'הביצה במדגרה!')}>הנח ביצה</button>}
@@ -1280,8 +1454,9 @@ export function FarmView({ ctx }: any) {
       <section className="card farm-manage">
         <SectionTitle icon="sprout">עוזר חווה ושדרוגים</SectionTitle>
         <div className="farm-manage-grid">
-          <div className="farm-manage-cell">
-            <b>🧑‍🌾 עוזר חווה</b>
+          <div className="farm-manage-cell r3-living" style={{ ['--cat' as any]: '#4cbb17' }}>
+            <span className="r3-disc"><Icon name="team" size={23} /></span>
+            <b>עוזר חווה</b>
             <small>{data.helper?.active
               ? `פעיל עד ${new Date(data.helper.until).toLocaleString('he-IL')} — משקה וקוצר אוטומטית, +${data.helper.yieldBonusPct}% תפוקה`
               : `משקה וקוצר אוטומטית ומוסיף +${data.helper?.yieldBonusPct}% תפוקה ל־${data.helper?.days} ימים`}</small>
@@ -1296,21 +1471,25 @@ export function FarmView({ ctx }: any) {
                 שכור · {fmt(data.helper.gold)} זהב</button>}
             </span>
           </div>
-          <div className="farm-manage-cell">
+          <div className="farm-manage-cell r3-living" style={{ ['--cat' as any]: '#b08968' }}>
+            <span className="r3-disc"><Icon name="sprout" size={23} /></span>
             <b>ערוגה נוספת</b>
             <small>עכשיו {data.plotCount} מתוך {data.maxPlots} ערוגות</small>
+            <div className="progress r3-bar" aria-hidden><i style={{ width: (data.plotCount / Math.max(1, data.maxPlots) * 100) + '%' }} /></div>
             <button className="btn small" disabled={data.plotCount >= data.maxPlots || boot.user.silver < data.upgrades.plotPrice}
               onClick={() => act('/api/farm/upgrade', { kind: 'plot' }, 'נוספה ערוגה!')}>
               {data.plotCount >= data.maxPlots ? 'מקסימום ערוגות' : `הוסף · ${fmt(data.upgrades.plotPrice)} כסף`}</button>
           </div>
-          <div className="farm-manage-cell">
+          <div className="farm-manage-cell r3-living" style={{ ['--cat' as any]: '#2f7fe0' }}>
+            <span className="r3-disc"><Icon name="bolt" size={23} /></span>
             <b>גדילה מהירה</b>
             <small>{data.upgrades.fastGrowth ? 'פעילה — הגידולים גדלים מהר יותר' : `זמן גדילה ×${data.upgrades.fastGrowthMult}`}</small>
             <button className="btn small" disabled={data.upgrades.fastGrowth || boot.user.silver < data.upgrades.fastGrowthPrice}
               onClick={() => act('/api/farm/upgrade', { kind: 'fast' }, 'הגדילה הואצה!')}>
               {data.upgrades.fastGrowth ? 'נרכש ✓' : `שדרג · ${fmt(data.upgrades.fastGrowthPrice)} כסף`}</button>
           </div>
-          <div className="farm-manage-cell">
+          <div className="farm-manage-cell r3-living" style={{ ['--cat' as any]: '#e6a700' }}>
+            <span className="r3-disc"><ItemIcon id="oran-berry" size={36} /></span>
             <b>תפוקה כפולה</b>
             <small>{data.upgrades.doubleYield ? 'פעילה — כל קציר כפול' : 'כל קציר מניב כפול'}</small>
             <button className="btn small" disabled={data.upgrades.doubleYield || boot.user.silver < data.upgrades.doubleYieldPrice}
@@ -1339,6 +1518,7 @@ export function FarmView({ ctx }: any) {
 // ---------------- Town ----------------
 const WHEEL_COLORS = ['#f26430', '#2f7fe0', '#ffb020', '#35b26f', '#8b5cf6', '#ef4d7a',
   '#14b8a6', '#f97316', '#3b82f6', '#84cc16', '#ec4899', '#06b6d4'];
+const QUEST_COLORS = ['#ffb020', '#2f7fe0', '#35b26f', '#ef4d7a', '#8b5cf6', '#f26430'];
 export function TownView({ ctx }: any) {
   const { boot, say, refresh } = ctx;
   const [quests, setQuests] = useState<any[]>([]);
@@ -1364,100 +1544,192 @@ export function TownView({ ctx }: any) {
       const r = await api('/api/town/wheel', { body: {} });
       const idx = r.prizeIndex ?? 0;
       setSpinDeg(prev => prev + 1800 + ((360 - (idx * seg + seg / 2)) - (prev % 360) + 360) % 360);
-      setTimeout(async () => { await refresh(); load(); say(`🎉 זכית: ${r.prize}`, 'success', { key: 'wheel' }); setSpinning(false); }, 3400);
+      setTimeout(async () => { await refresh(); load(); say(`זכית בגלגל המזל: ${r.prize}`, 'success', { key: 'wheel' }); setSpinning(false); }, 3400);
     } catch (e: any) { say(e.message, 'error'); setSpinning(false); }
   };
   const streak = boot.user.dailyStreak || 0;
   const nextDay = boot.dailyAvailable ? (streak % 7) + 1 : Math.max(1, streak % 7 || 7);
   const wheelBg = `conic-gradient(${prizes.map((_, i) =>
     `${WHEEL_COLORS[i % WHEEL_COLORS.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(', ')})`;
+  const readyQuests = quests.filter(q => !q.claimed && q.progress >= q.goal).length;
+  const claimedQuests = quests.filter(q => q.claimed).length;
+  // Daily path fill: how far along the 7-day track the trainer stands.
+  const pathPct = Math.round(((boot.dailyAvailable ? nextDay - 1 : nextDay) / 7) * 100);
   return (
-    <div>
-      <section className="card town-hero">
-        <div className="town-hero-text">
-          <h2>העירייה</h2>
-          <p>פרסים יומיים, גלגל מזל ומשימות — חזור כל יום כדי להגדיל את הרצף!</p>
-          <div className="town-hero-chips">
-            <span>🔥 רצף {streak} ימים</span>
-            <span>🪙 {fmt(boot.user.silver)} כסף</span>
-            <span>⭐ {fmt(boot.user.gold)} זהב</span>
+    <div className="town-page">
+      <section className="guide-hero town-hero2" style={{ ['--tab' as any]: '#ffb020' }}>
+        <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+        <span className="guide-hero-art">
+          <img src={artwork(113)} alt="Chansey" onError={(e: any) => e.currentTarget.remove()} /></span>
+        <div className="guide-hero-text town-hero-text2">
+          <h3>העירייה
+            <span className="guide-hero-count"><Icon name="flame" size={15} /> רצף {streak} ימים</span>
+          </h3>
+          <p>פרסים יומיים, גלגל מזל ומשימות גביע — חזור כל יום כדי להגדיל את הרצף ולהעשיר את הארנק.</p>
+          <div className="town-hero-chips2">
+            <span><CurrencyIcon kind="silver" size={19} /> <b dir="ltr">{fmt(boot.user.silver)}</b> כסף</span>
+            <span><CurrencyIcon kind="gold" size={19} /> <b dir="ltr">{fmt(boot.user.gold)}</b> זהב</span>
+            <span className={boot.dailyAvailable ? 'hot' : ''}><Icon name="gift" size={16} />
+              {boot.dailyAvailable ? 'הפרס היומי מחכה לך' : 'הפרס היומי נאסף'}</span>
+            <span className={boot.wheelAvailable ? 'hot' : ''}><Icon name="sparkle" size={16} />
+              {boot.wheelAvailable ? 'סיבוב גלגל חינם זמין' : 'הגלגל סובב היום'}</span>
+            {readyQuests > 0 && <span className="hot"><Icon name="trophy" size={16} />
+              {readyQuests} משימות מוכנות לאיסוף</span>}
           </div>
         </div>
-        <div className="town-hero-pokes">
-          <img src={artwork(52)} alt="Meowth" onError={(e: any) => e.currentTarget.remove()} />
-          <img className="big" src={artwork(113)} alt="Chansey" onError={(e: any) => e.currentTarget.remove()} />
-          <img src={artwork(39)} alt="Jigglypuff" onError={(e: any) => e.currentTarget.remove()} />
+        <div className="town-hero-pokes2" aria-hidden>
+          <img src={artwork(39)} alt="" onError={(e: any) => e.currentTarget.remove()} />
+          <img className="coin c1" src={itemSprite('nugget')} alt="" onError={(e: any) => e.currentTarget.remove()} />
+          <img className="coin c2" src={itemSprite('star-piece')} alt="" onError={(e: any) => e.currentTarget.remove()} />
         </div>
       </section>
-      <div className="town-grid">
-        <section className="card town-card daily-card">
-          <div className="town-card-head"><span className="tile-icon big">🎁</span>
-            <div><b>פרס יומי</b><small>שבוע של פרסים — כל יום שווה יותר</small></div></div>
-          <div className="daily-week">
-            {[1,2,3,4,5,6,7].map(d => {
+
+      <div className="town-grid2">
+        <section className="card town-stage wheel-stage">
+          <div className="town-stage-head">
+            <span className="town-disc gold"><img src={itemSprite('star-piece')} alt="" /></span>
+            <div><b>גלגל המזל</b><small>סיבוב אחד חינם בכל יום — הפרס נקבע ברגע הסיבוב</small></div>
+            <span className={`town-status ${boot.wheelAvailable ? 'on' : ''}`}>
+              {spinning ? 'מסתובב…' : boot.wheelAvailable ? 'זמין עכשיו' : 'חזור מחר'}</span>
+          </div>
+          <div className={`wheel-stage-wrap ${spinning ? 'is-spinning' : ''}`}>
+            <span className="wheel-glow" aria-hidden />
+            <span className="wheel-bulbs" aria-hidden>
+              {Array.from({ length: 16 }).map((_, i) => (
+                <i key={i} style={{ transform: `rotate(${i * 22.5}deg) translateY(-184px)`,
+                  animationDelay: `${(i % 2) * 0.45}s` }} />))}
+            </span>
+            <div className="wheel-pointer2" aria-hidden />
+            <div className={`wheel wheel2 ${spinning ? 'spinning' : ''}`}
+              style={{ background: wheelBg, transform: `rotate(${spinDeg}deg)` }}>
+              {prizes.map((p, i) => (
+                <span key={i} className="wheel-seg"
+                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-122px) rotate(90deg)` }}>
+                  {p}</span>
+              ))}
+            </div>
+            <div className="wheel-hub2"><Pokeball size={54} spinning={spinning} /></div>
+          </div>
+          <div className="wheel-legend">
+            {prizes.map((p, i) => (
+              <span key={i}><i style={{ background: WHEEL_COLORS[i % WHEEL_COLORS.length] }} />{p}</span>))}
+          </div>
+          <button className="btn primary big-btn town-cta wheel-cta" disabled={!boot.wheelAvailable || spinning} onClick={spin}>
+            {spinning
+              ? <><Icon name="sparkle" size={19} /> הגלגל מסתובב…</>
+              : boot.wheelAvailable
+                ? <><Icon name="sparkle" size={19} /> סובב את הגלגל!</>
+                : <><Icon name="check" size={19} /> סובבת היום — חזור מחר</>}
+          </button>
+        </section>
+
+        <section className="card town-stage daily-stage">
+          <div className="town-stage-head">
+            <span className="town-disc"><img src={itemSprite('lucky-egg')} alt="" /></span>
+            <div><b>פרס יומי</b><small>מסלול של 7 ימים — כל יום שווה יותר מהקודם</small></div>
+            <span className={`town-status ${boot.dailyAvailable ? 'on' : ''}`}>
+              יום {nextDay} מתוך 7</span>
+          </div>
+          <div className="daily-path" role="list" aria-label="מסלול הפרס היומי">
+            <span className="daily-path-line" aria-hidden>
+              <i style={{ width: pathPct + '%' }} /></span>
+            {[1, 2, 3, 4, 5, 6, 7].map(d => {
               const state = d < nextDay || (!boot.dailyAvailable && d <= nextDay) ? 'done'
                 : d === nextDay && boot.dailyAvailable ? 'next' : '';
               return (
-                <div key={d} className={`daily-day ${state}`}>
+                <div key={d} role="listitem" className={`daily-node ${state} ${d === 7 ? 'crown-day' : ''}`}
+                  style={{ ['--i' as any]: d }}>
+                  {state === 'next' && <span className="daily-today-tag">היום</span>}
+                  <span className="daily-node-disc">
+                    <img src={itemSprite(d === 7 ? 'kings-rock' : d >= 5 ? 'star-piece' : 'nugget')} alt=""
+                      onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                    {state === 'done' && <span className="daily-check"><Icon name="check" size={13} /></span>}
+                  </span>
                   <small>יום {d}</small>
-                  <span className="daily-coin">{state === 'done' ? '✓' : d === 7 ? '👑' : '🪙'}</span>
                   <b dir="ltr">{fmt(Number(cfg.dailyBase) + d * Number(cfg.dailyStep))}</b>
                 </div>
               );
             })}
           </div>
-          <p className="muted center">רצף נוכחי: {streak} ימים · מחר הפרס גדל ב־{fmt(Number(cfg.dailyStep))} כסף</p>
-          <button className="btn primary big-btn town-cta" disabled={!boot.dailyAvailable}
-            onClick={() => act('/api/town/daily', r => `🎁 +${fmt(r.reward)} כסף! רצף ${r.streak} ימים`)}>
-            {boot.dailyAvailable ? '🎁 אסוף את הפרס של היום' : '✓ נאסף היום — נתראה מחר'}</button>
-        </section>
-        <section className="card town-card wheel-card">
-          <div className="town-card-head"><span className="tile-icon big">🎡</span>
-            <div><b>גלגל המזל</b><small>סיבוב אחד חינם בכל יום</small></div></div>
-          <div className="wheel-wrap">
-            <div className="wheel-pointer">▼</div>
-            <div className={`wheel ${spinning ? 'spinning' : ''}`}
-              style={{ background: wheelBg, transform: `rotate(${spinDeg}deg)` }}>
-              {prizes.map((p, i) => (
-                <span key={i} className="wheel-seg"
-                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-110px) rotate(90deg)` }}>
-                  {p}</span>
-              ))}
-            </div>
-            <div className="wheel-hub"><span /></div>
+          <div className="daily-note">
+            <span><Icon name="flame" size={16} /> רצף נוכחי: <b>{streak} ימים</b></span>
+            <span><CurrencyIcon kind="silver" size={17} /> מחר הפרס גדל ב־<b dir="ltr">{fmt(Number(cfg.dailyStep))}</b> כסף</span>
+            <span><Icon name="crown" size={16} /> יום 7 הוא יום הכתר — הפרס הגדול של השבוע</span>
           </div>
-          <button className="btn primary big-btn town-cta" disabled={!boot.wheelAvailable || spinning} onClick={spin}>
-            {spinning ? '🎡 מסתובב…' : boot.wheelAvailable ? '🎡 סובב את הגלגל!' : '✓ סובבת היום — חזור מחר'}</button>
+          <button className="btn primary big-btn town-cta daily-cta" disabled={!boot.dailyAvailable}
+            onClick={() => act('/api/town/daily', r => `פרס יומי נאסף: +${fmt(r.reward)} כסף! רצף ${r.streak} ימים`)}>
+            {boot.dailyAvailable
+              ? <><Icon name="gift" size={19} /> אסוף את הפרס של היום</>
+              : <><Icon name="check" size={19} /> נאסף היום — נתראה מחר</>}
+          </button>
         </section>
       </div>
-      <section className="card">
-        <SectionTitle icon="📋">משימות יומיות</SectionTitle>
-        <div className="quest-grid">
-          {quests.map(q => {
+
+      <section className="card town-quests">
+        <div className="town-stage-head quests-head">
+          <span className="town-disc gold"><img src={itemSprite('gold-bottle-cap')} alt="" /></span>
+          <div><b>משימות יומיות</b>
+            <small>השלם משימות, מלא את מד הגביע ואסוף את הפרס לפני חצות</small></div>
+          {quests.length > 0 && (
+            <span className="town-status on">{claimedQuests}/{quests.length} נאספו</span>)}
+        </div>
+        <div className="quest-grid2">
+          {quests.map((q, i) => {
             const done = q.progress >= q.goal;
+            const pct = Math.min(100, Math.round(q.progress / Math.max(1, q.goal) * 100));
             return (
-              <div key={q.id} className={`quest-card ${q.claimed ? 'claimed' : done ? 'ready' : ''}`}>
-                <span className="quest-icon">{q.claimed ? '✅' : done ? '🎁' : '🎯'}</span>
-                <div className="quest-meta">
+              <div key={q.id} className={`quest-trophy ${q.claimed ? 'claimed' : done ? 'ready' : ''}`}
+                style={{ ['--cat' as any]: QUEST_COLORS[i % QUEST_COLORS.length], ['--i' as any]: i }}>
+                {done && !q.claimed && <span className="quest-ribbon">מוכן לאיסוף</span>}
+                {q.claimed && <span className="quest-ribbon done-ribbon">נאסף</span>}
+                <div className="quest-trophy-top">
+                  <span className="quest-disc">
+                    <Icon name={q.claimed ? 'check' : done ? 'gift' : 'trophy'} size={26} /></span>
                   <b>{q.he}</b>
-                  <div className="progress"><i style={{ width: Math.min(100, q.progress / q.goal * 100) + '%' }} /></div>
-                  <small dir="ltr">{q.progress} / {q.goal}</small>
-                  <small className="quest-reward">פרס: <b dir="ltr">🪙 {fmt(q.reward)}</b></small>
                 </div>
-                <button className="btn small primary" disabled={q.claimed || !done}
-                  onClick={() => act(`/api/town/quests/${q.id}/claim`, r => `🎁 +${fmt(r.reward)} כסף!`)}>
-                  {q.claimed ? 'נאסף ✓' : done ? 'אסוף!' : 'בתהליך'}</button>
+                <div className="quest-progress">
+                  <div className="progress quest-bar"><i style={{ width: pct + '%' }} /></div>
+                  <span className="quest-pct" dir="ltr">{pct}%</span>
+                </div>
+                <div className="quest-meta2">
+                  <span dir="ltr">{q.progress} / {q.goal}</span>
+                  <span className="quest-reward2">פרס
+                    <CurrencyIcon kind="silver" size={17} /><b dir="ltr">{fmt(q.reward)}</b></span>
+                </div>
+                <button className="btn primary quest-claim" disabled={q.claimed || !done}
+                  onClick={() => act(`/api/town/quests/${q.id}/claim`, r => `משימה הושלמה: +${fmt(r.reward)} כסף!`)}>
+                  {q.claimed
+                    ? <><Icon name="check" size={16} /> נאסף</>
+                    : done
+                      ? <><Icon name="gift" size={16} /> אסוף פרס</>
+                      : <>בתהליך · עוד {Math.max(0, q.goal - q.progress)}</>}
+                </button>
               </div>
             );
           })}
         </div>
-        {quests.length === 0 && <p className="muted">טוען משימות…</p>}
+        {quests.length === 0 && <p className="muted center">טוען משימות…</p>}
       </section>
     </div>
   );
 }
 
 // ---------------- News / Winter / MoveMaster / PowerCalc / Workshop ----------------
+// Category identity for news: color, artwork and a real item sprite each.
+// NEWS_CAT_HE labels carry a leading emoji — strip it, sprites do the talking.
+const NEWS_CAT_META: any = {
+  all: { color: '#7b5ea7', art: 151, item: 'poke-ball', sub: 'כל העדכונים' },
+  news: { color: '#2f7fe0', art: 279, item: 'town-map', sub: 'הכרזות מההנהלה' },
+  changelog: { color: '#f26430', art: 479, item: 'metal-coat', sub: 'מה חדש במשחק' },
+  daily: { color: '#35b26f', art: 133, item: 'lucky-egg', sub: 'טיפים ועדכון יומי' },
+};
+const NEWS_ART = [151, 25, 133, 448, 94, 39, 143, 6];
+const newsCatLabel = (cat: string) =>
+  String(NEWS_CAT_HE[cat] || NEWS_CAT_HE.news || cat).replace(/^[^\u0590-\u05FF]+/, '');
+const newsCatMeta = (cat: string) => NEWS_CAT_META[cat] || NEWS_CAT_META.news;
+const NEWS_PER_PAGE = 9;
+const COMMENTS_PER_PAGE = 10;
+
 export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
   const { boot, say, openProfile } = ctx;
   const isAdmin = !!boot?.user?.isAdmin;
@@ -1469,6 +1741,8 @@ export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(false);
   const [category, setCategory] = useState('all');
+  const [page, setPage] = useState(1);
+  const [commentsPage, setCommentsPage] = useState(1);
   // Never swallow a load failure as "אין חדשות עדיין" — that hid a real
   // server error while admin showed 4 existing posts.
   const load = (cat = category) => api('/api/news' + (cat !== 'all' ? '?category=' + cat : ''))
@@ -1483,6 +1757,7 @@ export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
     const known = typeof postOrId === 'object' && postOrId ? postOrId : null;
     const id = known ? known.id : postOrId;
     if (id == null) return;
+    setCommentsPage(1);
     if (known) setOpenPost({ post: known, comments: [] });
     setCommentsLoading(true); setCommentsError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1507,7 +1782,7 @@ export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
     setBusy(true);
     try {
       await api(`/api/news/${openPost.post.id}/comments`, { body: { body: reply } });
-      setReply(''); say('💬 התגובה פורסמה', 'success', { key: 'news-comment' });
+      setReply(''); say('התגובה פורסמה', 'success', { key: 'news-comment' });
       await refreshPost(); load();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
@@ -1522,94 +1797,189 @@ export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
   if (openPost) {
     const n = openPost.post;
     const comments = openPost.comments || [];
+    const meta = newsCatMeta(n.category);
+    const commentPages = Math.max(1, Math.ceil(comments.length / COMMENTS_PER_PAGE));
+    const safeCommentsPage = Math.min(commentsPage, commentPages);
+    const shownComments = comments.slice(
+      (safeCommentsPage - 1) * COMMENTS_PER_PAGE, safeCommentsPage * COMMENTS_PER_PAGE);
     return (
-      <div>
-        <section className="card news-full">
-          <button className="link-btn" onClick={() => { setOpenPost(null); load(); }}>← חזרה לחדשות</button>
-          <div className="news-post-head">
-            <span className="news-tag">{NEWS_CAT_HE[n.category] || NEWS_CAT_HE.news}{n.pinned ? ' · 📌 מוצמד' : ''}</span>
-            <time>{fmtDate(n.created_at)}</time>
-          </div>
-          <h2 className="news-full-title">{n.title}</h2>
-          <RichBody html={n.body} className="news-full-body" />
-          <div className="news-comments-head">
-            <h3>💬 תגובות ({comments.length})</h3>
+      <div className="news-page">
+        <button className="news-back" onClick={() => { setOpenPost(null); load(); }}>
+          <Icon name="news" size={16} /> חזרה לכל החדשות</button>
+        <article className="card news-full2" style={{ ['--cat' as any]: meta.color }}>
+          <header className="news-full-banner">
+            <span className="news-full-ghost" aria-hidden>
+              <img src={artwork(meta.art)} alt="" onError={(e: any) => e.currentTarget.remove()} /></span>
+            <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+            <div className="news-full-banner-text">
+              <div className="news-full-tags">
+                <span className="news-cat-tag">
+                  <img src={itemSprite(meta.item)} alt="" />{newsCatLabel(n.category)}</span>
+                {n.pinned ? <span className="news-pin-tag"><Icon name="star" size={13} /> מוצמד</span> : null}
+                {n.locked ? <span className="news-pin-tag"><Icon name="lock" size={13} /> נעול לתגובות</span> : null}
+                <time>{fmtDate(n.created_at)}</time>
+              </div>
+              <h2>{n.title}</h2>
+              <p className="news-full-meta">
+                <span><Icon name="chat" size={15} /> {comments.length} תגובות</span>
+                <span><Icon name="news" size={15} /> חדשות העולם</span>
+              </p>
+            </div>
+            <span className="news-full-art" aria-hidden>
+              <img src={artwork(meta.art)} alt="" onError={(e: any) => e.currentTarget.remove()} /></span>
+          </header>
+          <RichBody html={n.body} className="news-full-body2" />
+          <div className="news-comments-head2">
+            <span className="town-disc"><Icon name="chat" size={22} /></span>
+            <div><b>תגובות המאמנים</b><small>שיחה פתוחה — בלי ספוילרים, עם כבוד</small></div>
+            <span className="town-status on">{comments.length} תגובות</span>
           </div>
           {commentsLoading && <p className="muted news-no-comments">טוען תגובות…</p>}
           {commentsError && (
             <p className="muted news-no-comments">לא הצלחנו לטעון תגובות: {commentsError}{' '}
               <button className="btn small" onClick={refreshPost}>נסה שוב</button></p>)}
           {!commentsLoading && !commentsError && comments.length === 0 &&
-            <p className="muted news-no-comments">עדיין אין תגובות — היה הראשון להגיב!</p>}
-          {comments.map((c: any) => (
-            <div key={c.id} className="post news-comment">
-              <button className="profile-link" title="לפרופיל" onClick={() => c.account && openProfile(c.account)}>
-                <ProfileAvatar boot={boot} user={c} size={38} /></button>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <button className="profile-link" onClick={() => c.account && openProfile(c.account)}><b>{c.username}</b></button>
-                {c.isAdmin && <span className="role-tag admin">אדמין</span>}
-                {' '}<small className="muted">{timeAgo(c.created_at)}</small>
-                <RichBody html={c.body} />
-                {(c.mine || isAdmin) && (
-                  <div className="row wrap forum-admin-bar">
-                    <button className="btn small danger" onClick={() => deleteComment(c)}>🗑️ מחק תגובה</button>
-                  </div>)}
+            <div className="news-empty-comments">
+              <img src={artwork(39)} alt="" onError={(e: any) => e.currentTarget.remove()} />
+              <p>עדיין אין תגובות — היה הראשון להגיב!</p>
+            </div>}
+          <div className="news-comments-list">
+            {shownComments.map((c: any) => (
+              <div key={c.id} className={`news-comment2 ${c.isAdmin ? 'from-admin' : ''}`}>
+                <button className="profile-link news-comment-avatar" title="לפרופיל"
+                  onClick={() => c.account && openProfile(c.account)}>
+                  <ProfileAvatar boot={boot} user={c} size={44} /></button>
+                <div className="news-comment-bubble">
+                  <div className="news-comment-top">
+                    <button className="profile-link" onClick={() => c.account && openProfile(c.account)}>
+                      <b>{c.username}</b></button>
+                    {c.isAdmin && <span className="role-tag admin">אדמין</span>}
+                    <small className="muted">{timeAgo(c.created_at)}</small>
+                    {(c.mine || isAdmin) && (
+                      <button className="btn small danger news-comment-del" onClick={() => deleteComment(c)}>
+                        מחק</button>)}
+                  </div>
+                  <RichBody html={c.body} />
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          {comments.length > COMMENTS_PER_PAGE && (
+            <Pager page={safeCommentsPage} pages={commentPages} total={comments.length}
+              perPage={COMMENTS_PER_PAGE} setPage={setCommentsPage} />)}
           {n.locked && !isAdmin
-            ? <div className="locked-note">🔒 הפוסט נעול לתגובות על ידי המנהל.</div>
-            : <>
-              {n.locked && <div className="locked-note">🔒 הפוסט נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+            ? <div className="locked-note2"><Icon name="lock" size={18} />
+                הפוסט נעול לתגובות על ידי המנהל.</div>
+            : <div className="news-composer">
+              {n.locked && <div className="locked-note2"><Icon name="lock" size={18} />
+                הפוסט נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+              <div className="news-composer-head">
+                <Icon name="chat" size={17} /><b>כתוב תגובה</b>
+                <small>אפשר לעצב, להדגיש ולהוסיף תמונה</small>
+              </div>
               <RichEditor value={reply} placeholder="כתוב תגובה מעוצבת…"
                 minHeight={90} onChange={setReply} />
-              <button className="btn primary" style={{ marginTop: 8 }}
-                disabled={busy || (!richTextOf(reply) && !/<img/i.test(reply))} onClick={sendReply}>
-                {busy ? 'שולח…' : 'שלח תגובה'}</button>
-            </>}
-        </section>
+              <div className="news-composer-foot">
+                <button className="btn primary news-send"
+                  disabled={busy || (!richTextOf(reply) && !/<img/i.test(reply))} onClick={sendReply}>
+                  {busy ? 'שולח…' : <><Icon name="chat" size={16} /> שלח תגובה</>}</button>
+              </div>
+            </div>}
+        </article>
       </div>
     );
   }
+  const allNews = news || [];
+  const pages = Math.max(1, Math.ceil(allNews.length / NEWS_PER_PAGE));
+  const safePage = Math.min(page, pages);
+  const shownNews = allNews.slice((safePage - 1) * NEWS_PER_PAGE, safePage * NEWS_PER_PAGE);
+  const totalComments = allNews.reduce((s, n) => s + (Number(n.comments) || 0), 0);
+  const pinnedCount = allNews.filter(n => n.pinned).length;
   return (
-    <div>
-      <section className="card news-hero">
-        <div><PageHead theme="news" title="חדשות העולם" sub="עדכונים, אירועים והכרזות מההנהלה" />
-          <p>עדכונים, אירועים וטיפים מצוות המשחק — לחץ על פוסט כדי לקרוא ולהגיב.</p></div>
-        <span className="news-hero-icon">🗞️</span>
+    <div className="news-page">
+      <section className="guide-hero news-hero2" style={{ ['--tab' as any]: '#2f7fe0' }}>
+        <span className="guide-hero-ghost" aria-hidden>
+          <img src={artwork(279)} alt="" onError={(e: any) => e.currentTarget.remove()} /></span>
+        <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+        <span className="guide-hero-art">
+          <img src={itemSprite('town-map')} alt="" onError={(e: any) => e.currentTarget.remove()} /></span>
+        <div className="guide-hero-text">
+          <h3>חדשות העולם
+            {news !== null && <span className="guide-hero-count">{allNews.length} פוסטים</span>}
+          </h3>
+          <p>עדכונים, אירועים וטיפים מצוות המשחק — לחץ על פוסט כדי לקרוא ולהגיב.</p>
+          <div className="town-hero-chips2">
+            <span><Icon name="chat" size={16} /> <b dir="ltr">{fmt(totalComments)}</b> תגובות</span>
+            {pinnedCount > 0 && <span className="hot"><Icon name="star" size={16} />
+              {pinnedCount} פוסטים מוצמדים</span>}
+            {allNews[0] && <span><Icon name="news" size={16} />
+              העדכון האחרון: {fmtDate(allNews[0].created_at)}</span>}
+          </div>
+        </div>
       </section>
-      <div className="tabs news-tabs">
-        {[['all', 'הכול'], ['news', NEWS_CAT_HE.news], ['changelog', NEWS_CAT_HE.changelog],
-          ['daily', NEWS_CAT_HE.daily]].map(([id, label]: any) => (
-          <button key={id} className={category === id ? 'active' : ''}
-            onClick={() => { setCategory(id); load(id); }}>{label}</button>))}
+      <div className="guide-nav news-nav">
+        {[['all', 'הכול'], ['news', newsCatLabel('news')],
+          ['changelog', newsCatLabel('changelog')], ['daily', newsCatLabel('daily')]]
+          .map(([id, label]: any, i: number) => {
+            const meta = newsCatMeta(id);
+            return (
+              <button key={id} className={`guide-nav-card ${category === id ? 'active' : ''}`}
+                style={{ ['--tab' as any]: meta.color, ['--i' as any]: i }}
+                onClick={() => { setCategory(id); setPage(1); load(id); }}>
+                <span className="guide-nav-art"><img src={itemSprite(meta.item)} alt="" loading="lazy"
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+                <span className="guide-nav-text"><b>{label}</b><small>{meta.sub}</small></span>
+                {category === id && news !== null &&
+                  <span className="guide-nav-count">{allNews.length}</span>}
+              </button>
+            );
+          })}
       </div>
-      <div className="news-grid">
-        {(news || []).map((n, i) => (
-          <article key={n.id} className={`card news-post news-post-clickable ${i === 0 ? 'latest' : ''}`}
-            role="button" tabIndex={0} aria-label={`פתח פוסט: ${n.title}`}
-            onClick={() => open(n)}
-            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n); } }}>
-            <div className="news-post-head">
-              <span className="news-tag">{NEWS_CAT_HE[n.category] || NEWS_CAT_HE.news}
-                {i === 0 && category === 'all' ? ' · 🆕 הכי חדש' : ''}{n.pinned ? ' · 📌' : ''}</span>
-              <time>{fmtDate(n.created_at)}</time>
-            </div>
-            <h3>{n.title}</h3>
-            <p className="news-excerpt">{n.preview || richTextOf(n.body).slice(0, 220)}</p>
-            <div className="news-post-foot">
-              <span className="news-comments-count">💬 {n.comments || 0} תגובות</span>
-              <button type="button" className="news-open-link news-open-btn"
-                onClick={e => { e.stopPropagation(); open(n); }}>פתח פוסט ←</button>
-            </div>
-          </article>
-        ))}
+      <div className="news-grid2">
+        {shownNews.map((n, i) => {
+          const meta = newsCatMeta(n.category);
+          const isLatest = safePage === 1 && i === 0 && category === 'all';
+          return (
+            <article key={n.id}
+              className={`news-card2 ${isLatest ? 'latest' : ''} ${n.pinned ? 'pinned' : ''}`}
+              style={{ ['--cat' as any]: meta.color, ['--i' as any]: i }}
+              role="button" tabIndex={0} aria-label={`פתח פוסט: ${n.title}`}
+              onClick={() => open(n)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(n); } }}>
+              <div className="news-card-banner">
+                <img className="news-card-art" src={artwork(NEWS_ART[(Number(n.id) || i) % NEWS_ART.length])}
+                  alt="" loading="lazy" onError={(e: any) => e.currentTarget.remove()} />
+                <span className="news-cat-tag">
+                  <img src={itemSprite(meta.item)} alt="" />{newsCatLabel(n.category)}</span>
+                {isLatest && <span className="news-ribbon">הכי חדש</span>}
+                {!isLatest && n.pinned ? <span className="news-ribbon pin">מוצמד</span> : null}
+              </div>
+              <div className="news-card-body">
+                <div className="news-card-meta">
+                  <time>{fmtDate(n.created_at)}</time>
+                  <span><Icon name="chat" size={14} /> {n.comments || 0} תגובות</span>
+                  {n.locked ? <span><Icon name="lock" size={13} /> נעול</span> : null}
+                </div>
+                <h3>{n.title}</h3>
+                <p className="news-excerpt2">{n.preview || richTextOf(n.body).slice(0, 220)}</p>
+                <div className="news-card-foot">
+                  <button type="button" className="btn primary news-open2"
+                    onClick={e => { e.stopPropagation(); open(n); }}>
+                    קרא והגב <span aria-hidden>←</span></button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
       </div>
+      {news !== null && !newsError && allNews.length > NEWS_PER_PAGE && (
+        <Pager page={safePage} pages={pages} total={allNews.length}
+          perPage={NEWS_PER_PAGE} setPage={setPage} />)}
       {news === null && <Empty icon="news" text="טוען חדשות…" />}
       {newsError && <Empty icon="alert" text={`לא הצלחנו לטעון את החדשות: ${newsError}`}>
         <button className="btn primary" onClick={() => load()}>נסה שוב</button></Empty>}
-      {news !== null && !newsError && news.length === 0 &&
-        <Empty icon="news" text={category === 'all' ? 'אין חדשות עדיין' : `אין פוסטים בקטגוריה ${NEWS_CAT_HE[category]} עדיין`} />}
+      {news !== null && !newsError && allNews.length === 0 &&
+        <Empty icon="news" text={category === 'all' ? 'אין חדשות עדיין' : `אין פוסטים בקטגוריה ${newsCatLabel(category)} עדיין`} />}
     </div>
   );
 }
@@ -1660,6 +2030,8 @@ export function MoveMasterView({ ctx }: any) {
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('level');
   const [confirmMove, setConfirmMove] = useState<any>(null);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [search, filter, sort, pokemonId]);
   const [replaceMove, setReplaceMove] = useState('');
   const [busy, setBusy] = useState(false);
   const loadMine = () => api('/api/pokemon').then(setMine).catch(() => {});
@@ -1695,6 +2067,10 @@ export function MoveMasterView({ ctx }: any) {
     .sort((a, b) => sort === 'power' ? (b.power || 0) - (a.power || 0)
       : sort === 'name' ? moveHe(a.move).localeCompare(moveHe(b.move))
       : a.level - b.level || (b.power || 0) - (a.power || 0));
+  const MM_PER_PAGE = 18;
+  const mmPages = Math.max(1, Math.ceil(visible.length / MM_PER_PAGE));
+  const mmPage = Math.min(page, mmPages);
+  const visiblePage = visible.slice((mmPage - 1) * MM_PER_PAGE, mmPage * MM_PER_PAGE);
   const after = async (msg: string) => {
     await Promise.all([refresh(), loadMine(), loadData(selected.id)]);
     say(msg, 'success', { key: 'move-master' });
@@ -1847,10 +2223,8 @@ export function MoveMasterView({ ctx }: any) {
 
       <section className="card mm-library">
         <div className="mm-toolbar">
-          <div className="mm-search">
-            <Icon name="search" size={18} />
-            <input placeholder="חיפוש מהלך… (למשל Ember)" value={search} onChange={e => setSearch(e.target.value)} />
-          </div>
+          <SearchBox className="mm-search" value={search} onChange={setSearch}
+            placeholder="חיפוש מהלך… (למשל Ember)" />
           <div className="chips">
             {[['all','הכול'],['relearn','להזכרה'],['ready','מוכן ללימוד'],['damage','התקפה'],['status','סטטוס'],['stab','STAB'],['new','טרם נלמד']].map(([id, label]: any) => (
               <button key={id} className={`chip btn-chip ${filter === id ? 'active' : ''}`} onClick={() => setFilter(id)}>{label}</button>
@@ -1862,7 +2236,10 @@ export function MoveMasterView({ ctx }: any) {
         </div>
         {!data && <p className="muted center">טוען את ספריית המהלכים…</p>}
         {data && visible.length === 0 && <Empty icon="search" text="אין מהלכים שמתאימים לחיפוש או לסינון הזה" />}
-        <div className="mm-grid">{visible.map(moveCard)}</div>
+        <div className="mm-grid">{visiblePage.map(moveCard)}</div>
+        {data && visible.length > 0 && (
+          <GuidePager page={mmPage} pages={mmPages} total={visible.length} perPage={MM_PER_PAGE}
+            setPage={setPage} color={accent} />)}
       </section>
 
       {confirmMove && (
@@ -1928,40 +2305,66 @@ export function PowerCalcView({ ctx }: any) {
     return k === 'hp' ? Math.floor(((2 * sp.base.hp + ivv) * level) / 100) + level + 10
       : Math.floor(((2 * sp.base[k] + ivv) * level) / 100) + 5;
   };
+  const STAT_COLOR: any = { hp: '#ff6b6b', atk: '#f26430', def: '#ffb020', spa: '#b06ee8', spd: '#4da3ff', spe: '#3ddc84' };
+  const total = sp ? Object.keys(STAT_HE).reduce((n, k) => n + calc(k, iv), 0) : 0;
   return (
-    <div><PageHead theme="powercalc" title="מחשבון עוצמה" sub="סטטים לפי מין, רמה ו-IV" />
-      <section className="card">
-        <div className="calc-controls">
-          <label>חיפוש מין (שם באנגלית, למשל Pikachu)
+    <div className="r3-page">
+      <PageHero theme="powercalc" color="#57b6ff" kicker="מעבדת הסטטים"
+        title="מחשבון עוצמה"
+        sub="סטטים לפי מין, רמה ו-IV — הזז את המחוונים וראה את המספרים חיים"
+        art={sp ? (sp.artwork || sp.sprite) : undefined}>
+        <HeroChip icon="bolt" hot>רמה <b dir="ltr">{level}</b></HeroChip>
+        <HeroChip icon="target">IV <b dir="ltr">{iv}/31</b></HeroChip>
+        {sp && <HeroChip icon="trophy">סך סטטים <b dir="ltr">{fmt(total)}</b></HeroChip>}
+        {sp && <HeroChip icon="star">BST <b dir="ltr">{sp.bst}</b> · דירוג <b dir="ltr">{detail.rank}/{detail.total}</b></HeroChip>}
+      </PageHero>
+      <section className="card r3-calc">
+        <div className="calc-controls r3-calc-controls">
+          <label><span><Icon name="search" size={15} /> חיפוש מין (שם באנגלית, למשל Pikachu)</span>
             <input placeholder="Pikachu / Charizard / Eevee…" value={query} onChange={e => setQuery(e.target.value)} /></label>
-          <label>או מספר מין (1–1025)
+          <label><span><Icon name="target" size={15} /> או מספר מין (1–1025)</span>
             <input type="number" min={1} max={1025} value={id} onChange={e => { setId(Number(e.target.value)); setQuery(''); }} /></label>
-          <label>רמה: {level}
-            <input type="range" min={1} max={100} value={level} onChange={e => setLevel(Number(e.target.value))} /></label>
-          <label>IV: {iv}
-            <input type="range" min={0} max={31} value={iv} onChange={e => setIv(Number(e.target.value))} /></label>
+          <label className="r3-range"><span>רמה <b dir="ltr">{level}</b></span>
+            <input type="range" min={1} max={100} value={level} onChange={e => setLevel(Number(e.target.value))} />
+            <span className="r3-range-presets">{[5, 50, 100].map(n => (
+              <button key={n} type="button" className={`chip btn-chip ${level === n ? 'active' : ''}`}
+                onClick={() => setLevel(n)} dir="ltr">Lv.{n}</button>))}</span></label>
+          <label className="r3-range"><span>IV <b dir="ltr">{iv}/31</b></span>
+            <input type="range" min={0} max={31} value={iv} onChange={e => setIv(Number(e.target.value))} />
+            <span className="r3-range-presets">{[0, 15, 31].map(n => (
+              <button key={n} type="button" className={`chip btn-chip ${iv === n ? 'active' : ''}`}
+                onClick={() => setIv(n)} dir="ltr">IV {n}</button>))}</span></label>
         </div>
         {sp ? (
-          <div className="detail-grid">
-            <div className="detail-side">
+          <div className="detail-grid r3-calc-grid">
+            <div className="detail-side r3-calc-stage"
+              style={{ ['--cat' as any]: TYPE_COLOR[(sp.types || [])[0]] || '#57b6ff' }}>
+              <span className="r3-calc-ring" aria-hidden />
               <img className="detail-img" src={sp.artwork || sp.sprite} alt="" />
-              <h3>#{sp.id} {speciesName(sp)}</h3>
+              <h3><span dir="ltr">#{sp.id}</span> {speciesName(sp)}</h3>
               <TypeBadges types={sp.types} />
-              <p className="muted">BST {sp.bst} · דירוג {detail.rank}/{detail.total}</p>
+              <div className="r3-calc-kpis">
+                <span><small>BST</small><b dir="ltr">{sp.bst}</b></span>
+                <span><small>דירוג</small><b dir="ltr">{detail.rank}/{detail.total}</b></span>
+                <span><small>סך ברמה {level}</small><b dir="ltr">{fmt(total)}</b></span>
+              </div>
             </div>
             <div className="detail-main">
-              <div className="iv-bars">
+              <div className="iv-bars r3-calc-bars">
                 {Object.keys(STAT_HE).map(k => (
-                  <div key={k} className="iv-row"><span>{STAT_HE[k]}</span>
-                    <div className="progress"><i style={{ width: Math.min(100, calc(k, iv) / 3) + '%' }} /></div>
-                    <b>{calc(k, iv)}</b>
-                    <span className="muted">טווח {calc(k, 0)}–{calc(k, 31)}</span></div>
+                  <div key={k} className="iv-row r3-calc-row" style={{ ['--cat' as any]: STAT_COLOR[k] }}>
+                    <span>{STAT_HE[k]}</span>
+                    <div className="progress r3-bar"><i style={{ width: Math.min(100, calc(k, iv) / 3) + '%',
+                      background: `linear-gradient(90deg, ${STAT_COLOR[k]}, ${STAT_COLOR[k]}cc)` }} /></div>
+                    <b dir="ltr">{calc(k, iv)}</b>
+                    <span className="muted">טווח <bdi dir="ltr">{calc(k, 0)}–{calc(k, 31)}</bdi>
+                      {' '}· בסיס <bdi dir="ltr">{sp.base[k]}</bdi></span></div>
                 ))}
               </div>
-              <p className="muted">החישוב לפי נוסחת המשחק (בסיס + IV + רמה), בלי תיקון מצב.</p>
+              <p className="muted r3-farm-note"><Icon name="info" size={15} /> החישוב לפי נוסחת המשחק (בסיס + IV + רמה), בלי תיקון מצב ובלי EV.</p>
             </div>
           </div>
-        ) : <p className="muted">המין לא נמצא במאגר עדיין (הסנכרון רץ ברקע).</p>}
+        ) : <Empty icon="calc" text="המין לא נמצא במאגר עדיין (הסנכרון רץ ברקע)." />}
       </section>
     </div>
   );
@@ -1999,13 +2402,29 @@ export function WorkshopView({ ctx }: any) {
     : m === 1 ? 'דקה' : `${Math.round(m * 10) / 10} דקות`;
   const readyJobs = data.jobs.filter((j: any) => j.readyAt <= Date.now());
   return (
-    <div><PageHead theme="workshop" title="הסדנה של קורט" sub="אפריקורנים הופכים לכדורים מיוחדים — הייצור לוקח זמן">
-        <span className="page-head-chip"><CurrencyIcon kind="silver" size={18} /> יש לך {fmt(boot.user.silver)} כסף</span>
-        <span className="page-head-chip">רמת סדנה {data.level}/3</span>
-        <span className="page-head-chip">תור ייצור <bdi dir="ltr">{data.jobs.length}/{data.queueMax}</bdi></span>
-      </PageHead>
+    <div className="r3-page">
+      <PageHero theme="workshop" color="#e2bf65" kicker="הסדנה של קורט"
+        title="אפריקורנים הופכים לכדורים מיוחדים"
+        sub="בחר מתכון, שים בתור הייצור, ואסוף כשהכדור מוכן — הייצור לוקח זמן">
+        <HeroChip img={itemSprite('nugget')} hot>יש לך {fmt(boot.user.silver)} כסף</HeroChip>
+        <HeroChip icon="hammer">רמת סדנה <b dir="ltr">{data.level}/3</b></HeroChip>
+        <HeroChip icon="list">תור ייצור <bdi dir="ltr">{data.jobs.length}/{data.queueMax}</bdi></HeroChip>
+        {readyJobs.length > 0 && <HeroChip icon="gift" hot>{readyJobs.length} מוכנים לאיסוף!</HeroChip>}
+      </PageHero>
+      <section className="card r3-workshop-level">
+        <span className="r3-disc"><Icon name="hammer" size={23} /></span>
+        <div className="r3-workshop-level-main">
+          <b>רמת הסדנה {data.level} מתוך 3</b>
+          <div className="progress r3-bar" aria-hidden><i style={{ width: (data.level / 3 * 100) + '%' }} /></div>
+          <small className="muted">{data.level < 3
+            ? `שדרוג לרמה ${data.level + 1} מקצר את זמן הייצור ב־20%`
+            : 'הסדנה ברמה המקסימלית — הייצור הכי מהיר'}</small>
+        </div>
+        <span className="r3-level-pips" aria-hidden>{[1, 2, 3].map(n => (
+          <i key={n} className={n <= data.level ? 'on' : ''} />))}</span>
+      </section>
       {!data.enabled && <section className="card"><Empty icon="hammer" text="הסדנה מושבתת כרגע על ידי המנהל" /></section>}
-      <section className="card workshop-materials">
+      <section className="card workshop-materials r3-workshop-materials">
         <SectionTitle icon="sprout">מלאי אפריקורנים</SectionTitle>
         <div className="berry-row">
           {data.apricorns.map((a: any) => (
@@ -2016,32 +2435,32 @@ export function WorkshopView({ ctx }: any) {
             </span>
           ))}
         </div>
-        <p className="muted">אפריקורנים גדלים בעצי החווה, נופלים מקרבות פרא ונקנים בחנות.
-          <button className="btn small ghost" onClick={() => go('farm')}>לחווה</button>
-          <button className="btn small ghost" onClick={() => go('shop')}>לחנות</button></p>
+        <p className="muted r3-farm-note"><Icon name="info" size={15} /> אפריקורנים גדלים בעצי החווה, נופלים מקרבות פרא ונקנים בחנות.
+          <button className="btn small ghost" onClick={() => go('farm')}><Icon name="sprout" size={13} /> לחווה</button>
+          <button className="btn small ghost" onClick={() => go('shop')}><Icon name="cart" size={13} /> לחנות</button></p>
         {data.level < 3
           ? <button className="btn" disabled={boot.user.silver < data.upgradePrice}
               onClick={() => act('/api/workshop/upgrade', {}, `הסדנה שודרגה לרמה ${data.level + 1} — הייצור מהיר יותר!`)}>
               שדרג סדנה לרמה {data.level + 1} (זמן ייצור −20%) · {fmt(data.upgradePrice)} כסף</button>
-          : <span className="chip">הסדנה ברמה המקסימלית — הייצור הכי מהיר</span>}
+          : <span className="chip"><Icon name="crown" size={14} /> הסדנה ברמה המקסימלית — הייצור הכי מהיר</span>}
       </section>
 
-      <section className="card workshop-queue">
+      <section className="card workshop-queue r3-workshop-queue">
         <SectionTitle icon="hammer">תור הייצור ({data.jobs.length}/{data.queueMax})</SectionTitle>
-        {data.jobs.length === 0 && <p className="muted">אין ייצור פעיל — בחר מתכון למטה.</p>}
+        {data.jobs.length === 0 && <Empty icon="hammer" text="אין ייצור פעיל — בחר מתכון למטה והתחל לייצר." />}
         {data.jobs.map((j: any) => {
           const remain = Math.max(0, j.readyAt - Date.now());
           const total = Math.max(1, j.readyAt - j.startedAt);
           const pct = Math.min(100, (1 - remain / total) * 100);
           const mm = Math.floor(remain / 60000), ss = Math.floor(remain / 1000) % 60;
           return (
-            <div key={j.id} className={`workshop-job ${remain <= 0 ? 'ready' : ''}`}>
+            <div key={j.id} className={`workshop-job r3-job ${remain <= 0 ? 'ready' : ''}`}>
               <ItemIcon item={boot.items[j.outputItem]} id={j.outputItem} size={44} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>{j.item?.he || j.outputItem} ×{j.qty}</b>
-                <small className="muted block">{remain <= 0 ? '✨ מוכן לאיסוף!'
+                <small className="muted block">{remain <= 0 ? 'מוכן לאיסוף!'
                   : `בייצור… עוד ${mm}:${String(ss).padStart(2, '0')}`}</small>
-                <div className="progress"><i style={{ width: pct + '%' }} /></div>
+                <div className="progress r3-bar"><i style={{ width: pct + '%' }} /></div>
               </div>
               <button className="btn small primary" disabled={remain > 0}
                 onClick={() => act('/api/workshop/collect', { jobId: j.id }, 'נאסף!')}>
@@ -2050,12 +2469,14 @@ export function WorkshopView({ ctx }: any) {
           );
         })}
         {readyJobs.length > 1 && (
-          <button className="btn primary" onClick={() => act('/api/workshop/collect', {}, 'הכול נאסף!')}>
-            אסוף את כל המוכנים ({readyJobs.length})</button>
+          <button className="btn primary r3-collect-all" onClick={() => act('/api/workshop/collect', {}, 'הכול נאסף!')}>
+            <Icon name="gift" size={15} /> אסוף את כל המוכנים ({readyJobs.length})</button>
         )}
       </section>
 
-      <div className="tiles gym-tiles">
+      <h3 className="r3-section-head"><span className="r3-disc sm"><Icon name="book" size={19} /></span> מתכוני כדורים
+        <small>{data.recipes.length} מתכונים · זמן ההכנה תלוי ברמת הסדנה</small></h3>
+      <div className="tiles gym-tiles r3-recipes">
         {data.recipes.map((r: any) => {
           const item = boot.items[r.id] || r.item;
           const q = qty[r.id] || 1;
@@ -2063,26 +2484,29 @@ export function WorkshopView({ ctx }: any) {
             && Object.entries(r.cost).every(([id, need]: any) => owned(id) >= need * q)
             && data.jobs.length < data.queueMax;
           return (
-            <section key={r.id} className={`card gym-card recipe-card ${r.enabled ? '' : 'disabled-recipe'}`}>
-              <span className="item-icon big-sprite"><ItemIcon item={item} id={r.id} size={52} /></span>
+            <section key={r.id} className={`card gym-card recipe-card r3-living r3-recipe ${r.enabled ? '' : 'disabled-recipe'} ${can ? 'can-craft' : ''}`}>
+              {can && <span className="r3-ribbon done">אפשר לייצר</span>}
+              <span className="r3-recipe-stage">
+                <span className="item-icon big-sprite"><ItemIcon item={item} id={r.id} size={58} /></span>
+              </span>
               <b>{item?.he || r.id}</b>{item?.en && <small className="item-en" dir="ltr">{item.en}</small>}
-              <small className="muted">{item?.desc}</small>
-              <span className="recipe-time">⏱ זמן הכנה: {fmtMinutes(r.minutes * q)}</span>
+              <small className="muted r3-card-desc">{item?.desc}</small>
+              <span className="recipe-time"><Icon name="target" size={14} /> זמן הכנה: {fmtMinutes(r.minutes * q)}</span>
               <div className="recipe-cost">
                 {Object.entries(r.cost).map(([id, need]: any) => (
                   <span key={id} className={owned(id) >= need * q ? 'ok' : 'missing'}>
                     <ItemIcon item={boot.items[id]} id={id} size={24} /> {boot.items[id]?.he || id} <span dir="ltr">×{need * q}</span> (יש {owned(id)})</span>
                 ))}
-                {r.silver > 0 && <span className={boot.user.silver >= r.silver * q ? 'ok' : 'missing'}>🪙 {fmt(r.silver * q)}</span>}
+                {r.silver > 0 && <span className={boot.user.silver >= r.silver * q ? 'ok' : 'missing'}><CurrencyIcon kind="silver" size={17} /> {fmt(r.silver * q)} כסף</span>}
               </div>
-              <span className="row wrap tight center">
-                <button className="btn small ghost" disabled={q <= 1}
+              <span className="qty-stepper r3-recipe-qty" dir="ltr">
+                <button aria-label="פחות" disabled={q <= 1}
                   onClick={() => setQty({ ...qty, [r.id]: Math.max(1, q - 1) })}>−</button>
-                <b dir="ltr">×{q}</b>
-                <button className="btn small ghost" disabled={q >= 10}
+                <span>×{q}</span>
+                <button aria-label="עוד" disabled={q >= 10}
                   onClick={() => setQty({ ...qty, [r.id]: Math.min(10, q + 1) })}>+</button>
               </span>
-              <button className="btn primary" disabled={!can}
+              <button className="btn primary r3-cta" disabled={!can}
                 onClick={() => act('/api/workshop/craft', { itemId: r.id, qty: q }, 'הייצור התחיל!')}>
                 {!r.enabled ? 'מושבת' : data.jobs.length >= data.queueMax ? 'התור מלא'
                   : can ? `ייצר ×${q}` : 'חסרים חומרים'}</button>

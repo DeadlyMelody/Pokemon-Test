@@ -251,6 +251,9 @@ const ICON_PATHS: any = {
   egg: <path d="M12 3.5c3.2 0 6.5 6 6.5 10.5a6.5 6.5 0 0 1-13 0C5.5 9.5 8.8 3.5 12 3.5Z" />,
   drop: <path d="M12 3.5c2.8 3.6 6 7.2 6 10.6a6 6 0 1 1-12 0C6 10.7 9.2 7.1 12 3.5Z" />,
   wave: <><path d="M2.5 9c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /><path d="M2.5 15c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /></>,
+  music: <><path d="M9 18V5.5L20 3v12.5" /><circle cx="6.5" cy="18" r="2.8" /><circle cx="17.5" cy="15.5" r="2.8" /></>,
+  mute: <><path d="M9 18V5.5L20 3v12.5" /><circle cx="6.5" cy="18" r="2.8" /><circle cx="17.5" cy="15.5" r="2.8" /><path d="m3.5 3.5 17 17" /></>,
+  grid: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
 };
 export function Icon({ name, size = 20, className = '' }: any) {
   return (
@@ -284,7 +287,7 @@ export const THEME_ICON: any = {
   market: [itemSprite('nugget'), '#f7d02c'], messages: [artwork(279), '#4da3ff'],
   forum: [artwork(39), '#ff9ec7'], guilds: [artwork(681), '#e6a700'], admin: [itemSprite('master-ball'), '#7b2ff7'],
   notifications: [artwork(358), '#ffb020'], credits: [artwork(235), '#7ac74c'],
-  chat: [artwork(39), '#ff9ec7'], settings: [itemSprite('gear'), '#54709e'],
+  chat: [artwork(39), '#ff9ec7'], settings: [itemSprite('metal-coat'), '#54709e'],
   regions: [artwork(279), '#4da3ff'], services: [itemSprite('exp-share'), '#e6a700'],
 };
 export function ThemeIcon({ name, size = 34, className = '' }: any) {
@@ -310,6 +313,43 @@ export function PageHead({ theme = 'home', title, sub, action, children }: any) 
       {action && <div className="page-head-action">{action}</div>}
       <span className="page-head-deco" aria-hidden><ThemeIcon name={theme} size={168} /></span>
     </div>
+  );
+}
+
+// Redesign round 3 hero banner: navy/glass stage, gold kicker, real artwork
+// disc + ghost art, glass chips — the guide/town language for every page.
+export function PageHero({ theme = 'home', color, kicker, title, sub, art, side, children, action }: any) {
+  const [themeArt, themeColor] = THEME_ICON[theme] || THEME_ICON.home;
+  const c = color || themeColor;
+  const img = art || themeArt;
+  return (
+    <section className="guide-hero r3-hero" style={{ ['--tab' as any]: c }}>
+      <span className="guide-hero-ghost" aria-hidden>
+        <img src={img} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+      </span>
+      <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+      <span className="guide-hero-art r3-hero-art">
+        <img src={img} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+      </span>
+      <div className="guide-hero-text r3-hero-text">
+        {kicker && <span className="r3-kicker">{kicker}</span>}
+        <h3>{title}</h3>
+        {sub && <p className="guide-hero-note">{sub}</p>}
+        {children && <div className="r3-hero-chips">{children}</div>}
+      </div>
+      {side && <div className="r3-hero-side">{side}</div>}
+      {action && <div className="r3-hero-action">{action}</div>}
+    </section>
+  );
+}
+// Glass chip for hero banners (real sprite/icon + label).
+export function HeroChip({ icon, img, hot, children }: any) {
+  return (
+    <span className={`r3-chip ${hot ? 'hot' : ''}`}>
+      {img ? <img src={img} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+        : icon ? <Icon name={icon} size={15} /> : null}
+      {children}
+    </span>
   );
 }
 

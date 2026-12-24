@@ -1,15 +1,78 @@
 // Market, trade, PvP, leaderboard, forum, messages, profile, chat.
 import React, { useEffect, useRef, useState } from 'react';
-import { NOTIF_KIND_HE } from './views-round2';
+import { NOTIF_KIND_HE, GuidePager } from './views-round2';
 import {
-  api, TYPE_HE, pname, speciesName, fmt, timeAgo, itemIcon,
-  TypeBadges, HpBar, GradeBadge, PokeCard, SectionTitle, Empty, Modal,
-  trainerSrc, avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PageHead, ThemeIcon, CurrencyIcon,
-  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge } from './lib';
+  api, TYPE_HE, pname, speciesName, fmt, timeAgo,
+  TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal,
+  avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, CurrencyIcon,
+  itemSprite, artwork, sprite, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR } from './lib';
+
+
+// ---------------- redesign round 4: community helpers ----------------
+// Banner (stall / guild) identity: real artwork + theme color, never emoji.
+export const BANNER_META: any = {
+  gold: [itemSprite('gold-bottle-cap'), '#ffb020', 'זהב'],
+  grass: [artwork(3), '#7ac74c', 'עשב'],
+  water: [artwork(9), '#6390f0', 'מים'],
+  fire: [artwork(6), '#ee8130', 'אש'],
+  electric: [artwork(25), '#e6a700', 'חשמל'],
+  psychic: [artwork(65), '#f95587', 'על־חושי'],
+  dragon: [artwork(149), '#6f35fc', 'דרקון'],
+  fairy: [artwork(700), '#d685ad', 'פיה'],
+};
+export const bannerMeta = (b: string) => BANNER_META[b] || BANNER_META.gold;
+export function BannerDisc({ banner, size = 62 }: any) {
+  const [src, color] = bannerMeta(banner);
+  return (
+    <span className="r3-disc r4-banner-disc" style={{ width: size, height: size, ['--cat' as any]: color }}>
+      <img src={src} alt="" loading="lazy" style={{ width: size * .78, height: size * .78 }}
+        onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+    </span>
+  );
+}
+// Strip emoji from server-provided labels (board/category/kind names) so the
+// UI speaks in sprites + icons only.
+export const stripEmoji = (v: any) => String(v || '')
+  .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+// Designed price: real coin sprite + amount + currency name.
+export function PriceTag({ currency, amount, big, plus }: any) {
+  return (
+    <span className={`r4-price ${currency === 'gold' ? 'gold' : 'silver'} ${big ? 'big' : ''}`}>
+      <CurrencyIcon kind={currency === 'gold' ? 'gold' : 'silver'} size={big ? 26 : 19} />
+      <b dir="ltr">{plus ? '+' : ''}{fmt(amount)}</b>
+      <small>{currency === 'gold' ? 'זהב' : 'כסף'}</small>
+    </span>
+  );
+}
+export function OnlineDot({ on }: any) {
+  return <i className={`r4-online-dot ${on ? 'on' : 'off'}`} title={on ? 'מחובר עכשיו' : 'לא מחובר'} aria-hidden />;
+}
+export function DeviceChip({ device }: any) {
+  if (device !== 'mobile' && device !== 'desktop') return null;
+  return <span className="r4-device-chip">{device === 'mobile' ? 'טלפון' : 'מחשב'}</span>;
+}
+// Section header in the round-3 language: icon disc + title + sub.
+export function Head({ icon, color = '#ffb020', sub, action, children }: any) {
+  return (
+    <div className="r3-section-head r4-head">
+      <span className="r3-disc sm" style={{ ['--cat' as any]: color }}><Icon name={icon} size={21} /></span>
+      <span className="r4-head-text">{children}{sub && <small>{sub}</small>}</span>
+      {action && <span className="r4-head-action">{action}</span>}
+    </div>
+  );
+}
+// Client pagination for long community lists (designed GuidePager).
+export function usePaged(list: any[], perPage: number, resetKey: string) {
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [resetKey]);
+  const pages = Math.max(1, Math.ceil(list.length / perPage));
+  const safe = Math.min(page, pages);
+  return { page: safe, pages, setPage, perPage,
+    slice: list.slice((safe - 1) * perPage, safe * perPage) };
+}
 
 // ---------------- Market + personal stalls (round 4) ----------------
-const RARITY_HE_R4: any = { common: 'נפוץ', uncommon: 'לא נפוץ', rare: 'נדיר', veryRare: 'נדיר מאוד', legendary: 'אגדי', shiny: 'שייני ✨' };
-const BANNER_ICON: any = { gold: '🏆', grass: '🌿', water: '🌊', fire: '🔥', electric: '⚡', psychic: '🔮', dragon: '🐉', fairy: '🧚' };
+const RARITY_HE_R4: any = { common: 'נפוץ', uncommon: 'לא נפוץ', rare: 'נדיר', veryRare: 'נדיר מאוד', legendary: 'אגדי', shiny: 'שייני' };
 export function MarketView({ ctx }: any) {
   const { boot, say, refresh } = ctx;
   const [data, setData] = useState<any>(null);
@@ -33,17 +96,16 @@ export function MarketView({ ctx }: any) {
     api('/api/pokemon').then(setMine).catch(() => {});
   };
   useEffect(() => { load(); }, []);
-  if (!data) return <p className="muted">טוען שוק…</p>;
   const act = async (path: string, body: any, msg: string, method?: string) => {
     try {
       const r = await api(path, { body, method }); await load(); await refresh();
-      say(r?.evolved ? `✨ ${r.evolved.from} התפתח ל־${r.evolved.to} בעקבות הרכישה!` : msg,
+      say(r?.evolved ? `${r.evolved.from} התפתח ל־${r.evolved.to} בעקבות הרכישה!` : msg,
         undefined, { key: 'market-trade' });
       return r;
     } catch (e: any) { say(e.message, 'error'); }
   };
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
-  let listings = data.listings.filter((l: any) =>
+  let listings = (data?.listings || []).filter((l: any) =>
     (!onlyMine || l.mine)
     && (!stallFilter || l.sellerId === stallFilter)
     && (typeFilter === 'all' || (typeFilter === 'pokemon' ? !!l.pokemon : !!l.itemId))
@@ -60,55 +122,84 @@ export function MarketView({ ctx }: any) {
   const rarityRank: any = { shiny: 5, legendary: 4, veryRare: 3, rare: 2, uncommon: 1, common: 0 };
   if (sort === 'rarity') listings = [...listings].sort((a: any, b: any) =>
     (rarityRank[b.rarity] ?? -1) - (rarityRank[a.rarity] ?? -1));
-  const curIcon = (c: string) => c === 'gold' ? '⭐' : '🪙';
   const balanceOf = (c: string) => c === 'gold' ? boot.user.gold : boot.user.silver;
-  const stall = data.myStall;
+  const paged = usePaged(listings, 12,
+    [search, sort, typeFilter, currencyFilter, onlyMine, stallFilter].join('|'));
+  const stall = data?.myStall;
+  if (!data) return <p className="muted">טוען שוק…</p>;
+  const [stallArt, stallColor] = bannerMeta(stall?.banner);
   return (
-    <div>
-      <PageHead theme="market" title="השוק" sub="בסטות אישיות של שחקנים — קנה ומכור בכסף או בזהב" />
-      <section className={`card stall-hero banner-${stall?.banner || 'gold'}`}>
-        <div className="stall-hero-head">
-          <span className="stall-banner-icon">{BANNER_ICON[stall?.banner] || '🏪'}</span>
-          <div style={{ flex: 1 }}>
+    <div className="r3-page r4-page">
+      <PageHero theme="market" kicker="קהילה · מסחר בין שחקנים" title="השוק"
+        sub="בסטות אישיות של שחקנים — קנה ומכור פוקימונים ופריטים בכסף או בזהב, עם עמלת שוק שקופה.">
+        <HeroChip img={itemSprite('nugget')} hot>{listings.length} מודעות פעילות</HeroChip>
+        <HeroChip img={itemSprite('star-piece')}>עמלת שוק {data.feePct}%</HeroChip>
+        <HeroChip icon="store">{(data.stalls || []).length} בסטות פתוחות</HeroChip>
+      </PageHero>
+      <section className="r4-stall-hero" style={{ ['--cat' as any]: stallColor }}>
+        <span className="r4-stall-ghost" aria-hidden><img src={stallArt} alt="" loading="lazy"
+          onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+        <div className="r4-stall-main">
+          <BannerDisc banner={stall?.banner} size={86} />
+          <div className="r4-stall-text">
+            <span className="r3-kicker dark">הבסטה שלי</span>
             <h3>{stall?.name}</h3>
-            <p className="muted">{stall?.desc || 'הבסטה האישית שלך בשוק — תן לה שם, תיאור ובאנר!'}</p>
-            <small className="muted">מודעות פעילות: {data.capacity?.used}/{data.capacity?.capacity}
-              {' '}· עמלת שוק {data.feePct}% מהמכירה · היתרה שלך {fmt(boot.user.silver)}🪙 {fmt(boot.user.gold)}⭐</small>
+            <p>{stall?.desc || 'הבסטה האישית שלך בשוק — תן לה שם, תיאור ובאנר!'}</p>
+            <div className="r4-stall-chips">
+              <span className="r3-chip light"><Icon name="list" size={14} /> מודעות {data.capacity?.used}/{data.capacity?.capacity}</span>
+              <span className="r3-chip light"><CurrencyIcon kind="silver" size={16} /> {fmt(boot.user.silver)} כסף</span>
+              <span className="r3-chip light"><CurrencyIcon kind="gold" size={16} /> {fmt(boot.user.gold)} זהב</span>
+            </div>
+            <div className="r3-bar r4-cap-bar" style={{ ['--cat' as any]: stallColor }}>
+              <i style={{ width: Math.min(100, (data.capacity?.used || 0) / Math.max(1, data.capacity?.capacity || 1) * 100) + '%' }} />
+            </div>
           </div>
         </div>
         {stallForm && (
-          <div className="row wrap stall-edit">
+          <div className="row wrap stall-edit r4-stall-edit">
             <input placeholder="שם הבסטה" value={stallForm.name} maxLength={40}
               onChange={e => setStallForm({ ...stallForm, name: e.target.value })} />
             <input placeholder="תיאור קצר" value={stallForm.desc} maxLength={200} style={{ flex: 1, minWidth: 180 }}
               onChange={e => setStallForm({ ...stallForm, desc: e.target.value })} />
-            <select value={stallForm.banner} onChange={e => setStallForm({ ...stallForm, banner: e.target.value })}>
-              {(data.banners || []).map((b: any) => <option key={b.id} value={b.id}>{b.icon} {b.he}</option>)}
-            </select>
-            <button className="btn small" onClick={() => act('/api/market/stall', stallForm, '🏪 הבסטה עודכנה!', 'PUT')}>
+            <div className="r4-banner-pick" role="radiogroup" aria-label="באנר הבסטה">
+              {(data.banners || []).map((b: any) => (
+                <button key={b.id} type="button" role="radio" aria-checked={stallForm.banner === b.id}
+                  className={stallForm.banner === b.id ? 'active' : ''} title={bannerMeta(b.id)[2]}
+                  onClick={() => setStallForm({ ...stallForm, banner: b.id })}>
+                  <BannerDisc banner={b.id} size={40} />
+                </button>
+              ))}
+            </div>
+            <button className="btn small primary" onClick={() => act('/api/market/stall', stallForm, 'הבסטה עודכנה!', 'PUT')}>
               שמור בסטה</button>
           </div>
         )}
       </section>
       {(data.stalls || []).length > 0 && (
-        <div className="stall-strip">
-          <button className={`chip btn-chip ${!stallFilter ? 'active' : ''}`} onClick={() => setStallFilter(null)}>
-            🏪 כל הבסטות</button>
-          {data.stalls.map((s: any) => (
-            <button key={s.userId} className={`chip btn-chip ${stallFilter === s.userId ? 'active' : ''}`}
-              onClick={() => setStallFilter(stallFilter === s.userId ? null : s.userId)}>
-              {BANNER_ICON[s.banner] || '🏪'} {s.name} · {s.listingsCount} מודעות{s.online ? ' 🟢' : ''}
+        <div className="r4-stall-strip">
+          <button className={`r4-stall-chip ${!stallFilter ? 'active' : ''}`} onClick={() => setStallFilter(null)}>
+            <span className="r3-disc sm" style={{ ['--cat' as any]: '#ffb020' }}><Icon name="store" size={19} /></span>
+            <span><b>כל הבסטות</b><small>{data.listings.length} מודעות</small></span>
+          </button>
+          {data.stalls.map((st: any) => (
+            <button key={st.userId} className={`r4-stall-chip ${stallFilter === st.userId ? 'active' : ''}`}
+              style={{ ['--cat' as any]: bannerMeta(st.banner)[1] }}
+              onClick={() => setStallFilter(stallFilter === st.userId ? null : st.userId)}>
+              <BannerDisc banner={st.banner} size={44} />
+              <span><b>{st.name} {st.online && <OnlineDot on />}</b>
+                <small>{st.listingsCount} מודעות{st.online ? ' · מחובר' : ''}</small></span>
             </button>
           ))}
         </div>
       )}
-      <section className="card stall-card">
-        <SectionTitle icon="🧺">פרסם מודעה בבסטה שלי</SectionTitle>
-        <div className="row wrap">
+      <section className="card stall-card r4-panel">
+        <Head icon="cart" color="#f26430" sub={`עמלת שוק ${data.feePct}% תנוכה מהתמורה · מקומות מודעות מתרחבים בחנות`}>
+          פרסם מודעה בבסטה שלי</Head>
+        <div className="row wrap r4-sell-form">
           <select value={sellId} onChange={e => { setSellId(e.target.value); setSellItem(''); }}>
             <option value="">בחר פוקימון למכירה…</option>
             {myPokemon.map((p: any) => (
-              <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}% ({p.ivGrade}){p.shiny ? ' ✨' : ''} · {p.location === 'team' ? 'צוות' : 'PC'}</option>
+              <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}% ({p.ivGrade}){p.shiny ? ' · שייני' : ''} · {p.location === 'team' ? 'צוות' : 'PC'}</option>
             ))}
           </select>
           <select value={sellItem} onChange={e => { setSellItem(e.target.value); setSellId(''); }}>
@@ -119,66 +210,91 @@ export function MarketView({ ctx }: any) {
             onChange={e => setQty(Math.max(1, Number(e.target.value)))} /></label>}
           <label>מחיר <input type="number" value={price} min={1} onChange={e => setPrice(Number(e.target.value))} style={{ width: 110 }} /></label>
           <select value={currency} onChange={e => setCurrency(e.target.value)}>
-            <option value="silver">🪙 כסף</option>
-            <option value="gold" disabled={!data.goldEnabled}>⭐ זהב{data.goldEnabled ? '' : ' (כבוי)'}</option>
+            <option value="silver">כסף</option>
+            <option value="gold" disabled={!data.goldEnabled}>זהב{data.goldEnabled ? '' : ' (כבוי)'}</option>
           </select>
           <button className="btn primary" disabled={!sellId && !sellItem}
             onClick={() => act('/api/market/list',
               sellId ? { pokemonId: sellId, price, currency } : { itemId: sellItem, price, currency, qty },
-              '📣 המודעה פורסמה בבסטה!')}>
-            פרסם מודעה</button>
+              'המודעה פורסמה בבסטה!')}>
+            <Icon name="sparkle" size={16} /> פרסם מודעה</button>
         </div>
-        <p className="muted">עמלת שוק {data.feePct}% תנוכה מהתמורה במכירה. מקומות מודעות מתרחבים בחנות (שדרוגי שוק).
-          הפוקימון עובר למודעה עד למכירה או ביטול.</p>
+        <p className="muted">הפוקימון עובר למודעה עד למכירה או ביטול.</p>
         {data.sales.length > 0 && (
-          <div className="sales-row">
-            <b>💰 מכירות אחרונות שלי:</b>
-            {data.sales.slice(0, 6).map((s: any) => (
-              <span key={s.id} className="chip">+{fmt(s.price - (s.fee || 0))}{curIcon(s.currency)}
-                {s.fee ? ` (עמלה ${s.fee})` : ''}{s.buyer ? ` מ־${s.buyer}` : ''} · {timeAgo(s.sold_at)}</span>
+          <div className="sales-row r4-sales">
+            <b><Icon name="trophy" size={16} /> מכירות אחרונות שלי:</b>
+            {data.sales.slice(0, 6).map((sl: any) => (
+              <span key={sl.id} className="chip r4-sale-chip">
+                <PriceTag currency={sl.currency} amount={sl.price - (sl.fee || 0)} plus />
+                {sl.fee ? <small>(עמלה {fmt(sl.fee)})</small> : ''}{sl.buyer ? ` מ־${sl.buyer}` : ''} · {timeAgo(sl.sold_at)}</span>
             ))}
           </div>
         )}
       </section>
-      <div className="row wrap toolbar">
+      <div className="row wrap toolbar r4-toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="חיפוש פוקימון / פריט / בסטה…" />
         <FancySelect label="סוג" icon="target" value={typeFilter} onChange={setTypeFilter} options={[
           { value: 'all', label: 'הכול' }, { value: 'pokemon', label: 'פוקימונים' }, { value: 'item', label: 'פריטים' }]} />
-        <FancySelect label="מטבע" icon="target" value={currencyFilter} onChange={setCurrencyFilter} options={[
-          { value: 'all', label: 'כל המטבעות' }, { value: 'silver', label: '🪙 כסף' }, { value: 'gold', label: '⭐ זהב' }]} />
-        <FancySelect label="מיון" icon="target" value={sort} onChange={setSort} options={[
+        <FancySelect label="מטבע" icon="star" value={currencyFilter} onChange={setCurrencyFilter} options={[
+          { value: 'all', label: 'כל המטבעות' }, { value: 'silver', label: 'כסף' }, { value: 'gold', label: 'זהב' }]} />
+        <FancySelect label="מיון" icon="list" value={sort} onChange={setSort} options={[
           { value: 'new', label: 'החדשות ביותר' }, { value: 'price-asc', label: 'מחיר: מהזול' },
           { value: 'price-desc', label: 'מחיר: מהיקר' }, { value: 'rarity', label: 'נדירות' },
           { value: 'level', label: 'רמה גבוהה' }, { value: 'iv', label: 'IV גבוה' }]} />
         <label className="check-label"><input type="checkbox" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} /> רק המודעות שלי</label>
-        <span className="muted">{listings.length} מודעות</span>
+        <span className="r3-pct">{listings.length} מודעות</span>
       </div>
-      <div className="poke-grid">
-        {listings.map((l: any) => (
-          <div key={l.id} className={`poke-card market-card ${l.pokemon?.shiny ? 'shiny' : ''}`}>
-            {l.mine && <span className="lead-tag">שלי</span>}
+      <div className="poke-grid r4-listing-grid">
+        {paged.slice.map((l: any, idx: number) => {
+          const cat = l.pokemon ? (TYPE_COLOR[(l.pokemon.types || [])[0]] || '#f7d02c') : '#f7d02c';
+          return (
+          <article key={l.id} className={`r3-living r4-listing ${l.pokemon?.shiny ? 'shiny' : ''} ${l.mine ? 'mine' : ''}`}
+            style={{ ['--cat' as any]: cat, animationDelay: `${Math.min(idx, 11) * 45}ms` }}>
+            {l.mine && <span className="r3-ribbon">המודעה שלי</span>}
+            {l.pokemon?.shiny && !l.mine && <span className="r3-ribbon gold-ribbon">שייני</span>}
             {l.pokemon ? <>
-              <img src={l.pokemon.sprite} alt="" />
-              <div className="poke-name">{pname(l.pokemon)} <GenderBadge gender={l.pokemon.gender} /> {l.pokemon.shiny ? '✨' : ''}</div>
-              <div className="muted">רמה {l.pokemon.level} · {RARITY_HE_R4[l.rarity] || ''} · מצב <bdi dir="ltr">{l.pokemon.natureEn || l.pokemon.natureHe}</bdi></div>
-              <GradeBadge grade={l.pokemon.ivGrade} pct={l.pokemon.ivPercent} />
-              <TypeBadges types={l.pokemon.types} />
+              <div className="r4-listing-stage">
+                <span className="r4-stage-ring" aria-hidden />
+                <span className="r4-lvl-tag">Lv.{l.pokemon.level}</span>
+                <img src={l.pokemon.artwork || artwork(l.pokemon.speciesId || l.pokemon.id)} alt="" loading="lazy"
+                  onError={(e: any) => { e.currentTarget.src = l.pokemon.sprite; }} />
+              </div>
+              <div className="r4-listing-name">{pname(l.pokemon)} <GenderBadge gender={l.pokemon.gender} />
+                {l.pokemon.shiny && <span className="shiny-tag"><Icon name="sparkle" size={12} /> שייני</span>}</div>
+              <div className="r4-listing-meta">
+                <TypeBadges types={l.pokemon.types} />
+                <GradeBadge grade={l.pokemon.ivGrade} pct={l.pokemon.ivPercent} />
+              </div>
+              <small className="muted r4-listing-sub">{RARITY_HE_R4[l.rarity] || ''} · מצב <bdi dir="ltr">{l.pokemon.natureEn || l.pokemon.natureHe}</bdi></small>
               <HpBar hp={l.pokemon.hp} max={l.pokemon.maxHp} />
             </> : <>
-              <span className="item-icon huge"><ItemIcon item={l.item || boot.items[l.itemId]} id={l.itemId} size={64} /></span>
-              <div className="poke-name">{l.item?.he}{l.qty > 1 ? ` ×${l.qty}` : ''}</div>
-              <small className="muted">{l.item?.desc}</small>
+              <div className="r4-listing-stage item-stage">
+                <span className="r4-stage-ring" aria-hidden />
+                {l.qty > 1 && <span className="r4-lvl-tag">×{l.qty}</span>}
+                <ItemIcon item={l.item || boot.items[l.itemId]} id={l.itemId} size={92} />
+              </div>
+              <div className="r4-listing-name">{l.item?.he}{l.qty > 1 ? ` ×${l.qty}` : ''}</div>
+              <small className="muted r4-listing-sub r4-item-desc">{l.item?.desc}</small>
             </>}
-            <div className="price big-price">{curIcon(l.currency)} {fmt(l.price)}</div>
-            <small className="muted">{BANNER_ICON[l.stall?.banner] || '🏪'} {l.stall?.name} · {l.seller} · {timeAgo(l.createdAt)}</small>
-            {l.mine
-              ? <button className="btn small ghost" onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה והוחזרה אליך')}>בטל מודעה</button>
-              : <button className="btn small primary" disabled={balanceOf(l.currency) < l.price}
-                  onClick={() => act('/api/market/buy', { listingId: l.id }, '🎉 נקנה!')}>
-                  {balanceOf(l.currency) < l.price ? `אין מספיק ${l.currency === 'gold' ? 'זהב' : 'כסף'}` : 'קנה עכשיו'}</button>}
-          </div>
-        ))}
+            <div className="r4-listing-foot">
+              <PriceTag currency={l.currency} amount={l.price} big />
+              <small className="r4-seller">
+                <BannerDisc banner={l.stall?.banner} size={26} />
+                <span>{l.stall?.name} · {l.seller} · {timeAgo(l.createdAt)}</span>
+              </small>
+              {l.mine
+                ? <button className="btn small ghost r3-cta" onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה והוחזרה אליך')}>בטל מודעה</button>
+                : <button className="btn small primary r3-cta" disabled={balanceOf(l.currency) < l.price}
+                    onClick={() => act('/api/market/buy', { listingId: l.id }, 'נקנה!')}>
+                    <Icon name="cart" size={15} />
+                    {balanceOf(l.currency) < l.price ? `אין מספיק ${l.currency === 'gold' ? 'זהב' : 'כסף'}` : 'קנה עכשיו'}</button>}
+            </div>
+          </article>
+          );
+        })}
       </div>
+      <GuidePager page={paged.page} pages={paged.pages} total={listings.length}
+        perPage={paged.perPage} setPage={paged.setPage} color="#e6a700" />
       {listings.length === 0 && (
         <Empty icon="store" text="השוק ריק כרגע — היה הראשון לפרסם מודעה בבסטה שלך, או צא לתפוס פוקימון למכירה.">
           <span className="row wrap center">
@@ -215,14 +331,16 @@ function ItemPicker({ label, inventory, value, onChange }: any) {
         </select>
         <input type="number" min={1} value={qty} style={{ width: 64 }}
           onChange={e => setQty(Math.max(1, Number(e.target.value)))} />
-        <button className="btn small" disabled={!sel} onClick={add}>➕</button>
+        <button className="btn small" disabled={!sel} onClick={add} aria-label="הוסף פריט">
+          <Icon name="sparkle" size={15} /></button>
       </div>
       <div className="row wrap">
         {value.map((i: any) => {
           const def = inventory.find((x: any) => (x.itemId || x.id) === i.itemId);
           return (
-            <span key={i.itemId} className="chip">{def?.he || i.itemId} ×{i.qty}
-              <button className="chip-x" onClick={() => onChange(value.filter((x: any) => x.itemId !== i.itemId))}>✕</button>
+            <span key={i.itemId} className="chip r4-item-chip">
+              <ItemIcon item={def} id={i.itemId} size={20} /> {def?.he || i.itemId} ×{i.qty}
+              <button className="chip-x" aria-label="הסר" onClick={() => onChange(value.filter((x: any) => x.itemId !== i.itemId))}>✕</button>
             </span>);
         })}
       </div>
@@ -252,12 +370,13 @@ export function TradeView({ ctx }: any) {
     api('/api/transfer').then(setTransfer).catch(() => {});
   };
   useEffect(() => { load(); }, []);
+  const paged = usePaged(data?.trades || [], 6, String((data?.trades || []).length));
   if (!data) return <p className="muted">טוען מסחר…</p>;
   const act = async (path: string, body: any, msg: string) => {
     try {
       const r = await api(path, { body }); await load(); await refresh();
       say(r?.evolved?.length
-        ? `✨ ${r.evolved.map((e: any) => `${e.from} התפתח ל־${e.to}`).join(' · ')} בעקבות ההחלפה!`
+        ? `${r.evolved.map((e: any) => `${e.from} התפתח ל־${e.to}`).join(' · ')} בעקבות ההחלפה!`
         : msg, undefined, { key: 'market-trade' });
       return r;
     } catch (e: any) { say(e.message, 'error'); }
@@ -266,155 +385,213 @@ export function TradeView({ ctx }: any) {
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
   const offer = myPokemon.find((p: any) => p.id === offerId);
   const request = partner?.pokemon.find((p: any) => p.id === requestId);
-  const sideCard = (title: string, p: any, silverAmt: number, goldAmt = 0, items: any[] = []) => (
-    <div className="trade-side">
-      <b>{title}</b>
+  const sideCard = (title: string, p: any, silverAmt: number, goldAmt = 0, items: any[] = [], tone = 'give') => (
+    <div className={`trade-side r4-trade-side ${tone}`}
+      style={{ ['--cat' as any]: p ? (TYPE_COLOR[(p.types || [])[0]] || '#b06ee8') : '#b06ee8' }}>
+      <span className="r4-trade-side-title">{title}</span>
       {p ? <>
-        <img src={p.sprite} alt="" />
-        <span>{pname(p)} <GenderBadge gender={p.gender} /> {p.shiny ? '✨' : ''}</span>
-        <small className="muted">רמה {p.level} · IV {p.ivPercent}%</small>
-        <TypeBadges types={p.types} />
-      </> : <span className="muted">בלי פוקימון</span>}
-      {silverAmt > 0 && <span className="price">+ 🪙 {fmt(silverAmt)}</span>}
-      {goldAmt > 0 && <span className="price">+ ⭐ {fmt(goldAmt)}</span>}
-      {items.map((i: any, k: number) => (
-        <span key={k} className="chip">🎒 {i.item?.he || i.itemId} ×{i.qty}</span>))}
+        <div className="r4-trade-stage">
+          <span className="r4-stage-ring" aria-hidden />
+          <span className="r4-lvl-tag">Lv.{p.level}</span>
+          <img src={p.artwork || artwork(p.speciesId || p.id)} alt="" loading="lazy"
+            onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
+        </div>
+        <b className="r4-trade-name">{pname(p)} <GenderBadge gender={p.gender} />
+          {p.shiny && <span className="shiny-tag"><Icon name="sparkle" size={12} /> שייני</span>}</b>
+        <span className="r4-listing-meta">
+          <TypeBadges types={p.types} />
+          {p.ivPercent != null && <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />}
+        </span>
+      </> : (
+        <div className="r4-trade-stage empty">
+          <Pokeball size={62} />
+          <small className="muted">בלי פוקימון</small>
+        </div>
+      )}
+      <div className="r4-trade-extras">
+        {silverAmt > 0 && <PriceTag currency="silver" amount={silverAmt} plus />}
+        {goldAmt > 0 && <PriceTag currency="gold" amount={goldAmt} plus />}
+        {items.map((i: any, k: number) => (
+          <span key={k} className="chip r4-item-chip">
+            <ItemIcon item={i.item} id={i.itemId} size={20} /> {i.item?.he || i.itemId} ×{i.qty}</span>))}
+        {silverAmt <= 0 && goldAmt <= 0 && items.length === 0 &&
+          <small className="muted">בלי תוספות</small>}
+      </div>
     </div>
+  );
+  const swapBadge = (
+    <span className="r4-swap-badge" aria-hidden><Icon name="swap" size={26} /></span>
   );
   const taxPct = transfer?.taxPct ?? data.transfer?.taxPct ?? 5;
   const tAmount = Math.max(0, Math.floor(Number(tForm.amount) || 0));
   const tTax = Math.ceil(tAmount * taxPct / 100);
   const sendTransfer = async () => {
     const r = await act('/api/transfer', tForm, '');
-    if (r?.ok) say(`💸 נשלחו ${fmt(r.amount)} ${r.currency === 'gold' ? 'זהב' : 'כסף'} ל־${r.toName} — מס ${fmt(r.tax)}, התקבלו ${fmt(r.net)}`);
+    if (r?.ok) say(`נשלחו ${fmt(r.amount)} ${r.currency === 'gold' ? 'זהב' : 'כסף'} ל־${r.toName} — מס ${fmt(r.tax)}, התקבלו ${fmt(r.net)}`);
+  };
+  const statusMeta: any = {
+    pending: ['ממתין לאישור הנמען', 'pending'],
+    confirming: ['אושר — ממתין לאישור סופי של המציע', 'confirming'],
+    accepted: ['בוצע', 'accepted'], cancelled: ['בוטל', 'cancelled'], declined: ['נדחה', 'declined'],
   };
   return (
-    <div><PageHead theme="trade" title="מסחר" sub="החלפות מרובות רכיבים: פוקימון + כסף + זהב + פריטים, באישור שני הצדדים" />
-      <section className="card">
-        <SectionTitle icon="🤝">הצעה חדשה</SectionTitle>
+    <div className="r3-page r4-page">
+      <PageHero theme="trade" kicker="קהילה · החלפות בין מאמנים" title="מסחר"
+        sub="החלפות מרובות רכיבים: פוקימון + כסף + זהב + פריטים, באישור שני הצדדים לפני שהכול עובר.">
+        <HeroChip img={itemSprite('kings-rock')} hot>{data.trades.length} הצעות שלי</HeroChip>
+        <HeroChip icon="team">{players.length} שחקנים למסחר</HeroChip>
+        <HeroChip img={itemSprite('nugget')}>מס שליחת כסף {taxPct}%</HeroChip>
+      </PageHero>
+      <section className="card r4-panel">
+        <Head icon="swap" color="#b06ee8" sub="בחר שחקן, הרכב את שני הצדדים, ושלח הצעה">הצעה חדשה</Head>
         {players.length === 0
-          ? <Empty icon="👥" text="אין שחקנים אחרים עדיין — הזמן חברים להירשם למשחק!" />
+          ? <Empty icon="team" text="אין שחקנים אחרים עדיין — הזמן חברים להירשם למשחק!" />
           : <>
             <div className="row wrap">
               <select value={toUser} onChange={e => { setToUser(e.target.value); setRequestId(''); setRequestItems([]); }}>
                 <option value="">בחר שחקן…</option>
-                {players.map(p => <option key={p.id} value={p.id}>{p.online ? '🟢' : '⚪'} {p.trainer_name} (דרגה {p.level})</option>)}
+                {players.map(p => <option key={p.id} value={p.id}>{p.online ? 'מחובר · ' : ''}{p.trainer_name} (דרגה {p.level})</option>)}
               </select>
+              {partner && <span className="r3-chip light"><OnlineDot on={partner.online} />
+                {partner.trainer_name} · דרגה {partner.level}{partner.online ? ' · מחובר עכשיו' : ''}</span>}
             </div>
-            <div className="trade-builder">
-              <div>
-                <label>אני נותן</label>
+            <div className="trade-builder r4-trade-builder">
+              <div className="r4-builder-side give">
+                <label className="r4-builder-label"><Icon name="gift" size={16} /> אני נותן</label>
                 <select value={offerId} onChange={e => setOfferId(e.target.value)}>
                   <option value="">בלי פוקימון</option>
                   {myPokemon.map((p: any) => <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}%</option>)}
                 </select>
-                <label>🪙 כסף <input type="number" min={0} value={offerSilver} onChange={e => setOfferSilver(Number(e.target.value))} /></label>
-                <label>⭐ זהב <input type="number" min={0} value={offerGold} onChange={e => setOfferGold(Number(e.target.value))} /></label>
+                <label className="r4-money-label"><CurrencyIcon kind="silver" size={19} /> כסף
+                  <input type="number" min={0} value={offerSilver} onChange={e => setOfferSilver(Number(e.target.value))} /></label>
+                <label className="r4-money-label"><CurrencyIcon kind="gold" size={19} /> זהב
+                  <input type="number" min={0} value={offerGold} onChange={e => setOfferGold(Number(e.target.value))} /></label>
                 <ItemPicker label="פריטים מהתיק שלי" inventory={boot.inventory} value={offerItems} onChange={setOfferItems} />
               </div>
-              <div className="trade-arrow">⇄</div>
-              <div>
-                <label>אני מבקש מ{partner ? partner.trainer_name : 'השחקן'}</label>
+              {swapBadge}
+              <div className="r4-builder-side get">
+                <label className="r4-builder-label"><Icon name="heart" size={16} /> אני מבקש מ{partner ? partner.trainer_name : 'השחקן'}</label>
                 <select value={requestId} disabled={!partner} onChange={e => setRequestId(e.target.value)}>
                   <option value="">בלי פוקימון</option>
                   {(partner?.pokemon || []).map((p: any) => <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}%</option>)}
                 </select>
-                <label>🪙 כסף <input type="number" min={0} value={requestSilver} onChange={e => setRequestSilver(Number(e.target.value))} /></label>
-                <label>⭐ זהב <input type="number" min={0} value={requestGold} onChange={e => setRequestGold(Number(e.target.value))} /></label>
+                <label className="r4-money-label"><CurrencyIcon kind="silver" size={19} /> כסף
+                  <input type="number" min={0} value={requestSilver} onChange={e => setRequestSilver(Number(e.target.value))} /></label>
+                <label className="r4-money-label"><CurrencyIcon kind="gold" size={19} /> זהב
+                  <input type="number" min={0} value={requestGold} onChange={e => setRequestGold(Number(e.target.value))} /></label>
                 <ItemPicker label="פריטים שאני מבקש (לפי שם)" inventory={Object.values(boot.items || {})}
                   value={requestItems} onChange={setRequestItems} />
               </div>
             </div>
             {(offer || request || offerSilver > 0 || requestSilver > 0 || offerGold > 0 || requestGold > 0
               || offerItems.length > 0 || requestItems.length > 0) && (
-              <div className="trade-preview">
-                {sideCard('אני נותן', offer, offerSilver, offerGold,
-                  offerItems.map(i => ({ ...i, item: boot.items?.[i.itemId] })))}
-                <span className="trade-arrow">⇄</span>
-                {sideCard('אני מקבל', request, requestSilver, requestGold,
-                  requestItems.map(i => ({ ...i, item: boot.items?.[i.itemId] })))}
+              <div className="r4-trade-stage-wrap">
+                <span className="r3-kicker dark">תצוגת ההחלפה</span>
+                <div className="trade-preview r4-trade-preview">
+                  {sideCard('אני נותן', offer, offerSilver, offerGold,
+                    offerItems.map(i => ({ ...i, item: boot.items?.[i.itemId] })), 'give')}
+                  {swapBadge}
+                  {sideCard('אני מקבל', request, requestSilver, requestGold,
+                    requestItems.map(i => ({ ...i, item: boot.items?.[i.itemId] })), 'get')}
+                </div>
               </div>
             )}
-            <button className="btn primary big-btn" disabled={!toUser}
+            <button className="btn primary big-btn r4-send-trade" disabled={!toUser}
               onClick={() => act('/api/trades', {
                 toUser, offerPokemon: offerId || null, offerSilver, offerGold, offerItems,
                 requestPokemon: requestId || null, requestSilver, requestGold, requestItems,
-              }, '📨 ההצעה נשלחה!')}>
-              שלח הצעת מסחר</button>
+              }, 'ההצעה נשלחה!')}>
+              <Icon name="mail" size={18} /> שלח הצעת מסחר</button>
             <p className="muted">איך זה עובד: הנמען מאשר, ואז אתה מאשר סופית — ורק אז הכול עובר (עם בדיקת מלאי/יתרות/מקום ב־PC).
               פוקימוני החלפה כמו Kadabra ו־Haunter מתפתחים במסחר; חלקם צריכים פריט החזקה בתיק המקבל.</p>
           </>}
       </section>
-      <section className="card">
-        <SectionTitle icon="💸">שליחת כסף / זהב לשחקן</SectionTitle>
-        <p className="muted">מס שליחה {taxPct}% · מינימום {fmt(transfer?.minSilver ?? 100)} כסף / {transfer?.minGold ?? 1} זהב.
-          היתרה שלך: {fmt(boot.user.silver)}🪙 · {fmt(boot.user.gold)}⭐</p>
+      <section className="card r4-panel">
+        <Head icon="gift" color="#ffb020"
+          sub={`מס שליחה ${taxPct}% · מינימום ${fmt(transfer?.minSilver ?? 100)} כסף / ${transfer?.minGold ?? 1} זהב`}>
+          שליחת כסף / זהב לשחקן</Head>
+        <div className="r4-balance-row">
+          <span className="r3-chip light"><CurrencyIcon kind="silver" size={17} /> היתרה שלי {fmt(boot.user.silver)} כסף</span>
+          <span className="r3-chip light"><CurrencyIcon kind="gold" size={17} /> {fmt(boot.user.gold)} זהב</span>
+        </div>
         <div className="row wrap">
           <select value={tForm.toUser} onChange={e => setTForm({ ...tForm, toUser: e.target.value })}>
             <option value="">בחר שחקן…</option>
             {(transfer?.players || players).map((p: any) => (
-              <option key={p.id} value={p.id}>{p.online ? '🟢' : '⚪'} {p.trainer_name} (דרגה {p.level})</option>))}
+              <option key={p.id} value={p.id}>{p.online ? 'מחובר · ' : ''}{p.trainer_name} (דרגה {p.level})</option>))}
           </select>
           <select value={tForm.currency} onChange={e => setTForm({ ...tForm, currency: e.target.value })}>
-            <option value="silver">🪙 כסף</option><option value="gold">⭐ זהב</option>
+            <option value="silver">כסף</option><option value="gold">זהב</option>
           </select>
           <input type="number" min={0} value={tForm.amount} style={{ width: 120 }}
             onChange={e => setTForm({ ...tForm, amount: Number(e.target.value) })} />
           <input placeholder="הודעה (לא חובה)" value={tForm.message} maxLength={140}
             onChange={e => setTForm({ ...tForm, message: e.target.value })} />
           <button className="btn primary" disabled={!tForm.toUser || tAmount < 1} onClick={sendTransfer}>
-            שלח</button>
+            <Icon name="mail" size={16} /> שלח</button>
         </div>
-        {tAmount > 0 && <p className="muted">יישלחו {fmt(tAmount)} · מס {fmt(tTax)} · המקבל יקבל <b>{fmt(tAmount - tTax)}</b></p>}
+        {tAmount > 0 && (
+          <div className="r4-transfer-math">
+            <span>יישלחו <PriceTag currency={tForm.currency} amount={tAmount} /></span>
+            <span className="r4-math-op">−</span>
+            <span>מס <PriceTag currency={tForm.currency} amount={tTax} /></span>
+            <span className="r4-math-op">=</span>
+            <span className="r4-math-net">המקבל יקבל <PriceTag currency={tForm.currency} amount={tAmount - tTax} /></span>
+          </div>
+        )}
         {(transfer?.history || []).length > 0 && (
           <div className="transfer-history">
-            <b>היסטוריית שליחות:</b>
+            <Head icon="list" color="#2f7fe0">היסטוריית שליחות</Head>
             {transfer.history.slice(0, 8).map((h: any) => (
-              <div key={h.id} className="history-row">
-                <span>{h.outgoing ? '⬆️' : '⬇️'}</span>
-                <span style={{ flex: 1 }}>{h.outgoing ? `ל־${h.to_name}` : `מ־${h.from_name}`}: {fmt(h.amount)} {h.currency === 'gold' ? '⭐' : '🪙'}
-                  {h.tax ? ` (מס ${fmt(h.tax)}, נטו ${fmt(h.net)})` : ''}{h.message ? ` · "${h.message}"` : ''}</span>
+              <div key={h.id} className="history-row r4-history-row">
+                <span className={`r4-dir-badge ${h.outgoing ? 'out' : 'in'}`}>
+                  <Icon name={h.outgoing ? 'gift' : 'heart'} size={16} /></span>
+                <span style={{ flex: 1 }}>{h.outgoing ? `ל־${h.to_name}` : `מ־${h.from_name}`}:{' '}
+                  <PriceTag currency={h.currency} amount={h.amount} />
+                  {h.tax ? <small className="muted"> (מס {fmt(h.tax)}, נטו {fmt(h.net)})</small> : ''}
+                  {h.message ? ` · "${h.message}"` : ''}</span>
                 <small className="muted">{timeAgo(h.created_at)}</small>
               </div>
             ))}
           </div>
         )}
       </section>
-      <SectionTitle icon="📬">ההצעות שלי</SectionTitle>
-      {data.trades.length === 0 && <Empty icon="🔄" text="אין הצעות מסחר עדיין" />}
-      {data.trades.map((t: any) => (
-        <section key={t.id} className={`card trade-row ${t.status}`}>
-          <div className="trade-preview compact">
+      <Head icon="mail" color="#b06ee8" sub="הצעות ששלחת וקיבלת — אישור כפול לפני ביצוע">ההצעות שלי</Head>
+      {data.trades.length === 0 && <Empty icon="swap" text="אין הצעות מסחר עדיין — הרכב הצעה ראשונה למעלה" />}
+      {paged.slice.map((t: any) => (
+        <section key={t.id} className={`card trade-row r4-trade-row ${t.status}`}>
+          <div className="trade-preview compact r4-trade-preview">
             {sideCard(t.incoming ? `מ־${t.from_name}` : 'אני נותן', t.offerPokemon,
-              t.offer_silver, t.offer_gold, t.offerItems || [])}
-            <span className="trade-arrow">⇄</span>
+              t.offer_silver, t.offer_gold, t.offerItems || [], 'give')}
+            {swapBadge}
             {sideCard(t.incoming ? 'אני נותן' : `מ־${t.to_name}`, t.requestPokemon,
-              t.request_silver, t.request_gold, t.requestItems || [])}
+              t.request_silver, t.request_gold, t.requestItems || [], 'get')}
           </div>
-          <div className="trade-meta">
-            <span className={`status-pill ${t.status}`}>
-              {t.status === 'pending' ? '⏳ ממתין לאישור הנמען'
-                : t.status === 'confirming' ? '✋ אושר — ממתין לאישור סופי של המציע'
-                : t.status === 'accepted' ? '✅ בוצע'
-                : t.status === 'cancelled' ? '🚫 בוטל' : '❌ נדחה'}
+          <div className="trade-meta r4-trade-meta">
+            <span className={`status-pill r4-status ${statusMeta[t.status]?.[1] || t.status}`}>
+              <Icon name={t.status === 'accepted' ? 'check' : t.status === 'confirming' ? 'heart'
+                : t.status === 'pending' ? 'bell' : 'alert'} size={13} />
+              {statusMeta[t.status]?.[0] || t.status}
             </span>
             <small className="muted">{timeAgo(t.created_at)}</small>
-            {t.status === 'pending' && t.incoming && <div className="row">
-              <button className="btn small primary" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'accept' }, '✅ אישרת — עכשיו המציע מאשר סופית')}>אשר הצעה</button>
+            {t.status === 'pending' && t.incoming && <div className="row r4-trade-actions">
+              <button className="btn small primary" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'accept' }, 'אישרת — עכשיו המציע מאשר סופית')}>אשר הצעה</button>
               <button className="btn small ghost" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'decline' }, 'ההצעה נדחתה')}>דחה</button>
             </div>}
-            {t.status === 'confirming' && !t.incoming && <div className="row">
-              <button className="btn small primary" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'confirm' }, '🎉 המסחר בוצע!')}>אשר סופית ובצע</button>
+            {t.status === 'confirming' && !t.incoming && <div className="row r4-trade-actions">
+              <button className="btn small primary" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'confirm' }, 'המסחר בוצע!')}>אשר סופית ובצע</button>
               <button className="btn small ghost" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'cancel' }, 'ההצעה בוטלה')}>בטל</button>
             </div>}
-            {t.status === 'pending' && !t.incoming && <div className="row">
+            {t.status === 'pending' && !t.incoming && <div className="row r4-trade-actions">
               <small className="muted">ממתין לאישור של {t.to_name}…</small>
               <button className="btn small ghost" onClick={() => act(`/api/trades/${t.id}/respond`, { action: 'cancel' }, 'ההצעה בוטלה')}>בטל הצעה</button>
             </div>}
-            {t.status === 'confirming' && t.incoming && <small className="muted">אישרת ✓ — ממתין לאישור הסופי של {t.from_name}…</small>}
+            {t.status === 'confirming' && t.incoming && <small className="muted">אישרת — ממתין לאישור הסופי של {t.from_name}…</small>}
           </div>
         </section>
       ))}
+      <GuidePager page={paged.page} pages={paged.pages} total={data.trades.length}
+        perPage={paged.perPage} setPage={paged.setPage} color="#b06ee8" />
     </div>
   );
 }
@@ -422,13 +599,22 @@ export function TradeView({ ctx }: any) {
 // ---------------- PvP: live (synchronous) + async ----------------
 function LiveFighterCard({ f, side, active }: any) {
   if (!f) return null;
+  const cat = TYPE_COLOR[(f.types || [])[0]] || '#e64980';
   return (
-    <div className={`live-fighter ${side} ${f.hp <= 0 ? 'fainted' : ''}`} dir="rtl">
+    <div className={`live-fighter r4-fighter ${side} ${f.hp <= 0 ? 'fainted' : ''}`} dir="rtl"
+      style={{ ['--cat' as any]: cat }}>
       <div className="live-fighter-head">
-        <b>{pname(f)} <GenderBadge gender={f.gender} />{f.shiny ? ' ✨' : ''}</b>
-        <span className="chip">Lv.{f.level}</span>
+        <b>{pname(f)} <GenderBadge gender={f.gender} />
+          {f.shiny && <span className="shiny-tag"><Icon name="sparkle" size={12} /> שייני</span>}</b>
+        <span className="r4-lvl-tag static">Lv.{f.level}</span>
       </div>
-      <img src={f.sprite} alt="" className={side === 'foe' ? '' : 'flip-x'} />
+      <div className="r4-fighter-stage">
+        <span className="r4-stage-ring" aria-hidden />
+        <img src={f.artwork || artwork(f.speciesId || f.id)} alt=""
+          className={side === 'foe' ? '' : 'flip-x'} loading="lazy"
+          onError={(e: any) => { e.currentTarget.src = f.sprite; }} />
+        {f.hp <= 0 && <span className="poke-fainted-tag">מעולף</span>}
+      </div>
       <TypeBadges types={f.types} />
       <HpBar hp={f.hp} max={f.maxHp} big />
       <small className="muted">{f.hp}/{f.maxHp} HP{f.status ? ` · ${f.status}` : ''}</small>
@@ -468,39 +654,46 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
   const waiting = !finished && me?.chosen && !foe?.chosen && battle.phase === 'choose';
   const usableItems = (battle.inventory || []).filter((i: any) =>
     ['heal', 'revive', 'cure', 'food'].includes(i.kind));
+  const teamDots = (side: any) => (
+    <div className="live-team-dots">
+      {(side?.team || []).map((f: any, i: number) => (
+        <span key={i} className={`r4-team-dot ${f.hp <= 0 ? 'dot-fainted' : i === side.active ? 'dot-active' : ''}`}
+          title={`${pname(f)} ${f.hp}/${f.maxHp}`}>
+          <img src={f.sprite} alt="" /></span>))}
+    </div>
+  );
   return (
-    <section className="card live-battle">
-      <div className="row-between wrap">
-        <b>⚔️ קרב PvP חי מול {foe?.name}</b>
+    <section className="card live-battle r4-live-battle">
+      <div className="row-between wrap r4-live-head">
+        <b><Icon name="vs" size={20} /> קרב PvP חי מול {foe?.name}</b>
         <span className="chip">{battle.rulesHe}</span>
         <span className="chip">תור {battle.turn}</span>
-        {!finished && <span className={`chip timer-chip ${remain <= 10 ? 'urgent' : ''}`}>⏱️ {remain} שנ׳ לבחירה</span>}
+        {!finished && <span className={`chip timer-chip ${remain <= 10 ? 'urgent' : ''}`}>
+          <Icon name="bolt" size={13} /> {remain} שנ׳ לבחירה</span>}
       </div>
-      <div className="live-arena" dir="ltr">
+      <div className="live-arena r4-live-arena" dir="ltr">
         <LiveFighterCard f={myActive} side="me" />
-        <div className="live-vs" dir="rtl">
-          <b>VS</b>
-          <small className="muted">{me?.name} ({me?.aliveCount} נשארו)</small>
-          <small className="muted">{foe?.name} ({foe?.aliveCount} נשארו)</small>
-          <div className="live-team-dots">
-            {(me?.team || []).map((f: any, i: number) => (
-              <img key={i} src={f.sprite} alt="" title={`${pname(f)} ${f.hp}/${f.maxHp}`}
-                className={f.hp <= 0 ? 'dot-fainted' : i === me.active ? 'dot-active' : ''} />))}
-          </div>
-          <div className="live-team-dots">
-            {(foe?.team || []).map((f: any, i: number) => (
-              <img key={i} src={f.sprite} alt="" title={`${pname(f)} ${f.hp}/${f.maxHp}`}
-                className={f.hp <= 0 ? 'dot-fainted' : i === foe.active ? 'dot-active' : ''} />))}
-          </div>
+        <div className="live-vs r4-live-vs" dir="rtl">
+          <span className="r4-vs-badge">VS</span>
+          <small><b>{me?.name}</b> · {me?.aliveCount} נשארו</small>
+          {teamDots(me)}
+          <small><b>{foe?.name}</b> · {foe?.aliveCount} נשארו</small>
+          {teamDots(foe)}
         </div>
         <LiveFighterCard f={foeActive} side="foe" />
       </div>
       {finished ? (
-        <div className="live-result">
-          <h3>{battle.iWon ? '🏆 ניצחת!' : '😵 הפסדת'}</h3>
-          <p className="muted">{battle.iWon
-            ? `פרס: ${fmt(battle.rewards.winSilver)}🪙${battle.rewards.winGold ? ` ו־${battle.rewards.winGold}⭐` : ''}`
-            : `פרס ניחומים: ${fmt(battle.rewards.loseSilver)}🪙`}
+        <div className={`live-result r4-live-result ${battle.iWon ? 'won' : 'lost'}`}>
+          <span className="r3-disc big gold">
+            {battle.iWon
+              ? <img src={itemSprite('gold-bottle-cap')} alt="" style={{ width: 58, height: 58 }} />
+              : <Icon name="heart" size={36} />}
+          </span>
+          <h3>{battle.iWon ? 'ניצחת!' : 'הפסדת'}</h3>
+          <p className="muted">{battle.iWon ? 'פרס הניצחון:' : 'פרס ניחומים:'}{' '}
+            <PriceTag currency="silver" amount={battle.iWon ? battle.rewards.winSilver : battle.rewards.loseSilver} plus />
+            {battle.iWon && battle.rewards.winGold
+              ? <> <PriceTag currency="gold" amount={battle.rewards.winGold} plus /></> : ''}
             {' '}· ה־HP של הצוות האמיתי לא נפגע (קרב מנורמל).</p>
           <button className="btn primary" onClick={onExit}>חזרה ללובי PvP</button>
         </div>
@@ -510,40 +703,43 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
           {me?.needsSwitch && (
             <div className="row wrap">
               {me.team.map((f: any, i: number) => i !== me.active && f.hp > 0 && (
-                <button key={i} className="btn" disabled={busy || me.chosen}
+                <button key={i} className="btn r4-switch-btn" disabled={busy || me.chosen}
                   onClick={() => act({ type: 'switch', index: i })}>
-                  <img src={f.sprite} alt="" style={{ width: 34, verticalAlign: 'middle' }} />
-                  {' '}{pname(f)} Lv.{f.level} · {f.hp}/{f.maxHp}
+                  <img src={f.sprite} alt="" />
+                  <span>{pname(f)} Lv.{f.level} · {f.hp}/{f.maxHp}</span>
                 </button>))}
             </div>)}
         </div>
       ) : (
         <div>
-          {waiting && <p className="muted">✅ בחרת פעולה — ממתין ל־{foe?.name}… (אפשר לשנות בחירה עד ששניכם בוחרים)</p>}
-          {foe?.chosen && !me?.chosen && <p className="muted">⚡ {foe?.name} כבר בחר — תורך!</p>}
-          <div className="live-moves">
+          {waiting && <p className="r4-wait-note"><Icon name="check" size={15} /> בחרת פעולה — ממתין ל־{foe?.name}… (אפשר לשנות בחירה עד ששניכם בוחרים)</p>}
+          {foe?.chosen && !me?.chosen && <p className="r4-wait-note hot"><Icon name="bolt" size={15} /> {foe?.name} כבר בחר — תורך!</p>}
+          <div className="live-moves r4-live-moves">
             {(battle.moveDetails || []).map((m: any) => (
-              <button key={m.name} className="btn live-move" disabled={busy || m.currentPp <= 0}
+              <button key={m.name} className="btn live-move r4-live-move" disabled={busy || m.currentPp <= 0}
+                style={{ ['--cat' as any]: TYPE_COLOR[m.type] || '#e64980' }}
                 onClick={() => act({ type: 'move', move: m.name })}>
                 <b dir="ltr">{m.name}</b>
-                <small>{TYPE_HE[m.type] || m.type}{m.power ? ` · עוצמה ${m.power}` : ' · סטטוס'}
+                <small><span className="type" style={{ background: TYPE_COLOR[m.type] || '#888' }}>{TYPE_HE[m.type] || m.type}</span>
+                  {m.power ? ` עוצמה ${m.power}` : ' סטטוס'}
                   {m.eff > 1 ? ' · סופר אפקטיבי!' : m.eff === 0 ? ' · אין השפעה' : m.eff < 1 ? ' · חלש' : ''}
                   {' '}· PP {m.currentPp}/{m.maxPp}</small>
+                <span className="r4-pp-bar"><i style={{ width: Math.max(0, Math.min(100, m.currentPp / Math.max(1, m.maxPp) * 100)) + '%' }} /></span>
               </button>
             ))}
           </div>
-          <div className="row wrap" style={{ marginTop: 10 }}>
-            <span className="muted">החלפה:</span>
+          <div className="row wrap r4-live-row">
+            <span className="muted"><Icon name="swap" size={15} /> החלפה:</span>
             {me.team.map((f: any, i: number) => i !== me.active && (
-              <button key={i} className="btn small" disabled={busy || f.hp <= 0}
+              <button key={i} className="btn small r4-switch-btn" disabled={busy || f.hp <= 0}
                 onClick={() => act({ type: 'switch', index: i })}>
-                <img src={f.sprite} alt="" style={{ width: 26, verticalAlign: 'middle' }} />
-                {' '}{pname(f)}{f.hp <= 0 ? ' 😵' : ` ${f.hp}/${f.maxHp}`}
+                <img src={f.sprite} alt="" />
+                <span>{pname(f)}{f.hp <= 0 ? ' · מעולף' : ` ${f.hp}/${f.maxHp}`}</span>
               </button>))}
           </div>
           {!battle.rules.noItems && (
-            <div className="row wrap" style={{ marginTop: 8 }}>
-              <span className="muted">פריט:</span>
+            <div className="row wrap r4-live-row">
+              <span className="muted"><Icon name="bag" size={15} /> פריט:</span>
               <select value={itemSel} onChange={e => setItemSel(e.target.value)}>
                 <option value="">בחר פריט…</option>
                 {usableItems.map((i: any) => <option key={i.itemId} value={i.itemId}>{i.he} ×{i.qty}</option>)}
@@ -563,10 +759,10 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
             onClick={async () => {
               if (await confirmDialog('להיכנע בקרב? היריב ינצח מיד.', { confirmText: 'היכנע', danger: true }))
                 act({ type: 'surrender' });
-            }}>🏳️ כניעה</button>
+            }}><Icon name="alert" size={14} /> כניעה</button>
         </div>
       )}
-      <div className="live-log" ref={logRef}>
+      <div className="live-log r4-live-log" ref={logRef}>
         {(battle.log || []).map((line: string, i: number) => <div key={i}>{line}</div>)}
       </div>
     </section>
@@ -600,13 +796,13 @@ export function PvpView({ ctx }: any) {
   const invite = async (toUser: string) => {
     try {
       const r = await api('/api/pvp/invite', { body: { toUser, rules } });
-      say(`⚔️ ההזמנה נשלחה! (${r.rulesHe})`); loadLive();
+      say(`ההזמנה נשלחה! (${r.rulesHe})`); loadLive();
     } catch (e: any) { say(e.message, 'error'); }
   };
   const respondInvite = async (id: string, accept: boolean) => {
     try {
       const r = await api(`/api/pvp/invites/${id}/respond`, { body: { accept } });
-      if (r.battle) { setLiveBattle(r.battle); say('⚔️ הקרב החי התחיל!'); }
+      if (r.battle) { setLiveBattle(r.battle); say('הקרב החי התחיל!'); }
       else say(accept ? 'ההזמנה אושרה' : 'ההזמנה נדחתה/בוטלה');
       loadLive();
     } catch (e: any) { say(e.message, 'error'); }
@@ -614,29 +810,54 @@ export function PvpView({ ctx }: any) {
   const pvpHistory = history.filter(h => h.kind === 'pvp');
   const wins = boot.user.stats.pvpWins || 0;
   const rating = 1000 + wins * 25 - pvpHistory.filter(h => h.result === 'lost').length * 15;
-  const rank = rating >= 1400 ? '💎 יהלום' : rating >= 1250 ? '⭐ זהב' : rating >= 1100 ? '🪙 כסף' : '🥉 ארד';
-  const deviceIcon = (d: string) => d === 'mobile' ? '📱' : d === 'desktop' ? '🖥️' : '';
+  const rank = rating >= 1400 ? ['יהלום', artwork(483), '#57b6ff']
+    : rating >= 1250 ? ['זהב', itemSprite('gold-bottle-cap'), '#ffb020']
+    : rating >= 1100 ? ['כסף', itemSprite('silver-bottle-cap'), '#b7b7ce']
+    : ['ארד', itemSprite('kings-rock'), '#b08968'];
+  const histList = live?.history || pvpHistory;
+  const histPaged = usePaged(histList, 10, String(histList.length));
+  const playersPaged = usePaged(players, 8, String(players.length));
+  const kpis: any[] = [
+    [rank[1], rank[0], 'דרגת PvP', rank[2]],
+    [itemSprite('exp-share'), rating, 'דירוג', '#57b6ff'],
+    [artwork(448), live?.myStats?.liveWins ?? 0, 'ניצחונות חיים', '#e64980'],
+    [itemSprite('gold-bottle-cap'), wins, 'ניצחונות PvP', '#ffb020'],
+    [artwork(94), live?.myStats?.losses ?? 0, 'הפסדים חיים', '#735797'],
+  ];
   return (
-    <div><PageHead theme="pvp" title="PvP — קרב שחקנים" sub="קרב חי סינכרוני מול מחוברים, או אסינכרוני מול צוות שמור" />
+    <div className="r3-page r4-page">
+      <PageHero theme="pvp" kicker="קהילה · זירת המאמנים" title="PvP — קרב שחקנים"
+        sub="קרב חי סינכרוני מול מחוברים, או אסינכרוני מול צוות שמור של שחקן אמיתי.">
+        <HeroChip img={rank[1]} hot>דרגת {rank[0]} · דירוג {rating}</HeroChip>
+        <HeroChip icon="team">{(live?.players || []).length} מחוברים עכשיו</HeroChip>
+        <HeroChip img={itemSprite('nugget')}>פרס ניצחון חי {fmt(live?.config?.winSilver ?? 1000)} כסף
+          {live?.config?.winGold ? ` + ${live.config.winGold} זהב` : ''}</HeroChip>
+      </PageHero>
       {battle && (
         <LiveBattle ctx={ctx} battle={battle} onUpdate={setLiveBattle}
           onExit={() => { setLiveBattle(null); load(); refresh(); }} />
       )}
       {!battle && <>
-      <section className="card pvp-hero">
-        <div className="pvp-stats">
-          <div><b>{rank}</b><small>דרגת PvP</small></div>
-          <div><b>{rating}</b><small>דירוג</small></div>
-          <div><b>{live?.myStats?.liveWins ?? 0}</b><small>ניצחונות חיים</small></div>
-          <div><b>{wins}</b><small>ניצחונות PvP</small></div>
-          <div><b>{live?.myStats?.losses ?? 0}</b><small>הפסדים חיים</small></div>
+      <section className="card pvp-hero r4-panel">
+        <div className="r4-kpi-grid">
+          {kpis.map(([img, val, label, color]: any, i: number) => (
+            <div key={i} className="r4-kpi" style={{ ['--cat' as any]: color }}>
+              <span className="r3-disc sm"><img src={img} alt="" loading="lazy"
+                style={{ width: 34, height: 34 }}
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+              <b>{val}</b><small>{label}</small>
+            </div>
+          ))}
         </div>
         <p className="muted">קרב חי: שני השחקנים בוחרים פעולה בכל תור, השרת פותר כששניכם בחרתם
-          (טיימאאוט {live?.config?.turnTimeoutSec ?? 60} שניות לתור). פרס ניצחון {fmt(live?.config?.winSilver ?? 1000)}🪙
-          {live?.config?.winGold ? ` + ${live.config.winGold}⭐` : ''}, ניחומים {fmt(live?.config?.loseSilver ?? 100)}🪙.
+          (טיימאאוט {live?.config?.turnTimeoutSec ?? 60} שניות לתור). פרס ניצחון{' '}
+          <PriceTag currency="silver" amount={live?.config?.winSilver ?? 1000} />
+          {live?.config?.winGold ? <> + <PriceTag currency="gold" amount={live.config.winGold} /></> : ''},
+          ניחומים <PriceTag currency="silver" amount={live?.config?.loseSilver ?? 100} />.
           ה־HP האמיתי של הצוות לא נפגע.</p>
-        {live && !live.enabled && <p className="locked-note">🔒 PvP חי כבוי כרגע על ידי ההנהלה.</p>}
-        <div className="row wrap pvp-rules">
+        {live && !live.enabled && <p className="locked-note"><Icon name="lock" size={15} /> PvP חי כבוי כרגע על ידי ההנהלה.</p>}
+        <div className="r4-rules">
+          <span className="r4-rules-title"><Icon name="list" size={16} /> חוקי ההזמנה שלי</span>
           <label>רמה
             <select value={rules.levelMode} onChange={e => setRules({ ...rules, levelMode: e.target.value })}>
               <option value="50">מנורמלת 50</option>
@@ -656,48 +877,72 @@ export function PvpView({ ctx }: any) {
         </div>
       </section>
       {(live?.invites || []).length > 0 && (
-        <section className="card">
-          <SectionTitle icon="📨">הזמנות PvP</SectionTitle>
+        <section className="card r4-panel r4-invites">
+          <Head icon="mail" color="#e64980" sub="אתגרים שמחכים לתשובה">הזמנות PvP</Head>
           {live.invites.map((inv: any) => (
-            <div key={inv.id} className="history-row">
-              <span>⚔️</span>
+            <div key={inv.id} className="history-row r4-history-row r4-invite-row">
+              <span className="r3-disc sm" style={{ ['--cat' as any]: '#e64980' }}>
+                <img src={artwork(448)} alt="" style={{ width: 36, height: 36 }} /></span>
               <span style={{ flex: 1 }}>
                 {inv.incoming ? <><b>{inv.fromName}</b> מאתגר אותך!</> : <>הזמנת את <b>{inv.toName}</b> — ממתין לתשובה…</>}
                 <small className="muted" style={{ display: 'block' }}>{inv.rulesHe} · פג בעוד {Math.max(0, Math.ceil((inv.expiresAt - Date.now()) / 1000))} שנ׳</small>
               </span>
               {inv.incoming ? <>
-                <button className="btn small primary" onClick={() => respondInvite(inv.id, true)}>קבל אתגר</button>
+                <button className="btn small primary" onClick={() => respondInvite(inv.id, true)}>
+                  <Icon name="sword" size={14} /> קבל אתגר</button>
                 <button className="btn small ghost" onClick={() => respondInvite(inv.id, false)}>דחה</button>
               </> : <button className="btn small ghost" onClick={() => respondInvite(inv.id, false)}>בטל הזמנה</button>}
             </div>
           ))}
         </section>
       )}
-      <SectionTitle icon="🟢">מחוברים עכשיו — אתגר לקרב חי</SectionTitle>
+      <Head icon="bolt" color="#35b26f" sub="שלח הזמנה — הקרב מתחיל ברגע שהיריב מאשר">
+        מחוברים עכשיו — אתגר לקרב חי</Head>
       {(live?.players || []).length === 0 && (
         <Empty icon="vs" text="אין שחקנים מחוברים אחרים כרגע לקרב חי — אבל אפשר לאתגר צוות שמור של שחקן אמיתי מיד.">
-          <button className="btn primary" onClick={() => startAsync()}>🎲 מצא יריב אסינכרוני עכשיו</button>
+          <button className="btn primary" onClick={() => startAsync()}>
+            <Icon name="target" size={16} /> מצא יריב אסינכרוני עכשיו</button>
         </Empty>)}
-      <div className="tiles gym-tiles">
-        {(live?.players || []).map((p: any) => (
-          <section key={p.id} className="card gym-card">
-            <div className="row-between"><b>🟢 {p.trainerName} {deviceIcon(p.device)}</b><span className="muted">דרגה {p.level}</span></div>
-            {p.title && <small className="muted">🏆 {p.title}</small>}
-            <small className="muted" style={{ display: 'block' }}>צוות: {p.teamCount} פוקימונים{p.inBattle ? ' · בקרב חי כרגע' : ''}</small>
-            <button className="btn primary" disabled={!live?.enabled || p.teamCount === 0 || p.inBattle}
-              onClick={() => invite(p.id)}>⚔️ שלח הזמנת קרב חי</button>
+      <div className="tiles gym-tiles r4-player-tiles">
+        {(live?.players || []).map((p: any, idx: number) => (
+          <section key={p.id} className="r3-living r4-player-card"
+            style={{ ['--cat' as any]: '#e64980', animationDelay: `${Math.min(idx, 8) * 45}ms` }}>
+            <div className="r4-player-head">
+              <span className="r3-disc" style={{ ['--cat' as any]: '#e64980' }}>
+                <img src={artwork(448)} alt="" style={{ width: 48, height: 48 }} /></span>
+              <span className="r3-card-title">
+                <b><OnlineDot on /> {p.trainerName} <DeviceChip device={p.device} /></b>
+                <small>דרגה {p.level}{p.title ? ` · ${p.title}` : ''}</small>
+              </span>
+              <span className="r3-pct">{p.teamCount} בצוות</span>
+            </div>
+            {p.inBattle && <small className="r4-in-battle"><Icon name="sword" size={13} /> בקרב חי כרגע</small>}
+            <button className="btn primary r3-cta" disabled={!live?.enabled || p.teamCount === 0 || p.inBattle}
+              onClick={() => invite(p.id)}><Icon name="sword" size={16} /> שלח הזמנת קרב חי</button>
           </section>
         ))}
       </div>
-      <section className="card">
-        <SectionTitle icon="🤖">PvP אסינכרוני (מול צוות שמור)</SectionTitle>
-        <p className="muted">קרב מול הצוות השמור האמיתי של שחקן אחר — בכל שעה, גם כשהוא לא מחובר. פרס ניצחון: 1,000🪙.</p>
-        <button className="btn big-btn" onClick={() => startAsync()}>🎲 מצא יריב אקראי</button>
-        <div className="tiles gym-tiles" style={{ marginTop: 12 }}>
-          {players.map(p => (
-            <section key={p.id} className="card gym-card">
-              <div className="row-between"><b>{p.online ? '🟢' : '⚪'} {p.trainer_name}</b><span className="muted">דרגה {p.level}</span></div>
-              <div className="fighter-preview">
+      <section className="card r4-panel">
+        <Head icon="target" color="#7b5ea7"
+          sub="קרב מול הצוות השמור האמיתי של שחקן אחר — בכל שעה, גם כשהוא לא מחובר">
+          PvP אסינכרוני (מול צוות שמור)</Head>
+        <div className="r4-async-top">
+          <span className="r3-chip light"><CurrencyIcon kind="silver" size={17} /> פרס ניצחון 1,000 כסף</span>
+          <button className="btn primary big-btn" onClick={() => startAsync()}>
+            <Icon name="compass" size={18} /> מצא יריב אקראי</button>
+        </div>
+        <div className="tiles gym-tiles r4-player-tiles" style={{ marginTop: 12 }}>
+          {playersPaged.slice.map((p: any, idx: number) => (
+            <section key={p.id} className="r3-living r4-player-card"
+              style={{ ['--cat' as any]: '#7b5ea7', animationDelay: `${Math.min(idx, 7) * 45}ms` }}>
+              <div className="r4-player-head">
+                <span className="r3-card-title">
+                  <b><OnlineDot on={p.online} /> {p.trainer_name}</b>
+                  <small>דרגה {p.level}{p.online ? ' · מחובר עכשיו' : ''}</small>
+                </span>
+                <span className="r3-pct">{p.team.length} בצוות</span>
+              </div>
+              <div className="fighter-preview r4-fighter-preview">
                 {p.team.map((t: any) => (
                   <span key={t.id} className="preview-slot" title={`${pname(t)} רמה ${t.level}`}>
                     <img src={t.sprite} alt="" /><small>Lv.{t.level}</small>
@@ -705,28 +950,45 @@ export function PvpView({ ctx }: any) {
                 ))}
                 {p.team.length === 0 && <small className="muted">אין צוות</small>}
               </div>
-              <button className="btn" disabled={p.team.length === 0} onClick={() => startAsync(p.id)}>⚔️ אתגר אסינכרוני</button>
+              <button className="btn r3-cta" disabled={p.team.length === 0} onClick={() => startAsync(p.id)}>
+                <Icon name="sword" size={15} /> אתגר אסינכרוני</button>
             </section>
           ))}
         </div>
+        <GuidePager page={playersPaged.page} pages={playersPaged.pages} total={players.length}
+          perPage={playersPaged.perPage} setPage={playersPaged.setPage} color="#7b5ea7" />
       </section>
       </>}
-      <section className="card">
-        <SectionTitle icon="📜">היסטוריית PvP</SectionTitle>
-        {(live?.history || pvpHistory).length === 0 && <p className="muted">עוד לא נלחמת ב־PvP.</p>}
-        {(live?.history || pvpHistory).slice(0, 15).map((h: any) => (
-          <div key={h.id} className="history-row">
-            <span>{h.result === 'won' ? '🏆' : '😵'}</span>
-            <span style={{ flex: 1 }}>{h.opponent}</span>
+      <section className="card r4-panel">
+        <Head icon="list" color="#ffb020">היסטוריית PvP</Head>
+        {histList.length === 0 && <p className="muted">עוד לא נלחמת ב־PvP.</p>}
+        {histPaged.slice.map((h: any) => (
+          <div key={h.id} className="history-row r4-history-row">
+            <span className={`r4-result-badge ${h.result === 'won' ? 'won' : 'lost'}`}>
+              {h.result === 'won'
+                ? <img src={itemSprite('gold-bottle-cap')} alt="" />
+                : <Icon name="heart" size={17} />}</span>
+            <span style={{ flex: 1 }}><b>{h.result === 'won' ? 'ניצחון' : 'הפסד'}</b> מול {h.opponent}</span>
             <small className="muted">{timeAgo(h.created_at)}</small>
           </div>
         ))}
+        <GuidePager page={histPaged.page} pages={histPaged.pages} total={histList.length}
+          perPage={histPaged.perPage} setPage={histPaged.setPage} color="#ffb020" />
       </section>
     </div>
   );
 }
 
 // ---------------- Leaderboards (6 boards + PvP, round 4) ----------------
+const BOARD_META: any = {
+  wins: [artwork(448), '#e64980', 'sword'],
+  catches: [itemSprite('ultra-ball'), '#35b26f', 'target'],
+  dex: [artwork(151), '#d63a2a', 'book'],
+  wealth: [itemSprite('nugget'), '#e6a700', 'star'],
+  badges: [itemSprite('gold-bottle-cap'), '#b08968', 'badge'],
+  shiny: [itemSprite('shiny-stone'), '#f95587', 'sparkle'],
+  pvpWins: [artwork(94), '#735797', 'vs'],
+};
 export function LeaderboardView({ ctx }: any) {
   const { boot, openProfile } = ctx;
   const [data, setData] = useState<any>(null);
@@ -749,57 +1011,113 @@ export function LeaderboardView({ ctx }: any) {
   const myRank = data?.myRanks?.[cat];
   const me = rows.find((r: any) => r.me);
   const scoreOf = (r: any) => fmt(r?.[board.key] || 0);
+  const [boardArt, boardColor] = BOARD_META[board.id] || BOARD_META.wins;
+  const paged = usePaged(sorted, 15, cat + ':' + sorted.length);
+  const medal = (place: number) => (
+    <span className={`r4-medal m${place + 1}`} title={`מקום ${place + 1}`}>
+      {place === 0 ? <Icon name="crown" size={17} /> : place + 1}</span>
+  );
   return (
-    <div><PageHead theme="leaderboard" title="לוחות המובילים" sub="6 לוחות: קרבות, תפיסות, פוקידקס, עושר, תגים, שייני — וגם PvP" />
-      <div className="chips">{boards.map((b: any) => (
-        <button key={b.id} className={`chip btn-chip ${cat === b.id ? 'active' : ''}`}
-          onClick={() => setCat(b.id)}>{b.icon} {b.he}
-          {data?.myRanks?.[b.id] ? <em> · #{data.myRanks[b.id]}</em> : ''}</button>
-      ))}</div>
+    <div className="r3-page r4-page">
+      <PageHero theme="leaderboard" kicker="קהילה · היכל התהילה" title="לוחות המובילים"
+        sub="6 לוחות: קרבות, תפיסות, פוקידקס, עושר, תגים, שייני — וגם PvP. מי המאמן הגדול בעולם?">
+        <HeroChip img={boardArt} hot>הלוח הנוכחי: {stripEmoji(board.he)}</HeroChip>
+        {myRank && <HeroChip icon="trophy">המיקום שלי #{myRank}</HeroChip>}
+        <HeroChip icon="team">{rows.length} מאמנים בדירוג</HeroChip>
+      </PageHero>
+      <div className="r4-board-nav" role="tablist" aria-label="לוחות מובילים">
+        {boards.map((b: any) => {
+          const [art, color, icon] = BOARD_META[b.id] || BOARD_META.wins;
+          return (
+            <button key={b.id} role="tab" aria-selected={cat === b.id}
+              className={`r4-board-card ${cat === b.id ? 'active' : ''}`}
+              style={{ ['--cat' as any]: color }} onClick={() => setCat(b.id)}>
+              <span className="r3-disc sm"><img src={art} alt="" loading="lazy"
+                style={{ width: 34, height: 34 }}
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+              <span className="r4-board-card-text">
+                <b><Icon name={icon} size={14} /> {stripEmoji(b.he)}</b>
+                <small>{data?.myRanks?.[b.id] ? `המיקום שלי #${data.myRanks[b.id]}` : 'לחץ לצפייה'}</small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
       {me && (
-        <section className="card my-rank-card">
-          <b>המיקום שלי ב{board.he}: #{myRank}</b>
-          <span className="muted"> · {scoreOf(me)} {board.id === 'wealth' ? '🪙 שווי (כסף + זהב בשער ההמרה)' : ''}
-            {' '}· דרגה {me.level} · {me.battles} קרבות · {me.wins} ניצחונות</span>
+        <section className="r4-my-rank" style={{ ['--cat' as any]: boardColor }}>
+          <span className="r4-my-rank-num">#{myRank}</span>
+          <ProfileAvatar boot={boot} user={me} size={52} />
+          <div className="r4-my-rank-text">
+            <b>המיקום שלי ב{stripEmoji(board.he)}</b>
+            <small>דרגה {me.level} · {fmt(me.battles || 0)} קרבות · {fmt(me.wins || 0)} ניצחונות</small>
+          </div>
+          <span className="r4-my-rank-score">
+            {board.id === 'wealth'
+              ? <PriceTag currency="silver" amount={me[board.key] || 0} big />
+              : <b>{scoreOf(me)}</b>}
+            <small>{board.id === 'wealth' ? 'שווי (כסף + זהב בשער ההמרה)' : stripEmoji(board.he)}</small>
+          </span>
         </section>
       )}
       {sorted.length > 0 && (
-        <div className="podium">
-          {podiumOrder.map(r => {
-            const place = sorted.indexOf(r);
-            return (
-              <div key={r.id} className={`podium-item p${place} ${r.me ? 'me' : ''}`}>
-                <button className="podium-profile" title="לפרופיל" onClick={() => openProfile(r.username)}>
-                  <ProfileAvatar boot={boot} user={r} size={64} />
-                  <b>{place === 0 ? '👑 ' : ''}{r.trainerName}{r.me ? ' (אני)' : ''}</b>
-                </button>
-                <small>דרגה {r.level}{r.title ? ` · 🏆 ${r.title}` : ''}</small>
-                <span className="podium-score">{scoreOf(r)}</span>
-                <div className="podium-base">{place + 1}</div>
-              </div>
-            );
-          })}
-        </div>
+        <section className="r4-podium-stage" style={{ ['--cat' as any]: boardColor }}>
+          <span className="r4-podium-ghost" aria-hidden><img src={boardArt} alt="" loading="lazy"
+            onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+          <span className="r4-podium-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+          <div className="podium r4-podium">
+            {podiumOrder.map(r => {
+              const place = sorted.indexOf(r);
+              return (
+                <div key={r.id} className={`podium-item p${place} ${r.me ? 'me' : ''}`}>
+                  <button className="podium-profile" title="לפרופיל" onClick={() => openProfile(r.username)}>
+                    <span className="r4-podium-avatar">
+                      <ProfileAvatar boot={boot} user={r} size={place === 0 ? 92 : 72} />
+                      {place === 0 && <span className="r4-podium-crown"><Icon name="crown" size={26} /></span>}
+                    </span>
+                    <b>{r.trainerName}{r.me ? ' (אני)' : ''}</b>
+                  </button>
+                  <small>דרגה {r.level}{r.title ? ` · ${r.title}` : ''}</small>
+                  <span className="podium-score">
+                    {board.id === 'wealth'
+                      ? <PriceTag currency="silver" amount={r[board.key] || 0} />
+                      : scoreOf(r)}
+                  </span>
+                  <div className="podium-base">{medal(place)}<span>{place + 1}</span></div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
-      <section className="card table-wrap">
-        <table className="table">
+      <section className="card table-wrap r4-lb-table-card">
+        <Head icon="list" color={boardColor} sub={`מדורג לפי ${stripEmoji(board.he)}`}>
+          הדירוג המלא</Head>
+        <div className="r4-table-scroll">
+        <table className="table r4-lb-table">
           <thead><tr><th>#</th><th>מאמן</th><th>דרגה</th><th>קרבות</th><th>ניצחונות</th>
             <th>תפיסות</th><th>פוקידקס</th><th>עושר</th><th>תגים</th><th>שייני</th><th>PvP</th></tr></thead>
-          <tbody>{sorted.map((r, i) => (
-            <tr key={r.id} className={r.me ? 'me' : ''}>
-              <td>{i + 1}{i < 3 ? [' 🥇', ' 🥈', ' 🥉'][i] : ''}</td>
-              <td><button className="profile-link" title="לפרופיל" onClick={() => openProfile(r.username)}>
-                <ProfileAvatar boot={boot} user={r} size={34} /> {r.online ? '🟢 ' : ''}{r.trainerName}{r.me ? ' (אני)' : ''}
-                {r.device === 'mobile' ? ' 📱' : r.device === 'desktop' ? ' 🖥️' : ''}
-                {r.status && <small className="muted"> · {r.status}</small>}</button></td>
+          <tbody>{paged.slice.map((r) => {
+            const i = sorted.indexOf(r);
+            return (
+            <tr key={r.id} className={`${r.me ? 'me' : ''} ${i < 3 ? 'top3' : ''}`}>
+              <td>{i < 3 ? medal(i) : <span className="r4-rank-num">{i + 1}</span>}</td>
+              <td><button className="profile-link r4-lb-name" title="לפרופיל" onClick={() => openProfile(r.username)}>
+                <ProfileAvatar boot={boot} user={r} size={36} />
+                <span><b><OnlineDot on={r.online} /> {r.trainerName}{r.me ? ' (אני)' : ''}</b>
+                  <small className="muted">{r.title || ''}{r.status ? ` · ${r.status}` : ''}</small></span>
+                <DeviceChip device={r.device} /></button></td>
               <td>{r.level}</td><td>{fmt(r.battles || 0)}</td><td>{fmt(r.wins || 0)}</td>
               <td>{fmt(r.catches || 0)}</td><td>{r.dex}/1025</td>
-              <td>{fmt(r.wealth || 0)}🪙</td><td>{r.badges}/72</td>
+              <td><PriceTag currency="silver" amount={r.wealth || 0} /></td><td>{r.badges}/72</td>
               <td>{r.shiny}</td><td>{r.pvpWins}</td>
             </tr>
-          ))}</tbody>
+            );
+          })}</tbody>
         </table>
-        {rows.length === 0 && <Empty icon="🏆" text="טוען לוחות מובילים…" />}
+        </div>
+        {rows.length === 0 && <Empty icon="trophy" text="טוען לוחות מובילים…" />}
+        <GuidePager page={paged.page} pages={paged.pages} total={sorted.length}
+          perPage={paged.perPage} setPage={paged.setPage} color={boardColor} />
       </section>
     </div>
   );
@@ -831,24 +1149,24 @@ export function ForumView({ ctx }: any) {
   };
   const threadAdminBar = (t: any, inList = false) => isAdmin && (
     <div className="row wrap forum-admin-bar" onClick={e => e.stopPropagation()}>
-      <span className="chip admin-chip">🛡️ אדמין</span>
+      <span className="chip admin-chip"><Icon name="shield" size={13} /> אדמין</span>
       <button className="btn small" onClick={() => adminAct(
         () => api(`/api/admin/forum/threads/${t.id}/pin`, { body: {} }),
-        t.pinned ? 'ההצמדה הוסרה' : '📌 האשכול הוצמד לראש הרשימה')}>
-        {t.pinned ? '📌 בטל הצמדה' : '📌 הצמד'}</button>
+        t.pinned ? 'ההצמדה הוסרה' : 'האשכול הוצמד לראש הרשימה')}>
+        {t.pinned ? 'בטל הצמדה' : 'הצמד לראש'}</button>
       <button className="btn small" onClick={() => adminAct(
         () => api(`/api/admin/forum/threads/${t.id}/lock`, { body: {} }),
-        t.locked ? '🔓 האשכול נפתח לתגובות' : '🔒 האשכול ננעל')}>
-        {t.locked ? '🔓 פתח' : '🔒 נעל'}</button>
+        t.locked ? 'האשכול נפתח לתגובות' : 'האשכול ננעל')}>
+        {t.locked ? 'פתח' : 'נעל'}</button>
       {!inList && <button className="btn small" onClick={() =>
-        setEditing({ kind: 'thread', id: t.id, title: t.title, body: t.body })}>✏️ ערוך</button>}
+        setEditing({ kind: 'thread', id: t.id, title: t.title, body: t.body })}>ערוך</button>}
       <button className="btn small danger" onClick={async () => {
         if (!await confirmDialog(`למחוק את האשכול "${t.title}" וכל תגובותיו?`, { confirmText: 'מחק' })) return;
         adminAct(async () => {
           await api(`/api/admin/forum/threads/${t.id}`, { method: 'DELETE' });
           setOpenThread(null);
         }, 'האשכול נמחק');
-      }}>🗑️ מחק</button>
+      }}>מחק</button>
     </div>
   );
   const saveEdit = async () => {
@@ -857,7 +1175,7 @@ export function ForumView({ ctx }: any) {
         await api(`/api/admin/forum/threads/${editing.id}`, { method: 'PUT', body: { title: editing.title, body: editing.body } });
       else
         await api(`/api/admin/forum/posts/${editing.id}`, { method: 'PUT', body: { body: editing.body } });
-      say('✏️ נשמר'); setEditing(null); refreshThread(); load();
+      say('נשמר'); setEditing(null); refreshThread(); load();
     } catch (e: any) { say(e.message, 'error'); }
   };
   const sendReply = async () => {
@@ -866,10 +1184,29 @@ export function ForumView({ ctx }: any) {
       setReply(''); refreshThread();
     } catch (e: any) { say(e.message, 'error'); }
   };
+  const catMeta = (c: any, i: number) => {
+    const palette: any[] = [
+      [artwork(39), '#ff9ec7', 'chat'], [artwork(448), '#e64980', 'sword'],
+      [itemSprite('town-map'), '#2f7fe0', 'compass'], [artwork(151), '#ff6eb4', 'book'],
+      [itemSprite('ultra-ball'), '#35b26f', 'target'], [artwork(94), '#735797', 'moon'],
+      [itemSprite('gold-bottle-cap'), '#ffb020', 'trophy'], [artwork(133), '#f26430', 'heart'],
+    ];
+    return palette[i % palette.length];
+  };
+  const threadsPaged = usePaged(visible, 10, category + ':' + search + ':' + visible.length);
+  const postsPaged = usePaged(openThread?.posts || [], 10,
+    String(openThread?.thread?.id || '') + ':' + (openThread?.posts?.length || 0));
+  const activeCat = categories.find((c: any) => c.id === category);
   return (
-    <div><PageHead theme="forum" title="פורום המאמנים" sub="דיונים, מדריכים וקהילה" />
+    <div className="r3-page r4-page">
+      <PageHero theme="forum" kicker="קהילה · דיונים ומדריכים" title="פורום המאמנים"
+        sub="דיונים, מדריכים וקהילה — שתף תפיסות, שאל שאלות ובנה אסטרטגיות עם מאמנים אחרים.">
+        <HeroChip img={artwork(39)} hot>{visible.length} אשכולות{activeCat ? ` ב${stripEmoji(activeCat.he)}` : ''}</HeroChip>
+        {unreadTotal > 0 && <HeroChip icon="bell">{unreadTotal} לא נקראו</HeroChip>}
+        <HeroChip icon="list">{categories.length} קטגוריות</HeroChip>
+      </PageHero>
       {editing && (
-        <Modal title={editing.kind === 'thread' ? '✏️ עריכת אשכול (אדמין)' : '✏️ עריכת תגובה (אדמין)'}
+        <Modal title={editing.kind === 'thread' ? 'עריכת אשכול (אדמין)' : 'עריכת תגובה (אדמין)'}
           onClose={() => setEditing(null)} wide>
           {editing.kind === 'thread' && (
             <input dir="auto" lang="he" value={editing.title} style={{ width: '100%', marginBottom: 8 }}
@@ -877,74 +1214,118 @@ export function ForumView({ ctx }: any) {
           <RichEditor value={editing.body} minHeight={160}
             onChange={(body: string) => setEditing({ ...editing, body })} />
           <div className="row wrap">
-            <button className="btn primary" onClick={saveEdit}>💾 שמור</button>
+            <button className="btn primary" onClick={saveEdit}>שמור</button>
             <button className="btn ghost" onClick={() => setEditing(null)}>ביטול</button>
           </div>
         </Modal>
       )}
       {openThread ? (
-        <section className="card">
-          <button className="link-btn" onClick={() => { setOpenThread(null); load(); }}>← חזרה לאשכולות</button>
-          <h3>{openThread.thread.pinned && '📌 '}{openThread.thread.title}
-            <span className="chip">{openThread.thread.categoryIcon} {openThread.thread.categoryHe}</span>
-            <span className="chip">👁️ {openThread.thread.views || 0} צפיות</span>
-            {openThread.thread.locked && <span className="chip locked-chip">🔒 נעול</span>}</h3>
-          {threadAdminBar(openThread.thread)}
-          <div className="post main-post">
-            <button className="profile-link" title="לפרופיל" onClick={() => openProfile(openThread.thread.account)}>
-              <ProfileAvatar boot={boot} user={openThread.thread} size={38} /></button>
-            <div style={{ flex: 1 }}><button className="profile-link" onClick={() => openProfile(openThread.thread.account)}><b>{openThread.thread.username}</b></button> <small className="muted">{timeAgo(openThread.thread.created_at)}
-              {Number(openThread.thread.edited_at) > 0 && ' · נערך'}</small>
-              <RichBody html={openThread.thread.body} /></div>
+        <section className="card r4-panel r4-thread-view">
+          <button className="link-btn r4-back-btn" onClick={() => { setOpenThread(null); load(); }}>
+            <Icon name="compass" size={15} /> חזרה לאשכולות</button>
+          <div className="r4-thread-head">
+            <h3>{openThread.thread.pinned && <span className="r4-pin-badge"><Icon name="star" size={14} /> מוצמד</span>}
+              {openThread.thread.title}</h3>
+            <div className="r4-thread-tags">
+              <span className="chip r4-cat-tag">{stripEmoji(openThread.thread.categoryHe)}</span>
+              <span className="chip"><Icon name="search" size={13} /> {fmt(openThread.thread.views || 0)} צפיות</span>
+              <span className="chip"><Icon name="chat" size={13} /> {openThread.posts.length} תגובות</span>
+              {openThread.thread.locked && <span className="chip locked-chip"><Icon name="lock" size={13} /> נעול</span>}
+            </div>
           </div>
-          {openThread.posts.map((p: any) => (
-            <div key={p.id} className="post">
+          {threadAdminBar(openThread.thread)}
+          <div className="post main-post r4-post main">
+            <button className="profile-link" title="לפרופיל" onClick={() => openProfile(openThread.thread.account)}>
+              <ProfileAvatar boot={boot} user={openThread.thread} size={52} /></button>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="r4-post-meta">
+                <button className="profile-link" onClick={() => openProfile(openThread.thread.account)}>
+                  <b>{openThread.thread.username}</b></button>
+                <span className="r4-op-tag">פותח האשכול</span>
+                <small className="muted">{timeAgo(openThread.thread.created_at)}
+                  {Number(openThread.thread.edited_at) > 0 && ' · נערך'}</small>
+              </div>
+              <RichBody html={openThread.thread.body} />
+            </div>
+          </div>
+          {postsPaged.slice.map((p: any, i: number) => (
+            <div key={p.id} className="post r4-post" style={{ animationDelay: `${Math.min(i, 9) * 40}ms` }}>
               <button className="profile-link" title="לפרופיל" onClick={() => openProfile(p.account)}>
-                <ProfileAvatar boot={boot} user={p} size={38} /></button>
-              <div style={{ flex: 1 }}><button className="profile-link" onClick={() => openProfile(p.account)}><b>{p.username}</b></button> <small className="muted">{timeAgo(p.created_at)}
-                {Number(p.edited_at) > 0 && ' · נערך'}</small>
+                <ProfileAvatar boot={boot} user={p} size={44} /></button>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="r4-post-meta">
+                  <button className="profile-link" onClick={() => openProfile(p.account)}><b>{p.username}</b></button>
+                  <small className="muted">{timeAgo(p.created_at)}
+                    {Number(p.edited_at) > 0 && ' · נערך'}</small>
+                  <span className="r4-post-num">#{(postsPaged.page - 1) * postsPaged.perPage + i + 1}</span>
+                </div>
                 <RichBody html={p.body} />
                 {isAdmin && (
                   <div className="row wrap forum-admin-bar">
                     <button className="btn small" onClick={() =>
-                      setEditing({ kind: 'post', id: p.id, body: p.body })}>✏️ ערוך</button>
+                      setEditing({ kind: 'post', id: p.id, body: p.body })}>ערוך</button>
                     <button className="btn small danger" onClick={async () => {
                       if (!await confirmDialog('למחוק את התגובה?', { confirmText: 'מחק' })) return;
                       adminAct(() => api(`/api/admin/forum/posts/${p.id}`, { method: 'DELETE' }), 'התגובה נמחקה');
-                    }}>🗑️ מחק</button>
+                    }}>מחק</button>
                   </div>)}
               </div>
             </div>
           ))}
+          <GuidePager page={postsPaged.page} pages={postsPaged.pages}
+            total={openThread.posts.length} perPage={postsPaged.perPage}
+            setPage={postsPaged.setPage} color="#ff9ec7" />
           {openThread.thread.locked && !isAdmin
-            ? <div className="locked-note">🔒 האשכול נעול לתגובות על ידי המנהל.</div>
-            : <>
-              {openThread.thread.locked && <div className="locked-note">🔒 האשכול נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+            ? <div className="locked-note"><Icon name="lock" size={15} /> האשכול נעול לתגובות על ידי המנהל.</div>
+            : <div className="r4-reply-box">
+              {openThread.thread.locked && <div className="locked-note"><Icon name="lock" size={15} /> האשכול נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+              <Head icon="chat" color="#ff9ec7">התגובה שלך</Head>
               <RichEditor value={reply} placeholder="כתוב תגובה מעוצבת…"
                 minHeight={90} onChange={setReply} />
               <button className="btn primary" style={{ marginTop: 8 }}
-                disabled={!richTextOf(reply) && !/<img/i.test(reply)} onClick={sendReply}>שלח תגובה</button>
-            </>}
+                disabled={!richTextOf(reply) && !/<img/i.test(reply)} onClick={sendReply}>
+                <Icon name="mail" size={15} /> שלח תגובה</button>
+            </div>}
         </section>
       ) : <>
-        <div className="chips forum-cats">
-          <button className={`chip btn-chip ${category === 'all' ? 'active' : ''}`}
+        <div className="r4-board-nav r4-forum-cats" role="tablist" aria-label="קטגוריות פורום">
+          <button role="tab" aria-selected={category === 'all'}
+            className={`r4-board-card ${category === 'all' ? 'active' : ''}`}
+            style={{ ['--cat' as any]: '#ff9ec7' }}
             onClick={() => { setCategory('all'); load('all'); }}>
-            📚 כל הקטגוריות{unreadTotal ? ` · ${unreadTotal} לא נקראו` : ''}</button>
-          {categories.map((c: any) => (
-            <button key={c.id} className={`chip btn-chip ${category === c.id ? 'active' : ''} ${c.enabled ? '' : 'disabled-cat'}`}
-              onClick={() => { setCategory(c.id); load(c.id); setForm(f => ({ ...f, category: c.id })); }}>
-              {c.icon} {c.he} ({c.threads}){c.unread ? ` · 🔴 ${c.unread}` : ''}{c.enabled ? '' : ' 🔒'}
-            </button>
-          ))}
+            <span className="r3-disc sm"><img src={artwork(39)} alt="" style={{ width: 36, height: 36 }} /></span>
+            <span className="r4-board-card-text">
+              <b><Icon name="list" size={14} /> כל הקטגוריות</b>
+              <small>{unreadTotal ? `${unreadTotal} לא נקראו` : 'כל האשכולות'}</small>
+            </span>
+            {unreadTotal > 0 && <span className="r4-unread-badge">{unreadTotal}</span>}
+          </button>
+          {categories.map((c: any, i: number) => {
+            const [art, color, icon] = catMeta(c, i);
+            return (
+              <button key={c.id} role="tab" aria-selected={category === c.id}
+                className={`r4-board-card ${category === c.id ? 'active' : ''} ${c.enabled ? '' : 'disabled-cat'}`}
+                style={{ ['--cat' as any]: color }}
+                onClick={() => { setCategory(c.id); load(c.id); setForm(f => ({ ...f, category: c.id })); }}>
+                <span className="r3-disc sm"><img src={art} alt="" loading="lazy"
+                  style={{ width: 36, height: 36 }}
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+                <span className="r4-board-card-text">
+                  <b><Icon name={c.enabled ? icon : 'lock'} size={14} /> {stripEmoji(c.he)}</b>
+                  <small>{c.threads} אשכולות{c.unread ? ` · ${c.unread} חדשים` : ''}{c.enabled ? '' : ' · נעולה'}</small>
+                </span>
+                {c.unread > 0 && <span className="r4-unread-badge">{c.unread}</span>}
+              </button>
+            );
+          })}
         </div>
-        <section className="card">
-          <SectionTitle icon="✍️">אשכול חדש</SectionTitle>
+        <section className="card r4-panel">
+          <Head icon="chat" color="#ff9ec7" sub="כותרת טובה + תוכן מעוצב = דיון חי">אשכול חדש</Head>
           <div className="row wrap" style={{ marginBottom: 8 }}>
             <label>קטגוריה
               <select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>
                 {categories.filter((c: any) => c.enabled || isAdmin).map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.icon} {c.he}</option>))}
+                  <option key={c.id} value={c.id}>{stripEmoji(c.he)}</option>))}
               </select></label>
           </div>
           <input dir="auto" lang="he" placeholder="כותרת האשכול" value={form.title}
@@ -957,33 +1338,46 @@ export function ForumView({ ctx }: any) {
             onClick={async () => {
               try {
                 const r = await api('/api/forum', { body: form });
-                setForm({ title: '', body: '', category: form.category }); say('📣 האשכול פורסם!'); open(r.id);
+                setForm({ title: '', body: '', category: form.category }); say('האשכול פורסם!'); open(r.id);
               } catch (e: any) { say(e.message, 'error'); }
-            }}>פרסם אשכול</button>
+            }}><Icon name="sparkle" size={15} /> פרסם אשכול</button>
         </section>
-        <div className="row toolbar">
-          <input dir="auto" lang="he" placeholder="🔍 חיפוש בפורום…" value={search}
-            onChange={e => { setSearch(e.target.value); load(category, e.target.value); }} />
-          <span className="muted">{visible.length} אשכולות</span>
+        <div className="row toolbar r4-toolbar">
+          <SearchBox value={search} placeholder="חיפוש בפורום…"
+            onChange={(v: string) => { setSearch(v); load(category, v); }} />
+          <span className="r3-pct">{visible.length} אשכולות</span>
         </div>
-        {visible.map(t => (
-          <section key={t.id} className={`card thread-row ${t.pinned ? 'pinned' : ''}`} onClick={() => open(t.id)}>
+        <div className="r4-thread-list">
+        {threadsPaged.slice.map((t, i) => {
+          const ci = categories.findIndex((c: any) => c.id === t.category);
+          const [, color] = catMeta(t, Math.max(0, ci));
+          return (
+          <section key={t.id} className={`r3-living r4-thread-card ${t.pinned ? 'pinned' : ''} ${t.unread ? 'unread' : ''}`}
+            style={{ ['--cat' as any]: color, animationDelay: `${Math.min(i, 9) * 40}ms` }}
+            onClick={() => open(t.id)}>
+            {t.pinned && <span className="r3-ribbon">מוצמד</span>}
             <button className="profile-link" title="לפרופיל" onClick={e => { e.stopPropagation(); openProfile(t.account); }}>
-              <ProfileAvatar boot={boot} user={t} size={42} /></button>
-            <div style={{ flex: 1 }}>
-              <b>{t.pinned && '📌 '}{t.title}</b>
-              {t.unread && <span className="chip unread-chip">🔴 לא נקרא</span>}
-              <span className="chip">{t.categoryIcon} {t.categoryHe}</span>
-              {t.locked && <span className="chip locked-chip">🔒 נעול</span>}
-              <small className="muted" style={{ display: 'block' }}>מאת {t.username} · {timeAgo(t.created_at)}</small>
+              <ProfileAvatar boot={boot} user={t} size={54} /></button>
+            <div className="r4-thread-main">
+              <b className="r4-thread-title">{t.title}
+                {t.unread && <span className="chip unread-chip r4-unread-chip">לא נקרא</span>}
+                {t.locked && <span className="chip locked-chip"><Icon name="lock" size={12} /> נעול</span>}</b>
+              <small className="muted">מאת {t.username} · {timeAgo(t.created_at)}</small>
               <p className="thread-preview">{t.preview}</p>
               {threadAdminBar(t, true)}
             </div>
-            <span className="chip">💬 {t.replies}</span>
-            <span className="chip">👁️ {t.views || 0}</span>
+            <div className="r4-thread-stats">
+              <span className="chip r4-cat-tag">{stripEmoji(t.categoryHe)}</span>
+              <span className="r4-thread-stat"><Icon name="chat" size={15} /><b>{t.replies}</b><small>תגובות</small></span>
+              <span className="r4-thread-stat"><Icon name="search" size={15} /><b>{fmt(t.views || 0)}</b><small>צפיות</small></span>
+            </div>
           </section>
-        ))}
-        {visible.length === 0 && <Empty icon="💬" text="אין אשכולות עדיין — פתח את הראשון!" />}
+          );
+        })}
+        </div>
+        <GuidePager page={threadsPaged.page} pages={threadsPaged.pages} total={visible.length}
+          perPage={threadsPaged.perPage} setPage={threadsPaged.setPage} color="#ff9ec7" />
+        {visible.length === 0 && <Empty icon="chat" text="אין אשכולות עדיין — פתח את הראשון!" />}
       </>}
     </div>
   );
@@ -991,7 +1385,7 @@ export function ForumView({ ctx }: any) {
 
 // ---------------- Messages ----------------
 export function MessagesView({ ctx }: any) {
-  const { boot, say, refresh } = ctx;
+  const { boot, say, refresh, openProfile } = ctx;
   const [data, setData] = useState<any>(null);
   const [partner, setPartner] = useState<string>('');
   const [body, setBody] = useState('');
@@ -999,19 +1393,21 @@ export function MessagesView({ ctx }: any) {
   const load = () => api('/api/messages').then(r => { setData(r); refresh(); }).catch(() => {});
   useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, []);
   useEffect(() => { boxRef.current?.scrollTo(0, 99999); }, [data?.messages?.length, partner]);
-  if (!data) return <p className="muted">טוען הודעות…</p>;
   const convos = new Map<string, any>();
-  for (const m of data.messages) {
+  for (const m of data?.messages || []) {
     const otherId = m.from_user === boot.user.id ? m.to_user : m.from_user;
     const otherName = m.from_user === boot.user.id ? m.to_name : m.from_name;
     if (!convos.has(otherId)) convos.set(otherId, { id: otherId, name: otherName, last: m, count: 0 });
     convos.get(otherId).count++;
   }
+  const convoList = [...convos.values()];
+  const convosPaged = usePaged(convoList, 10, String(convoList.length));
+  if (!data) return <p className="muted">טוען הודעות…</p>;
   const thread = partner
     ? data.messages.filter((m: any) => m.from_user === partner || m.to_user === partner).slice().reverse()
     : [];
-  const partnerName = data.players.find((p: any) => p.id === partner)?.trainer_name
-    || convos.get(partner)?.name || '';
+  const partnerPlayer = data.players.find((p: any) => p.id === partner);
+  const partnerName = partnerPlayer?.trainer_name || convos.get(partner)?.name || '';
   const send = async () => {
     if (!partner || !body.trim()) return;
     try { await api('/api/messages', { body: { toUser: partner, body } }); setBody(''); load(); }
@@ -1026,10 +1422,24 @@ export function MessagesView({ ctx }: any) {
       refresh();
     } catch (e: any) { say(e.message, 'error'); }
   };
+  const avatarOf = (id: string, name: string, size = 46) => {
+    const pl = data.players.find((x: any) => x.id === id);
+    return pl
+      ? <ProfileAvatar boot={boot} user={pl} size={size} />
+      : <span className="avatar r4-letter-avatar" style={{ width: size, height: size }}>{name.slice(0, 1)}</span>;
+  };
   return (
-    <div><PageHead theme="messages" title="הודעות פרטיות" sub="שיחות אישיות עם מאמנים אחרים" />
-      <section className="card row wrap" style={{ marginBottom: 12 }}>
-        <b>✉️ מי יכול לכתוב לי?</b>
+    <div className="r3-page r4-page">
+      <PageHero theme="messages" kicker="קהילה · שיחות אישיות" title="הודעות פרטיות"
+        sub="שיחות אישיות עם מאמנים אחרים — תאם קרבות, מסחר וסתם צ׳אט חברי.">
+        <HeroChip img={artwork(279)} hot>{convoList.length} שיחות</HeroChip>
+        <HeroChip icon="team">{data.players.filter((p: any) => p.online).length} מחוברים עכשיו</HeroChip>
+        <HeroChip icon="lock">{data.messageFrom === 'friends' ? 'רק חברים כותבים לי'
+          : data.messageFrom === 'none' ? 'הודעות סגורות' : 'כולם יכולים לכתוב לי'}</HeroChip>
+      </PageHero>
+      <section className="card r4-panel r4-privacy-row">
+        <span className="r3-disc sm" style={{ ['--cat' as any]: '#4da3ff' }}><Icon name="lock" size={20} /></span>
+        <b>מי יכול לכתוב לי?</b>
         <select value={data.messageFrom || 'all'} onChange={e => savePrivacy(e.target.value)}>
           <option value="all">כולם</option>
           <option value="friends">רק חברים (מי שאני עוקב אחריהם)</option>
@@ -1037,42 +1447,79 @@ export function MessagesView({ ctx }: any) {
         </select>
         <small className="muted">חסימות מההגדרות ממשיכות לחול תמיד. אדמין יכול לכתוב תמיד.</small>
       </section>
-      <div className="messages-layout">
-        <aside className="card convo-list">
-          <SectionTitle icon="💬">שיחות</SectionTitle>
-          {[...convos.values()].map(c => (
-            <button key={c.id} className={`convo ${partner === c.id ? 'active' : ''}`} onClick={() => setPartner(c.id)}>
-              <span className="avatar mini">{c.name.slice(0, 1)}</span>
-              <span style={{ flex: 1, textAlign: 'start' }}><b>{c.name}</b>
-                <small className="muted convo-preview">{c.last.body}</small></span>
-              <small className="muted">{timeAgo(c.last.created_at)}</small>
+      <div className="messages-layout r4-messages-layout">
+        <aside className="card convo-list r4-convo-panel">
+          <Head icon="chat" color="#4da3ff" sub={`${convoList.length} שיחות פעילות`}>שיחות</Head>
+          {convosPaged.slice.map(c => {
+            const pl = data.players.find((x: any) => x.id === c.id);
+            return (
+            <button key={c.id} className={`convo r4-convo ${partner === c.id ? 'active' : ''}`} onClick={() => setPartner(c.id)}>
+              <span className="r4-convo-avatar">{avatarOf(c.id, c.name)}
+                {pl?.online && <i className="avatar-online" />}</span>
+              <span className="r4-convo-main"><b>{c.name}</b>
+                <small className="convo-preview">
+                  {c.last.from_user === boot.user.id ? 'אתה: ' : ''}{c.last.body}</small></span>
+              <span className="r4-convo-side">
+                <small className="muted">{timeAgo(c.last.created_at)}</small>
+                <span className="r4-convo-count">{c.count}</span>
+              </span>
             </button>
-          ))}
-          {convos.size === 0 && <p className="muted">אין שיחות עדיין.</p>}
-          <SectionTitle icon="✍️">שיחה חדשה</SectionTitle>
+            );
+          })}
+          {convos.size === 0 && <Empty icon="mail" text="אין שיחות עדיין — התחל אחת למטה" />}
+          <GuidePager page={convosPaged.page} pages={convosPaged.pages} total={convoList.length}
+            perPage={convosPaged.perPage} setPage={convosPaged.setPage} color="#4da3ff" />
+          <Head icon="mail" color="#ffb020">שיחה חדשה</Head>
           <select value={partner} onChange={e => setPartner(e.target.value)} style={{ width: '100%' }}>
             <option value="">בחר שחקן…</option>
-            {data.players.map((p: any) => <option key={p.id} value={p.id}>{p.online ? '🟢' : '⚪'} {p.trainer_name} (דרגה {p.level}){p.device === 'mobile' ? ' 📱' : p.device === 'desktop' ? ' 🖥️' : ''}</option>)}
+            {data.players.map((p: any) => <option key={p.id} value={p.id}>{p.online ? 'מחובר · ' : ''}{p.trainer_name} (דרגה {p.level})</option>)}
           </select>
           {data.players.length === 0 && <p className="muted">אין שחקנים אחרים עדיין.</p>}
         </aside>
-        <section className="card chat-thread">
+        <section className="card chat-thread r4-thread-panel">
           {partner ? <>
-            <div className="row-between"><b><span className="avatar mini">{partnerName.slice(0, 1)}</span> {partnerName}</b></div>
-            <div className="thread-messages" ref={boxRef}>
-              {thread.length === 0 && <p className="muted center">תחילת השיחה עם {partnerName} 👋</p>}
+            <div className="r4-thread-partner">
+              {avatarOf(partner, partnerName, 52)}
+              <div className="r4-convo-main">
+                <b>{partnerName}</b>
+                <small className="muted">
+                  {partnerPlayer
+                    ? <><OnlineDot on={partnerPlayer.online} /> דרגה {partnerPlayer.level}
+                        {partnerPlayer.online ? ' · מחובר עכשיו' : ' · לא מחובר'}{' '}
+                        <DeviceChip device={partnerPlayer.device} /></>
+                    : 'שיחה קיימת'}
+                </small>
+              </div>
+              {partnerPlayer?.username && (
+                <button className="btn small ghost" onClick={() => openProfile(partnerPlayer.username)}>
+                  <Icon name="profile" size={14} /> לפרופיל</button>)}
+            </div>
+            <div className="thread-messages r4-thread-messages" ref={boxRef}>
+              {thread.length === 0 && (
+                <div className="r4-thread-empty">
+                  <img src={artwork(279)} alt="" loading="lazy" />
+                  <b>תחילת השיחה עם {partnerName}</b>
+                  <small className="muted">כתוב הודעה ראשונה — אולי אתגר לקרב?</small>
+                </div>)}
               {thread.map((m: any) => (
-                <div key={m.id} className={`bubble ${m.from_user === boot.user.id ? 'mine' : 'theirs'}`}>
-                  {m.body}<small>{timeAgo(m.created_at)}</small>
+                <div key={m.id} className={`bubble r4-bubble ${m.from_user === boot.user.id ? 'mine' : 'theirs'}`}>
+                  <span className="r4-bubble-text">{m.body}</span>
+                  <small>{fmtTime(m.created_at)} · {timeAgo(m.created_at)}</small>
                 </div>
               ))}
             </div>
-            <div className="row">
+            <div className="row r4-compose">
               <input placeholder="כתוב הודעה…" value={body} style={{ flex: 1 }} onChange={e => setBody(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} />
-              <button className="btn primary" disabled={!body.trim()} onClick={send}>שלח</button>
+              <button className="btn primary" disabled={!body.trim()} onClick={send}>
+                <Icon name="mail" size={15} /> שלח</button>
             </div>
-          </> : <Empty icon="✉️" text="בחר שיחה מהרשימה או התחל שיחה חדשה" />}
+          </> : (
+            <div className="r4-thread-empty big">
+              <img src={artwork(279)} alt="" loading="lazy" />
+              <b>בחר שיחה מהרשימה או התחל שיחה חדשה</b>
+              <small className="muted">ההודעות הפרטיות שלך מחכות כאן</small>
+            </div>)}
         </section>
       </div>
     </div>
@@ -1082,6 +1529,16 @@ export function MessagesView({ ctx }: any) {
 // ---------------- Profile ----------------
 
 // ---------------- Notifications (full page) ----------------
+export const NOTIF_META: any = {
+  system: [itemSprite('master-ball'), '#7b2ff7', 'shield'],
+  events: [artwork(133), '#f26430', 'gift'],
+  trade: [itemSprite('kings-rock'), '#b06ee8', 'swap'],
+  pvp: [artwork(448), '#e64980', 'sword'],
+  forum: [artwork(39), '#ff9ec7', 'chat'],
+  mentions: [artwork(279), '#4da3ff', 'bell'],
+  achievements: [itemSprite('gold-bottle-cap'), '#ffb020', 'trophy'],
+};
+export const notifMeta = (kind: string) => NOTIF_META[kind] || NOTIF_META.system;
 export function NotificationsView({ ctx }: any) {
   const { say, refresh, go } = ctx;
   const [data, setData] = useState<any>(null);
@@ -1103,46 +1560,96 @@ export function NotificationsView({ ctx }: any) {
     try { await api('/api/notifications/read', { body: { ids: [n.id] } }); refresh(); } catch { /* optimistic */ }
   };
   return (
-    <div className="notif-page">
-      <PageHead theme="notifications" title="התראות" sub="כל מה שקרה בעולם שלך"
+    <div className="notif-page r3-page r4-page">
+      <PageHero theme="notifications" kicker="העולם שלך · עדכונים" title="התראות"
+        sub="כל מה שקרה בעולם שלך — מסחר, קרבות, פורום והישגים, במקום אחד."
         action={(
-          <div className="dex-head-actions">
-            {data?.unread > 0 && <button className="dex-filter-btn" onClick={markAll}>סמן הכול כנקרא</button>}
-            <button className="dex-global-btn" onClick={() => go('profile')}>לפרופיל שלי</button>
+          <div className="r4-hero-actions">
+            {data?.unread > 0 && (
+              <button className="btn primary" onClick={markAll}>
+                <Icon name="check" size={15} /> סמן הכול כנקרא</button>)}
+            <button className="btn" onClick={() => go('profile')}>
+              <Icon name="profile" size={15} /> לפרופיל שלי</button>
           </div>
         )}>
-        <span className="page-head-chip">
-          {data ? `${data.total} התראות${data.unread ? ` · ${data.unread} חדשות שלא נקראו` : ' · הכול נקרא'}` : 'טוען…'}</span>
-      </PageHead>
-      <div className="chips" style={{ marginBottom: 12 }}>
-        <button className={`chip btn-chip ${kind === 'all' ? 'active' : ''}`}
-          onClick={() => { setKind('all'); load(1, 'all'); }}>הכול</button>
-        {Object.entries(NOTIF_KIND_HE).map(([id, label]: any) => (
-          <button key={id} className={`chip btn-chip ${kind === id ? 'active' : ''}`}
-            onClick={() => { setKind(id); load(1, id); }}>
-            {label}{data?.kindCounts?.[id]?.unread ? ` (${data.kindCounts[id].unread})` : ''}</button>))}
+        <HeroChip img={artwork(358)} hot>
+          {data ? `${data.total} התראות${data.unread ? ` · ${data.unread} חדשות שלא נקראו` : ' · הכול נקרא'}` : 'טוען…'}</HeroChip>
+        {kind !== 'all' && <HeroChip icon={notifMeta(kind)[2]}>מסונן: {stripEmoji(NOTIF_KIND_HE[kind])}</HeroChip>}
+      </PageHero>
+      <div className="r4-board-nav r4-notif-kinds" role="tablist" aria-label="סוגי התראות">
+        <button role="tab" aria-selected={kind === 'all'}
+          className={`r4-board-card ${kind === 'all' ? 'active' : ''}`}
+          style={{ ['--cat' as any]: '#ffb020' }}
+          onClick={() => { setKind('all'); load(1, 'all'); }}>
+          <span className="r3-disc sm"><img src={artwork(358)} alt="" style={{ width: 36, height: 36 }} /></span>
+          <span className="r4-board-card-text"><b><Icon name="bell" size={14} /> הכול</b>
+            <small>{data ? `${data.total} התראות` : 'טוען…'}</small></span>
+          {data?.unread > 0 && <span className="r4-unread-badge">{data.unread}</span>}
+        </button>
+        {Object.entries(NOTIF_KIND_HE).map(([id, label]: any) => {
+          const [art, color, icon] = notifMeta(id);
+          const unread = data?.kindCounts?.[id]?.unread || 0;
+          return (
+            <button key={id} role="tab" aria-selected={kind === id}
+              className={`r4-board-card ${kind === id ? 'active' : ''}`}
+              style={{ ['--cat' as any]: color }}
+              onClick={() => { setKind(id); load(1, id); }}>
+              <span className="r3-disc sm"><img src={art} alt="" loading="lazy"
+                style={{ width: 34, height: 34 }}
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+              <span className="r4-board-card-text">
+                <b><Icon name={icon} size={14} /> {stripEmoji(label)}</b>
+                <small>{unread ? `${unread} חדשות` : 'אין חדשות'}</small></span>
+              {unread > 0 && <span className="r4-unread-badge">{unread}</span>}
+            </button>
+          );
+        })}
       </div>
-      <section className="card notif-card">
+      <section className="card notif-card r4-notif-card">
         {!data && <p className="muted center">טוען התראות…</p>}
         {data && data.notifications.length === 0 && (
-          <div className="notif-empty"><Pokeball size={54} /><p>{kind === 'all'
-            ? 'אין התראות עדיין. צא לקרבות שדה, סחר עם שחקנים — והעולם ידבר איתך כאן.'
-            : `אין התראות מסוג ${NOTIF_KIND_HE[kind]}.`}</p>
-            <button className="btn primary" onClick={() => go('battle')}>לקרבות שדה</button></div>
+          <div className="notif-empty r4-notif-empty">
+            <img src={artwork(358)} alt="" loading="lazy" />
+            <p>{kind === 'all'
+              ? 'אין התראות עדיין. צא לקרבות שדה, סחר עם שחקנים — והעולם ידבר איתך כאן.'
+              : `אין התראות מסוג ${stripEmoji(NOTIF_KIND_HE[kind])}.`}</p>
+            <button className="btn primary" onClick={() => go('battle')}>
+              <Icon name="grass" size={15} /> לקרבות שדה</button></div>
         )}
-        {(data?.notifications || []).map((n: any) => (
-          <button key={n.id} className={`notif-item big ${n.read ? '' : 'unread'}`} onClick={() => markOne(n)}>
-            <span className="notif-dot" aria-hidden />
-            <span className="notif-body">{n.body}
-              <small>{NOTIF_KIND_HE[n.kind] || NOTIF_KIND_HE.system} · {timeAgo(n.created_at)} · {fmtDate(n.created_at)}{n.read ? '' : ' · חדש'}</small>
+        {(data?.notifications || []).map((n: any, i: number) => {
+          const [art, color, icon] = notifMeta(n.kind);
+          return (
+          <button key={n.id} className={`notif-item big r4-notif-item ${n.read ? '' : 'unread'}`}
+            style={{ ['--cat' as any]: color, animationDelay: `${Math.min(i, 14) * 35}ms` }}
+            onClick={() => markOne(n)}>
+            <span className="r3-disc sm r4-notif-disc">
+              <img src={art} alt="" loading="lazy" style={{ width: 34, height: 34 }}
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+              {!n.read && <i className="r4-notif-new-dot" aria-hidden />}
             </span>
+            <span className="notif-body r4-notif-body">
+              <span className="r4-notif-text">{n.body}</span>
+              <small>
+                <span className="r4-notif-kind"><Icon name={icon} size={12} /> {stripEmoji(NOTIF_KIND_HE[n.kind] || NOTIF_KIND_HE.system)}</span>
+                {' · '}{timeAgo(n.created_at)} · {fmtDate(n.created_at)}
+                {!n.read && <span className="r4-new-tag">חדש</span>}
+              </small>
+            </span>
+            {!n.read && <span className="r4-mark-hint">לחץ לסימון כנקרא</span>}
           </button>
-        ))}
+          );
+        })}
         {data && data.pages > 1 && (
-          <div className="pager">
-            <button className="btn small" disabled={page <= 1} onClick={() => load(page - 1)}>← הקודם</button>
-            <span>עמוד {page} מתוך {data.pages}</span>
-            <button className="btn small" disabled={page >= data.pages} onClick={() => load(page + 1)}>הבא →</button>
+          <div className="guide-pager" style={{ ['--pager' as any]: '#ffb020' }}>
+            <span className="guide-pager-count">עמוד <b>{page}</b> מתוך <b>{data.pages}</b>
+              {' '}· {fmt(data.total)} התראות</span>
+            <span className="guide-pager-btns">
+              <button disabled={page <= 1} onClick={() => load(1)} title="עמוד ראשון">⏮</button>
+              <button disabled={page <= 1} onClick={() => load(page - 1)}>› הקודם</button>
+              <button className="active">{page}</button>
+              <button disabled={page >= data.pages} onClick={() => load(page + 1)}>הבא ‹</button>
+              <button disabled={page >= data.pages} onClick={() => load(data.pages)} title="עמוד אחרון">⏭</button>
+            </span>
           </div>
         )}
       </section>
@@ -1173,13 +1680,19 @@ function ProfileHero({ ctx, data }: any) {
         badges: ctx.boot.user.badges }
     : data.user;
   return (
-    <section className={`card profile-hero-v2 frame-${u.profileFrame || 'classic'}`} style={profileBgStyle(u.profileBg)}>
+    <section className={`card profile-hero-v2 r4-profile-hero frame-${u.profileFrame || 'classic'}`} style={profileBgStyle(u.profileBg)}>
       <div className="profile-hero-shade" />
+      <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
       <div className="profile-hero-main">
-        <ProfileAvatar boot={ctx.boot} user={u} size={118} />
+        <span className="r4-profile-avatar-wrap">
+          <ProfileAvatar boot={ctx.boot} user={u} size={124} />
+          <span className={`r4-profile-presence ${data.online ? 'on' : 'off'}`}
+            title={data.online ? 'מחובר עכשיו' : 'לא מחובר'} />
+        </span>
         <div className="profile-hero-text">
+          <span className="r3-kicker">{data.self ? 'הפרופיל שלי' : 'פרופיל מאמן'} · דרגה {u.level}</span>
           <h3>{u.trainerName} {u.isAdmin && <span className="role-tag admin">אדמין</span>}
-            {u.title && <span className="title-tag">🏆 {u.title}</span>}
+            {u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}
             <small>@{u.username}</small></h3>
           {u.status && <p className="profile-status">“{u.status}”</p>}
           <p className="profile-meta">
@@ -1191,11 +1704,12 @@ function ProfileHero({ ctx, data }: any) {
           <div className="xp-line light"><span>XP {u.xp >= u.xpNext
               ? `${fmt(u.xpNext)} · MAX` : `${fmt(u.xp)}/${fmt(u.xpNext)}`}</span>
             <div className="progress gold"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></div></div>
-          <div className="profile-follow-counts">
-            <span><b>{data.followers.length}</b> עוקבים</span>
-            <span><b>{data.following.length}</b> נעקבים</span>
+          <div className="profile-follow-counts r4-profile-chips">
+            <span className="r3-chip"><Icon name="team" size={14} /> <b>{data.followers.length}</b> עוקבים</span>
+            <span className="r3-chip"><Icon name="compass" size={14} /> <b>{data.following.length}</b> נעקבים</span>
+            <span className="r3-chip"><Icon name="badge" size={14} /> <b>{(u.badges || []).length}</b> תגים</span>
             {u.featuredSpecies > 0 && (
-              <span className="featured-chip"><img src={sprite(u.featuredSpecies)} alt="" /> פוקימון מוביל</span>)}
+              <span className="r3-chip hot featured-chip"><img src={sprite(u.featuredSpecies)} alt="" /> פוקימון מוביל</span>)}
           </div>
         </div>
         {u.featuredSpecies > 0 && (
@@ -1214,7 +1728,7 @@ function ProfileStats({ ctx, data }: any) {
     : data.user;
   const caughtCount = data.self ? (ctx?.boot?.caughtCount ?? data.caughtCount) : data.caughtCount;
   if (data.statsHidden) return (
-    <section className="card center"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
+    <section className="card center r4-locked-panel"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
       <p><b>הסטטיסטיקות פרטיות</b></p><p className="muted">המאמן בחר להסתיר את הנתונים שלו.</p></section>);
   const pills: any[] = [
     ...(data.self ? [
@@ -1235,29 +1749,46 @@ function ProfileStats({ ctx, data }: any) {
   ];
   const achievements = ACHIEVEMENTS(u, caughtCount);
   return (<>
-    <section className="card">
-      <div className="stat-pills profile-stats">
+    <section className="card r4-panel">
+      <Head icon="trophy" color="#ffb020" sub="המספרים שמספרים את הסיפור">סטטיסטיקות המאמן</Head>
+      <div className="r4-kpi-grid r4-profile-kpis">
         {pills.map(([icon, val, label]: any, i: number) => (
-          <span key={i}>{icon}<b>{val}</b><small>{label}</small></span>))}
+          <div key={i} className="r4-kpi" style={{ ['--cat' as any]: ['#ffb020','#f26430','#35b26f','#2f7fe0','#b06ee8','#ff6eb4'][i % 6] }}>
+            <span className="r3-disc sm">{icon}</span>
+            <b>{val}</b><small>{label}</small>
+          </div>))}
       </div>
-      <div className="badge-wall" title="תגי מכון">
+      <div className="r4-badge-wall-head">
+        <b><Icon name="badge" size={16} /> קיר תגי המכון</b>
+        <span className="r3-pct">{GYM_BADGES.filter(b => {
+          const gym = (ctx?.boot?.gyms || []).find((g: any) => g.badgeSlug === b);
+          return badgeOwned(u.badges, b, gym?.id);
+        }).length}/8 נרכשו</span>
+      </div>
+      <div className="badge-wall r4-badge-wall" title="תגי מכון">
         {GYM_BADGES.map(b => {
           const gym = (ctx?.boot?.gyms || []).find((g: any) => g.badgeSlug === b);
           const owned = badgeOwned(u.badges, b, gym?.id);
           return (
             <span key={b} className={`badge-wall-item ${owned ? 'owned' : ''}`}
               title={gym ? `${gym.badge}${owned ? ' · נרכש ✓' : ''}` : b}>
-              <BadgeIcon slug={b} owned={owned} size={44} />
-              {owned && <small>✓</small>}
+              <BadgeIcon slug={b} owned={owned} size={52} />
+              {owned && <span className="r4-badge-check"><Icon name="check" size={12} /></span>}
             </span>);
         })}
       </div>
     </section>
-    <section className="card">
-      <SectionTitle icon="trophy">הישגים ({achievements.filter(a => a.done).length}/{achievements.length})</SectionTitle>
-      <div className="achievements">
-        {achievements.map(a => (
-          <div key={a.label} className={`achievement ${a.done ? 'done' : ''}`}>
+    <section className="card r4-panel">
+      <Head icon="trophy" color="#e6a700"
+        sub={`${achievements.filter(a => a.done).length} מתוך ${achievements.length} נפתחו`}
+        action={<span className="r3-bar r4-ach-bar" style={{ ['--cat' as any]: '#e6a700' }}>
+          <i style={{ width: (achievements.filter(a => a.done).length / Math.max(1, achievements.length) * 100) + '%' }} /></span>}>
+        הישגים</Head>
+      <div className="achievements r4-achievements">
+        {achievements.map((a, i) => (
+          <div key={a.label} className={`r3-living achievement r4-achievement ${a.done ? 'done' : 'locked'}`}
+            style={{ ['--cat' as any]: a.done ? '#ffb020' : '#54709e', animationDelay: `${i * 40}ms` }}>
+            {a.done && <span className="r3-ribbon done">נפתח</span>}
             {a.badge
               ? <BadgeIcon slug={a.badge} owned={a.done} size={46} />
               : <img className="achievement-img" src={a.img} alt="" loading="lazy"
@@ -1272,32 +1803,57 @@ function ProfileStats({ ctx, data }: any) {
 }
 
 function FollowLists({ ctx, data }: any) {
+  const [tab, setTab] = useState<'followers' | 'following'>('followers');
+  const list = tab === 'followers' ? data.followers : data.following;
+  const paged = usePaged(list, 8, tab + ':' + list.length);
   const row = (r: any) => (
-    <button key={r.id} className="follow-row" onClick={() => ctx.openProfile(r.username)}>
-      <ProfileAvatar boot={ctx.boot} user={r} size={42} />
-      <span><b>{r.trainerName}</b><small>@{r.username} · דרגה {r.level}{r.online ? ' · מחובר' : ''}</small></span>
+    <button key={r.id} className="follow-row r4-follow-row" onClick={() => ctx.openProfile(r.username)}>
+      <span className="r4-convo-avatar">
+        <ProfileAvatar boot={ctx.boot} user={r} size={46} />
+        {r.online && <i className="avatar-online" />}
+      </span>
+      <span className="r4-convo-main"><b>{r.trainerName}</b>
+        <small>@{r.username} · דרגה {r.level}{r.online ? ' · מחובר עכשיו' : ''}</small></span>
+      <Icon name="compass" size={16} />
     </button>
   );
   if (!data.followers.length && !data.following.length) return null;
   return (
-    <section className="card follow-lists">
-      <div><SectionTitle icon="team">עוקבים ({data.followers.length})</SectionTitle>
-        {data.followers.map(row)}{!data.followers.length && <p className="muted">אין עוקבים עדיין</p>}</div>
-      <div><SectionTitle icon="compass">נעקבים ({data.following.length})</SectionTitle>
-        {data.following.map(row)}{!data.following.length && <p className="muted">לא עוקב אחרי אף אחד עדיין</p>}</div>
+    <section className="card r4-panel">
+      <Head icon="team" color="#35b26f" sub="הקהילה סביב המאמן">חברים ועוקבים</Head>
+      <div className="r4-board-nav r4-follow-tabs" role="tablist" aria-label="עוקבים ונעקבים">
+        <button role="tab" aria-selected={tab === 'followers'}
+          className={`r4-board-card ${tab === 'followers' ? 'active' : ''}`}
+          style={{ ['--cat' as any]: '#35b26f' }} onClick={() => setTab('followers')}>
+          <span className="r3-disc sm"><Icon name="team" size={20} /></span>
+          <span className="r4-board-card-text"><b>עוקבים</b><small>{data.followers.length} מאמנים</small></span>
+        </button>
+        <button role="tab" aria-selected={tab === 'following'}
+          className={`r4-board-card ${tab === 'following' ? 'active' : ''}`}
+          style={{ ['--cat' as any]: '#2f7fe0' }} onClick={() => setTab('following')}>
+          <span className="r3-disc sm"><Icon name="compass" size={20} /></span>
+          <span className="r4-board-card-text"><b>נעקבים</b><small>{data.following.length} מאמנים</small></span>
+        </button>
+      </div>
+      <div className="r4-follow-grid">
+        {paged.slice.map(row)}
+        {!list.length && <p className="muted">{tab === 'followers' ? 'אין עוקבים עדיין' : 'לא עוקב אחרי אף אחד עדיין'}</p>}
+      </div>
+      <GuidePager page={paged.page} pages={paged.pages} total={list.length}
+        perPage={paged.perPage} setPage={paged.setPage} color="#35b26f" />
     </section>
   );
 }
 
 function TeamSection({ ctx, data, title }: any) {
   if (data.teamHidden) return (
-    <section className="card center"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
+    <section className="card center r4-locked-panel"><img className="lock-art" src={itemSprite('master-ball')} alt="" />
       <p><b>השישייה חסומה</b></p><p className="muted">המאמן בחר להסתיר את הצוות שלו מעיניים זרות.</p></section>);
   return (
-    <section className="card">
-      <SectionTitle icon="team">{title}</SectionTitle>
+    <section className="card r4-panel">
+      <Head icon="team" color="#f7d02c" sub={`${data.team.length}/6 פוקימונים בשישייה`}>{title}</Head>
       <div className="poke-grid">{data.team.map((p: any) => <PokeCard key={p.id} p={p} />)}</div>
-      {!data.team.length && <p className="muted center">אין פוקימונים בשישייה</p>}
+      {!data.team.length && <Empty icon="team" text="אין פוקימונים בשישייה" />}
     </section>
   );
 }
@@ -1321,24 +1877,32 @@ export function PublicProfileView({ ctx, username }: any) {
     catch { say(url); }
   };
   return (
-    <div>
-      <PageHead theme="profile" title={`הפרופיל של ${u.trainerName}`} sub="מאמן בעולם שלנו"
-        action={<button className="dex-global-btn" onClick={share}>שתף פרופיל</button>} />
+    <div className="r3-page r4-page">
       <ProfileHero ctx={ctx} data={data} />
+      <div className="r4-profile-toolbar">
+        <button className="btn" onClick={share}><Icon name="compass" size={15} /> שתף פרופיל</button>
+        <span className="r3-chip light"><Icon name="profile" size={14} /> @{u.username}</span>
+        <span className="r3-chip light"><OnlineDot on={data.online} /> {data.online ? 'מחובר עכשיו' : `נראה לאחרונה ${timeAgo(u.lastSeen)}`}</span>
+      </div>
       <TrainerCard ctx={ctx} />
       {!data.self && (
-        <section className="card profile-actions">
-          <div className="row wrap">
+        <section className="card profile-actions r4-panel">
+          <Head icon="heart" color="#f26430" sub={`מה בא לך לעשות עם ${u.trainerName}?`}>פעולות מאמן</Head>
+          <div className="r4-action-grid">
             <button className={`btn ${data.isFollowing ? 'ghost' : 'primary'}`}
               onClick={() => act(() => api(`/api/profile/${u.id}/follow`, { body: {} }),
                 data.isFollowing ? 'הפסקת לעקוב' : `עכשיו אתה עוקב אחרי ${u.trainerName}`)}>
-              {data.isFollowing ? 'עוקב ✓ — בטל מעקב' : 'עקוב אחריו'}</button>
-            <button className="btn" onClick={() => go('messages')}>הודעה פרטית</button>
-            <button className="btn" onClick={() => go('pvp')}>אתגר PvP</button>
-            <button className="btn" onClick={() => go('trade')}>הצע מסחר</button>
+              <Icon name={data.isFollowing ? 'check' : 'heart'} size={16} />
+              {data.isFollowing ? 'עוקב — בטל מעקב' : 'עקוב אחריו'}</button>
+            <button className="btn" onClick={() => go('messages')}><Icon name="mail" size={16} /> הודעה פרטית</button>
+            <button className="btn" onClick={() => go('pvp')}><Icon name="sword" size={16} /> אתגר PvP</button>
+            <button className="btn" onClick={() => go('trade')}><Icon name="swap" size={16} /> הצע מסחר</button>
           </div>
-          <div className="gift-box">
-            <b><img className="stat-sprite" src={itemSprite('lucky-egg')} alt="" /> שלח מתנה</b>
+          <div className="gift-box r4-gift-box">
+            <b className="r4-gift-title">
+              <span className="r3-disc sm" style={{ ['--cat' as any]: '#ffb020' }}>
+                <img src={itemSprite('lucky-egg')} alt="" style={{ width: 32, height: 32 }} /></span>
+              שלח מתנה</b>
             <div className="row wrap">
               <select value={gift.currency} onChange={e => setGift({ ...gift, currency: e.target.value })}>
                 <option value="silver">כסף (Silver)</option><option value="gold">זהב (Gold)</option>
@@ -1350,9 +1914,12 @@ export function PublicProfileView({ ctx, username }: any) {
                 onChange={e => setGift({ ...gift, message: e.target.value })} />
               <button className="btn primary" onClick={() => act(async () => {
                 await api(`/api/profile/${u.id}/gift`, { body: gift }); await load();
-              }, `המתנה נשלחה ל${u.trainerName}`)}>שלח מתנה</button>
+              }, `המתנה נשלחה ל${u.trainerName}`)}><Icon name="gift" size={15} /> שלח מתנה</button>
             </div>
-            <small className="muted">היתרה שלך: {fmt(ctx.boot.user.silver)} כסף · {ctx.boot.user.gold} זהב</small>
+            <small className="muted r4-balance-row">
+              <span className="r3-chip light"><CurrencyIcon kind="silver" size={15} /> {fmt(ctx.boot.user.silver)} כסף</span>
+              <span className="r3-chip light"><CurrencyIcon kind="gold" size={15} /> {fmt(ctx.boot.user.gold)} זהב</span>
+            </small>
           </div>
         </section>
       )}
@@ -1420,16 +1987,16 @@ function TrainerCard({ ctx }: any) {
     say('כרטיס המאמן ירד כתמונה 🎴');
   };
   return (
-    <section className="card trainer-card-share">
-      <SectionTitle icon="profile">כרטיס מאמן לשיתוף</SectionTitle>
+    <section className="card trainer-card-share r4-panel">
+      <Head icon="profile" color="#f26430" sub="שתף את המאמן שלך עם העולם">כרטיס מאמן לשיתוף</Head>
       <div className="trainer-card-visual">
         <div className="trainer-card-main">
           <small>Pokémon Battle · כרטיס מאמן</small>
           <h3>{u.trainerName} <span>@{u.username}</span></h3>
           <p>דרגה {u.level} · {u.region} · תגים {u.badges.length}/72
-            {u.title ? ` · 🏆 ${u.title}` : ''}</p>
+            {u.title ? ` · ${u.title}` : ''}</p>
           <p>פוקידקס {boot.caughtCount ?? 0}/1025 · {u.stats?.wins || 0} ניצחונות
-            {boot.guild ? ` · 🛡️ ${boot.guild.name}` : ''}</p>
+            {boot.guild ? ` · קבוצה: ${boot.guild.name}` : ''}</p>
           <div className="trainer-card-team">
             {(boot.team || []).map((p: any) => (
               <span key={p.id} title={`${pname(p)} · רמה ${p.level}`}>
@@ -1440,10 +2007,10 @@ function TrainerCard({ ctx }: any) {
         </div>
         <Pokeball size={86} />
       </div>
-      <div className="row tight">
-        <button className="btn primary" onClick={share}>שתף כרטיס</button>
-        <button className="btn" onClick={copy}>העתק טקסט</button>
-        <button className="btn" onClick={download}>הורד כתמונה PNG</button>
+      <div className="row tight r4-action-grid">
+        <button className="btn primary" onClick={share}><Icon name="compass" size={15} /> שתף כרטיס</button>
+        <button className="btn" onClick={copy}><Icon name="list" size={15} /> העתק טקסט</button>
+        <button className="btn" onClick={download}><Icon name="sparkle" size={15} /> הורד כתמונה PNG</button>
       </div>
     </section>
   );
@@ -1503,16 +2070,19 @@ export function ProfileView({ ctx }: any) {
   if (!data) return <p className="muted center">טוען פרופיל…</p>;
   const owned: string[] = data.user.ownedFrames || [];
   return (
-    <div><PageHead theme="profile" title="הפרופיל שלי" sub="המאמן, ההישגים וההגדרות שלך"
-      action={<div className="dex-head-actions">
-        <button className="dex-global-btn" onClick={share}>שתף פרופיל</button>
-        <button className="dex-filter-btn" onClick={() => editing ? setEditing(false) : startEdit()}>
-          {editing ? 'סגור עריכה' : 'ערוך פרופיל'}</button>
-      </div>} />
+    <div className="r3-page r4-page">
       <ProfileHero ctx={ctx} data={data} />
+      <div className="r4-profile-toolbar">
+        <button className="btn" onClick={share}><Icon name="compass" size={15} /> שתף פרופיל</button>
+        <button className={`btn ${editing ? 'ghost' : 'primary'}`}
+          onClick={() => editing ? setEditing(false) : startEdit()}>
+          <Icon name="gear" size={15} /> {editing ? 'סגור עריכה' : 'ערוך פרופיל'}</button>
+        <button className="btn" onClick={() => go('notifications')}>
+          <Icon name="bell" size={15} /> כל ההתראות</button>
+      </div>
       {editing && form && (
-        <section className="card profile-editor">
-          <SectionTitle icon="gear">עריכת פרופיל</SectionTitle>
+        <section className="card profile-editor r4-panel">
+          <Head icon="gear" color="#54709e" sub="כינוי, סטטוס, תמונה, רקע ומסגרת">עריכת פרופיל</Head>
           <div className="profile-edit-grid">
             <label>כינוי תצוגה
               <input dir="auto" lang="he" maxLength={30} value={form.displayName}
@@ -1525,7 +2095,7 @@ export function ProfileView({ ctx }: any) {
             <textarea dir="auto" lang="he" maxLength={400} rows={3} placeholder="ספר קצת על עצמך כמאמן…"
               value={form.bio} onChange={e => setForm({ ...form, bio: e.target.value })} /></label>
 
-          <h4>תמונת פרופיל</h4>
+          <h4 className="r4-edit-h"><Icon name="profile" size={16} /> תמונת פרופיל</h4>
           <div className="picker-row">
             {bootCharacters(boot).map((c: any) => (
               <button key={c.id} title={c.label}
@@ -1556,7 +2126,7 @@ export function ProfileView({ ctx }: any) {
               onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
           </div>
 
-          <h4>רקע לקונטיינר</h4>
+          <h4 className="r4-edit-h"><Icon name="sun" size={16} /> רקע לקונטיינר</h4>
           <div className="picker-row">
             {Object.entries(PROFILE_BGS).map(([id, [label]]: any) => (
               <button key={id} title={label}
@@ -1567,7 +2137,7 @@ export function ProfileView({ ctx }: any) {
             ))}
           </div>
 
-          <h4>מסגרת לקונטיינר</h4>
+          <h4 className="r4-edit-h"><Icon name="sparkle" size={16} /> מסגרת לקונטיינר</h4>
           <div className="picker-row">
             {(data.frames || []).map((f: any) => {
               const has = owned.includes(f.id);
@@ -1603,8 +2173,8 @@ export function ProfileView({ ctx }: any) {
                 הסתר סטטיסטיקות והישגים מאחרים</label>
             </div>
           </div>
-          <div className="row wrap">
-            <button className="btn primary" onClick={save}>שמור פרופיל</button>
+          <div className="row wrap r4-edit-actions">
+            <button className="btn primary" onClick={save}><Icon name="check" size={15} /> שמור פרופיל</button>
             <button className="btn ghost" onClick={() => setEditing(false)}>ביטול</button>
           </div>
         </section>
@@ -1612,22 +2182,37 @@ export function ProfileView({ ctx }: any) {
       <ProfileStats ctx={ctx} data={data} />
       <TeamSection ctx={ctx} data={data} title="השישייה שלי" />
       <FollowLists ctx={ctx} data={data} />
-      <section className="card">
-        <SectionTitle icon="bell" action={
-          <button className="btn small ghost" onClick={async () => { await api('/api/notifications/read', { body: {} }); await refresh(); say('סומן כנקרא'); }}>
-            סמן הכול כנקרא</button>}>
+      <section className="card r4-panel">
+        <Head icon="bell" color="#ffb020" sub="העדכונים האחרונים שלך"
+          action={(
+            <span className="r4-head-btns">
+              <button className="btn small ghost" onClick={async () => { await api('/api/notifications/read', { body: {} }); await refresh(); say('סומן כנקרא'); }}>
+                סמן הכול כנקרא</button>
+              <button className="btn small" onClick={() => go('notifications')}>כל ההתראות</button>
+            </span>)}>
           התראות
-        </SectionTitle>
-        {(boot.notifications || []).map((n: any) => (
-          <div key={n.id} className={`post notif ${n.read ? '' : 'unread'}`}>
-            <span className="notif-dot" aria-hidden />
-            <div style={{ flex: 1 }}>{n.body}<small className="muted"> · {timeAgo(n.created_at)}</small></div>
+        </Head>
+        <div className="r4-mini-notifs">
+        {(boot.notifications || []).slice(0, 6).map((n: any) => {
+          const [art, color] = notifMeta(n.kind);
+          return (
+          <div key={n.id} className={`r4-mini-notif ${n.read ? '' : 'unread'}`}
+            style={{ ['--cat' as any]: color }}>
+            <span className="r3-disc sm">
+              <img src={art} alt="" loading="lazy" style={{ width: 32, height: 32 }}
+                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+              {!n.read && <i className="r4-notif-new-dot" aria-hidden />}
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }}>{n.body}
+              <small className="muted" style={{ display: 'block' }}>{timeAgo(n.created_at)}</small></div>
           </div>
-        ))}
+          );
+        })}
+        </div>
         {(!boot.notifications || boot.notifications.length === 0) && <Empty icon="bell" text="אין התראות" />}
-        <div className="row">
+        <div className="row r4-logout-row">
           <button className="btn ghost danger" onClick={async () => { await api('/api/auth/logout', { body: {} }); location.reload(); }}>
-            התנתק</button>
+            <Icon name="lock" size={14} /> התנתק</button>
         </div>
       </section>
     </div>
@@ -1733,7 +2318,8 @@ export function ChatPanel({ ctx, close }: any) {
       }}>
       <div className="chat-head">
         <div className="chat-title">
-          <span className="chat-ball" aria-hidden />
+          <span className="chat-ball r4-chat-ball" aria-hidden>
+            <img src={artwork(39)} alt="" /></span>
           <div><b>צ׳אט מאמנים</b>
             <small><span className="online-dot" /> {online.length} מחוברים עכשיו</small></div>
           {!!online.length && (
@@ -1747,16 +2333,19 @@ export function ChatPanel({ ctx, close }: any) {
           )}
         </div>
         <div className="chat-head-btns">
-          <button className="icon-btn" title={expanded ? 'הקטן' : 'הרחב'} onClick={() => setExpanded(!expanded)}>{expanded ? '🗗' : '⛶'}</button>
-          <button className="icon-btn" title={minimized ? 'פתח' : 'מזער'} onClick={() => setMinimized(!minimized)}>{minimized ? '▴' : '▾'}</button>
-          <button className="icon-btn" title="סגור" onClick={close}>✕</button>
+          <button className="icon-btn" title={expanded ? 'הקטן' : 'הרחב'} aria-label={expanded ? 'הקטן' : 'הרחב'}
+            onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'list' : 'compass'} size={16} /></button>
+          <button className="icon-btn" title={minimized ? 'פתח' : 'מזער'} aria-label={minimized ? 'פתח' : 'מזער'}
+            onClick={() => setMinimized(!minimized)}>{minimized ? '▴' : '▾'}</button>
+          <button className="icon-btn" title="סגור" aria-label="סגור" onClick={close}>✕</button>
         </div>
       </div>
       {!minimized && <>
-        <div className="chat-tabs">
-          <button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>💬 צ׳אט</button>
+        <div className="chat-tabs r4-chat-tabs">
+          <button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>
+            <Icon name="chat" size={16} /> צ׳אט</button>
           <button className={tab === 'friends' ? 'active' : ''} onClick={() => setTab('friends')}>
-            👥 חברים <em>{online.length}</em></button>
+            <Icon name="team" size={16} /> חברים <em>{online.length}</em></button>
         </div>
         {tab === 'friends' ? (
           <div className="chat-friends">
@@ -1772,26 +2361,27 @@ export function ChatPanel({ ctx, close }: any) {
                   <div className="friend-meta">
                     <button className="chat-name" style={{ color: nameColor(o.trainer_name) }}
                       onClick={() => openProfile(o.username)}>{o.trainer_name}</button>
-                    {o.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
-                    {o.title && <span className="title-tag">🏆 {o.title}</span>}
+                    {o.isAdmin && <span className="role-tag admin">אדמין</span>}
+                    {o.title && <span className="title-tag"><Icon name="trophy" size={11} /> {o.title}</span>}
                     <small>דרגה {o.level} · {o.online ? 'מחובר עכשיו' : 'לא מחובר'}
-                      {o.device === 'mobile' ? ' · 📱 טלפון' : o.device === 'desktop' ? ' · 🖥️ מחשב' : ''}
+                      {o.device === 'mobile' ? ' · טלפון' : o.device === 'desktop' ? ' · מחשב' : ''}
                       {o.mutual ? ' · חברים הדדיים' : ''}</small>
                   </div>
                   {o.trainer_name !== me && <>
                     <button className="btn small ghost" onClick={() => mention(o.trainer_name)}>@ אזכר</button>
-                    <button className="btn small ghost" onClick={() => { close(); go('messages'); }}>✉️</button>
+                    <button className="btn small ghost" title="הודעה פרטית" aria-label="הודעה פרטית"
+                      onClick={() => { close(); go('messages'); }}><Icon name="mail" size={15} /></button>
                   </>}
                 </div>
               );
               return (<>
-                <div className="chat-friends-head">👀 אני עוקב אחרי ({following.length})</div>
+                <div className="chat-friends-head"><Icon name="compass" size={15} /> אני עוקב אחרי ({following.length})</div>
                 {following.map((o: any) => row(o, 'following'))}
                 {following.length === 0 && <p className="muted center">עוד לא עוקב אחרי אף אחד — עקוב מפרופיל של מאמן</p>}
-                <div className="chat-friends-head">⭐ עוקבים אחריי ({followers.length})</div>
+                <div className="chat-friends-head"><Icon name="heart" size={15} /> עוקבים אחריי ({followers.length})</div>
                 {followers.map((o: any) => row(o, 'followers'))}
                 {followers.length === 0 && <p className="muted center">אין עוקבים עדיין</p>}
-                <div className="chat-friends-head">🟢 מחוברים עכשיו ({online.length})</div>
+                <div className="chat-friends-head"><span className="online-dot" /> מחוברים עכשיו ({online.length})</div>
               </>);
             })()}
             {online.map((o: any) => (
@@ -1803,12 +2393,13 @@ export function ChatPanel({ ctx, close }: any) {
                 <div className="friend-meta">
                   <button className="chat-name" style={{ color: nameColor(o.trainer_name) }}
                     onClick={() => openProfile(o.username)}>{o.trainer_name}</button>
-                  {o.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
-                  <small>דרגה {o.level} · מחובר עכשיו{o.device === 'mobile' ? ' · 📱' : o.device === 'desktop' ? ' · 🖥️' : ''}{o.title ? ` · 🏆 ${o.title}` : ''}</small>
+                  {o.isAdmin && <span className="role-tag admin">אדמין</span>}
+                  <small>דרגה {o.level} · מחובר עכשיו{o.device === 'mobile' ? ' · טלפון' : o.device === 'desktop' ? ' · מחשב' : ''}{o.title ? ` · ${o.title}` : ''}</small>
                 </div>
                 {o.trainer_name !== me && <>
                   <button className="btn small ghost" onClick={() => mention(o.trainer_name)}>@ אזכר</button>
-                  <button className="btn small ghost" onClick={() => { close(); go('messages'); }}>✉️</button>
+                  <button className="btn small ghost" title="הודעה פרטית" aria-label="הודעה פרטית"
+                      onClick={() => { close(); go('messages'); }}><Icon name="mail" size={15} /></button>
                 </>}
               </div>
             ))}
@@ -1827,9 +2418,12 @@ export function ChatPanel({ ctx, close }: any) {
           </div>
           <div className="chat-messages" ref={boxRef} onScroll={onScroll}>
             {messages.map((m: any) => m.kind === 'tip'
-              ? <div key={m.id} className="chat-tip"><span>🎓</span> <b>הפרופסור:</b> {m.body}</div>
+              ? <div key={m.id} className="chat-tip r4-chat-tip">
+                  <span className="r4-tip-disc"><img src={artwork(151)} alt="" /></span>
+                  <span><b>הפרופסור:</b> {m.body}</span></div>
               : m.kind === 'system'
-              ? <div key={m.id} className="chat-system"><span>✨</span> {m.body} <span>✨</span></div>
+              ? <div key={m.id} className="chat-system r4-chat-system">
+                  <Icon name="sparkle" size={13} /> <span>{m.body}</span> <Icon name="sparkle" size={13} /></div>
               : (
                 <div key={m.id} style={{ '--hue': nameHue(m.username) } as React.CSSProperties}
                   className={`chat-row ${m.username === me ? 'mine' : ''} ${String(m.body).includes('@' + me) ? 'mentioned' : ''}`}>
@@ -1843,14 +2437,16 @@ export function ChatPanel({ ctx, close }: any) {
                       <button className="chat-name" style={{ color: nameColor(m.username) }}
                         title="לפרופיל" onClick={() => openProfile(m.account)}>
                         {m.username}</button>
-                      {m.isAdmin && <span className="role-tag admin">🛡️ אדמין</span>}
-                      {m.user_title && <span className="title-tag">🏆 {m.user_title}</span>}
-                      {m.device === 'mobile' && <span className="device-tag" title="מהטלפון">📱</span>}
-                      {m.device === 'desktop' && <span className="device-tag" title="מהמחשב">🖥️</span>}
-                      {!m.isAdmin && Number(m.user_level) >= 10 && <span className="role-tag vip">⭐ VIP</span>}
+                      {m.isAdmin && <span className="role-tag admin">אדמין</span>}
+                      {m.user_title && <span className="title-tag"><Icon name="trophy" size={11} /> {m.user_title}</span>}
+                      {(m.device === 'mobile' || m.device === 'desktop') &&
+                        <span className="device-tag r4-device-chip dark">{m.device === 'mobile' ? 'טלפון' : 'מחשב'}</span>}
+                      {!m.isAdmin && Number(m.user_level) >= 10 &&
+                        <span className="role-tag vip"><Icon name="star" size={10} /> VIP</span>}
                       <span className="chat-time">{fmtTime(m.created_at)}</span>
-                      <button className="react-btn" title="הגב באימוג׳י"
-                        onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>😊</button>
+                      <button className="react-btn" title="הגב באימוג׳י" aria-label="הגב באימוג׳י"
+                        onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>
+                        <Icon name="heart" size={15} /></button>
                     </div>
                     <div className="chat-text">{renderBody(m.body)}</div>
                     {!!Object.keys(m.reactions || {}).length && (
@@ -1873,14 +2469,16 @@ export function ChatPanel({ ctx, close }: any) {
               ))}
             {messages.length === 0 && (
               <div className="chat-empty">
-                <span className="chat-empty-ball" aria-hidden />
+                <span className="chat-empty-ball r4-chat-empty-art" aria-hidden>
+                  <img src={artwork(39)} alt="" /></span>
                 <b>הזירה שקטה… בינתיים</b>
                 <p>כתוב הודעה ראשונה, אתגר מישהו לקרב,<br />או ספר לכולם מה תפסת היום!</p>
               </div>
             )}
           </div>
           {newBelow > 0 && (
-            <button className="chat-new-below" onClick={jumpDown}>⬇ {newBelow} הודעות חדשות</button>
+            <button className="chat-new-below" onClick={jumpDown}>
+              <Icon name="bell" size={14} /> {newBelow} הודעות חדשות</button>
           )}
           <div className="chat-quick-emoji">
             {QUICK_EMOJI.map(e => (
@@ -1893,7 +2491,8 @@ export function ChatPanel({ ctx, close }: any) {
               value={body} maxLength={300}
               onChange={e => setBody(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && send()} />
-            <button className="btn primary" disabled={!body.trim()} onClick={send}>שלח ➤</button>
+            <button className="btn primary" disabled={!body.trim()} onClick={send}>
+              שלח <Icon name="mail" size={15} /></button>
           </div>
         </>}
       </>}

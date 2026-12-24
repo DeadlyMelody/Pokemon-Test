@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useRef, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, gameClockNow, Modal } from './lib';
+import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, gameClockNow, Modal, itemSprite, trainerSprite, TYPE_COLOR } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -70,7 +70,7 @@ export default function App() {
           dGold > 0 ? `+${fmt(dGold)} זהב` : '',
         ].filter(Boolean);
         if (parts.length)
-          toast(`💰 התקבלו ${parts.join(' ו־')} — מכירה, פרס או העברה נכנסו לחשבון`, 'success',
+          toast(`התקבלו ${parts.join(' ו־')} — מכירה, פרס או העברה נכנסו לחשבון`, 'success',
             { key: 'passive-income' });
       }
       return data;
@@ -115,9 +115,13 @@ export default function App() {
     return (<>
       <PromptHost />
       <div className="loading-screen">
-        <Pokeball size={72} spinning />
-        <p>טוען את העולם…</p>
-        <small className="muted">אם השרת החינמי נרדם, זה יכול לקחת עד דקה</small>
+        <div className="bg-scene" aria-hidden />
+        <div className="loading-card">
+          <span className="loading-disc"><Pokeball size={72} spinning /></span>
+          <p>טוען את העולם…</p>
+          <span className="loading-bar" aria-hidden><i /></span>
+          <small>אם השרת החינמי נרדם, זה יכול לקחת עד דקה</small>
+        </div>
       </div>
     </>);
   }
@@ -152,63 +156,94 @@ export default function App() {
       <SnowOverlay enabled={boot.round2?.snowEnabled !== false
         && u.settings?.snow !== false && u.settings?.effects !== false} />
       <MusicEngine enabled={boot.round2?.musicEnabled !== false && u.settings?.music !== false} />
-      <header className="topnav">
-        <button className="logo" onClick={() => go('home')}>
-          <Pokeball size={32} />
-          <span>Pokémon<b> Battle</b></span>
+      <header className="topnav r5-topnav">
+        <span className="topnav-sparkles" aria-hidden><i /><i /><i /><i /></span>
+        <button className="logo r5-logo" onClick={() => go('home')} aria-label="Pokémon Battle — עמוד ראשי">
+          <span className="logo-disc"><Pokeball size={30} /></span>
+          <span className="logo-text"><span className="logo-name" dir="ltr">Pokémon<b> Battle</b></span>
+            <small>עולם המאמנים</small></span>
         </button>
-        <nav className="topnav-links">
+        <nav className="topnav-links" aria-label="ניווט ראשי">
           {TOPNAV.map(([id, label]: any) => (
-            <button key={id} className={topActive(id) ? 'active' : ''} onClick={() => go(id)}>{label}</button>
+            <button key={id} className={topActive(id) ? 'active' : ''} onClick={() => go(id)}
+              aria-current={topActive(id) ? 'page' : undefined}>
+              <ThemeIcon name={id} size={27} className="topnav-theme" />
+              <span>{label}</span><i className="topnav-beam" aria-hidden />
+            </button>
           ))}
         </nav>
         <span className="spacer" />
         {boot.clock?.enabled !== false && (() => { const c = gameClockNow(boot.clock, nowTick); return (
-          <button className={`pill clock-pill ${c.isNight ? 'night' : ''}`} title="שעון המשחק — יום שלם = שעתיים אמיתיות"
+          <button className={`pill clock-pill ${c.isNight ? 'night' : 'day'}`}
+            title="שעון המשחק — יום שלם = שעתיים אמיתיות"
+            style={{ ['--clock' as any]: `${Math.round((c.hour * 60 + c.minute) / 14.4)}%` }}
             onClick={() => go('regions')}>
-            <Icon name={c.isNight ? 'moon' : 'sun'} size={17} /> <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}
+            <span className="clock-disc"><Icon name={c.isNight ? 'moon' : 'sun'} size={16} /></span>
+            <span className="clock-text"><Ltr>{c.label}</Ltr><small>{c.isNight ? 'לילה' : 'יום'}</small></span>
           </button>); })()}
-        <span className="pill money hide-mobile" title="כסף"><CurrencyIcon kind="silver" size={19} /> <Ltr>{fmt(u.silver)}</Ltr></span>
-        <span className="pill money gold hide-mobile" title="זהב"><CurrencyIcon kind="gold" size={19} /> <Ltr>{fmt(u.gold)}</Ltr></span>
+        <span className="pill money silver hide-mobile" title="יתרת כסף">
+          <span className="money-disc"><CurrencyIcon kind="silver" size={21} /></span>
+          <span className="money-text"><small>כסף</small><Ltr>{fmt(u.silver)}</Ltr></span></span>
+        <span className="pill money gold hide-mobile" title="יתרת זהב">
+          <span className="money-disc"><CurrencyIcon kind="gold" size={21} /></span>
+          <span className="money-text"><small>זהב</small><Ltr>{fmt(u.gold)}</Ltr></span></span>
         <span className="pill online-pill" title="מאמנים מחוברים עכשיו">
-          <span className="online-dot" /> <b>{boot.online}</b> מחוברים</span>
+          <span className="online-dot" /><b><Ltr>{fmt(boot.online)}</Ltr></b><span className="online-word">מחוברים</span></span>
         {boot.round2?.musicEnabled !== false && (
-          <button className="pill icon-pill" title={u.settings?.music === false ? 'הפעל מוזיקת רקע' : 'השתק מוזיקת רקע'}
+          <button className={`pill icon-pill music-pill ${u.settings?.music === false ? 'off' : ''}`}
+            title={u.settings?.music === false ? 'הפעל מוזיקת רקע' : 'השתק מוזיקת רקע'}
             aria-label="מוזיקת רקע"
             onClick={async () => {
               const next = u.settings?.music === false;
               try {
                 await api('/api/settings', { method: 'PUT', body: { settings: { music: next } } });
-                say(next ? '🎵 המוזיקה הופעלה' : '🔇 המוזיקה הושתקה ונשמרה'); refresh();
+                say(next ? 'המוזיקה הופעלה' : 'המוזיקה הושתקה ונשמרה'); refresh();
               } catch (e: any) { say(e.message, 'error'); }
-            }}>{u.settings?.music === false ? '🔇' : '🎵'}</button>)}
-        <button className="pill icon-pill" title="חיפוש מהיר (Ctrl+K)" aria-label="חיפוש מהיר"
-          onClick={() => setSearchOpen(true)}><Icon name="search" size={19} /></button>
-        <button className="pill icon-pill" title="הודעות" onClick={() => go('messages')}>
-          <Icon name="mail" size={19} />{boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
+            }}><Icon name={u.settings?.music === false ? 'mute' : 'music'} size={18} /></button>)}
+        <button className="pill search-pill" title="חיפוש מהיר (Ctrl+K)" aria-label="חיפוש מהיר"
+          onClick={() => setSearchOpen(true)}>
+          <Icon name="search" size={18} /><span className="search-word">חיפוש</span>
+          <kbd dir="ltr">Ctrl K</kbd></button>
+        <button className="pill icon-pill" title="הודעות" aria-label="הודעות" onClick={() => go('messages')}>
+          <Icon name="mail" size={19} />{boot.unreadMessages > 0 && <em className="count-tag badge-tag">{boot.unreadMessages > 99 ? '99+' : boot.unreadMessages}</em>}
         </button>
         <button className={`pill icon-pill ${unread > 0 ? 'has-unread' : ''}`} title="התראות" aria-label="התראות"
           onClick={() => setNotifOpen(!notifOpen)}>
-          <Icon name="bell" size={19} />{unread > 0 && <em className="count-tag">{unread}</em>}
+          <Icon name="bell" size={19} />{unread > 0 && <em className="count-tag badge-tag">{unread > 99 ? '99+' : unread}</em>}
         </button>
-        <button className="pill icon-pill" title="הפרופיל שלי" onClick={() => go('profile')}><Icon name="profile" size={19} /></button>
-        <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="כל המדורים">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+        <button className="pill profile-pill" title="הפרופיל שלי" onClick={() => go('profile')}>
+          <span className="profile-pill-avatar"><img src={profilePicSrc(boot, u)} alt="" /></span>
+          <span className="profile-pill-text"><b>{u.trainerName}</b><small>דרגה {u.level}</small></span>
+        </button>
+        <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="כל המדורים"
+          aria-expanded={sidebarOpen}>
+          <Icon name="grid" size={19} /><span>מדורים</span>
         </button>
       </header>
-      {(boot.dailyAvailable || boot.winterAvailable) && view !== 'town' && view !== 'winter' && (
-        <div className="daily-banner" onClick={() => go(boot.dailyAvailable ? 'town' : 'winter')}>
-          <Icon name="gift" size={18} /> {boot.dailyAvailable ? 'פרס יומי ממתין לך בעירייה!' : 'מתנת שלג יומית מחכה באירוע החורף!'} לחץ לאיסוף ←
-        </div>
+      {(boot.dailyAvailable || boot.winterAvailable) && view !== 'town' && view !== 'winter' && view !== 'battle' && (
+        <button className="daily-banner" onClick={() => go(boot.dailyAvailable ? 'town' : 'winter')}>
+          <span className="daily-banner-disc"><Icon name="gift" size={19} /></span>
+          <span className="daily-banner-text">
+            <b>{boot.dailyAvailable ? 'פרס יומי ממתין לך בעירייה!' : 'מתנת שלג יומית מחכה באירוע החורף!'}</b>
+            <small>אסוף אותו לפני האיפוס היומי</small></span>
+          <span className="daily-banner-cta">לאיסוף ←</span>
+        </button>
       )}
       {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`drawer ${sidebarOpen ? 'open' : ''}`}>
+      <aside className={`drawer r5-drawer ${sidebarOpen ? 'open' : ''}`} aria-label="כל המדורים">
+        <span className="drawer-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
         <div className="drawer-head">
           <button className="drawer-profile" title="הפרופיל שלי" onClick={() => go('profile')}>
-            <img className="drawer-trainer" src={profilePicSrc(boot, u)} alt="" />
+            <span className="drawer-avatar"><img className="drawer-trainer" src={profilePicSrc(boot, u)} alt="" />
+              <em className="drawer-level">Lv.{u.level}</em></span>
             <span className="drawer-profile-text">
               <b>{u.trainerName}</b>
-              <small>דרגה {u.level} · {u.region} · תגים <Ltr>{u.badges.length}/72</Ltr>{u.isPremium ? ' · ⭐ פרמיום' : ''}{u.title ? ` · 🏆 ${u.title}` : ''}</small>
+              <span className="drawer-chips">
+                <span className="drawer-chip"><Icon name="compass" size={12} /> {u.region}</span>
+                <span className="drawer-chip"><Icon name="badge" size={12} /> תגים <Ltr>{u.badges.length}/72</Ltr></span>
+                {u.isPremium && <span className="drawer-chip gold"><Icon name="star" size={12} /> פרמיום</span>}
+                {u.title && <span className="drawer-chip gold"><Icon name="trophy" size={12} /> {u.title}</span>}
+              </span>
               <span className="xpbar"><i style={{ width: Math.min(100, u.xp / u.xpNext * 100) + '%' }} /></span>
               <small className="drawer-profile-link">הפרופיל שלי ←</small>
             </span>
@@ -217,27 +252,53 @@ export default function App() {
         </div>
         {(u.isAdmin ? [...NAV, { group: 'ניהול', items: [['admin','shield','אדמין']] }] : NAV).map(g => (
           <div key={g.group || 'top'} className="nav-group">
-            {g.group && <div className="nav-group-title"><i />{g.group}</div>}
+            {g.group && <div className="nav-group-title"><i />{g.group}<span className="nav-group-line" aria-hidden /></div>}
             <div className="drawer-grid">
               {g.items.map(([id, icon, label]: any) => (
-                <button key={label} className={`nav-item ${effectiveView === id ? 'active' : ''}`} onClick={() => go(id)}>
-                  <ThemeIcon name={id} size={36} className="nav-theme" /><span className="nav-label">{label}</span>
-                  {id === 'town' && boot.dailyAvailable && <em className="count-tag">!</em>}
-                  {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag">{boot.unreadMessages}</em>}
-                  {id === 'winter' && boot.winterAvailable && <em className="count-tag">!</em>}
-                  {id === 'achievements' && boot.achievementsReady > 0 && <em className="count-tag">{boot.achievementsReady}</em>}
-                  {id === 'forum' && boot.forumUnread > 0 && <em className="count-tag">{boot.forumUnread}</em>}
-                  {id === 'pvp' && boot.pvpInvitesPending > 0 && <em className="count-tag">{boot.pvpInvitesPending}</em>}
-                  {id === 'guilds' && boot.guildPending > 0 && <em className="count-tag">{boot.guildPending}</em>}
+                <button key={label} className={`nav-item ${effectiveView === id ? 'active' : ''}`}
+                  aria-current={effectiveView === id ? 'page' : undefined} onClick={() => go(id)}>
+                  <ThemeIcon name={id} size={38} className="nav-theme" />
+                  <span className="nav-label">{label}</span>
+                  <span className="nav-arrow" aria-hidden>←</span>
+                  {id === 'town' && boot.dailyAvailable && <em className="count-tag nav-tag">!</em>}
+                  {id === 'messages' && boot.unreadMessages > 0 && <em className="count-tag nav-tag">{boot.unreadMessages}</em>}
+                  {id === 'winter' && boot.winterAvailable && <em className="count-tag nav-tag">!</em>}
+                  {id === 'achievements' && boot.achievementsReady > 0 && <em className="count-tag nav-tag">{boot.achievementsReady}</em>}
+                  {id === 'forum' && boot.forumUnread > 0 && <em className="count-tag nav-tag">{boot.forumUnread}</em>}
+                  {id === 'pvp' && boot.pvpInvitesPending > 0 && <em className="count-tag nav-tag">{boot.pvpInvitesPending}</em>}
+                  {id === 'guilds' && boot.guildPending > 0 && <em className="count-tag nav-tag">{boot.guildPending}</em>}
                 </button>
               ))}
             </div>
           </div>
         ))}
-        <div className="sidebar-foot">
-          <div>מאגר מינים: <Ltr>{fmt(boot.speciesSynced)}/{fmt(1025)}</Ltr> מסונכרן</div>
-          <div className="progress mini"><i style={{ width: (boot.speciesSynced / 1025 * 100) + '%' }} /></div>
-          <div className="muted online-line"><span className="online-dot" /> {boot.online} מחוברים · {(() => { const c = gameClockNow(boot.clock, nowTick); return <><Icon name={c.isNight ? 'moon' : 'sun'} size={14} /> שעון משחק <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}</>; })()} · איפוס יומי בעוד <Ltr>{resetTxt}</Ltr></div>
+        <div className="sidebar-foot trainer-foot">
+          <div className="trainer-foot-head">
+            <span className="trainer-foot-title"><Icon name="team" size={15} /> השישייה שלי</span>
+            <button className="link-btn trainer-foot-link" onClick={() => go('team')}>לצוות ←</button>
+          </div>
+          <div className="trainer-foot-team">
+            {(boot.team || []).slice(0, 6).map((p: any) => (
+              <span key={p.id} className={`trainer-foot-mon ${p.hp <= 0 ? 'fainted' : ''}`}
+                title={`${p.nickname || p.name || ''} · Lv.${p.level}`}>
+                <img src={p.sprite || sprite(p.speciesId || p.id, p.shiny)} alt="" loading="lazy"
+                  onError={(e: any) => { e.currentTarget.src = sprite(p.speciesId || p.id, p.shiny); }} />
+                <i aria-hidden />
+              </span>
+            ))}
+            {Array.from({ length: Math.max(0, 6 - (boot.team || []).length) }).map((_, i) => (
+              <span key={'empty' + i} className="trainer-foot-mon empty"><Pokeball size={20} /></span>
+            ))}
+          </div>
+          <div className="trainer-foot-stats">
+            <span><span className="online-dot" /> <Ltr>{fmt(boot.online)}</Ltr> מחוברים</span>
+            <span>{(() => { const c = gameClockNow(boot.clock, nowTick); return <><Icon name={c.isNight ? 'moon' : 'sun'} size={13} /> <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}</>; })()}</span>
+            <span>איפוס בעוד <Ltr>{resetTxt}</Ltr></span>
+          </div>
+          <div className="trainer-foot-species">
+            <span>מאגר מינים <Ltr>{fmt(boot.speciesSynced)}/{fmt(1025)}</Ltr></span>
+            <div className="progress mini"><i style={{ width: (boot.speciesSynced / 1025 * 100) + '%' }} /></div>
+          </div>
           <small>משחק מעריצים לא־מסחרי · נתונים: PokeAPI · <button className="link-btn" onClick={() => go('credits')}>קרדיטים</button>
             {' · '}<button className="link-btn" onClick={() => go('legal-rules')}>חוקים</button>
             {' · '}<button className="link-btn" onClick={() => go('legal-terms')}>תנאים</button>
@@ -249,13 +310,22 @@ export default function App() {
       <main className="content">
         <Views view={view} ctx={ctx} profileTarget={profileTarget} newsPostId={newsPostId} clearNewsPost={() => setNewsPostId(null)} />
       </main>
-      <nav className="dock">
+      <nav className="dock r5-dock" aria-label="ניווט מהיר">
         {[['home','בית'],['battle','שדה'],['team','צוות'],['center','מרכז']].map(([id, label]: any) => (
-          <button key={id} className={view === id ? 'active' : ''} onClick={() => go(id)}><ThemeIcon name={id} size={34} className="dock-theme" />{label}</button>
+          <button key={id} className={view === id ? 'active' : ''}
+            aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}>
+            <ThemeIcon name={id} size={36} className="dock-theme" /><span>{label}</span><i className="dock-dot" aria-hidden />
+          </button>
         ))}
-        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}><ThemeIcon name="chat" size={34} className="dock-theme" />צ׳אט</button>
+        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}>
+          <ThemeIcon name="chat" size={36} className="dock-theme" /><span>צ׳אט</span><i className="dock-dot" aria-hidden />
+        </button>
       </nav>
-      <button className="chat-fab" onClick={() => setChatOpen(!chatOpen)} title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים"><Icon name="chat" size={26} /></button>
+      <button className={`chat-fab r5-chat-fab ${chatOpen ? 'open' : ''}`} onClick={() => setChatOpen(!chatOpen)}
+        title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים" aria-expanded={chatOpen}>
+        <ThemeIcon name="chat" size={42} className="chat-fab-art" />
+        <span className="chat-fab-label">צ׳אט</span>
+      </button>
       <BugReportFab ctx={ctx} view={view} />
       {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
       {notifOpen && <NotificationsPop ctx={ctx} close={() => setNotifOpen(false)} />}
@@ -315,21 +385,21 @@ function GlobalSearch({ ctx, close }: any) {
         {res?.items?.length > 0 && <><h4>פריטים</h4>
           {res.items.map((i: any) => (
             <button key={i.id} className="search-row" onClick={() => jump('shop')}>
-              {i.sprite ? <img src={i.sprite} alt="" /> : <span className="search-row-icon">🎒</span>}
+              {i.sprite ? <img src={i.sprite} alt="" /> : <ThemeIcon name="bag" size={30} />}
               <span><b>{i.he}</b><small className="muted"> {i.en} · {i.gold ? `${i.gold} זהב` : `${fmt(i.price)} כסף`}</small></span>
               <span className="muted">חנות ←</span>
             </button>))}</>}
         {res?.gyms?.length > 0 && <><h4>מכונים</h4>
           {res.gyms.map((g: any) => (
             <button key={g.id} className="search-row" onClick={() => jump('gyms')}>
-              <span className="search-row-icon">🏅</span>
+              <ThemeIcon name="gyms" size={30} />
               <span><b>{g.he}</b><small className="muted"> {g.badge} · {g.region}</small></span>
               <span className="muted">מכונים ←</span>
             </button>))}</>}
         {res?.regions?.length > 0 && <><h4>מחוזות</h4>
           {res.regions.map((r: any) => (
             <button key={r.id} className="search-row" onClick={() => jump('regions')}>
-              <span className="search-row-icon">✈️</span>
+              <ThemeIcon name="regions" size={30} />
               <span><b>{r.he} ({r.id})</b><small className="muted"> {r.landmark}</small></span>
               <span className="muted">טיסות ←</span>
             </button>))}</>}
@@ -337,7 +407,7 @@ function GlobalSearch({ ctx, close }: any) {
           {res.players.map((u: any) => (
             <button key={u.username} className="search-row"
               onClick={() => { close(); openProfile(u.username); }}>
-              <span className="search-row-icon">{u.online ? '🟢' : '⚪'}</span>
+              <span className={`search-online-dot ${u.online ? 'on' : ''}`} aria-hidden />
               <span><b>{u.trainerName}</b><small className="muted"> @{u.username} · דרגה {u.level}</small></span>
               <span className="muted">פרופיל ←</span>
             </button>))}</>}
@@ -451,41 +521,62 @@ function AuthScreen({ onDone, say }: any) {
     setBusy(true);
     try {
       await api(`/api/auth/${mode}`, { body: form });
-      say(mode === 'login' ? 'ברוך שובך, מאמן! 👋' : 'ברוך הבא לעולם! 🎉');
+      say(mode === 'login' ? 'ברוך שובך, מאמן!' : 'ברוך הבא לעולם!');
       onDone();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   return (
-    <div className="auth-wrap">
+    <div className="auth-wrap r5-auth">
       <div className="bg-scene" aria-hidden />
+      <span className="auth-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /></span>
       <div className="auth-layout">
         <div className="auth-hero">
-          <div className="logo big"><Pokeball size={54} /><span>Pokémon<b> Battle</b></span></div>
+          <span className="auth-hero-ghost" aria-hidden><img src={artwork(6)} alt="" /></span>
+          <span className="auth-kicker"><Icon name="sparkle" size={14} /> משחק מעריצים בעברית · חינם בדפדפן</span>
+          <div className="logo big r5-auth-logo">
+            <span className="logo-disc big-disc"><Pokeball size={46} /></span>
+            <span className="logo-text"><span className="logo-name" dir="ltr">Pokémon<b> Battle</b></span>
+              <small>עולם המאמנים</small></span>
+          </div>
           <h1>עולם פוקימון שלם,<br />בעברית, בדפדפן.</h1>
+          <p className="auth-hero-sub">תפוס, אמן והילחם עם כל 1,025 המינים — מכונים, ליגה, שוק, מסחר וצ׳אט עם מאמנים אמיתיים.</p>
           <div className="auth-features">
-            <span><ThemeIcon name="battle" size={26} /> קרבות ותפיסה ב־8 אזורים</span>
-            <span><ThemeIcon name="pokedex" size={26} /> כל 1,025 המינים עם IV ומצב</span>
-            <span><ThemeIcon name="gyms" size={26} /> מכונים, ליגה ו־PvP מול שחקנים</span>
-            <span><ThemeIcon name="chat" size={26} /> שוק, מסחר, צ׳אט ופורום אמיתיים</span>
+            <span><ThemeIcon name="battle" size={27} /> קרבות ותפיסה ב־8 אזורים</span>
+            <span><ThemeIcon name="pokedex" size={27} /> כל 1,025 המינים עם IV ומצב</span>
+            <span><ThemeIcon name="gyms" size={27} /> מכונים, ליגה ו־PvP מול שחקנים</span>
+            <span><ThemeIcon name="chat" size={27} /> שוק, מסחר, צ׳אט ופורום אמיתיים</span>
           </div>
           <div className="auth-sprites">
-            {[25, 6, 133, 94, 448, 778].map(id => <img key={id} src={artwork(id)} alt="" />)}
+            {[25, 6, 133, 94, 448, 778].map(id => (
+              <span key={id} className="auth-sprite-disc"><img src={artwork(id)} alt="" /></span>
+            ))}
           </div>
         </div>
         <div className="auth-card">
+          <span className="auth-card-ball" aria-hidden><Pokeball size={54} /></span>
           <h2>{mode === 'login' ? 'התחברות מאמן' : 'הרשמת מאמן חדש'}</h2>
+          <p className="auth-card-sub">{mode === 'login' ? 'הצוות שלך מחכה לך בדיוק איפה שעזבת אותו.' : 'דקה אחת — ואתה בוחר את הפוקימון הראשון שלך.'}</p>
+          <div className="auth-tabs" role="tablist" aria-label="התחברות או הרשמה">
+            <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''}
+              onClick={() => setMode('login')}><Icon name="profile" size={16} /> התחברות</button>
+            <button role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''}
+              onClick={() => setMode('register')}><Icon name="sparkle" size={16} /> הרשמה</button>
+          </div>
           {mode === 'register' && (
-            <input placeholder="שם מאמן (לתצוגה, עברית/אנגלית)" value={form.trainerName}
-              onChange={e => setForm({ ...form, trainerName: e.target.value })} />
+            <label className="auth-field"><span><Icon name="trainer" size={15} /> שם מאמן</span>
+              <input placeholder="שם לתצוגה (עברית/אנגלית)" value={form.trainerName}
+                onChange={e => setForm({ ...form, trainerName: e.target.value })} /></label>
           )}
-          <input placeholder="שם משתמש (אנגלית, 3 עד 20 תווים)" value={form.username} autoComplete="username"
-            onChange={e => setForm({ ...form, username: e.target.value })} />
-          <input type="password" placeholder="סיסמה (לפחות 6 תווים)" value={form.password}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            onChange={e => setForm({ ...form, password: e.target.value })}
-            onKeyDown={e => e.key === 'Enter' && submit()} />
-          <button className="btn primary big-btn" disabled={busy} onClick={submit}>
+          <label className="auth-field"><span><Icon name="profile" size={15} /> שם משתמש</span>
+            <input placeholder="אנגלית, 3 עד 20 תווים" value={form.username} autoComplete="username"
+              onChange={e => setForm({ ...form, username: e.target.value })} /></label>
+          <label className="auth-field"><span><Icon name="lock" size={15} /> סיסמה</span>
+            <input type="password" placeholder="לפחות 6 תווים" value={form.password}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              onChange={e => setForm({ ...form, password: e.target.value })}
+              onKeyDown={e => e.key === 'Enter' && submit()} /></label>
+          <button className="btn primary big-btn auth-submit" disabled={busy} onClick={submit}>
             {busy ? 'רגע…' : <><Pokeball size={22} /> {mode === 'login' ? 'היכנס לעולם' : 'צור חשבון והתחל'}</>}
           </button>
           <button className="link-btn" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
@@ -512,35 +603,52 @@ function StarterScreen({ boot, refresh, say }: any) {
     setBusy(true);
     try {
       await api('/api/starter', { body: { speciesId: picked } });
-      say('בהצלחה, מאמן! המסע מתחיל 🎉');
+      say('בהצלחה, מאמן! המסע מתחיל');
       refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
   };
   const pickedSp = picked ? details[picked] : null;
   return (
-    <div className="starter-wrap">
+    <div className="starter-wrap r5-starter">
       <div className="bg-scene" aria-hidden />
+      <span className="auth-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /></span>
       <div className="starter-head">
-        <span className="professor">🧑‍🔬</span>
-        <div>
+        <span className="starter-professor">
+          <img src={trainerSprite('oak')} alt="" onError={(e: any) => { e.currentTarget.src = artwork(151); }} />
+        </span>
+        <div className="starter-head-text">
+          <span className="auth-kicker"><Icon name="sparkle" size={14} /> פרופסור אוק מחכה לך במעבדה</span>
           <h1>בחר את הפוקימון הראשון שלך</h1>
-          <p className="muted">מכל אחד מ־9 הדורות. תקבל גם חבילת מתחיל: 10 פוקדורים, 5 שיקויים ו־3 זרעים.</p>
+          <p>מכל אחד מ־9 הדורות — זה השותף שילווה אותך לאורך כל המסע.</p>
+          <div className="starter-pack">
+            <span><img src={itemSprite('poke-ball')} alt="" /> 10 פוקדורים</span>
+            <span><img src={itemSprite('potion')} alt="" /> 5 שיקויים</span>
+            <span><img src={itemSprite('miracle-seed')} alt="" /> 3 זרעים</span>
+          </div>
         </div>
+        <span className="starter-head-ghost" aria-hidden><img src={artwork(133)} alt="" /></span>
       </div>
       {Object.entries(boot.starters).map(([gen, ids]: any) => (
         <div key={gen} className="starter-gen">
-          <h3>{gen}</h3>
+          <h3><span className="starter-gen-disc"><Pokeball size={17} /></span> {gen}
+            <em className="starter-gen-count">{ids.length} שותפים</em></h3>
           <div className="starter-row">
             {ids.map((id: number) => {
               const sp = details[id];
+              const typeColor = TYPE_COLOR[(sp?.types || [])[0]] || '#2f7fe0';
               return (
-                <button key={id} className={`starter-card ${picked === id ? 'picked' : ''}`} onClick={() => setPicked(id)}>
-                  <img src={artwork(id)} alt={sp ? speciesName(sp) : ''} loading="lazy"
-                    onError={(e: any) => { e.target.src = sprite(id); }} />
+                <button key={id} className={`starter-card ${picked === id ? 'picked' : ''}`}
+                  style={{ ['--type' as any]: typeColor }}
+                  aria-pressed={picked === id} onClick={() => setPicked(id)}>
+                  <span className="starter-card-art">
+                    <img src={artwork(id)} alt={sp ? speciesName(sp) : ''} loading="lazy"
+                      onError={(e: any) => { e.target.src = sprite(id); }} />
+                  </span>
+                  {picked === id && <span className="starter-check"><Icon name="check" size={15} /></span>}
                   <b>{sp ? speciesName(sp) : `#${id}`}</b>
                   {sp && <TypeBadges types={sp.types} />}
-                  {sp && <small className="muted">BST {sp.bst}</small>}
+                  {sp && <small className="starter-bst">BST <Ltr>{sp.bst}</Ltr></small>}
                 </button>
               );
             })}
@@ -549,10 +657,12 @@ function StarterScreen({ boot, refresh, say }: any) {
       ))}
       <div className="starter-confirm">
         {pickedSp
-          ? <span>בחרת ב־<b>{speciesName(pickedSp)}</b> — שותף מצוין למסע!</span>
+          ? <span className="starter-confirm-pick">
+              <img src={artwork(picked as number)} alt="" onError={(e: any) => { e.currentTarget.src = sprite(picked as number); }} />
+              בחרת ב־<b>{speciesName(pickedSp)}</b> — שותף מצוין למסע!</span>
           : <span className="muted">לחץ על פוקימון כדי לבחור אותו</span>}
-        <button className="btn primary big-btn" disabled={!picked || busy} onClick={choose}>
-          {busy ? 'רגע…' : '🔴 זה השותף שלי!'}
+        <button className="btn primary big-btn starter-go" disabled={!picked || busy} onClick={choose}>
+          {busy ? 'רגע…' : <><Pokeball size={22} /> זה השותף שלי!</>}
         </button>
       </div>
     </div>

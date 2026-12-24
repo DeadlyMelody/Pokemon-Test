@@ -678,17 +678,54 @@ function GuideTypes({ chart, types }: any) {
 }
 
 // ---------------- achievements & titles ----------------
+// Trophy cards: real item sprite per category in a glowing disc, progress
+// meter, reward + title ribbon, search / status filter / sort / pagination.
+const ACH_CAT: any = {
+  'קרבות': { item: 'kings-rock', color: '#ee8130' },
+  'תפיסות': { item: 'master-ball', color: '#7b2ff7' },
+  'פוקידקס': { item: 'town-map', color: '#2f7fe0' },
+  'מכונים ומחוזות': { item: 'gold-bottle-cap', color: '#e6a700' },
+  'עושר': { item: 'nugget', color: '#f7d02c' },
+  'חברתי': { item: 'soothe-bell', color: '#ff6eb4' },
+  'שוק ומסחר': { item: 'star-piece', color: '#b06ee8' },
+  'חווה וטיפוח': { item: 'oran-berry', color: '#3ddc84' },
+};
+const achCat = (c: string) => ACH_CAT[c] || { item: 'rare-candy', color: '#ffb020' };
+const ACH_PER_PAGE = 12;
 export function AchievementsView({ ctx }: any) {
   const { boot, say, refresh, go } = ctx;
   const [data, setData] = useState<any>(null);
   const [cat, setCat] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [sort, setSort] = useState('ready');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const [busy, setBusy] = useState('');
   const load = () => api('/api/achievements').then(setData)
     .catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
+  useEffect(() => { setPage(1); }, [cat, status, sort, q]);
   if (!data) return <p className="muted center">טוען הישגים…</p>;
   const cats = ['all', ...new Set(data.achievements.map((a: any) => a.category))];
-  const list = data.achievements.filter((a: any) => cat === 'all' || a.category === cat);
+  const query = q.trim().toLowerCase();
+  const rank = (a: any) => a.claimed ? 2 : a.done ? 0 : 1;
+  const list = data.achievements
+    .filter((a: any) => (cat === 'all' || a.category === cat)
+      && (status === 'all' || (status === 'ready' && a.done && !a.claimed)
+        || (status === 'claimed' && a.claimed)
+        || (status === 'progress' && !a.done && !a.claimed))
+      && (!query || a.he.toLowerCase().includes(query)
+        || a.title.toLowerCase().includes(query)
+        || a.category.toLowerCase().includes(query)))
+    .sort((a: any, b: any) => sort === 'reward'
+      ? (b.gold * 1000 + b.silver) - (a.gold * 1000 + a.silver)
+      : sort === 'progress'
+        ? (b.progress / b.goal) - (a.progress / a.goal)
+        : rank(a) - rank(b) || (b.progress / b.goal) - (a.progress / a.goal));
+  const pages = Math.max(1, Math.ceil(list.length / ACH_PER_PAGE));
+  const safePage = Math.min(page, pages);
+  const slice = list.slice((safePage - 1) * ACH_PER_PAGE, safePage * ACH_PER_PAGE);
+  const pct = data.total ? Math.round(data.claimedCount / data.total * 100) : 0;
   const claim = async (a: any) => {
     setBusy(a.id);
     try {
@@ -706,41 +743,127 @@ export function AchievementsView({ ctx }: any) {
     } catch (e: any) { say(e.message, 'error'); }
   };
   return (
-    <div>
+    <div className="ach-page">
       <PageHead theme="leaderboard" title="הישגים ותארים"
-        sub={`${data.claimedCount}/${data.total} נאספו${data.readyCount ? ` · ${data.readyCount} ממתינים לאיסוף!` : ''}`}>
-        <span className="page-head-chip">
-          {data.title ? `התואר שלי: "${data.title}"` : 'עדיין אין תואר מוצג'}</span>
-        {data.title && <button className="dex-filter-btn" onClick={() => equip('')}>הסר תואר</button>}
-      </PageHead>
-      <div className="chips" style={{ marginBottom: 12 }}>
+        sub="גביעים, פרסים ותארים שמוצגים בפרופיל ובצ׳אט" />
+      <div className="guide-hero" style={{ ['--tab' as any]: '#ffb020' }}>
+        <span className="guide-hero-ghost" aria-hidden>
+          <img src={itemSprite('gold-bottle-cap')} alt="" /></span>
+        <span className="guide-hero-art"><img src={itemSprite('gold-bottle-cap')} alt="" /></span>
+        <div className="guide-hero-text">
+          <h3>אולם הגביעים
+            <span className="guide-hero-count">{data.claimedCount}/{data.total}</span></h3>
+          <div className="ach-hero-bar" role="progressbar" aria-valuenow={pct}
+            aria-valuemin={0} aria-valuemax={100} aria-label="אחוז ההישגים שנאספו">
+            <i style={{ width: pct + '%' }} /></div>
+          <div className="ach-hero-stats">
+            <span className="ach-hero-stat"><Icon name="trophy" size={15} /> {pct}% הושלמו</span>
+            {data.readyCount > 0 && (
+              <span className="ach-hero-stat gold"><Icon name="gift" size={15} />
+                {data.readyCount} ממתינים לאיסוף!</span>)}
+            <span className="ach-hero-stat"><Icon name="crown" size={15} />
+              {data.title ? `התואר שלי: "${data.title}"` : 'עדיין אין תואר מוצג'}</span>
+            {data.title && (
+              <button className="ach-hero-stat" style={{ cursor: 'pointer' }}
+                onClick={() => equip('')}>הסר תואר</button>)}
+          </div>
+        </div>
+        <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+      </div>
+      <div className="ach-toolbar">
+        <SearchBox value={q} placeholder="חיפוש הישג או תואר…"
+          onChange={(v: string) => setQ(v)} />
+        <div className="chips">
+          {[['all', 'הכול', '#10204a'], ['ready', 'מוכן לאיסוף', '#ffb020'],
+            ['progress', 'בתהליך', '#2f7fe0'], ['claimed', 'נאסף', '#3ddc84']]
+            .map(([id, label, color]: any) => (
+              <button key={id} className={`chip btn-chip ${status === id ? 'active' : ''}`}
+                style={{ ['--chip' as any]: color }}
+                onClick={() => setStatus(id)}>{label}</button>))}
+        </div>
+        <div className="chips">
+          {[['ready', 'מיון: מוכנים קודם'], ['progress', 'מיון: התקדמות'],
+            ['reward', 'מיון: פרס גדול']].map(([id, label]: any) => (
+            <button key={id} className={`chip btn-chip ${sort === id ? 'active' : ''}`}
+              style={{ ['--chip' as any]: '#7b2ff7' }}
+              onClick={() => setSort(id)}>{label}</button>))}
+        </div>
+      </div>
+      <div className="chips" style={{ marginBottom: 14 }}>
         {cats.map((c: string) => (
-          <button key={c} className={`chip btn-chip ${cat === c ? 'active' : ''}`} onClick={() => setCat(c)}>
-            {c === 'all' ? 'הכול' : c}</button>))}
+          <button key={c} className={`chip btn-chip ${cat === c ? 'active' : ''}`}
+            style={{ ['--chip' as any]: c === 'all' ? '#10204a' : achCat(c).color }}
+            onClick={() => setCat(c)}>
+            {c === 'all' ? `כל הקטגוריות (${data.total})`
+              : `${c} (${data.achievements.filter((a: any) => a.category === c).length})`}
+          </button>))}
       </div>
-      <div className="guide-grid achievements-grid">
-        {list.map((a: any) => (
-          <section key={a.id} className={`card achievement-card ${a.claimed ? 'claimed' : a.done ? 'ready' : ''}`}>
-            <div className="achievement-head">
-              <span className="guide-tile-icon big">{a.icon}</span>
-              <span style={{ flex: 1 }}><b>{a.he}</b>
-                <small className="muted" style={{ display: 'block' }}>{a.category} · תואר "{a.title}"</small></span>
-              {a.claimed && <span className="chip gold-chip">✓ נאסף</span>}
-              {!a.claimed && a.done && <span className="chip gold-chip">מוכן לאיסוף!</span>}
-            </div>
-            <div className="progress"><i style={{ width: Math.min(100, a.progress / a.goal * 100) + '%' }} /></div>
-            <small className="muted">{fmt(a.progress)}/{fmt(a.goal)} · פרס {rewardText(a)}
-              {a.granted && !a.claimed ? ' · הוענק על ידי ההנהלה' : ''}</small>
-            <div className="row wrap" style={{ marginTop: 8 }}>
-              {!a.claimed && a.done && (
-                <button className="btn small primary" disabled={busy === a.id} onClick={() => claim(a)}>
-                  {busy === a.id ? '…' : `אסוף ${rewardText(a)}`}</button>)}
-              {a.claimed && (a.equipped
-                ? <span className="chip gold-chip">⭐ התואר המוצג</span>
-                : <button className="btn small" onClick={() => equip(a.title)}>הצג תואר זה</button>)}
-            </div>
-          </section>))}
+      {list.length === 0 && (
+        <section className="card"><Empty icon="trophy"
+          text="אין הישגים שמתאימים לסינון — נסה קטגוריה או חיפוש אחרים.">
+          <button className="btn primary"
+            onClick={() => { setCat('all'); setStatus('all'); setQ(''); }}>נקה סינון</button>
+        </Empty></section>)}
+      <div className="ach-grid">
+        {slice.map((a: any, i: number) => {
+          const meta = achCat(a.category);
+          const donePct = Math.min(100, Math.round(a.progress / a.goal * 100));
+          return (
+            <article key={a.id}
+              className={`ach-card ${a.claimed ? 'claimed' : a.done ? 'ready' : 'locked'}`}
+              style={{ ['--cat' as any]: meta.color, ...stagger(i) }}>
+              <div className="ach-head">
+                <span className="ach-disc">
+                  <img src={itemSprite(meta.item)} alt="" loading="lazy"
+                    onError={(e: any) => { e.currentTarget.src = itemSprite('gold-bottle-cap'); }} />
+                </span>
+                <span className="ach-title-wrap">
+                  <b>{a.he}</b>
+                  <span className="ach-cat-chip">{a.category}</span>
+                </span>
+                {a.claimed && <span className="status-chip ok">
+                  <Icon name="check" size={13} /> נאסף</span>}
+                {!a.claimed && a.done && <span className="status-chip gold">
+                  <Icon name="gift" size={13} /> מוכן!</span>}
+                {!a.claimed && !a.done && <span className="status-chip off">{donePct}%</span>}
+              </div>
+              {a.desc && a.desc !== a.he && <p className="ach-desc">{a.desc}</p>}
+              <div className="ach-progress-row">
+                <span className="ach-progress" role="progressbar" aria-valuenow={donePct}
+                  aria-valuemin={0} aria-valuemax={100} aria-label={`התקדמות: ${a.he}`}>
+                  <i style={{ width: donePct + '%' }} /></span>
+                <span className="ach-progress-num" dir="ltr">
+                  {fmt(Math.min(a.progress, a.goal))}/{fmt(a.goal)}</span>
+              </div>
+              <div className="ach-foot">
+                {a.silver > 0 && <span className="ach-reward">
+                  <CurrencyIcon kind="silver" size={16} />{fmt(a.silver)} כסף</span>}
+                {a.gold > 0 && <span className="ach-reward gold">
+                  <CurrencyIcon kind="gold" size={16} />{a.gold} זהב</span>}
+                <span className="ach-title-ribbon"><Icon name="crown" size={13} />
+                  "{a.title}"</span>
+                {a.granted && !a.claimed && (
+                  <span className="status-chip warn">הוענק על ידי ההנהלה</span>)}
+              </div>
+              <div className="ach-actions">
+                {!a.claimed && a.done && (
+                  <button className="btn ach-claim-btn" disabled={busy === a.id}
+                    onClick={() => claim(a)}>
+                    {busy === a.id ? 'אוסף…' : `אסוף פרס · ${rewardText(a)}`}</button>)}
+                {a.claimed && (a.equipped
+                  ? <span className="status-chip gold" style={{ flex: 1, justifyContent: 'center', padding: '9px 12px' }}>
+                      <Icon name="star" size={14} /> התואר המוצג שלי</span>
+                  : <button className="btn primary" onClick={() => equip(a.title)}>
+                      הצג תואר זה בפרופיל</button>)}
+                {!a.claimed && !a.done && (
+                  <button className="btn ghost" onClick={() => go('wiki')}>
+                    איך מתקדמים? למדריך ←</button>)}
+              </div>
+            </article>);
+        })}
       </div>
+      <GuidePager page={safePage} pages={pages} total={list.length}
+        perPage={ACH_PER_PAGE} setPage={setPage} color="#ffb020" />
       <p className="muted center" style={{ marginTop: 14 }}>
         ההתקדמות נגזרת מהנתונים האמיתיים של החשבון.
         <button className="link-btn" onClick={() => go('wiki')}>למדריך ההישגים ←</button></p>
@@ -749,6 +872,13 @@ export function AchievementsView({ ctx }: any) {
 }
 
 // ---------------- legal pages ----------------
+const LEGAL_META: any = {
+  rules: { item: 'town-map', color: '#2f7fe0', sub: 'איך משחקים הוגן' },
+  terms: { item: 'kings-rock', color: '#7b2ff7', sub: 'תנאי השימוש באתר' },
+  privacy: { item: 'master-ball', color: '#e64980', sub: 'מה נשמר ומה לא' },
+  accessibility: { art: 113, color: '#3ddc84', sub: 'נגישות לכולם' },
+  about: { art: 151, color: '#ff6eb4', sub: 'מי אנחנו ומה זה' },
+};
 export function LegalView({ ctx, pageId }: any) {
   const { say, go } = ctx;
   const [data, setData] = useState<any>(null);
@@ -757,18 +887,46 @@ export function LegalView({ ctx, pageId }: any) {
       .catch((e: any) => say(e.message, 'error'));
   }, [pageId]);
   if (!data) return <p className="muted center">טוען…</p>;
+  const meta = LEGAL_META[data.page.id] || LEGAL_META.rules;
+  const src = meta.art ? artwork(meta.art) : itemSprite(meta.item);
   return (
-    <div>
-      <PageHead theme="news" title={`${data.page.icon} ${data.page.he}`}
+    <div className="legal-page">
+      <PageHead theme="news" title="חוקים ומידע"
         sub="חוקים, תנאים, פרטיות, נגישות ואודות" />
-      <div className="tabs">
-        {data.pages.map((p: any) => (
-          <button key={p.id} className={data.page.id === p.id ? 'active' : ''}
-            onClick={() => go('legal-' + p.id)}>{p.icon} {p.he}</button>))}
+      <nav className="legal-nav" aria-label="עמודי מידע">
+        {data.pages.map((pg: any, i: number) => {
+          const m = LEGAL_META[pg.id] || LEGAL_META.rules;
+          return (
+            <button key={pg.id}
+              className={`guide-nav-card ${data.page.id === pg.id ? 'active' : ''}`}
+              style={{ ['--tab' as any]: m.color, ...stagger(i) }}
+              onClick={() => go('legal-' + pg.id)}>
+              <span className="guide-nav-art">
+                <img src={m.art ? artwork(m.art) : itemSprite(m.item)} alt="" loading="lazy"
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+              </span>
+              <span className="guide-nav-text"><b>{pg.he}</b><small>{m.sub}</small></span>
+            </button>);
+        })}
+      </nav>
+      <div className="guide-hero" style={{ ['--tab' as any]: meta.color }}>
+        <span className="guide-hero-ghost" aria-hidden><img src={src} alt="" /></span>
+        <span className="guide-hero-art"><img src={src} alt="" /></span>
+        <div className="guide-hero-text">
+          <h3>{data.page.he}</h3>
+          <p>{meta.sub} · {data.page.body.length} סעיפים</p>
+        </div>
+        <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
       </div>
-      <section className="card legal-card">
-        {data.page.body.map((p: string, i: number) => <p key={i} className="guide-para">{p}</p>)}
+      <section className="card legal-card"
+        style={{ ['--legal' as any]: meta.color }}>
+        {data.page.body.map((para: string, i: number) => (
+          <p key={i} className={`legal-para ${i === 0 ? 'lead' : ''}`}
+            style={stagger(i)}>
+            <span className="legal-para-num" aria-hidden>{i + 1}</span>{para}</p>))}
       </section>
+      <p className="legal-foot">שאלה או בעיה? אפשר לדווח בכל רגע מכפתור דיווח הבאג,
+        או לפנות להנהלה בצ׳אט.</p>
     </div>
   );
 }
@@ -810,12 +968,34 @@ export function SettingsView({ ctx }: any) {
     try { await fn(); } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
+  const catHead = (src: string, title: string, sub: string) => (
+    <div className="settings-cat-head">
+      <span className="settings-cat-disc"><img src={src} alt="" loading="lazy"
+        onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+      <span><h3>{title}</h3><small>{sub}</small></span>
+    </div>
+  );
   return (
-    <div>
-      <PageHead theme="profile" title="הגדרות" sub="חשבון, פרטיות, התראות, תצוגה וחסימות" />
+    <div className="settings-page">
+      <PageHead theme="settings" title="הגדרות" sub="חשבון, פרטיות, התראות, תצוגה וחסימות" />
+      <div className="guide-hero" style={{ ['--tab' as any]: '#54709e' }}>
+        <span className="guide-hero-ghost" aria-hidden><img src={artwork(133)} alt="" /></span>
+        <span className="guide-hero-art"><img src={artwork(133)} alt="" /></span>
+        <div className="guide-hero-text">
+          <h3>{data.user.trainerName}</h3>
+          <p dir="ltr" style={{ textAlign: 'start' }}>@{data.user.username}</p>
+          <div className="ach-hero-stats">
+            <span className="ach-hero-stat gold">
+              <CurrencyIcon kind="gold" size={16} />{fmt(boot.user.gold)} זהב בארנק</span>
+            <span className="ach-hero-stat"><Icon name="gear" size={15} />
+              כל שינוי נשמר מיד</span>
+          </div>
+        </div>
+        <span className="guide-hero-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
+      </div>
       <div className="settings-grid">
-        <section className="card">
-          <SectionTitle icon="profile">שם מאמן ושם משתמש</SectionTitle>
+        <section className="card" style={{ ['--set' as any]: '#f26430', ...stagger(0) }}>
+          {catHead(artwork(25), 'שם מאמן ושם משתמש', 'איך קוראים לך בעולם')}
           <div className="settings-row">
             <label>שם מאמן (לתצוגה)
               <input value={trainerName} maxLength={30} dir="auto" lang="he" placeholder={data.user.trainerName}
@@ -841,8 +1021,8 @@ export function SettingsView({ ctx }: any) {
           <small className="muted">יש לך {fmt(boot.user.gold)} זהב. שם המאמן חינם; שם המשתמש בתשלום זהב (מחיר ההנהלה).</small>
         </section>
 
-        <section className="card">
-          <SectionTitle icon="shield">סיסמה</SectionTitle>
+        <section className="card" style={{ ['--set' as any]: '#7b2ff7', ...stagger(1) }}>
+          {catHead(itemSprite('master-ball'), 'סיסמה', 'שמירה על החשבון שלך')}
           <div className="settings-row">
             <label>סיסמה נוכחית
               <input type="password" value={pw.current} autoComplete="current-password" placeholder="••••••••"
@@ -863,8 +1043,8 @@ export function SettingsView({ ctx }: any) {
           </div>
         </section>
 
-        <section className="card">
-          <SectionTitle icon="eye">פרטיות</SectionTitle>
+        <section className="card" style={{ ['--set' as any]: '#e64980', ...stagger(2) }}>
+          {catHead(itemSprite('kings-rock'), 'פרטיות', 'מה שחקנים אחרים רואים')}
           {toggle('הסתר את הצוות שלי', data.privacyTeam,
             v => save({ privacyTeam: v }), 'שחקנים אחרים לא יראו את שישיית הפוקימונים בפרופיל')}
           {toggle('הסתר סטטיסטיקות', data.privacyStats,
@@ -872,7 +1052,7 @@ export function SettingsView({ ctx }: any) {
           {toggle('הסתר סטטוס מחובר', data.privacyOnline,
             v => save({ privacyOnline: v }), 'לא יוצג "מחובר עכשיו" בפרופיל שלך')}
           <label className="settings-toggle">
-            <span><b>✉️ מי יכול לכתוב לי הודעות פרטיות</b>
+            <span><b>מי יכול לכתוב לי הודעות פרטיות</b>
               <small className="muted" style={{ display: 'block' }}>
                 חברים = מי שאתה עוקב אחריהם. חסימות חלות תמיד, אדמין תמיד יכול.</small></span>
             <select value={s.messageFrom || 'all'}
@@ -885,33 +1065,33 @@ export function SettingsView({ ctx }: any) {
           </label>
         </section>
 
-        <section className="card">
-          <SectionTitle icon="bell">העדפות התראות</SectionTitle>
+        <section className="card" style={{ ['--set' as any]: '#ffb020', ...stagger(3) }}>
+          {catHead(itemSprite('lucky-egg'), 'העדפות התראות', 'על מה לעדכן אותך')}
           <p className="muted">כיבוי סוג התראה מונע יצירת התראות מאותו סוג מרגע הכיבוי.</p>
           {(data.notifKinds || []).map((k: any) => (
             <React.Fragment key={k.id}>
-              {toggle(`${k.icon} ${k.he}`, s.notifPrefs?.[k.id] !== false,
+              {toggle(k.he, s.notifPrefs?.[k.id] !== false,
                 v => save({ settings: { notifPrefs: { [k.id]: v } } },
                   v ? `התראות ${k.he} הופעלו` : `התראות ${k.he} כובו`))}
             </React.Fragment>))}
         </section>
 
-        <section className="card">
-          <SectionTitle icon="sparkle">תצוגה, מוזיקה ואפקטים</SectionTitle>
-          {toggle('🎵 מוזיקת רקע', s.music !== false,
+        <section className="card" style={{ ['--set' as any]: '#96d9d6', ...stagger(4) }}>
+          {catHead(itemSprite('tm-normal'), 'תצוגה, מוזיקה ואפקטים', 'האווירה של המשחק שלך')}
+          {toggle('מוזיקת רקע', s.music !== false,
             v => save({ settings: { music: v } }, v ? 'המוזיקה תתחיל בלחיצה הבאה' : 'המוזיקה כובתה ונשמרה'),
             'לולאת צ׳יפטיון מקורית שנוצרת בקוד — בלי קבצים מוגנים')}
-          {toggle('❄️ אפקט שלג עונתי', s.snow !== false,
+          {toggle('אפקט שלג עונתי', s.snow !== false,
             v => save({ settings: { snow: v } }))}
-          {toggle('✨ אפקטים חזותיים', s.effects !== false,
+          {toggle('אפקטים חזותיים', s.effects !== false,
             v => save({ settings: { effects: v } }))}
-          {toggle('⚠️ אזהרה לפני פעולות בלתי הפיכות', s.confirmIrreversible !== false,
+          {toggle('אזהרה לפני פעולות בלתי הפיכות', s.confirmIrreversible !== false,
             v => save({ settings: { confirmIrreversible: v } }),
             'אישור נוסף לפני שחרור פוקימון או מחיקה')}
         </section>
 
-        <section className="card">
-          <SectionTitle icon="shield">חסימות משתמשים</SectionTitle>
+        <section className="card" style={{ ['--set' as any]: '#2f7fe0', ...stagger(5) }}>
+          {catHead(itemSprite('ultra-ball'), 'חסימות משתמשים', 'מי לא יכול לפנות אליך')}
           <p className="muted">משתמש חסום לא יכול לשלוח לך הודעות, הצעות מסחר או אתגרי PvP.</p>
           {blocks?.blocks?.length > 0 && blocks.blocks.map((b: any) => (
             <div key={b.id} className="quest-row">
@@ -941,8 +1121,8 @@ export function SettingsView({ ctx }: any) {
           </div>
         </section>
 
-        <section className="card danger-zone">
-          <SectionTitle icon="alert">מחיקת חשבון</SectionTitle>
+        <section className="card danger-zone" style={stagger(6)}>
+          {catHead(itemSprite('hard-stone'), 'מחיקת חשבון', 'אזור מסוכן — אי אפשר לבטל')}
           <p className="muted">מחיקה לצמיתות של החשבון, הצוות, הפריטים וההתקדמות. אי אפשר לבטל.
             לאישור, הזן את הסיסמה.</p>
           <div className="settings-row">
@@ -961,13 +1141,21 @@ export function SettingsView({ ctx }: any) {
           </div>
         </section>
 
-        <section className="card">
-          <SectionTitle icon="book">מידע וחוקים</SectionTitle>
-          <div className="row wrap">
-            {[['legal-rules', '📜 חוקים'], ['legal-terms', '⚖️ תנאי שימוש'],
-              ['legal-privacy', '🔒 פרטיות'], ['legal-accessibility', '♿ נגישות'],
-              ['legal-about', 'ℹ️ אודות'], ['credits', '🎨 קרדיטים']].map(([id, label]: any) => (
-              <button key={id} className="btn small" onClick={() => go(id)}>{label}</button>))}
+        <section className="card" style={{ ['--set' as any]: '#3ddc84', ...stagger(7) }}>
+          {catHead(itemSprite('town-map'), 'מידע וחוקים', 'כל מה שכדאי לדעת')}
+          <div className="settings-legal-grid">
+            {[['legal-rules', 'חוקים', 'town-map', '#2f7fe0'],
+              ['legal-terms', 'תנאי שימוש', 'kings-rock', '#7b2ff7'],
+              ['legal-privacy', 'פרטיות', 'master-ball', '#e64980'],
+              ['legal-accessibility', 'נגישות', 'lucky-egg', '#3ddc84'],
+              ['legal-about', 'אודות', 'rare-candy', '#ff6eb4'],
+              ['credits', 'קרדיטים', 'star-piece', '#ffb020']].map(([id, label, item, color]: any) => (
+              <button key={id} className="settings-legal-card"
+                style={{ ['--tab' as any]: color }} onClick={() => go(id)}>
+                <img src={itemSprite(item)} alt="" loading="lazy"
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                <b>{label}</b>
+              </button>))}
           </div>
         </section>
       </div>
