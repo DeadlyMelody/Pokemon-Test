@@ -4,6 +4,7 @@
 import { ZONES, REGIONS, TYPE_CHART, NATURES, speciesInZone, legendaryInZone, speciesInRegion, typeEffectiveness } from './data.js';
 import { rarityTier, type EncounterRates } from './settings.js';
 import { computeStats, STAT_KEYS } from './game.js';
+import { captureChance, captureBreakdown, statusBonusFor } from './capture.js';
 
 // Rarity display tiers (guide wording). Internal weight keys are unchanged:
 // uncommon = נדיר, rare = נדיר מאוד, veryRare = כמעט אגדי.
@@ -169,19 +170,33 @@ export function typeMatchups(types: string[]) {
   return { weak, resist, immune };
 }
 
-// Exact catch formula from the battle engine, per ball / HP / status.
-export function catchChance(captureRate: number, ballPower: number, hpFrac: number, statusBonus = 1) {
-  const hpFactor = (3 - 2 * hpFrac) / 3;
-  return Math.min(1, ((captureRate / 255) * hpFactor * ballPower * statusBonus) * 2.6);
-}
+// Exact catch formula from the battle engine (capture.ts), per ball /
+// HP / status. The legacy percentage fields stay; each row also carries
+// the numeric breakdown (capture rate, HP factor, ball multiplier,
+// status bonus) so the guide can show its math like the battle meter.
+export const catchChance = captureChance;
 export function catchTable(sp: any, balls: any[]) {
-  return balls.map(ball => ({
-    id: ball.id, he: ball.he, en: ball.en, sprite: ball.sprite, power: ball.power || 1,
-    fullHp: Math.round(catchChance(sp.captureRate, ball.power || 1, 1) * 1000) / 10,
-    halfHp: Math.round(catchChance(sp.captureRate, ball.power || 1, 0.5) * 1000) / 10,
-    lowHp: Math.round(catchChance(sp.captureRate, ball.power || 1, 0.1) * 1000) / 10,
-    lowHpSleep: Math.round(catchChance(sp.captureRate, ball.power || 1, 0.1, 2) * 1000) / 10,
-  }));
+  return balls.map(ball => {
+    const power = ball.id === 'master-ball' ? 255 : (ball.power || 1);
+    const row = (hpFrac: number, status = '') => captureBreakdown({
+      captureRate: sp.captureRate, hp: Math.round(hpFrac * 100), maxHp: 100,
+      ballMultiplier: power, status,
+    });
+    return {
+      id: ball.id, he: ball.he, en: ball.en, sprite: ball.sprite, power,
+      captureRate: sp.captureRate, ballMultiplier: power,
+      statusBonus: { none: statusBonusFor(''), sleep: statusBonusFor('sleep'),
+        freeze: statusBonusFor('freeze'), other: statusBonusFor('paralysis') },
+      fullHp: row(1).chancePercent,
+      halfHp: row(0.5).chancePercent,
+      lowHp: row(0.1).chancePercent,
+      lowHpSleep: row(0.1, 'sleep').chancePercent,
+      breakdown: {
+        fullHp: row(1), halfHp: row(0.5),
+        lowHp: row(0.1), lowHpSleep: row(0.1, 'sleep'),
+      },
+    };
+  });
 }
 
 export function perfectStats(sp: any, natureId: string) {
