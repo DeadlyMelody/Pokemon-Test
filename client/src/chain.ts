@@ -5,6 +5,9 @@ export interface ChainState {
   zone: string; levelLow: number;
   count: number; wins: number; caught: number; silver: number; xp: number;
   pending: boolean; stoppedReason: string;
+  // Battle id of the last result already folded in — toggling מהיר at the
+  // result screen must never count the same battle twice.
+  lastCountedKey?: string;
 }
 
 // Battle-to-battle transition: the next encounter is requested immediately
@@ -25,10 +28,11 @@ export const freshChain = (zone: string, levelLow: number): ChainState => ({
 export function advanceChain(
   prev: ChainState | null,
   r: { result: string; rewardSilver?: number; xpGain?: number },
-  zone: string, levelLow: number, ballsLeft: number,
+  zone: string, levelLow: number, ballsLeft: number, countedKey = '',
 ): ChainState {
+  if (prev && countedKey && prev.lastCountedKey === countedKey) return prev;
   const c = prev && prev.zone === zone ? prev : freshChain(zone, levelLow);
-  const next: ChainState = { ...c, levelLow,
+  const next: ChainState = { ...c, levelLow, lastCountedKey: countedKey || c.lastCountedKey,
     count: c.count + 1,
     wins: c.wins + (r.result === 'won' ? 1 : 0),
     caught: c.caught + (r.result === 'caught' ? 1 : 0),
