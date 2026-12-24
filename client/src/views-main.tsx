@@ -2140,7 +2140,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
         <OriginBadge p={p} className="pd-origin" />
         <LegendCrown p={p} className="pd-legend-crown" />
         <span className="pd-hero-ring" aria-hidden />
-        {(p.shiny || legendTier(p)) && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
+        {p.shiny && <span className="poke-sparkles pd-sparkles" aria-hidden><i /><i /><i /><i /></span>}
         <div className="pd-hero-art">
           <PokeImg p={p} alt={pname(p)} />
           <span className="pd-hero-shadow" aria-hidden />
