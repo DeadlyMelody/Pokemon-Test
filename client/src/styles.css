@@ -7875,3 +7875,14 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .xp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .xp-head small { font-weight: 700; }
 .xp-line .progress { direction: ltr; }
+
+/* Home trainer picker: panel always fits inside the stage card */
+.home2 .stage { min-height: 548px; }
+.home2 .profile-panel { box-sizing: border-box; max-height: calc(100% - 32px);
+  display: flex; flex-direction: column; padding-bottom: 16px; }
+.home2 .trainer-picker { flex: none; margin-top: 11px; }
+.home2 .trainer-picker button { height: 54px; min-width: 0; }
+@media (max-width: 1100px) {
+  .home2 .stage { min-height: 0; padding-bottom: 14px; }
+  .home2 .profile-panel { max-height: none; margin-bottom: 0; }
+}
