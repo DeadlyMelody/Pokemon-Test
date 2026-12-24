@@ -120,7 +120,17 @@ export const HAPPINESS_EVO_THRESHOLD = 220;
 export interface EvoContext {
   level: number; happiness: number; isDay: boolean;
   knownMoveTypes?: string[]; // types of currently known moves (Sylveon)
+  knownMoves?: string[];     // known move ids (Ancient Power, Rollout…)
   heldItem?: string | null;  // item the receiver holds (trade evolutions)
+  gender?: string;           // male/female (Kirlia, Snorunt, Combee…)
+  partySpecies?: number[];   // species ids in the team (Mantyke)
+  partyTypes?: string[];     // types present in the team (Pancham)
+  atk?: number; def?: number; // Tyrogue relative stats
+  beauty?: number; affection?: number;
+  isRaining?: boolean;       // Goodra / Sliggoo
+  location?: string | null;  // zone id (special-rock / location evolutions)
+  refused?: number[];        // species ids the player refused forever
+  nature?: string;           // Toxtricity form by nature
 }
 export interface EvoOption {
   evo: any; to: number; kind: 'level' | 'happiness' | 'stone' | 'trade' | 'other';
@@ -138,13 +148,53 @@ export const happinessThreshold = (evo: any) =>
   Math.max(HAPPINESS_EVO_THRESHOLD, Number(evo?.happiness) || 0);
 // Is this single evolution satisfied right now (ignoring the trigger)?
 // Stone/trade are never "ready" on their own — they need the item/trade.
+// Extra canonical conditions carried on the evo record (from the full
+// PokeAPI audit): gender, known move, party, relative stats, beauty,
+// affection, rain, location, held item on level-up (Gligar/Sneasel/
+// Happiny). Returns a Hebrew blocker or null when satisfied/unknown.
+export function evoConditionBlocker(evo: any, ctx: EvoContext): string | null {
+  if (evo.gender && ctx.gender && evo.gender !== ctx.gender)
+    return evo.gender === 'female' ? 'מתפתח רק כנקבה' : 'מתפתח רק כזכר';
+  if (evo.knownMove && !(ctx.knownMoves || []).includes(evo.knownMove))
+    return `צריך לדעת את המהלך ${evo.knownMove}`;
+  if (evo.partySpecies && !(ctx.partySpecies || []).includes(Number(evo.partySpecies)))
+    return 'צריך פוקימון מסוים בצוות';
+  if (evo.partyType && !(ctx.partyTypes || []).includes(evo.partyType))
+    return `צריך פוקימון מטיפוס ${evo.partyType} בצוות`;
+  if (evo.relativeStats != null && ctx.atk != null && ctx.def != null) {
+    const rel = ctx.atk > ctx.def ? 1 : ctx.atk < ctx.def ? -1 : 0;
+    if (rel !== Number(evo.relativeStats))
+      return Number(evo.relativeStats) > 0 ? 'צריך התקפה גבוהה מהגנה'
+        : Number(evo.relativeStats) < 0 ? 'צריך הגנה גבוהה מהתקפה'
+        : 'צריך התקפה שווה להגנה';
+  }
+  if (evo.beauty && (ctx.beauty ?? ctx.happiness) < Number(evo.beauty))
+    return `צריך יופי/חברות ${evo.beauty}+`;
+  if (evo.affection && ctx.happiness < 220)
+    return 'צריך חברות גבוהה מאוד';
+  if (evo.rain && !ctx.isRaining)
+    return 'מתפתח רק בגשם (מזג אוויר באזור)';
+  if (evo.location && ctx.location && evo.location !== ctx.location)
+    return 'מתפתח רק במקום מיוחד';
+  if (evo.heldItem && evoKind(evo) === 'level' && ctx.heldItem !== evo.heldItem)
+    return `צריך להחזיק ${evo.heldItem} בעליית רמה`;
+  if (evo.allowedNatures?.length && ctx.nature && !evo.allowedNatures.includes(ctx.nature))
+    return 'הצורה הזו לא מתאימה למצב (Nature) של הפוקימון';
+  if (evo.upsideDown)
+    return 'מתפתח בהיפוך — אשר בחלונית ההתפתחות';
+  return null;
+}
 export function evoReady(evo: any, ctx: EvoContext): { ready: boolean; reasonHe: string } {
   const kind = evoKind(evo);
+  if ((ctx.refused || []).includes(Number(evo.to)))
+    return { ready: false, reasonHe: 'סירבת להתפתחות הזו — היא לא תוצע שוב לעולם' };
   if (kind === 'level') {
     if (evo.level && ctx.level < evo.level)
       return { ready: false, reasonHe: `צריך רמה ${evo.level} (אתה ברמה ${ctx.level})` };
     if (evo.time && (evo.time === 'day') !== ctx.isDay)
       return { ready: false, reasonHe: evo.time === 'day' ? 'מתפתח רק ביום (שעון המשחק)' : 'מתפתח רק בלילה (שעון המשחק)' };
+    const blocker = evoConditionBlocker(evo, ctx);
+    if (blocker && !evo.upsideDown) return { ready: false, reasonHe: blocker };
     return { ready: true, reasonHe: 'מוכן להתפתחות!' };
   }
   if (kind === 'happiness') {
@@ -155,6 +205,8 @@ export function evoReady(evo: any, ctx: EvoContext): { ready: boolean; reasonHe:
       return { ready: false, reasonHe: `צריך לדעת מהלך ${evo.moveType === 'fairy' ? 'פיה' : evo.moveType}` };
     if (evo.time && (evo.time === 'day') !== ctx.isDay)
       return { ready: false, reasonHe: evo.time === 'day' ? 'חברות מספיקה — אבל מתפתח רק ביום' : 'חברות מספיקה — אבל מתפתח רק בלילה' };
+    const blocker = evoConditionBlocker(evo, ctx);
+    if (blocker && !evo.upsideDown) return { ready: false, reasonHe: blocker };
     return { ready: true, reasonHe: 'מוכן להתפתחות חברות!' };
   }
   if (kind === 'stone')
@@ -174,16 +226,42 @@ export function evolutionOptions(evolutions: any[], ctx: EvoContext): EvoOption[
 // Pick the evolution for a trigger. Happiness evolutions that need a
 // move type (Sylveon) win over plain day/night ones, like the games.
 export function pickEvolution(evolutions: any[], trigger: string, ctx: EvoContext,
-  itemId?: string): any | null {
+  itemId?: string, rng: () => number = Math.random): any | null {
   const list = [...(evolutions || [])].sort((a, b) =>
     (b.moveType ? 1 : 0) - (a.moveType ? 1 : 0));
+  if (trigger === 'level') {
+    const ready = list.filter(evo => !(ctx.refused || []).includes(Number(evo.to))
+      && (evoKind(evo) === 'level' || evoKind(evo) === 'happiness')
+      && evoReady(evo, ctx).ready);
+    // Personality-value branches (Wurmple, Dunsparce): weighted by the
+    // canonical percentage chance.
+    if (ready.length > 1 && ready.some(e => e.condition?.chance != null)) {
+      const total = ready.reduce((sum, e) => sum + (Number(e.condition?.chance) || 0), 0) || ready.length;
+      let roll = rng() * total;
+      for (const e of ready) {
+        roll -= Number(e.condition?.chance) || (total / ready.length);
+        if (roll <= 0) return e;
+      }
+      return ready[ready.length - 1];
+    }
+    if (ready.length) return ready[0];
+    return null;
+  }
   for (const evo of list) {
+    if ((ctx.refused || []).includes(Number(evo.to))) continue;
     const kind = evoKind(evo);
     if (trigger === 'level' && (kind === 'level' || kind === 'happiness')
       && evoReady(evo, ctx).ready) return evo;
     if (trigger === 'happiness' && kind === 'happiness'
       && evoReady(evo, ctx).ready) return evo;
     if (trigger === 'stone' && kind === 'stone' && evo.item === itemId) return evo;
+    // Held-item level evolutions via using the item (Razor Fang/Claw,
+    // Oval Stone): time-of-day still enforced.
+    if (trigger === 'stone' && kind === 'level' && evo.heldItem === itemId
+      && evoReady(evo, { ...ctx, heldItem: itemId }).ready) return evo;
+    // Linking Cord evolves trade pokemon without a trade.
+    if (trigger === 'stone' && itemId === 'linking-cord' && kind === 'trade'
+      && !evo.item && !evo.heldItem) return evo;
     if (trigger === 'trade' && kind === 'trade') {
       // Held-item trade evolutions (Metal Coat, Dragon Scale…) require
       // the receiver to actually hold that item; it is consumed.
@@ -331,6 +409,11 @@ export interface Round3Config {
   apricornGrowMinutes: number;
   apricornYield: number;
   battleApricornChancePct: number;
+  megaStoneDropPct: number;   // field-battle find chance
+  primalDropPct: number;
+  plateDropPct: number;       // Arceus plates / memories / drives
+  formItemDropPct: number;    // other form-change items
+  evoItemDropPct: number;     // evolution stones/items
 }
 export const DEFAULT_ROUND3: Round3Config = {
   workshopEnabled: true,
@@ -358,6 +441,8 @@ export const DEFAULT_ROUND3: Round3Config = {
   apricornGrowMinutes: 15,
   apricornYield: 3,
   battleApricornChancePct: 15,
+  megaStoneDropPct: 2, primalDropPct: 1, plateDropPct: 2,
+  formItemDropPct: 3, evoItemDropPct: 5,
 };
 const clampNum = (v: any, lo: number, hi: number, fb: number) => {
   const n = Number(v);
@@ -398,5 +483,10 @@ export function sanitizeRound3(input: any): Round3Config {
   out.apricornGrowMinutes = clampNum(input.apricornGrowMinutes, 0.1, 10080, d.apricornGrowMinutes);
   out.apricornYield = Math.round(clampNum(input.apricornYield, 1, 99, d.apricornYield));
   out.battleApricornChancePct = clampNum(input.battleApricornChancePct, 0, 100, d.battleApricornChancePct);
+  out.megaStoneDropPct = clampNum(input.megaStoneDropPct, 0, 100, d.megaStoneDropPct);
+  out.primalDropPct = clampNum(input.primalDropPct, 0, 100, d.primalDropPct);
+  out.plateDropPct = clampNum(input.plateDropPct, 0, 100, d.plateDropPct);
+  out.formItemDropPct = clampNum(input.formItemDropPct, 0, 100, d.formItemDropPct);
+  out.evoItemDropPct = clampNum(input.evoItemDropPct, 0, 100, d.evoItemDropPct);
   return out;
 }
