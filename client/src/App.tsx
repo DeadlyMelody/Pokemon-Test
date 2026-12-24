@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import React, { useEffect, useRef, useState } from 'react';
-import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, gameClockNow, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg } from './lib';
+import { api, sprite, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, trainerSrc, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -45,6 +45,8 @@ export default function App() {
   const [battleOrigin, setBattleOrigin] = useState('');
   const [newsPostId, setNewsPostId] = useState<any>(null);
   const bootRef = useRef<any>(undefined);
+  // Day/night follows the game clock everywhere, never the device clock.
+  const gameClock = useGameClock(boot?.clock);
 
   // Every popup in the game goes through the unified prompt style (lib).
   const say = (msg: string, kind?: any, opts?: any) => toast(msg, kind, opts);
@@ -91,12 +93,20 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', onKey);
+    // The toolbar game clock ticks itself (useGameClock, per game
+    // minute); this slower tick only drives the daily-reset countdown.
     const t = setInterval(() => setNowTick(Date.now()), 20000);
     const t2 = setInterval(() => { if (bootRef.current) refresh('auto'); }, 90000);
     return () => { clearInterval(t); clearInterval(t2); window.removeEventListener('keydown', onKey); };
   }, []);
-  const go = (v: string) => {
-    setView(v); setSidebarOpen(false); window.scrollTo(0, 0);
+  const go = (v: string, opts: any = {}) => {
+    // Starting a battle keeps the player's scroll position (no jump);
+    // ordinary navigation still lands at the top.
+    const y = window.scrollY;
+    setView(v); setSidebarOpen(false);
+    if (opts.preserveScroll)
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+    else window.scrollTo(0, 0);
     if (bootRef.current) refresh('nav'); // keep level/money in sync everywhere
   };
   const openNews = (id: any) => { setNewsPostId(id); go('news'); };
@@ -129,8 +139,6 @@ export default function App() {
   if (!boot.team?.length) return <><StarterScreen boot={boot} refresh={refresh} say={say} /><PromptHost /></>;
 
   const u = boot.user;
-  const hour = new Date(nowTick).getHours();
-  const isDay = hour >= 6 && hour < 18;
   // Global daily reset (Israel time, admin-chosen) comes from the server.
   const resetIn = Math.max(0, Number(boot.dailyReset?.resetsAt || 0) - nowTick);
   const resetTxt = `${Math.floor(resetIn / 3600000)}:${String(Math.floor(resetIn / 60000) % 60).padStart(2, '0')}`;
@@ -173,7 +181,7 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
-        {boot.clock?.enabled !== false && (() => { const c = gameClockNow(boot.clock, nowTick); return (
+        {boot.clock?.enabled !== false && (() => { const c = gameClock; return (
           <button className={`pill clock-pill ${c.isNight ? 'night' : 'day'}`}
             title="שעון המשחק — יום שלם = שעתיים אמיתיות"
             style={{ ['--clock' as any]: `${Math.round((c.hour * 60 + c.minute) / 14.4)}%` }}
@@ -291,7 +299,7 @@ export default function App() {
           </div>
           <div className="trainer-foot-stats">
             <span><span className="online-dot" /> <Ltr>{fmt(boot.online)}</Ltr> מחוברים</span>
-            <span>{(() => { const c = gameClockNow(boot.clock, nowTick); return <><Icon name={c.isNight ? 'moon' : 'sun'} size={13} /> <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}</>; })()}</span>
+            <span>{(() => { const c = gameClock; return <><Icon name={c.isNight ? 'moon' : 'sun'} size={13} /> <Ltr>{c.label}</Ltr> {c.isNight ? 'לילה' : 'יום'}</>; })()}</span>
             <span>איפוס בעוד <Ltr>{resetTxt}</Ltr></span>
           </div>
           <div className="trainer-foot-species">
