@@ -8593,3 +8593,17 @@ body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .battle-v3 .battle-sprite { animation: none !important; }
 }
+
+/* Battle turn timer — countdown chip under the arena log pill. */
+.battle-turn-timer { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 8;
+  display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px;
+  background: rgba(10,22,64,.82); color: #fff; box-shadow: 0 10px 26px rgba(6,14,40,.45), inset 0 1px 0 rgba(255,255,255,.3);
+  font-weight: 800; font-size: 13.5px; }
+.battle-turn-timer-num { font-size: 17px; min-width: 2ch; text-align: center; }
+.battle-turn-timer-bar { width: 90px; height: 7px; border-radius: 999px; background: rgba(255,255,255,.25); overflow: hidden; }
+.battle-turn-timer-bar i { display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #3ddc84, #ffd23f); transition: width .25s linear; }
+.battle-turn-timer.urgent { background: rgba(180,30,20,.92); animation: turn-timer-pulse .5s ease-in-out infinite alternate; }
+.battle-turn-timer.urgent .battle-turn-timer-bar i { background: #fff; }
+@keyframes turn-timer-pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.07); } }
+@media (max-width: 720px) { .battle-turn-timer { top: 10px; } .battle-turn-timer-bar { width: 56px; } }
