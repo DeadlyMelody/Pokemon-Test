@@ -36,7 +36,14 @@ import { REGION_DEFS, regionDef, ALL_GYMS, gymsOfRegion, LEAGUES, ALL_LEAGUE, ba
 import { Volatile, Combatant, defaultVolatile, ensureVolatile, tryApplyAilment, applyNamedVolatile,
   applyStatChanges, preMoveCheck, endTurnResiduals, flinchChance, statusImmune, stageMult,
   accuracyMult, effectiveSpeed as combatantSpeed, ailmentsDetail, statusTagsOf, STATUS_HE,
-  PROTECT_MOVES, SCREEN_MOVES, tryProtect, tryScreen, tryWorrySeed, isProtectedFrom } from './ailments.js';
+  PROTECT_MOVES, SCREEN_MOVES, tryProtect, tryScreen, tryWorrySeed, isProtectedFrom,
+  isStatusMoveDef, isSelfOrFieldStatusMove, typeImmunityBlocksMove,
+  statChangesApplyToSelf } from './ailments.js';
+import { captureBreakdown, captureForBall, statusBonusFor } from './capture.js';
+import { faintOutcome, battleNeedSwitch, actionAllowedWhileNeedSwitch,
+  switchGivesOpponentTurn } from './battle-switch.js';
+import { dailyWeather, weatherMultiplier, type ZoneWeather } from './weather.js';
+export { dailyWeather };
 import { DEFAULT_ROUND3, sanitizeRound3, APRICORNS, APRICORN_IDS, RECIPES,
   recipeById, craftMinutes, recipeSilver, recipeEnabled, pcCapacity, pcHasRoom,
   rollGender, sanitizeGender, oppositeGenders, GENDER_HE, relearnableMoves,
@@ -152,8 +159,13 @@ async function luckState(userId: string) {
   return { enabled: cfg.enabled, resetHour: cfg.resetHour, resetMinute: cfg.resetMinute,
     resetTime: dailyResetTime(cfg), tiers: cfg.tiers, day,
     countToday, multiplier, resetsAt, nextTierAt: nextTier?.upTo ?? null,
-    chances: { uncommon: eff.uncommon, rare: eff.rare, veryRare: eff.veryRare, legendary: eff.legendary },
-    baseChances: { uncommon: base.uncommon, rare: base.rare, veryRare: base.veryRare, legendary: base.legendary } };
+    // All five species tiers, common included: chances and baseChances
+    // each sum to exactly 100 (shiny is separate and not in the sum).
+    chances: { common: eff.common, uncommon: eff.uncommon, rare: eff.rare,
+      veryRare: eff.veryRare, legendary: eff.legendary },
+    baseChances: { common: base.common, uncommon: base.uncommon, rare: base.rare,
+      veryRare: base.veryRare, legendary: base.legendary },
+    chancesTotal: 100, shinyChance: eff.shiny };
 }
 async function bumpDailyEncounters(userId: string) {
   const { day } = await currentDailyPeriod();
@@ -313,31 +325,6 @@ async function profilePayload(target: any, viewer: any) {
     frames: PROFILE_FRAMES, backgrounds: PROFILE_BGS,
   };
 }
-const WEATHERS = [
-  { id:'sun', he:'שמש חזקה', icon:'☀️', type:'fire', desc:'מהלכי אש חזקים ב־20%' },
-  { id:'rain', he:'גשם', icon:'🌧️', type:'water', desc:'מהלכי מים חזקים ב־20%' },
-  { id:'storm', he:'סופת ברקים', icon:'⛈️', type:'electric', desc:'מהלכי חשמל חזקים ב־20%' },
-  { id:'bloom', he:'פריחה', icon:'🌸', type:'grass', desc:'מהלכי עשב חזקים ב־20%' },
-  { id:'snow', he:'שלג', icon:'❄️', type:'ice', desc:'מהלכי קרח חזקים ב־20%' },
-  { id:'sand', he:'סופת חול', icon:'🏜️', type:'ground', desc:'מהלכי אדמה חזקים ב־20%' },
-  { id:'fog', he:'ערפל רוחות', icon:'🌫️', type:'ghost', desc:'מהלכי רוח חזקים ב־20%' },
-];
-export function dailyWeather(zoneId?: string, dayKey?: string) {
-  // Seeded by the global daily-reset period key, so weather flips exactly
-  // when every other daily system resets (Israel time, admin-chosen hour).
-  const [y, m, d] = String(dayKey || '').split('-').map(Number);
-  const seed = y && m && d ? y * 372 + m * 31 + d : 0;
-  // Sandstorms belong in cave/volcano, snow on the peak, fog at the haunted
-  // house — weather must make sense for the zone it is shown in.
-  const allowed: Record<string, string[]> = {
-    meadow: ['sun','rain','bloom','storm'], lake: ['sun','rain','storm'],
-    beach: ['sun','rain','storm'], cave: ['sand','fog','storm'],
-    haunted: ['fog','rain','storm'], volcano: ['sun','sand','storm'],
-    dojo: ['sun','rain','storm'], premium: ['sun','rain','storm','bloom','snow'],
-  };
-  const pool = zoneId && allowed[zoneId] ? WEATHERS.filter(w => allowed[zoneId].includes(w.id)) : WEATHERS.filter(w => w.id !== 'sand');
-  return pool[seed % pool.length];
-}
 const wrap = (fn: any) => (req: any, res: any) => fn(req, res).catch((e: any) => {
   console.error(e); res.status(500).json({ error: e.message || 'שגיאת שרת' });
 });
@@ -448,6 +435,11 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), u.id]);
   await touchDevice(req, u.id);
   const period = await currentDailyPeriod();
+  const clock = await clockNow();
+  // Weather is per zone + game-clock phase; the home weather is the home
+  // meadow's (zoneId says so), and each zone carries its own weatherInfo
+  // whose bonusType is exactly what a battle there will apply.
+  const zoneWeather = (z: any) => dailyWeather(z.id, period.day, clock);
   res.json({
     user: publicUser(u), team, pcCount: pc.length, inventory: inv,
     dailyReset: period,
@@ -455,14 +447,19 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     speciesTotal: allSp.length, speciesSynced: Number(synced?.c || 0),
     recentCatches,
     online: Math.max(1, Number(online?.c || 1)),
-    starters: STARTERS, zones: ZONES.map(z => ({ ...z, vipOnly: !!z.premium, examples: (z.premium
+    starters: STARTERS, zones: ZONES.map(z => ({ ...z,
+        // `weather` stays the bonus-type string it always was, but now it
+        // is today's actual bonus for this zone/phase, not a static label
+        // that contradicted the displayed daily weather.
+        weather: zoneWeather(z).bonusType, weatherInfo: zoneWeather(z),
+        vipOnly: !!z.premium, examples: (z.premium
         ? allSp.filter((sp: any) => speciesInRegion(sp, u.region) && sp.wild !== false).sort((a: any, b: any) => b.bst - a.bst)
         : allSp.filter((sp: any) => speciesInRegion(sp, u.region)
             && (speciesInZone(sp, z) || legendaryInZone(sp, z))).sort((a: any, b: any) => a.bst - b.bst))
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: ALL_GYMS, league: LEAGUE, leagues: LEAGUES,
     regions: REGION_DEFS.map(r => ({ ...r, badges: badgesOfRegion(parse(u.badges, []), r.id),
       current: (u.region || 'Kanto') === r.id })),
-    clock: await clockNow(), services: await serviceState(u),
+    clock, services: await serviceState(u),
     round2: sanitizeRound2((await gameConfig()).round2),
     round3: await round3Cfg(),
     round4: await round4Cfg(),
@@ -485,7 +482,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
     dailyAvailable: u.daily_last !== period.day, wheelAvailable: u.wheel_last !== period.day,
     winterAvailable: u.winter_last !== period.day,
-    weather: dailyWeather(undefined, period.day), serverTime: now(),
+    weather: dailyWeather(undefined, period.day, clock), serverTime: now(),
     fieldBattles: await fieldBattleStats(u.id),
     luck: await luckState(u.id),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
@@ -920,7 +917,16 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   // and belong to whoever is currently active.
   playerStates?: Record<string, { status: string; sleepTurns: number; toxicCounter?: number }>;
   playerVolatile?: Volatile; playerStages?: Record<string, number>;
-  evGained?: Record<string, number>; alert?: any }
+  evGained?: Record<string, number>; alert?: any;
+  // Weather snapshot taken at battle start (zone + clock phase): the
+  // displayed weather and the applied +20% bonus are this same object
+  // for the whole battle, even if the clock flips mid-battle.
+  weather?: ZoneWeather;
+  // Active fainted and a healthy teammate remains: no auto-replacement —
+  // the fainted pokemon stays active until the player picks a switch
+  // (battle.needSwitch in the response; see battle-switch.ts).
+  needSwitch?: boolean;
+  lastCaptureAttempt?: any }
 const battles = new Map<string, Battle>();
 
 const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
@@ -1022,6 +1028,48 @@ async function makeFighter(speciesId: number, level: number, shiny = false, fall
     stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, abilities: sp.abilities || [],
     gender: rollGender(speciesId, sp.genderRate ?? null) });
 }
+// The battle's weather snapshot, computed once (zone + daily period +
+// game-clock phase) and then frozen on the battle.
+async function battleWeather(b: Battle): Promise<ZoneWeather> {
+  if (!b.weather)
+    b.weather = dailyWeather(b.zone, (await currentDailyPeriod()).day, await clockNow());
+  return b.weather;
+}
+// Capture meter data for a wild battle: the real breakdown per ball in
+// the bag (species captureRate, current/max HP, conditional ball
+// multiplier, numeric status bonus, final percent) plus a per-status
+// preview per ball. This is the same math the catch action rolls.
+async function captureView(userId: string, b: Battle, opp: Fighter,
+  activePub: any, inv: any[]) {
+  if (b.kind !== 'wild' || !opp) return null;
+  const [sp, clock, already] = await Promise.all([
+    getSpecies(opp.speciesId).catch(() => null), clockNow(),
+    one('SELECT 1 AS x FROM pokemon_instances WHERE user_id=? AND species_id=? LIMIT 1',
+      [userId, opp.speciesId]).catch(() => null),
+  ]);
+  const captureRate = sp?.captureRate ?? 45;
+  const ctx = {
+    turn: b.turn || 0, isNight: nightActive(clock), zone: b.zone,
+    targetTypes: opp.types, targetLevel: opp.level,
+    playerLevel: activePub?.level || 1, targetSpeciesId: opp.speciesId,
+    alreadyCaught: !!already, targetStatus: opp.status || '',
+    targetWeightHg: sp?.weight || 0, targetBaseSpeed: sp?.base?.spe || 0,
+    sameSpeciesAsActive: activePub?.speciesId === opp.speciesId,
+    activeGender: activePub?.gender, targetGender: opp.gender,
+  };
+  const balls = inv.filter((i: any) => i.kind === 'ball')
+    .map((i: any) => captureForBall(
+      { id: i.itemId, he: i.he, en: i.en, sprite: i.sprite, power: i.power, qty: i.qty },
+      { captureRate, hp: opp.hp, maxHp: opp.maxHp, status: opp.status || '' }, ctx));
+  return {
+    speciesId: opp.speciesId, captureRate,
+    hp: opp.hp, maxHp: opp.maxHp,
+    hpPercent: opp.maxHp ? Math.round((opp.hp / opp.maxHp) * 10000) / 100 : 0,
+    status: opp.status || '', statusBonus: statusBonusFor(opp.status),
+    turn: b.turn || 0, balls,
+    lastAttempt: b.lastCaptureAttempt || null,
+  };
+}
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
   const opp = b.opponents[b.idx] ? ensureFighter(b.opponents[b.idx]) : b.opponents[b.idx];
@@ -1034,8 +1082,14 @@ async function battleView(userId: string, b: Battle) {
     const currentPp = Math.max(0, Math.min(maxPp, ppMap[m] ?? maxPp));
     // pp is the REMAINING pp (what the client renders); maxPp alongside.
     md.pp = currentPp; md.currentPp = currentPp; md.maxPp = maxPp;
-    md.eff = opp ? typeEffectiveness(md.type, opp.types) : 1;
-    md.stab = !!(active?.pub.types || []).includes(md.type);
+    // STAB/effectiveness multipliers apply to damaging moves only. A
+    // status move reports eff 1 (or 0 when the opponent is type-immune
+    // to it, e.g. Confuse Ray vs Normal) and stab false, plus an
+    // explicit typeImmune flag for the client to label.
+    const rawEff = opp ? typeEffectiveness(md.type, opp.types) : 1;
+    md.typeImmune = !!opp && typeImmunityBlocksMove(md, active?.pub.types || [], rawEff);
+    md.eff = isStatusMoveDef(md) ? (md.typeImmune ? 0 : 1) : rawEff;
+    md.stab = !isStatusMoveDef(md) && !!(active?.pub.types || []).includes(md.type);
     moveDetails.push(md);
   }
   const zone = ZONES.find(z => z.id === b.zone) || null;
@@ -1060,7 +1114,14 @@ async function battleView(userId: string, b: Battle) {
     confusionTurns: oppCombatant.volatile.confusionTurns, cursed: oppCombatant.volatile.cursed,
     volatile: oppCombatant.volatile, statStages: opp.stages,
     statusTags: statusTagsOf(oppCombatant), ailments: ailmentsDetail(oppCombatant) } : opp;
-  return { id: b.id, kind: b.kind, label: b.label, opponent: opponentOut, opponentsLeft: b.opponents.length - b.idx,
+  const inv = await inventory(userId);
+  const capture = opp ? await captureView(userId, b, opp, active?.pub, inv) : null;
+  const team = await userPokemon(userId, 'team');
+  // Derived from the real HP state (not only the stored flag), so the
+  // client always sees needSwitch while a fainted active owes a switch.
+  const needSwitch = battleNeedSwitch(active?.pub.hp || 0, team, b.activeId);
+  b.needSwitch = needSwitch;
+  return { id: b.id, kind: b.kind, label: b.label, needSwitch, opponent: opponentOut, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
     active: activeOut, moveDetails,
@@ -1074,10 +1135,11 @@ async function battleView(userId: string, b: Battle) {
     opponentVolatile: oppCombatant?.volatile || null,
     playerAilments: ailmentsDetail(playerCombatant),
     opponentAilments: oppCombatant ? ailmentsDetail(oppCombatant) : [],
-    inventory: await inventory(userId), team: await userPokemon(userId, 'team'),
+    inventory: inv, team,
     log: b.log.slice(-12), canCatch: b.kind === 'wild', alert: b.alert || null,
+    capture, lastCaptureAttempt: b.lastCaptureAttempt || null,
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh,
-    weather: dailyWeather(zone?.id, (await currentDailyPeriod()).day), rewardSilver: b.rewardSilver,
+    weather: await battleWeather(b), rewardSilver: b.rewardSilver,
     turn: b.turn || 0, clock: await clockNow(),
     // קרב שדה #N — this battle's number in the player's cumulative count.
     fieldBattleNumber: b.kind === 'wild' ? (await fieldBattleStats(userId)).total + 1 : null };
@@ -1089,6 +1151,7 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   const b: Battle = { id: uid(), kind, label, opponents: opponents.map(ensureFighter), idx: 0, activeId: active.id,
     playerStatus: '', playerStates: {}, playerVolatile: defaultVolatile(),
     playerStages: defaultStages(), rewardSilver, turn: 0, log: [`קרב התחיל: ${label}`], ...extra };
+  await battleWeather(b); // snapshot zone+phase weather for the whole battle
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
 }
@@ -1219,13 +1282,19 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, 1000, { opponentUserId: opponent.id });
 }));
 
-async function damageCalc(attacker: any, defender: any, moveName: string, weatherType?: string) {
+async function damageCalc(attacker: any, defender: any, moveName: string,
+  weather?: ZoneWeather | string | null) {
   const move = await moveDef(moveName);
   const acc = move.accuracy ? move.accuracy * accuracyMult(attacker.stages?.acc, defender.stages?.eva) : null;
   if (acc && Math.random() * 100 > acc) return { dmg: 0, move, missed: true, eff: 1, crit: false };
   let eff = typeEffectiveness(move.type, defender.types);
-  if (eff === 0 && defender.volatile?.identified && ['normal', 'fighting'].includes(move.type)) eff = 1;
-  if (!move.power) return { dmg: 0, move, missed: false, eff, crit: false };
+  if (eff === 0 && ((defender.volatile?.identified && ['normal', 'fighting'].includes(move.type))
+    || (defender.volatile?.identifiedPsychic && move.type === 'psychic'))) eff = 1;
+  // Status moves deal no damage: STAB, effectiveness and weather
+  // multipliers do not apply. `eff` is returned only so the caller can
+  // enforce type immunity (eff 0) on opponent-targeted status moves.
+  if (!move.power || move.cls === 'status')
+    return { dmg: 0, move, missed: false, eff, crit: false, stab: 1, weatherMult: 1 };
   const atkKey = move.cls === 'special' ? 'spa' : 'atk';
   const defKey = move.cls === 'special' ? 'spd' : 'def';
   let atk = (attacker.stats[atkKey] || 1) * stageMult(attacker.stages?.[atkKey]);
@@ -1233,7 +1302,9 @@ async function damageCalc(attacker: any, defender: any, moveName: string, weathe
   if (attacker.status === 'burn' && move.cls !== 'special') atk = Math.floor(atk / 2);
   const def = Math.max(1, (defender.stats[defKey] || 1) * stageMult(defender.stages?.[defKey]));
   const stab = attacker.types.includes(move.type) ? 1.5 : 1;
-  const weather = weatherType === move.type ? 1.2 : 1;
+  const weatherMult = weatherMultiplier(
+    typeof weather === 'string' ? { bonusType: weather } : weather,
+    move.type, move.power);
   const crit = Math.random() < 1 / 16;
   const base = (((2 * attacker.level / 5 + 2) * move.power * atk / def) / 50 + 2);
   // Reflect halves physical, Light Screen halves special; crits ignore.
@@ -1241,9 +1312,9 @@ async function damageCalc(attacker: any, defender: any, moveName: string, weathe
     ? (defender.volatile?.lightScreenTurns || 0) > 0
     : (defender.volatile?.reflectTurns || 0) > 0));
   const dmg = eff === 0 ? 0
-    : Math.max(1, Math.floor(base * stab * eff * weather * (crit ? 1.5 : 1)
+    : Math.max(1, Math.floor(base * stab * eff * weatherMult * (crit ? 1.5 : 1)
       * (screened ? 0.5 : 1) * (0.85 + Math.random() * 0.15)));
-  return { dmg, move, missed: false, eff, crit, screened };
+  return { dmg, move, missed: false, eff, crit, screened, stab, weatherMult };
 }
 const displayName = (f: any) => f.name;
 // One side of a battle, abstracting the player's DB-backed pokemon and the
@@ -1263,13 +1334,26 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   if (req.body?.battleId && req.body.battleId !== b.id)
     return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
   const { action, itemId, switchTo } = req.body || {};
+  // Forced replacement: the active fainted on a previous turn and no
+  // replacement was auto-sent. Until the player switches, every other
+  // action is blocked, and the forced switch itself consumes no turn
+  // and gives the opponent no free hit. Derived from real HP, so it
+  // holds however the faint happened.
+  const activeAtStart = (await loadInstance(b.activeId).catch(() => null))?.pub;
+  const startOutcome = !activeAtStart || activeAtStart.hp > 0 ? 'none'
+    : faintOutcome(activeAtStart.hp, await userPokemon(req.user.id, 'team'), b.activeId);
+  const forcedSwitch = startOutcome === 'need-switch';
+  b.needSwitch = forcedSwitch;
+  if (forcedSwitch && !actionAllowedWhileNeedSwitch(action))
+    return res.status(409).json({ error: 'הפוקימון שלך מעולף — בחר מחליף', code: 'NEED_SWITCH',
+      battle: await battleView(req.user.id, b) });
   const turnIndex = b.turn || 0; // 0 = first turn (Quick Ball)
-  b.turn = turnIndex + 1;
+  if (!forcedSwitch && startOutcome !== 'lost') b.turn = turnIndex + 1;
   let move = req.body?.move;
   const opp = ensureFighter(b.opponents[b.idx]);
-  const zone = ZONES.find(z => z.id === b.zone);
-  const weatherType = zone?.weather
-    || dailyWeather(zone?.id, (await currentDailyPeriod()).day).type;
+  // The applied bonus is the battle's weather snapshot — the same
+  // weather battleView displays — never the zone's static label.
+  const weather = await battleWeather(b);
   const logEvents = (events: { text: string }[]) => { for (const e of events) b.log.push(e.text); };
 
   const makePlayerSide = async (): Promise<Side> => {
@@ -1371,6 +1455,12 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (moveName === 'curse') {
       b.log.push(`${attacker.name} השתמש ב־curse.`);
       if (attacker.types.includes('ghost')) {
+        // Ghost Curse aims at the opponent: a Normal type is immune and
+        // the user does not pay the HP cost.
+        if (typeImmunityBlocksMove(md, attacker.types,
+          typeEffectiveness('ghost', defender.types))) {
+          b.log.push(`אין השפעה על ${defender.name}!`); attacker.sync(); return;
+        }
         if (defender.volatile.cursed) { b.log.push(`${defender.name} כבר מקולל — המהלך נכשל.`); return; }
         const cost = Math.floor(attacker.maxHp / 2);
         await attacker.setHp(attacker.hp - cost);
@@ -1387,7 +1477,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       return;
     }
 
-    const r = await damageCalc(attacker, defender, moveName, weatherType);
+    const r = await damageCalc(attacker, defender, moveName, weather);
     md = r.move;
     if (r.missed) {
       // A miss applies nothing: no ailment, no healing, no drain.
@@ -1395,12 +1485,15 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       attacker.sync();
       return;
     }
-    const selfTarget = md.target === 'user' || md.target === 'user-and-allies';
-    // Type immunity blocks status moves too (confuse-ray vs normal,
-    // thunder-wave vs ground, toxic vs steel…), with the canonical
-    // exceptions that are meant to hit through it.
-    const effExempt = ['foresight', 'odor-sleuth', 'miracle-eye', 'perish-song', 'ingrain'];
-    if (r.eff === 0 && !selfTarget && !effExempt.includes(moveName)) {
+    // Self/field status moves do not aim at the opponent (Perish Song
+    // still applies to both sides, so it is not self-target here).
+    const selfTarget = moveName !== 'perish-song'
+      && isSelfOrFieldStatusMove(md, attacker.types);
+    // Type immunity blocks opponent-targeted status moves too
+    // (confuse-ray vs normal, thunder-wave vs ground, toxic vs steel…),
+    // never self/field status moves, and never the identification moves
+    // that exist to remove immunity. See ailments.ts.
+    if (typeImmunityBlocksMove(md, attacker.types, r.eff)) {
       b.log.push(`${attacker.name} השתמש ב־${moveName} — אין השפעה על ${defender.name}!`);
       attacker.sync();
       return;
@@ -1454,7 +1547,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       logEvents(applyNamedVolatile(attacker, defender, moveName).events);
     }
     if (md.statChanges?.length) {
-      const target = selfTarget ? attacker : defender;
+      // The stat change's target is not always the move's target
+      // (Close Combat drops the user's stats, Swagger raises the foe's).
+      const target = statChangesApplyToSelf(md) ? attacker : defender;
       if (target.hp > 0) logEvents(applyStatChanges(target, md).events);
     }
     attacker.sync(); defender.sync();
@@ -1561,6 +1656,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     itemId, itemQty: itemId ? await itemQty(req.user.id, itemId) : 0,
     inventory: await inventory(req.user.id), battle: await battleView(req.user.id, b) });
 
+  // Active already fainted with nobody healthy left (however it got
+  // there): the battle is lost, whatever action was attempted.
+  if (startOutcome === 'lost') { b.log.push('כל הצוות התעלף…'); return finish('lost'); }
   if (action === 'run') {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
     const runVol = ensureVolatile(b.playerVolatile);
@@ -1571,21 +1669,29 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     return finish('fled');
   }
   if (action === 'switch') {
-    if (switchTo === b.activeId) return res.status(400).json({ error: 'הפוקימון הזה כבר בקרב' });
+    if (switchTo === b.activeId) return res.status(400).json({ error: 'הפוקימון הזה כבר בקרב',
+      battle: await battleView(req.user.id, b) });
     const target = await loadInstance(switchTo);
     if (!target || target.row.user_id !== req.user.id || target.row.location !== 'team' || target.pub.hp <= 0)
-      return res.status(400).json({ error: 'החלפה לא תקינה' });
+      return res.status(400).json({ error: 'החלפה לא תקינה', battle: await battleView(req.user.id, b) });
     const switchVol = ensureVolatile(b.playerVolatile);
-    if (switchVol.trapTurns > 0 || switchVol.ingrain)
+    // Trap/ingrain block a voluntary switch, never the forced
+    // replacement of a fainted active.
+    if (!forcedSwitch && (switchVol.trapTurns > 0 || switchVol.ingrain))
       return res.status(400).json({ error: switchVol.ingrain ? 'הפוקימון מושרש ולא יכול להתחלף' : 'הפוקימון לכוד ולא יכול להתחלף',
         battle: await battleView(req.user.id, b) });
     clearPlayerVolatile(b); // confusion/curse/stages end on switch-out
     b.activeId = switchTo;
+    b.needSwitch = false;
     playerStateOf(b); // restore this member's major status, if any
     b.log.push(`החלפת ל${displayName(target.pub)}!`);
-    // Switching costs the turn: the opponent attacks the newcomer.
-    await opponentTurn();
-    await endOfTurn();
+    if (switchGivesOpponentTurn(forcedSwitch)) {
+      // Voluntary switching costs the turn: the opponent attacks the
+      // newcomer. A forced replacement after a faint does not — the
+      // battle simply continues with the chosen pokemon.
+      await opponentTurn();
+      await endOfTurn();
+    }
   } else if (action === 'catch') {
     if (b.kind !== 'wild') return res.status(400).json({ error: 'אפשר לתפוס רק פוקימון פראי' });
     const ball = await getItem(itemId);
@@ -1594,8 +1700,6 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (!room.canReceive) return blockedItem(pcFullError(room));
     if (!(await takeItem(req.user.id, itemId))) return res.status(400).json({ error: 'אין כדור כזה בתיק' });
     const sp = await getSpecies(opp.speciesId);
-    const hpFactor = (3 * opp.maxHp - 2 * opp.hp) / (3 * opp.maxHp);
-    const statusBonus = opp.status === 'sleep' || opp.status === 'freeze' ? 2 : opp.status ? 1.5 : 1;
     const clock = await clockNow();
     const activeNow2 = (await loadInstance(b.activeId).catch(() => null))?.pub;
     const alreadyCaught = !!(await one('SELECT 1 AS x FROM pokemon_instances WHERE user_id=? AND species_id=? LIMIT 1', [req.user.id, opp.speciesId]));
@@ -1608,8 +1712,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       sameSpeciesAsActive: activeNow2?.speciesId === opp.speciesId,
       activeGender: activeNow2?.gender, targetGender: opp.gender,
     });
-    const chance = Math.min(1, (((sp?.captureRate ?? 45) / 255) * hpFactor * mult * statusBonus) * 2.6);
-    if (Math.random() < chance) {
+    // The roll is exactly the breakdown the capture meter displayed:
+    // species captureRate x HP factor x ball multiplier x status bonus.
+    const attempt = captureBreakdown({
+      captureRate: sp?.captureRate ?? 45, hp: opp.hp, maxHp: opp.maxHp,
+      ballMultiplier: mult, status: opp.status || '',
+    });
+    b.lastCaptureAttempt = { itemId, ...attempt };
+    if (Math.random() < attempt.chance) {
       const happy = ballHappiness(itemId);
       const created = await createInstance(req.user.id, opp.speciesId, opp.level,
         { shiny: opp.shiny, origin: itemId, gender: opp.gender,
@@ -1626,7 +1736,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
         apricornDrop: drop,
         // The exact ball that caught it (also stored as caught.origin),
         // so the result screen can show that ball's real sprite.
-        catchBall: itemId,
+        catchBall: itemId, captureAttempt: b.lastCaptureAttempt,
         itemId, itemQty: await itemQty(req.user.id, itemId) });
     }
     b.log.push(`${displayName(opp)} פרץ מהכדור!`);
@@ -1793,31 +1903,37 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     nextFoe.volatile = { ...ensureVolatile(nextFoe.volatile), ...prevScreens };
     b.log.push(`היריב שולח את ${displayName(b.opponents[b.idx])}!`);
     // The active may have fainted to residual/curse damage on the same
-    // turn the opponent fell: send the next healthy member (or lose).
+    // turn the opponent fell: leave it fainted and let the player pick
+    // the replacement (needSwitch) — or lose if nobody is healthy.
     const afterKo = (await loadInstance(b.activeId))!.pub;
     if (afterKo.hp <= 0) {
       b.log.push(`${displayName(afterKo)} התעלף!`);
       const team = await userPokemon(req.user.id, 'team');
-      const nextAlive = team.find(p => p.hp > 0);
-      if (!nextAlive) { b.log.push('כל הצוות התעלף…'); return finish('lost'); }
+      if (faintOutcome(afterKo.hp, team, b.activeId) === 'lost') {
+        b.log.push('כל הצוות התעלף…'); return finish('lost');
+      }
       clearPlayerVolatile(b);
-      b.activeId = nextAlive.id; playerStateOf(b);
-      b.log.push(`שולח את ${displayName(nextAlive)}!`);
+      b.needSwitch = true;
+      b.log.push('בחר מחליף כדי להמשיך בקרב!');
     }
     return res.json({ battle: await battleView(req.user.id, b),
       ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
   }
-  // player fainted?
+  // Player fainted? No auto-replacement: the fainted pokemon stays
+  // active with needSwitch=true until the player chooses who comes in
+  // (that switch gives the opponent no free turn). Nobody healthy
+  // left means the battle is lost, as before.
   const current = (await loadInstance(b.activeId))!.pub;
   if (current.hp <= 0) {
     b.log.push(`${displayName(current)} התעלף!`);
     const team = await userPokemon(req.user.id, 'team');
-    const nextAlive = team.find(p => p.hp > 0);
-    if (!nextAlive) { b.log.push('כל הצוות התעלף…'); return finish('lost',
-      itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}); }
+    if (faintOutcome(current.hp, team, b.activeId) === 'lost') {
+      b.log.push('כל הצוות התעלף…'); return finish('lost',
+        itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {});
+    }
     clearPlayerVolatile(b);
-    b.activeId = nextAlive.id; playerStateOf(b);
-    b.log.push(`שולח את ${displayName(nextAlive)}!`);
+    b.needSwitch = true;
+    b.log.push('בחר מחליף כדי להמשיך בקרב!');
   }
   res.json({ battle: await battleView(req.user.id, b),
     ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
@@ -4877,6 +4993,10 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
   }
   if (moveName === 'curse') {
     if (atk.types.includes('ghost')) {
+      // Ghost Curse aims at the opponent: Normal is immune, no HP cost.
+      if (typeImmunityBlocksMove(md, atk.types, typeEffectiveness('ghost', def.types))) {
+        log(`אין השפעה על ${def.name}!`); return;
+      }
       if (def.volatile?.cursed) { log(`${def.name} כבר מקולל — המהלך נכשל.`); return; }
       const cost = Math.floor(atk.maxHp / 2);
       atk.hp = Math.max(0, atk.hp - cost);
@@ -4893,9 +5013,9 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
   const r = await damageCalc(liveCombatant(atk), liveCombatant(def), moveName);
   md = r.move;
   if (r.missed) { log(`${atk.name} החטיא עם ${moveName}!`); return; }
-  const selfTarget = md.target === 'user' || md.target === 'user-and-allies';
-  const effExempt = ['foresight', 'odor-sleuth', 'miracle-eye', 'perish-song', 'ingrain'];
-  if (r.eff === 0 && !selfTarget && !effExempt.includes(moveName)) {
+  const selfTarget = moveName !== 'perish-song'
+    && isSelfOrFieldStatusMove(md, atk.types);
+  if (typeImmunityBlocksMove(md, atk.types, r.eff)) {
     log(`${atk.name} השתמש ב־${moveName} — אין השפעה על ${def.name}!`); return;
   }
   if (!selfTarget && isProtectedFrom(liveCombatant(def), moveName)) {
@@ -4933,7 +5053,7 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
     applyNamedVolatile(liveCombatant(atk), liveCombatant(def), moveName).events.forEach(e => log(e.text));
   }
   if (md.statChanges?.length) {
-    const target = selfTarget ? atk : def;
+    const target = statChangesApplyToSelf(md) ? atk : def;
     if (target.hp > 0) applyStatChanges(liveCombatant(target), md).events.forEach(e => log(e.text));
   }
 }
@@ -5106,8 +5226,11 @@ async function liveView(row: any, viewerId: string) {
       md.maxPp = maxPp;
       md.currentPp = Math.max(0, Math.min(maxPp, liveActive(me).pp?.[m] ?? maxPp));
       md.pp = md.currentPp;
-      md.eff = foe && liveActive(foe) ? typeEffectiveness(md.type, liveActive(foe).types) : 1;
-      md.stab = liveActive(me).types.includes(md.type);
+      const rawEff = foe && liveActive(foe) ? typeEffectiveness(md.type, liveActive(foe).types) : 1;
+      md.typeImmune = !!(foe && liveActive(foe))
+        && typeImmunityBlocksMove(md, liveActive(me).types, rawEff);
+      md.eff = isStatusMoveDef(md) ? (md.typeImmune ? 0 : 1) : rawEff;
+      md.stab = !isStatusMoveDef(md) && liveActive(me).types.includes(md.type);
       moveDetails.push(md);
     }
   }
