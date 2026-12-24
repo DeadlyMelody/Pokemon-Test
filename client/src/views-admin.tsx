@@ -1261,12 +1261,14 @@ function GameSettings({ ctx }: any) {
   const [dailyResetTime, setDailyResetTime] = useState('00:00');
   const [turnTimer, setTurnTimer] = useState<any>({ enabled: true, seconds: 60 });
   const [flee, setFlee] = useState<any>({ costPct: 5 });
+  const [lossPenalty, setLossPenalty] = useState<any>({ silver: 100 });
   useEffect(() => {
     api('/api/admin/config').then(r => {
       setCfg(r.config); setQuests(r.quests);
       setDailyResetTime(r.dailyReset?.resetTime || '00:00');
       if (r.turnTimer) setTurnTimer(r.turnTimer);
       if (r.flee) setFlee(r.flee);
+      if (r.lossPenalty) setLossPenalty(r.lossPenalty);
     }).catch((e: any) => say(e.message, 'error'));
   }, []);
   if (!cfg) return <p className="muted">טוען הגדרות…</p>;
@@ -1276,11 +1278,12 @@ function GameSettings({ ctx }: any) {
   const save = async () => {
     try {
       const r = await api('/api/admin/config', { method: 'PUT',
-        body: { ...cfg, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee } });
+        body: { ...cfg, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee, lossPenalty } });
       setCfg(r.config);
       if (r.dailyReset?.resetTime) setDailyResetTime(r.dailyReset.resetTime);
       if (r.turnTimer) setTurnTimer(r.turnTimer);
       if (r.flee) setFlee(r.flee);
+      if (r.lossPenalty) setLossPenalty(r.lossPenalty);
       say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד');
     } catch (e: any) { say(e.message, 'error'); }
   };
@@ -1327,6 +1330,14 @@ function GameSettings({ ctx }: any) {
               onChange={e => setFlee({ costPct: Number(e.target.value) })} />
           </label>
           <span className="muted">נגבה רק בבריחה מוצלחת. סיכויי הבריחה לפי מהירות ורמה, כשל צורך תור.</span>
+        </div>
+        <div className="row wrap" style={{ gap: 18, alignItems: 'center', marginTop: 12 }}>
+          <label>💀 קנס הפסד קרב — כסף (Silver){' '}
+            <input type="number" min={0} max={1000000} step={10} dir="ltr" style={{ width: 110 }}
+              value={lossPenalty.silver ?? 100}
+              onChange={e => setLossPenalty({ silver: Number(e.target.value) })} />
+          </label>
+          <span className="muted">נגבה כשהצוות כולו מתעלף והקרב אבוד. לא יורד מתחת לאפס; 0 מבטל את הקנס.</span>
         </div>
       </section>
       <section className="card">
