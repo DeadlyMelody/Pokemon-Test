@@ -204,7 +204,8 @@ export function PokeImg({ p, back = false, className = '', alt = '', loading, st
   const src = candidates[Math.min(index, Math.max(0, candidates.length - 1))] || '';
   return (
     <img className={className} src={src} alt={alt} title={title} loading={loading} draggable={false} onClick={onClick}
-      style={{ ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h, ...style }}
+      style={{ ['--nat-w' as any]: natural.w, ['--nat-h' as any]: natural.h,
+        ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h, ...style }}
       onLoad={(e: any) => {
         const w = e.currentTarget.naturalWidth || 96;
         const h = e.currentTarget.naturalHeight || 96;
