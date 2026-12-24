@@ -2288,6 +2288,8 @@ export function ChatPanel({ ctx, close }: any) {
   const [expanded, setExpanded] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [newBelow, setNewBelow] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -2322,6 +2324,52 @@ export function ChatPanel({ ctx, close }: any) {
     try { await api(`/api/chat/${id}/react`, { body: { emoji } }); load(); }
     catch (e: any) { say(e.message, 'error'); }
   };
+  // Edit/delete from inside the chat: the server decides per message
+  // (canEdit/canDelete) — admins get the menu on every message, regular
+  // users only on their own.
+  const saveEdit = async () => {
+    if (!editing || !editing.text.trim()) return;
+    try {
+      await api(`/api/chat/${editing.id}`, { method: 'PUT', body: { body: editing.text } });
+      setEditing(null); load();
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  const deleteMsg = async (m: any) => {
+    setMenuFor(null);
+    if (!await confirmDialog(m.mine ? 'למחוק את ההודעה שלך?' : `למחוק את ההודעה של ${m.username}?`,
+      { confirmText: 'מחק', danger: true })) return;
+    try { await api(`/api/chat/${m.id}`, { method: 'DELETE' }); load(); }
+    catch (e: any) { say(e.message, 'error'); }
+  };
+  const msgMenu = (m: any) => (m.canEdit || m.canDelete) ? (
+    <span className="chat-msg-menu-wrap">
+      <button className="react-btn" title="אפשרויות הודעה" aria-label="אפשרויות הודעה"
+        onClick={() => { setMenuFor(menuFor === m.id ? null : m.id); setPickerFor(null); }}>⋯</button>
+      {menuFor === m.id && (
+        <span className="chat-msg-menu">
+          {m.canEdit && <button onClick={() => { setMenuFor(null); setEditing({ id: m.id, text: m.body }); }}>✎ ערוך</button>}
+          {m.canDelete && <button className="danger" onClick={() => deleteMsg(m)}>🗑 מחק</button>}
+        </span>
+      )}
+    </span>
+  ) : null;
+  const editBox = (m: any) => (
+    <div className="chat-edit-box">
+      <input dir="auto" lang="he" autoComplete="off" autoFocus maxLength={300}
+        value={editing?.text || ''}
+        onChange={e => setEditing({ id: m.id, text: e.target.value })}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) saveEdit();
+          if (e.key === 'Escape') setEditing(null);
+        }} />
+      <button className="btn small primary" disabled={!editing?.text.trim()} onClick={saveEdit}>שמור</button>
+      <button className="btn small ghost" onClick={() => setEditing(null)}>בטל</button>
+    </div>
+  );
+  const editedTag = (m: any) => Number(m.edited_at) > 0
+    ? <span className="chat-edited" title={m.edited_by ? `נערך על ידי האדמין ${m.edited_by}` : 'ההודעה נערכה'}>
+        · נערך{m.edited_by ? ` על ידי ${m.edited_by}` : ''}</span>
+    : null;
   const mention = (name: string) => {
     setTab('chat');
     setBody(b => (b.includes('@' + name) ? b : `@${name} ${b}`));
@@ -2452,10 +2500,14 @@ export function ChatPanel({ ctx, close }: any) {
             {messages.map((m: any) => m.kind === 'tip'
               ? <div key={m.id} className="chat-tip r4-chat-tip">
                   <span className="r4-tip-disc"><img src={artwork(151)} alt="" /></span>
-                  <span><b>הפרופסור:</b> {m.body}</span></div>
+                  {editing?.id === m.id ? editBox(m)
+                    : <span><b>הפרופסור:</b> {m.body}{editedTag(m)}</span>}
+                  {msgMenu(m)}</div>
               : m.kind === 'system'
               ? <div key={m.id} className="chat-system r4-chat-system">
-                  <Icon name="sparkle" size={13} /> <span>{m.body}</span> <Icon name="sparkle" size={13} /></div>
+                  <Icon name="sparkle" size={13} />
+                  {editing?.id === m.id ? editBox(m) : <span>{m.body}{editedTag(m)}</span>}
+                  <Icon name="sparkle" size={13} /> {msgMenu(m)}</div>
               : (
                 <div key={m.id} style={{ '--hue': nameHue(m.username) } as React.CSSProperties}
                   className={`chat-row ${m.username === me ? 'mine' : ''} ${String(m.body).includes('@' + me) ? 'mentioned' : ''}`}>
@@ -2475,12 +2527,14 @@ export function ChatPanel({ ctx, close }: any) {
                         <span className="device-tag r4-device-chip dark">{m.device === 'mobile' ? 'טלפון' : 'מחשב'}</span>}
                       {!m.isAdmin && Number(m.user_level) >= 10 &&
                         <span className="role-tag vip"><Icon name="star" size={10} /> VIP</span>}
-                      <span className="chat-time">{fmtTime(m.created_at)}</span>
+                      <span className="chat-time">{fmtTime(m.created_at)}{editedTag(m)}</span>
+                      {msgMenu(m)}
                       <button className="react-btn" title="הגב באימוג׳י" aria-label="הגב באימוג׳י"
-                        onClick={() => setPickerFor(pickerFor === m.id ? null : m.id)}>
+                        onClick={() => { setPickerFor(pickerFor === m.id ? null : m.id); setMenuFor(null); }}>
                         <Icon name="heart" size={15} /></button>
                     </div>
-                    <div className="chat-text">{renderBody(m.body)}</div>
+                    {editing?.id === m.id ? editBox(m)
+                      : <div className="chat-text">{renderBody(m.body)}</div>}
                     {!!Object.keys(m.reactions || {}).length && (
                       <div className="chat-reactions">
                         {Object.entries(m.reactions).map(([emoji, r]: any) => (

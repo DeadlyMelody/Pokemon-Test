@@ -27,6 +27,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge } from './settings.js';
 import { sanitizeRich, richPlainText } from './richtext.js';
 import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
+import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { buildCollections } from './collections.js';
@@ -2481,6 +2482,12 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
     m.reactions = grouped;
     m.isAdmin = Number(m.is_admin) === 1;
     m.device = m.user_device || '';
+    // Per-message menu rights, computed server-side (same rules the
+    // PUT/DELETE endpoints enforce) so the client only shows the menu
+    // where it will actually work.
+    m.mine = isOwnChatMessage(req.user, m);
+    m.canEdit = canEditChatMessage(req.user, m, now());
+    m.canDelete = canDeleteChatMessage(req.user, m);
   }
   const onlineRows = await q(`SELECT id, username, trainer_name, level, is_admin, trainer_avatar, profile_pic, profile_frame, title, device, last_seen FROM users
     WHERE last_seen > ? ORDER BY level DESC LIMIT 30`, [now() - 10 * 60 * 1000]);
@@ -2610,6 +2617,39 @@ app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   await notifyMentions(req.user, mod.body, 'צ׳אט');
   if (mod.eventId) await run('UPDATE moderation_events SET message_id=? WHERE id=?', [mid, mod.eventId]);
   res.json({ ok: true, moderated: mod.flagged });
+}));
+// Edit/delete from inside the chat itself: admins may touch any message
+// (including system/tip announcements), regular users only their own.
+// Permissions are enforced here on the server (chat-edit.ts), never trusted
+// from the client. Edits go through the same auto-moderation as posting and
+// are marked "נערך" (+ the admin's name when an admin edited someone else's
+// message); admin actions land in the admin log.
+app.put('/api/chat/:id', auth, wrap(async (req: any, res: any) => {
+  const msg = await one('SELECT * FROM chat_messages WHERE id=?', [req.params.id]);
+  if (!msg) return res.status(404).json({ error: 'ההודעה לא נמצאה' });
+  if (!canEditChatMessage(req.user, msg, now()))
+    return res.status(403).json({ error: 'אין הרשאה לערוך את ההודעה הזו' });
+  const raw = cleanChatEdit(req.body.body);
+  if (!raw) return res.status(400).json({ error: 'הודעה ריקה' });
+  const mod = await moderate(req.user, 'chat', raw);
+  const byAdmin = isChatAdmin(req.user) && !isOwnChatMessage(req.user, msg);
+  await run('UPDATE chat_messages SET body=?, edited_at=?, edited_by=? WHERE id=?',
+    [mod.body, now(), byAdmin ? req.user.trainer_name : '', msg.id]);
+  if (mod.eventId) await run('UPDATE moderation_events SET message_id=? WHERE id=?', [msg.id, mod.eventId]);
+  if (byAdmin) await adminLog(req, 'chat.edit', msg.username,
+    `לפני: ${String(msg.body).slice(0, 120)} | אחרי: ${mod.body.slice(0, 120)}`);
+  res.json({ ok: true, moderated: mod.flagged });
+}));
+app.delete('/api/chat/:id', auth, wrap(async (req: any, res: any) => {
+  const msg = await one('SELECT * FROM chat_messages WHERE id=?', [req.params.id]);
+  if (!msg) return res.status(404).json({ error: 'ההודעה לא נמצאה' });
+  if (!canDeleteChatMessage(req.user, msg))
+    return res.status(403).json({ error: 'אין הרשאה למחוק את ההודעה הזו' });
+  await run('DELETE FROM chat_reactions WHERE message_id=?', [msg.id]);
+  await run('DELETE FROM chat_messages WHERE id=?', [msg.id]);
+  if (isChatAdmin(req.user) && !isOwnChatMessage(req.user, msg))
+    await adminLog(req, 'chat.delete', msg.username, String(msg.body).slice(0, 120));
+  res.json({ ok: true });
 }));
 const threadPub = (t: any, cats: any[] = []) => ({ ...t, body: sanitizeRich(t.body),
   locked: !!Number(t.locked), pinned: !!Number(t.pinned),

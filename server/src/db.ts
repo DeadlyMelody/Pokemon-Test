@@ -166,7 +166,8 @@ CREATE TABLE IF NOT EXISTS trades (
 );
 CREATE TABLE IF NOT EXISTS chat_messages (
   id TEXT PRIMARY KEY, user_id TEXT, username TEXT NOT NULL, body TEXT NOT NULL,
-  kind TEXT DEFAULT 'chat', created_at BIGINT NOT NULL
+  kind TEXT DEFAULT 'chat', created_at BIGINT NOT NULL,
+  edited_at BIGINT DEFAULT 0, edited_by TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS chat_reactions (
   message_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL,
@@ -407,6 +408,10 @@ export async function migrate() {
     ['forum_threads', 'pinned', 'INTEGER DEFAULT 0'],
     ['forum_threads', 'edited_at', 'BIGINT DEFAULT 0'],
     ['forum_posts', 'edited_at', 'BIGINT DEFAULT 0'],
+    // Chat edit/delete from inside the chat: "נערך" marker + who edited
+    // ('' = author, otherwise the admin's trainer name).
+    ['chat_messages', 'edited_at', 'BIGINT DEFAULT 0'],
+    ['chat_messages', 'edited_by', "TEXT DEFAULT ''"],
     // News gained locked/pinned/edited_at after the table already existed
     // in production: CREATE TABLE IF NOT EXISTS never adds them, so the
     // public /api/news query (ORDER BY pinned) 500'd and the client showed
