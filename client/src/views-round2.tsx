@@ -12,7 +12,7 @@ import { PokedexView } from './views-world';
 
 export const NOTIF_KIND_HE: any = {
   system: '🛡️ מערכת', events: '🎉 אירועים וחברים', trade: '🔁 מסחר ושוק',
-  pvp: '⚔️ PvP', forum: '💬 פורום והודעות', mentions: '📣 תיוגים', achievements: '🏆 הישגים',
+  pvp: '⚔️ PvP', forum: '💬 פורום והודעות', mentions: '📣 תיוגים', achievements: '🏆 הישגים', drops: '💎 דרופים מקרבות שדה',
 };
 export const NEWS_CAT_HE: any = { news: '📰 חדשות', changelog: '🛠️ יומן שינויים', daily: '📅 יומיות' };
 const rewardText = (r: any) => [

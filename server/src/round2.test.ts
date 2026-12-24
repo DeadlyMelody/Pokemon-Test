@@ -43,8 +43,9 @@ test('guide has at least 12 Hebrew articles; legal pages complete', () => {
 
 test('notification kinds and news categories sanitize to known values', () => {
   assert.deepEqual(NOTIF_KINDS.map(k => k.id),
-    ['system', 'events', 'trade', 'pvp', 'forum', 'mentions', 'achievements']);
+    ['system', 'events', 'trade', 'pvp', 'forum', 'mentions', 'achievements', 'drops']);
   assert.equal(sanitizeNotifKind('pvp'), 'pvp');
+  assert.equal(sanitizeNotifKind('drops'), 'drops');
   assert.equal(sanitizeNotifKind('bogus'), 'system');
   assert.equal(sanitizeNotifKind(undefined), 'system');
   assert.equal(sanitizeNewsCategory('changelog'), 'changelog');

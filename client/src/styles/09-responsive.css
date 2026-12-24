@@ -1,0 +1,121 @@
+/* ============================================================
+   Responsive pass (2026-12-25): 360 / 390 / 768 / 1024 / 1280 / 1920.
+   Bug-report FAB was hidden under the fixed desktop sidebar
+   (inset-inline-start = right in RTL, z 60 < drawer z 65 at
+   >=1280px): it now floats above the chat FAB in the free
+   inline-end corner on desktop, and stays icon-only clear of
+   the dock on mobile. Plus: no horizontal scroll, grids that
+   can never exceed their container, topbar that always fits,
+   battle timer/log no longer overlapping on phones.
+   ============================================================ */
+
+html, body { overflow-x: clip; max-width: 100%; }
+img, video, canvas, svg { max-width: 100%; }
+.content, .card, .modal-body, .drawer { min-width: 0; }
+.notif-thumb { flex: none; width: 42px; height: 42px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: radial-gradient(90% 90% at 50% 24%, #fff, #ffe9ad 72%, #ffb020 130%);
+  border: 1.5px solid rgba(255,201,92,.9);
+  box-shadow: 0 6px 14px rgba(230,167,0,.35); }
+.notif-thumb img { width: 32px; height: 32px; object-fit: contain; }
+
+/* ---- bug FAB: visible at every width ---- */
+.bug-fab { z-index: 72; }
+@media (min-width: 901px) {
+  /* inline-end corner (left in RTL), stacked above the chat FAB */
+  .bug-fab { inset-inline-start: auto; inset-inline-end: 22px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 900px) {
+  /* above the dock, opposite corner from the chat FAB */
+  .bug-fab { inset-inline-end: auto; inset-inline-start: 14px;
+    bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 640px) {
+  .bug-fab { bottom: calc(164px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---- topbar always fits ---- */
+@media (max-width: 1180px) { .online-pill { display: none; } }
+@media (max-width: 1024px) {
+  .r5-topnav { gap: 5px; padding-inline: 10px; }
+  .money-text small { display: none; }
+  .profile-pill-text { display: none; }
+  .profile-pill { padding-inline-end: 5px; }
+}
+@media (max-width: 768px) {
+  .music-pill { display: none; }
+  .clock-text small { display: none; }
+}
+@media (max-width: 560px) {
+  /* logo + search + mail + bell + burger only: fits 360px */
+  .profile-pill, .clock-pill { display: none; }
+  .r5-topnav { gap: 4px; padding-inline: 8px; }
+  .r5-topnav .icon-pill, .search-pill, .burger { width: 38px; height: 38px; }
+}
+@media (max-width: 400px) {
+  .r5-topnav .logo-text { display: none; }
+  .search-pill { display: none; } /* Ctrl+K / drawer still reach search */
+}
+
+/* ---- grids can never exceed their container ---- */
+@media (max-width: 900px) {
+  .collection-grid, .achievements-grid, .settings-grid, .news-grid,
+  .quest-grid, .guide-grid, .field-grid, .mm-grid, .region-tiles,
+  .service-tiles, .gym-tiles, .shop-grid, .item-grid, .tiles,
+  .achievements, .r4-board-nav, .guide-cards.moves, .guide-cards.gyms {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  }
+  .table-wrap, .admin-table-wrap { overflow-x: auto; max-width: 100%;
+    -webkit-overflow-scrolling: touch; }
+}
+@media (max-width: 640px) {
+  .content { padding-inline: 10px; }
+  .poke-grid, .poke-grid.small-grid, .dex-grid, .dex-grid2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .item-grid, .shop-grid, .tiles, .achievements {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .zone-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .team-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .daily-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .streak-day { min-width: 0; padding-inline: 2px; }
+  .modal { width: min(560px, calc(100vw - 16px)); }
+  .modal.wide, .poke-detail-modal { width: calc(100vw - 16px); }
+  .drawer { width: min(360px, 94vw); }
+  input, select, textarea { font-size: 16px; } /* no iOS focus zoom */
+  .btn { max-width: 100%; white-space: normal; }
+  .row, .row-between { min-width: 0; }
+  .notif-pop { inset-inline: 8px; width: auto; }
+  .chat-panel { inset-inline: 8px; width: auto; }
+  .r5-dock { max-width: calc(100vw - 12px); }
+  .r5-dock button { min-width: 0; flex: 1 1 0; }
+}
+@media (max-width: 400px) {
+  .poke-grid, .dex-grid2 { gap: 7px; }
+  .poke-card-body { padding-inline: 8px; }
+  .r5-dock button { font-size: 10.5px; padding-inline: 4px; }
+  .daily-banner-text small, .daily-banner-cta { display: none; }
+}
+
+/* ---- battle on phones/tablets: timer clear of the log pill ---- */
+@media (max-width: 860px) {
+  .battle-v3 .battle-arena { height: clamp(300px, 42svh, 392px); }
+  .battle-v3 .fighter { top: 84px; width: min(300px, 48%); }
+  .battle-turn-timer { top: 50px; }
+  .battle-log-pill { max-width: min(64%, 420px); }
+  .battle-v3 .battle-panel { max-height: min(58svh, 500px); }
+  .battle-v3 .move-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .battle-v3 .fighter-info { padding: 7px 8px; }
+  .battle-v3 .fighter-info b { font-size: 14px; }
+  .battle-v3 .battle-tabs button { min-height: 44px; padding-inline: 4px; }
+  .battle-v3 .battle-tabs .tab-txt small { display: none; }
+  .battle-v3 .battle-switch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .legendary-alert { max-width: calc(100% - 16px); padding: 10px 12px; gap: 10px; }
+  .legendary-alert img { width: 54px; height: 54px; }
+}
+@media (min-width: 861px) and (max-width: 1024px) {
+  .battle-v3 .fighter { width: min(320px, 47%); }
+  .battle-log-pill { max-width: min(52%, 460px); }
+}

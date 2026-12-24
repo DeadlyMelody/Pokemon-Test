@@ -484,16 +484,22 @@ export async function addCurrency(userId: string, currency: string, amount: numb
 // Central notification creation: kind is stored for UI filtering and the
 // recipient's per-kind preference (users.settings.notifPrefs) is enforced
 // here, so every call site inherits it.
-export async function notify(userId: string, body: string, kind = 'system') {
+export async function notify(userId: string, body: string, kind = 'system', image = '') {
   const { sanitizeNotifKind, sanitizeSettings, notifEnabled } = await import('./round2.js');
   const k = sanitizeNotifKind(kind);
   const u = await one('SELECT settings FROM users WHERE id=?', [userId]).catch(() => null);
   if (u && !notifEnabled(sanitizeSettings(parse(u.settings, {})), k)) return;
+  const img = String(image || '').slice(0, 500);
   try {
-    await run('INSERT INTO notifications (id,user_id,body,kind,created_at) VALUES (?,?,?,?,?)',
-      [uid(), userId, body, k, now()]);
-  } catch { // pre-migration DB without kind column
-    await run('INSERT INTO notifications (id,user_id,body,created_at) VALUES (?,?,?,?)', [uid(), userId, body, now()]);
+    await run('INSERT INTO notifications (id,user_id,body,kind,image,created_at) VALUES (?,?,?,?,?,?)',
+      [uid(), userId, body, k, img, now()]);
+  } catch { // pre-migration DB without kind/image columns
+    try {
+      await run('INSERT INTO notifications (id,user_id,body,kind,created_at) VALUES (?,?,?,?,?)',
+        [uid(), userId, body, k, now()]);
+    } catch {
+      await run('INSERT INTO notifications (id,user_id,body,created_at) VALUES (?,?,?,?)', [uid(), userId, body, now()]);
+    }
   }
 }
 export async function systemChat(body: string) {

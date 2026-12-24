@@ -462,7 +462,10 @@ function NotificationsPop({ ctx, close }: any) {
           )}
           {(items || []).map(n => (
             <button key={n.id} className={`notif-item ${n.read ? '' : 'unread'}`} onClick={() => markOne(n)}>
-              <span className="notif-dot" aria-hidden />
+              {n.image
+                ? <span className="notif-thumb"><img src={n.image} alt="" loading="lazy"
+                    onError={(e: any) => { e.currentTarget.style.display = 'none'; }} /></span>
+                : <span className="notif-dot" aria-hidden />}
               <span className="notif-body">{n.body}
                 <small>{timeAgo(n.created_at)}{n.read ? '' : ' · חדש'}</small>
               </span>

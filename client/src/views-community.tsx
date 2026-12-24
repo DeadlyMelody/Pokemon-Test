@@ -1572,6 +1572,7 @@ export const NOTIF_META: any = {
   forum: [artwork(39), '#ff9ec7', 'chat'],
   mentions: [artwork(279), '#4da3ff', 'bell'],
   achievements: [itemSprite('gold-bottle-cap'), '#ffb020', 'trophy'],
+  drops: [itemSprite('key-stone'), '#e6a700', 'gift'],
 };
 export const notifMeta = (kind: string) => NOTIF_META[kind] || NOTIF_META.system;
 export function NotificationsView({ ctx }: any) {
@@ -1658,7 +1659,7 @@ export function NotificationsView({ ctx }: any) {
             style={{ ['--cat' as any]: color, animationDelay: `${Math.min(i, 14) * 35}ms` }}
             onClick={() => markOne(n)}>
             <span className="r3-disc sm r4-notif-disc">
-              <img src={art} alt="" loading="lazy" style={{ width: 34, height: 34 }}
+              <img src={n.image || art} alt="" loading="lazy" style={{ width: 34, height: 34 }}
                 onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
               {!n.read && <i className="r4-notif-new-dot" aria-hidden />}
             </span>
@@ -2247,7 +2248,7 @@ export function ProfileView({ ctx }: any) {
           <div key={n.id} className={`r4-mini-notif ${n.read ? '' : 'unread'}`}
             style={{ ['--cat' as any]: color }}>
             <span className="r3-disc sm">
-              <img src={art} alt="" loading="lazy" style={{ width: 32, height: 32 }}
+              <img src={n.image || art} alt="" loading="lazy" style={{ width: 32, height: 32 }}
                 onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
               {!n.read && <i className="r4-notif-new-dot" aria-hidden />}
             </span>

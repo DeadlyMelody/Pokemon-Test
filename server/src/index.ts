@@ -1738,6 +1738,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
       fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, ...extra });
   };
+  // Every field-battle drop also lands in notifications (with the item
+  // sprite), not only the battle log/toast — the bell is the record.
+  const notifyDrop = async (drop: string) => {
+    const it = await getItem(drop);
+    await notify(req.user.id,
+      `💎 מצאת בקרב שדה: ${it?.he || drop} ×1 — נוסף לתיק!`, 'drops',
+      it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${drop}.png`);
+  };
   // Apricorns drop from wild battles (workshop material).
   const apricornDrop = async (): Promise<string | null> => {
     if (b.kind !== 'wild') return null;
@@ -1746,6 +1754,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const drop = APRICORNS[Math.floor(Math.random() * APRICORNS.length)].id;
     await giveItem(req.user.id, drop, 1);
     b.log.push(`🌰 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
+    await notifyDrop(drop);
     return drop;
   };
   // Mega stones / primal orbs / plates / form items / evolution items
@@ -1775,6 +1784,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
         const drop = pool[Math.floor(Math.random() * pool.length)];
         await giveItem(req.user.id, drop, 1);
         b.log.push(`💎 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
+        await notifyDrop(drop);
         return drop;
       }
     }

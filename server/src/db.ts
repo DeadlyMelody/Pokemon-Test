@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS news_comments (
 CREATE INDEX IF NOT EXISTS idx_news_comments_news ON news_comments(news_id, created_at);
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, body TEXT NOT NULL,
-  read INTEGER DEFAULT 0, created_at BIGINT NOT NULL
+  read INTEGER DEFAULT 0, created_at BIGINT NOT NULL, kind TEXT DEFAULT 'system', image TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS shop_items (
   id TEXT PRIMARY KEY, he TEXT NOT NULL, price INTEGER DEFAULT 0, gold INTEGER DEFAULT 0,
@@ -435,6 +435,7 @@ export async function migrate() {
     ['moves_cache', 'priority', 'INTEGER DEFAULT 0'],
     // Round-2: notification kind + news category on pre-existing tables.
     ['notifications', 'kind', "TEXT DEFAULT 'system'"],
+    ['notifications', 'image', "TEXT DEFAULT ''"],
     ['news', 'category', "TEXT DEFAULT 'news'"],
     // Round-3: pokemon gender, species gender rate (PokeAPI gender_rate:
     // -1 genderless, 0..8 female eighths), farm watering flag.
