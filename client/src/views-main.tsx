@@ -146,7 +146,7 @@ export function Home({ ctx }: any) {
           </div>
           <div className="stage-cta">
             {boot.dailyAvailable && <button className="cta-daily" onClick={() => go('town')}><Icon name="gift" size={17} /> פרס יומי מחכה</button>}
-            <button className="cta-arena" onClick={() => go('battle')}>היכנס לקרב</button>
+            <button className="cta-arena" onClick={() => go('battle')}>אתגר לקרב זירה</button>
           </div>
         </div>
       </section>
@@ -1406,12 +1406,20 @@ export function BattleView({ ctx }: any) {
               <div className="field-level-picker">
               <small>רמת הפוקימונים בשדה</small>
               <div className="field-level-row" dir="ltr">
+                <button type="button" className="jump" aria-label="הורד טווח רמות ב־10" disabled={levelLow <= fl.startLevel}
+                  onClick={() => setLevelLow(v => clampLow(v - 10))}>−10</button>
                 <button type="button" aria-label="הורד טווח רמות" disabled={levelLow <= fl.startLevel}
                   onClick={() => setLevelLow(v => clampLow(v - 1))}>−</button>
                 <b>{levelLow}–{levelHigh}</b>
                 <button type="button" aria-label="העלה טווח רמות" disabled={levelLow >= fl.maxLow}
                   onClick={() => setLevelLow(v => clampLow(v + 1))}>+</button>
+                <button type="button" className="jump" aria-label="העלה טווח רמות ב־10" disabled={levelLow >= fl.maxLow}
+                  onClick={() => setLevelLow(v => clampLow(v + 10))}>+10</button>
               </div>
+              <input type="range" className="field-level-slider" dir="ltr"
+                min={fl.startLevel} max={fl.maxLow} step={1} value={levelLow}
+                aria-label="בחירת טווח רמות"
+                onChange={e => setLevelLow(clampLow(Number(e.target.value)))} />
               <small className="field-level-hint">
                 מאמן רמה {fl.trainerLevel} · פתוח עד רמה {fl.unlockedMax}
                 {fl.nextTrainerLevel
@@ -1424,7 +1432,7 @@ export function BattleView({ ctx }: any) {
             </div>
             <button className="btn field-enter" disabled={busy || selLocked || healthy === 0}
               onClick={() => start('/api/battle/wild', { zone, levelLow })}>
-              {busy ? 'מחפש מפגש…' : selLocked ? (sel.premium ? 'נעול — רק ל־VIP' : 'האזור נעול') : healthy === 0 ? 'הצוות מעולף' : <>היכנס לשדה <Icon name="grass" size={18} /></>}
+              {busy ? 'מחפש מפגש…' : selLocked ? (sel.premium ? 'נעול — רק ל־VIP' : 'האזור נעול') : healthy === 0 ? 'הצוות מעולף' : <>היכנס לקרב <Icon name="grass" size={18} /></>}
             </button>
           </div>
           {(sel.examples || []).slice(0, 3).map((ex: any, i: number) => (
