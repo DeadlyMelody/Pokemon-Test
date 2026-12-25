@@ -134,6 +134,9 @@ CREATE TABLE IF NOT EXISTS species_cache (
   flavor TEXT DEFAULT '', genus TEXT DEFAULT '', sprite TEXT DEFAULT '', sprite_shiny TEXT DEFAULT '',
   artwork TEXT DEFAULT '', synced_at BIGINT DEFAULT 0, ev_yield TEXT DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS form_learnsets (
+  form_name TEXT PRIMARY KEY, learnset TEXT DEFAULT '[]', tm_moves TEXT DEFAULT '[]',
+  synced_at BIGINT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS moves_cache (
   name TEXT PRIMARY KEY, type TEXT DEFAULT 'normal', power INTEGER, accuracy INTEGER,
   pp INTEGER DEFAULT 20, damage_class TEXT DEFAULT 'physical', ailment TEXT DEFAULT '',
@@ -450,6 +453,7 @@ export async function migrate() {
     ['pokemon_instances', 'evo_refused', "TEXT DEFAULT '[]'"],
     ['pokemon_instances', 'form_id', 'INTEGER DEFAULT 0'],
     ['species_cache', 'gender_rate', 'INTEGER'],
+    ['species_cache', 'tm_moves', "TEXT DEFAULT '[]'"],
     ['farm_plots', 'watered', 'INTEGER DEFAULT 0'],
     // Round-4: forum category/views/last activity; multi-component trades
     // (gold + item lists + two-sided confirmation); market item qty;

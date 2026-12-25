@@ -3,6 +3,7 @@
 // evolution chains with requirements, sprites).
 import { one, run, now } from './db.js';
 import { SPECIES_SEED, learnsetFor, spriteUrl, artworkUrl, MOVES } from './data.js';
+import { CANONICAL_MOVES } from './move-data.js';
 
 const API = 'https://pokeapi.co/api/v2';
 export const parse = (v: any, fallback: any) => { try { return typeof v === 'string' ? JSON.parse(v) : (v ?? fallback); } catch { return fallback; } };
@@ -102,6 +103,45 @@ function evoRequirements(chainNode: any, out: any[] = []) {
   return out;
 }
 
+
+// Learnset from the LATEST version group the species appears in (not a
+// merge of every generation at the earliest level, and no 40-move slice
+// dropping the highest-level moves). TM compatibility = machine moves in
+// Scarlet/Violet (the game's TM catalog generation), falling back to the
+// latest group with machines.
+const VERSION_GROUP_ORDER = ['scarlet-violet', 'legends-arceus',
+  'brilliant-diamond-and-shining-pearl', 'sword-shield', 'lets-go-pikachu-lets-go-eevee',
+  'ultra-sun-ultra-moon', 'sun-moon', 'omega-ruby-alpha-sapphire', 'x-y',
+  'black-2-white-2', 'black-white', 'heartgold-soulsilver', 'platinum',
+  'diamond-pearl', 'firered-leafgreen', 'emerald', 'ruby-sapphire',
+  'crystal', 'gold-silver', 'yellow', 'red-blue'];
+export function learnsetsFromMoves(moves: any[]): { learnset: any[]; tmMoves: string[] } {
+  const byGroup = new Map<string, { level: any[]; machine: string[] }>();
+  for (const m of moves || []) {
+    for (const d of m.version_group_details || []) {
+      const g = d.version_group.name;
+      if (!byGroup.has(g)) byGroup.set(g, { level: [], machine: [] });
+      const entry = byGroup.get(g)!;
+      if (d.move_learn_method.name === 'level-up')
+        entry.level.push({ level: d.level_learned_at, move: m.move.name });
+      if (d.move_learn_method.name === 'machine')
+        entry.machine.push(m.move.name);
+    }
+  }
+  const pickGroup = (kind: 'level' | 'machine') => {
+    for (const g of VERSION_GROUP_ORDER)
+      if (byGroup.get(g)?.[kind]?.length) return byGroup.get(g)![kind];
+    for (const entry of byGroup.values()) if (entry[kind].length) return entry[kind];
+    return [];
+  };
+  const seen = new Set<string>();
+  const learnset = (pickGroup('level') as any[])
+    .sort((a, b) => a.level - b.level)
+    .filter(l => !seen.has(l.move) && seen.add(l.move));
+  const tmMoves = [...new Set(pickGroup('machine') as string[])];
+  return { learnset, tmMoves };
+}
+
 export async function syncSpeciesRange(from: number, to: number, log = console.log) {
   let done = 0;
   for (let id = from; id <= to; id++) {
@@ -114,13 +154,7 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
       const base: any = {}; const evYield: any = {};
       for (const s of poke.stats) { base[statMap[s.stat.name]] = s.base_stat;
         if (s.effort) evYield[statMap[s.stat.name]] = s.effort; }
-      const learnset = (poke.moves || []).flatMap((m: any) =>
-        (m.version_group_details || [])
-          .filter((d: any) => d.move_learn_method.name === 'level-up')
-          .map((d: any) => ({ level: d.level_learned_at, move: m.move.name })))
-        .sort((a: any, b: any) => a.level - b.level)
-        .filter((v: any, i: number, arr: any[]) => arr.findIndex(x => x.move === v.move) === i)
-        .slice(0, 40);
+      const { learnset, tmMoves } = learnsetsFromMoves(poke.moves || []);
       let evolutions: any[] = [];
       try {
         if (species.evolution_chain?.url) {
@@ -132,14 +166,14 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
       const genus = (species.genera || []).find((g: any) => g.language.name === 'en')?.genus || '';
       const gen = Number(String(species.generation?.url || '').split('/').filter(Boolean).pop() || 1);
       const existing = await one('SELECT hebrew_name FROM species_cache WHERE id=?', [id]);
-      await run(`INSERT INTO species_cache (id,name,hebrew_name,types,base_stats,abilities,learnset,evolutions,capture_rate,generation,is_legendary,is_mythical,height,weight,base_experience,flavor,genus,sprite,sprite_shiny,artwork,synced_at,ev_yield,gender_rate)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      await run(`INSERT INTO species_cache (id,name,hebrew_name,types,base_stats,abilities,learnset,evolutions,capture_rate,generation,is_legendary,is_mythical,height,weight,base_experience,flavor,genus,sprite,sprite_shiny,artwork,synced_at,ev_yield,gender_rate,tm_moves)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, types=excluded.types, base_stats=excluded.base_stats,
           abilities=excluded.abilities, learnset=excluded.learnset, evolutions=excluded.evolutions,
           capture_rate=excluded.capture_rate, generation=excluded.generation, is_legendary=excluded.is_legendary,
           is_mythical=excluded.is_mythical, height=excluded.height, weight=excluded.weight,
           base_experience=excluded.base_experience, flavor=excluded.flavor, genus=excluded.genus,
-          sprite=excluded.sprite, sprite_shiny=excluded.sprite_shiny, artwork=excluded.artwork, synced_at=excluded.synced_at, ev_yield=excluded.ev_yield, gender_rate=excluded.gender_rate`,
+          sprite=excluded.sprite, sprite_shiny=excluded.sprite_shiny, artwork=excluded.artwork, synced_at=excluded.synced_at, ev_yield=excluded.ev_yield, gender_rate=excluded.gender_rate, tm_moves=excluded.tm_moves`,
         [id, poke.name, existing?.hebrew_name || '', JSON.stringify(poke.types.map((t: any) => t.type.name)),
          JSON.stringify(base), JSON.stringify(poke.abilities.map((a: any) => a.ability.name)),
          JSON.stringify(learnset.length ? learnset : learnsetFor(poke.types.map((t: any) => t.type.name))),
@@ -148,7 +182,7 @@ export async function syncSpeciesRange(from: number, to: number, log = console.l
          poke.base_experience || 64, flavor, genus,
          poke.sprites?.front_default || spriteUrl(id), poke.sprites?.front_shiny || spriteUrl(id, true),
          poke.sprites?.other?.['official-artwork']?.front_default || artworkUrl(id), now(), JSON.stringify(evYield),
-         species.gender_rate == null ? null : Number(species.gender_rate)]);
+         species.gender_rate == null ? null : Number(species.gender_rate), JSON.stringify(tmMoves)]);
       done++;
       if (id % 50 === 0) log(`[pokeapi] synced ${id}/1025`);
     } catch (e: any) {
@@ -162,18 +196,29 @@ export async function syncAllSpecies(log = console.log) {
   const row = await one('SELECT COUNT(*) AS c FROM species_cache WHERE synced_at > 0');
   const evMissing = await one("SELECT COUNT(*) AS c FROM species_cache WHERE synced_at > 0 AND (ev_yield IS NULL OR ev_yield = '{}')");
   const genderMissing = await one("SELECT COUNT(*) AS c FROM species_cache WHERE synced_at > 0 AND gender_rate IS NULL").catch(() => ({ c: 0 }));
+  const tmMissing = await one("SELECT COUNT(*) AS c FROM species_cache WHERE synced_at > 0 AND (tm_moves IS NULL OR tm_moves = '[]')").catch(() => ({ c: 0 }));
   if (Number(row?.c || 0) >= 1025 && Number(evMissing?.c || 0) <= 100
-    && Number(genderMissing?.c || 0) <= 100) { log('[pokeapi] already fully synced'); return; }
+    && Number(genderMissing?.c || 0) <= 100 && Number(tmMissing?.c || 0) <= 100) {
+    log('[pokeapi] already fully synced');
+    await syncFormLearnsets(log).catch(() => {});
+    return;
+  }
   log('[pokeapi] starting background sync of 1025 species…');
   // Small parallel chunks to be polite to the API.
   for (let start = 1; start <= 1025; start += 40) {
     await syncSpeciesRange(start, Math.min(1025, start + 39), log);
   }
+  await syncFormLearnsets(log).catch(() => {});
   log('[pokeapi] sync complete');
 }
 
 const moveMemCache = new Map<string, any>();
 export async function getMove(name: string) {
+  // Canonical PokeAPI snapshot first: every move's type/power/accuracy/PP/
+  // priority/target/ailment/chances/drain/healing/category/multi-hit/crit
+  // is correct offline, and stale DB rows can never override it.
+  const canonical = CANONICAL_MOVES[name];
+  if (canonical) return { ...canonical };
   if (moveMemCache.has(name)) return moveMemCache.get(name);
   const cached = await one('SELECT * FROM moves_cache WHERE name=?', [name]);
   // Rows synced before meta columns existed have ailment_chance NULL and
@@ -220,4 +265,40 @@ function normalizeMove(r: any) {
     flinchChance: r.flinch_chance ?? undefined, statChance: r.stat_chance ?? undefined,
     statChanges: parse(r.stat_changes, []), target: r.target || undefined, priority: r.priority || 0,
     drain: r.drain || 0, healing: r.healing || 0 };
+}
+
+// Form learnsets (mega/primal/Rotom/Deoxys/Zacian/regional…): each form's
+// own level-up + TM lists from PokeAPI pokemon/{formName}, so a form
+// learns its form moves — not only the base species list.
+export async function syncFormLearnsets(log = console.log) {
+  const { FORM_CHANGES } = await import('./form-changes.js');
+  const { EVOLUTION_FORMS } = await import('./evolution-forms.js');
+  const names = [...new Set([
+    ...FORM_CHANGES.filter(f => !f.formIdKind).map(f => f.formName),
+    ...EVOLUTION_FORMS.map(f => f.formName),
+  ])];
+  const existing = await one('SELECT COUNT(*) AS c FROM form_learnsets').catch(() => ({ c: 0 }));
+  if (Number(existing?.c || 0) >= names.length * 0.9) return 0;
+  let done = 0;
+  for (let i = 0; i < names.length; i += 20) {
+    await Promise.all(names.slice(i, i + 20).map(async (name) => {
+      try {
+        const poke = await fetchJson(`${API}/pokemon/${name}`);
+        const { learnset, tmMoves } = learnsetsFromMoves(poke.moves || []);
+        await run(`INSERT INTO form_learnsets (form_name,learnset,tm_moves,synced_at)
+          VALUES (?,?,?,?) ON CONFLICT(form_name) DO UPDATE SET
+          learnset=excluded.learnset, tm_moves=excluded.tm_moves, synced_at=excluded.synced_at`,
+          [name, JSON.stringify(learnset), JSON.stringify(tmMoves), now()]);
+        done++;
+      } catch { /* form not in PokeAPI pokemon namespace */ }
+    }));
+  }
+  log(`[pokeapi] form learnsets synced: ${done}/${names.length}`);
+  return done;
+}
+export async function formLearnset(formName: string) {
+  if (!formName) return null;
+  const row = await one('SELECT * FROM form_learnsets WHERE form_name=?', [formName])
+    .catch(() => null);
+  return row ? { learnset: parse(row.learnset, []), tmMoves: parse(row.tm_moves, []) } : null;
 }

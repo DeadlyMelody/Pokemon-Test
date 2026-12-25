@@ -147,6 +147,7 @@ export function serializeSpecies(r: any) {
   return {
     id: r.id, name: r.name, hebrew: r.hebrew_name || '', types: parse(r.types, []), base, bst,
     abilities: parse(r.abilities, []), learnset: parse(r.learnset, []),
+    tmMoves: parse(r.tm_moves, []),
     evolutions: EVOLUTION_DATA[Number(r.id)] || parse(r.evolutions, []),
     captureRate: r.capture_rate, evYield: parse(r.ev_yield, {}), generation: r.generation, legendary: !!r.is_legendary, mythical: !!r.is_mythical,
     genderRate: r.gender_rate == null ? null : Number(r.gender_rate),
@@ -341,7 +342,15 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
     const sp = loaded!.species;
     // Keep the player's moves; only fill free slots with moves whose learn
     // level was crossed in this grant (old level -> new level).
-    const merged = movesAfterLevelUp(parse(row.moves, []), sp, Number(row.level) || 1, level);
+    // Form learnset wins when synced (Deoxys/Rotom learn differently).
+    const form = formOf(loaded!.row);
+    let spForMoves = sp;
+    if (form?.formName) {
+      const { formLearnset } = await import('./pokeapi.js');
+      const fl = await formLearnset(form.formName).catch(() => null);
+      if (fl?.learnset?.length) spForMoves = { ...sp, learnset: fl.learnset };
+    }
+    const merged = movesAfterLevelUp(parse(row.moves, []), spForMoves, Number(row.level) || 1, level);
     const hp = oldHp <= 0 ? 0 : Math.min(loaded!.pub.maxHp, oldHp + Math.max(0, loaded!.pub.maxHp - oldMaxHp));
     await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), hp, instanceId]);
     // Level/happiness evolution needs the player's explicit approval in

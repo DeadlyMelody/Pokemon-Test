@@ -18,6 +18,22 @@ export interface Volatile {
   activeTurns: number; lastMove: string;
   protectedTurn: boolean; protectStreak: number;
   reflectTurns: number; lightScreenTurns: number; abilityOverride: string;
+  // move-effects state (see move-effects.ts)
+  substituteHp: number; aquaRing: boolean; magnetRiseTurns: number;
+  focusEnergy: boolean; laserFocus: boolean; destinyBond: boolean;
+  endureTurn: boolean; chargingMove: string; semiInvulnerable: string;
+  lockedMove: string; lockedTurns: number; rechargeTurn: boolean;
+  rampageTurns: number; consecutiveMove: string; consecutiveCount: number;
+  stockpile: number; trappedBy: string; octolock: boolean;
+  lastDamageTaken: number; lastDamageClass: string; damageTakenThisTurn: number;
+  statDroppedThisTurn: boolean; timesHit: number; alliesFainted: number;
+  bideTurns: number; bideDamage: number; typesOverride: string[];
+  transformed: boolean; movePpCursed: string; grudge: boolean;
+  powderTurn: boolean; electrified: boolean; lastMoveFailed: boolean;
+  throatChopTurns: number; healWishPending: boolean; roosted: boolean;
+  tarShot: boolean; saltCure: boolean; syrupTurns: number; charged: boolean;
+  defenseCurl: boolean; lockOn: boolean; imprisonedMoves: string[]; grounded: boolean;
+  atkDefSwapped: boolean; disguiseUsed: boolean; uproarTurns: number;
 }
 export const defaultVolatile = (): Volatile => ({
   confusionTurns: 0, cursed: false, leechSeed: false, trapTurns: 0,
@@ -28,6 +44,21 @@ export const defaultVolatile = (): Volatile => ({
   activeTurns: 0, lastMove: '',
   protectedTurn: false, protectStreak: 0,
   reflectTurns: 0, lightScreenTurns: 0, abilityOverride: '',
+  substituteHp: 0, aquaRing: false, magnetRiseTurns: 0,
+  focusEnergy: false, laserFocus: false, destinyBond: false,
+  endureTurn: false, chargingMove: '', semiInvulnerable: '',
+  lockedMove: '', lockedTurns: 0, rechargeTurn: false,
+  rampageTurns: 0, consecutiveMove: '', consecutiveCount: 0,
+  stockpile: 0, trappedBy: '', octolock: false,
+  lastDamageTaken: 0, lastDamageClass: '', damageTakenThisTurn: 0,
+  statDroppedThisTurn: false, timesHit: 0, alliesFainted: 0,
+  bideTurns: 0, bideDamage: 0, typesOverride: [],
+  transformed: false, movePpCursed: '', grudge: false,
+  powderTurn: false, electrified: false, lastMoveFailed: false,
+  throatChopTurns: 0, healWishPending: false, roosted: false,
+  tarShot: false, saltCure: false, syrupTurns: 0, charged: false,
+  defenseCurl: false, lockOn: false, imprisonedMoves: [], grounded: false,
+  atkDefSwapped: false, disguiseUsed: false, uproarTurns: 0,
 });
 export const ensureVolatile = (v?: Partial<Volatile> | null): Volatile =>
   ({ ...defaultVolatile(), ...(v || {}) });
@@ -423,6 +454,11 @@ export function tryApplyAilment(attacker: Combatant, defender: Combatant, move: 
       defender.stages.eva = 0;
       return { applied: true, events: [ev('identified', `${defender.name} זוהה — חסינויות הטיפוס שלו בוטלו!`)] };
     }
+    case 'tar-shot': {
+      v.tarShot = true;
+      defender.stages.spe = Math.max(-6, (defender.stages.spe || 0) - 1);
+      return { applied: true, events: [ev('tar-shot', `${defender.name} כוסה בזפת — מהירות ירדה וחולשה לאש!`)] };
+    }
     default:
       return { applied: false, events: [] };
   }
@@ -619,6 +655,24 @@ export function endTurnResiduals(c: Combatant, opponentAlive: boolean): AilmentE
       const dmg = frac(4);
       events.push(ev('nightmare', `${c.name} סובל מהסיוט ואיבד ${dmg} HP.`, { damage: dmg }));
     }
+    if (v.aquaRing && c.hp < c.maxHp) {
+      const heal = Math.min(c.maxHp - c.hp, frac(16));
+      if (heal > 0) events.push(ev('aqua-ring', `${c.name} התרפא ${heal} HP מטבעת המים.`, { heal }));
+    }
+    if (v.saltCure) {
+      const dmg = (c.types.includes('steel') || c.types.includes('water')) ? frac(4) : frac(8);
+      events.push(ev('salt-cure', `${c.name} סובל מהמלח ואיבד ${dmg} HP.`, { damage: dmg }));
+    }
+    if (v.octolock) {
+      c.stages.def = Math.max(-6, (c.stages.def || 0) - 1);
+      c.stages.spd = Math.max(-6, (c.stages.spd || 0) - 1);
+      events.push(ev('octolock', `ההגנות של ${c.name} ירדו מהאחיזה!`));
+    }
+    if (v.syrupTurns > 0) {
+      v.syrupTurns--;
+      c.stages.spe = Math.max(-6, (c.stages.spe || 0) - 1);
+      events.push(ev('syrup', `המהירות של ${c.name} ירדה מהסירופ!`));
+    }
     if (v.ingrain && c.hp < c.maxHp) {
       const heal = Math.min(c.maxHp - c.hp, frac(16));
       if (heal > 0) events.push(ev('ingrain', `${c.name} התרפא ${heal} HP מהשורשים.`, { heal }));
@@ -638,7 +692,7 @@ export function endTurnResiduals(c: Combatant, opponentAlive: boolean): AilmentE
     else if (c.hp > 0)
       events.push(ev('perish-song', `ספירת הכיליון של ${c.name}: ${v.perishTurns}`));
   }
-  for (const k of ['disableTurns', 'healBlockTurns', 'embargoTurns', 'silenceTurns', 'tauntTurns', 'encoreTurns'] as const) {
+  for (const k of ['disableTurns', 'healBlockTurns', 'embargoTurns', 'silenceTurns', 'tauntTurns', 'encoreTurns', 'magnetRiseTurns', 'throatChopTurns', 'uproarTurns'] as const) {
     if (v[k] > 0 && --v[k] === 0) {
       if (k === 'disableTurns') v.disableMove = '';
       if (k === 'encoreTurns') v.encoreMove = '';
