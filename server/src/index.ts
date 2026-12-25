@@ -63,6 +63,7 @@ import { Volatile, Combatant, defaultVolatile, ensureVolatile, tryApplyAilment, 
 import { captureBreakdown, captureForBall, statusBonusFor } from './capture.js';
 import { faintOutcome, battleNeedSwitch, actionAllowedWhileNeedSwitch,
   switchGivesOpponentTurn } from './battle-switch.js';
+import { watchdogDue, watchdogAction, WATCHDOG_INTERVAL_MS } from './battle-watchdog.js';
 import { dailyWeather, weatherMultiplier, type ZoneWeather } from './weather.js';
 export { dailyWeather };
 import { DEFAULT_ROUND3, sanitizeRound3, APRICORNS, APRICORN_IDS, RECIPES,
@@ -1166,6 +1167,10 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   paydaySilver?: number; phazeEnd?: boolean;
   playerEntryOnce?: Record<string, boolean> }
 const battles = new Map<string, Battle>();
+// Last finished battle's result payload per user, so a client whose
+// battle was ended by the turn-timer watchdog (frozen tab, stale fast
+// chain) can resync to the result instead of staring at a dead arena.
+const lastBattleResults = new Map<string, { battleId: string; payload: any; at: number }>();
 
 const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
 function ensureFighter(f: Fighter): Fighter {
@@ -1542,7 +1547,7 @@ interface Side extends Combatant {
   setHp: (hp: number) => Promise<void>; sync: () => void;
 }
 
-app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
+async function battleActionInner(req: any, res: any) {
   const b = battles.get(req.user.id);
   // Stale/double actions (double-click, fast chain roll-over) must never
   // surface as a scary toast or hit the NEXT battle: tag them with a code
@@ -1951,10 +1956,13 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     // stays fainted after fleeing/losing — never shown back at full HP.
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
     const fieldBattles = b.kind === 'wild' ? await fieldBattleStats(req.user.id) : null;
-    res.json({ battle: null, result, log: b.log.slice(-10), opponent,
+    const payload = { battle: null, result, log: b.log.slice(-10), opponent,
       ev: b.evGained || {}, activeAfter, team: await userPokemon(req.user.id, 'team'),
       inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
-      fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, ...extra });
+      zone: b.zone, levelLow: b.levelLow,
+      fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, ...extra };
+    lastBattleResults.set(req.user.id, { battleId: b.id, payload, at: now() });
+    res.json(payload);
   };
   // Every field-battle drop also lands in notifications (with the item
   // sprite), not only the battle log/toast — the bell is the record.
@@ -2413,7 +2421,111 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   commitTimeoutStreak();
   res.json({ battle: await battleView(req.user.id, b),
     ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
+}
+
+// Battle actions are serialized per user: the turn-timer watchdog and a
+// client action landing in the same moment must never both consume a
+// turn (double streak, double penalty, corrupted state).
+const battleActionQueues = new Map<string, Promise<void>>();
+function battleAction(req: any, res: any): Promise<void> {
+  const userId = req.user.id;
+  const prev = battleActionQueues.get(userId) || Promise.resolve();
+  const runIt = prev.then(() => battleActionInner(req, res));
+  // Keep the queue alive across failures; drop it once drained.
+  const tail = runIt.catch(() => {});
+  battleActionQueues.set(userId, tail);
+  tail.then(() => {
+    if (battleActionQueues.get(userId) === tail) battleActionQueues.delete(userId);
+  });
+  return runIt;
+}
+app.post('/api/battle/action', auth, wrap(battleAction));
+
+// Resync for a client whose arena went stale (watchdog advanced or
+// finished the battle while its tab was frozen / chain result stale).
+app.get('/api/battle/current', auth, wrap(async (req: any, res: any) => {
+  const b = battles.get(req.user.id);
+  if (b) return res.json({ battle: await battleView(req.user.id, b) });
+  const last = lastBattleResults.get(req.user.id);
+  const wanted = String(req.query.battleId || '');
+  res.json({ battle: null,
+    result: last && (!wanted || last.battleId === wanted) ? last.payload : null });
 }));
+
+// Turn-timer watchdog: expiry must always advance the battle, even if
+// the client never sends the auto-action (stale fast-chain state,
+// frozen/background tab, lost request). A healthy client fires at the
+// deadline and re-arms it, so the grace period means the watchdog only
+// ever steps into a genuinely stuck battle. It plays through the same
+// handler, so streak/forfeit/penalty are judged exactly once, in one
+// place. Pending move/evolution decisions pause the clock (deadline
+// slides, as in battleView) and are never expired by the watchdog.
+const watchdogRunning = new Set<string>();
+async function battleTimerWatchdog() {
+  const cfg = await getTurnTimerConfig().catch(() => null);
+  if (!cfg?.enabled) return;
+  for (const [userId, b] of [...battles.entries()]) {
+    if (watchdogRunning.has(userId)) continue;
+    if (!watchdogDue({ enabled: cfg.enabled, deadline: b.turnDeadlineAt || 0,
+      decisionPending: false }, now())) continue;
+    watchdogRunning.add(userId);
+    try {
+      const active = (await loadInstance(b.activeId).catch(() => null))?.pub;
+      const decisionPending = !!(active?.pendingMoves?.length || active?.pendingEvo);
+      if (decisionPending) {
+        // Decision modal open: slide the deadline, never expire.
+        b.turnDeadlineAt = turnDeadline(cfg);
+        continue;
+      }
+      // Re-check under the lock's shadow: the client may have acted
+      // (new deadline / battle replaced or finished) while we loaded.
+      if (battles.get(userId) !== b) continue;
+      if (!watchdogDue({ enabled: cfg.enabled, deadline: b.turnDeadlineAt || 0,
+        decisionPending: false }, now())) continue;
+      const user = await one('SELECT * FROM users WHERE id=?', [userId]);
+      if (!user) continue;
+      const team = await userPokemon(userId, 'team');
+      const body = { ...watchdogAction({
+        needSwitch: !!b.needSwitch || !!b.voluntarySwitch,
+        activeId: b.activeId, activeHp: active?.hp ?? 0,
+        team, moves: active?.moves || [],
+      }), battleId: b.id };
+      let status = 200; let payload: any = null;
+      const fakeRes: any = {
+        headersSent: false,
+        status(code: number) { status = code; return fakeRes; },
+        json(p: any) { payload = p; fakeRes.headersSent = true; return fakeRes; },
+      };
+      await battleAction({ user, body, method: 'POST',
+        path: '/api/battle/action', originalUrl: '/api/battle/action' }, fakeRes);
+      if (status >= 400) {
+        // The handler rejected the timeout action (should not happen:
+        // it substitutes a usable move on expiry). Log for the admin
+        // debugger and slide the deadline so we retry next interval
+        // instead of hammering — but never leave it frozen forever:
+        // each retry re-judges expiry and the streak still forfeits.
+        await logError({ source: 'server',
+          message: `battle watchdog action rejected (${status}): ${payload?.error || 'unknown'}`,
+          endpoint: '/api/battle/action (watchdog)', method: 'POST', status,
+          userId, context: { battleId: b.id, body } }).catch(() => {});
+        if (battles.get(userId) === b && (b.turnDeadlineAt || 0) <= now())
+          b.turnDeadlineAt = now() + WATCHDOG_INTERVAL_MS;
+      }
+    } catch (e: any) {
+      console.error('[battle-watchdog]', e);
+      await logError({ source: 'server', message: e?.message || String(e),
+        stack: e?.stack, endpoint: '/api/battle/action (watchdog)',
+        method: 'POST', status: 500, userId,
+        context: { battleId: b.id } }).catch(() => {});
+      if (battles.get(userId) === b && (b.turnDeadlineAt || 0) <= now())
+        b.turnDeadlineAt = now() + WATCHDOG_INTERVAL_MS;
+    } finally {
+      watchdogRunning.delete(userId);
+    }
+  }
+}
+setInterval(() => { battleTimerWatchdog().catch(e => console.error('[battle-watchdog]', e)); },
+  WATCHDOG_INTERVAL_MS).unref?.();
 
 // ---------- shop / bag ----------
 app.get('/api/shop', auth, wrap(async (req: any, res: any) => {

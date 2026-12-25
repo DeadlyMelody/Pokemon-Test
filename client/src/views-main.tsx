@@ -6,6 +6,7 @@ import {
   moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
+import { timerShouldFire } from './turn-timer-client';
 import { visibleAlertBanner } from './alert-banner';
 import { moveDescription } from './move-desc';
 import { OnboardingPanel, GuidePager } from './views-round2';
@@ -1049,7 +1050,7 @@ export function BattleView({ ctx }: any) {
   const levelHigh = levelLow + fl.rangeWidth - 1;
   const [busy, setBusyState] = useState(false);
   const busyRef = useRef(false);
-  const timerFiredRef = useRef('');
+  const timerFiredRef = useRef({ key: '', at: 0 });
   const setBusy = (v: boolean) => { busyRef.current = v; setBusyState(v); };
   const battleRef = useRef<any>(null);
   useEffect(() => { battleRef.current = battle; }, [battle]);
@@ -1334,6 +1335,11 @@ export function BattleView({ ctx }: any) {
       if (fromChain) skipIntroRef.current = true;
       setTab(battleNeedsSwitch(r.battle) ? 'switch' : 'moves');
       setBattle(r.battle);
+      // The previous battle's result was only an overlay while this one
+      // loaded. It must not outlive the swap: a stale result blocked
+      // the turn-timer expiry effect forever (countdown frozen at 0 in
+      // fast chain battles) and could resurrect a decided modal.
+      if (fromChain) setResult(null);
       restoreScroll(scrollY);
       // A rare encounter stops the fast chain cold so it is never rolled
       // past: fast turns off, the battle stays on screen to play manually.
@@ -1496,7 +1502,7 @@ export function BattleView({ ctx }: any) {
         // Timer auto-action was rejected (e.g. tormented repeat): resync
         // from the server view and re-arm the expiry effect so it retries
         // with a usable move instead of freezing at 0.
-        timerFiredRef.current = '';
+        timerFiredRef.current = { key: '', at: 0 };
         setBattle(e.data.battle);
       } else if (e.code === 'STALE_BATTLE') {
         // Double-click / chain roll-over: this action belonged to a battle
@@ -1534,12 +1540,18 @@ export function BattleView({ ctx }: any) {
   const timerRemain = turnTimer?.enabled && turnTimer?.deadline
     ? Math.max(0, Math.ceil((turnTimer.deadline - timerNow) / 1000)) : null;
   useEffect(() => {
-    if (!battle || busy || searching || result || movePokemon || evoPokemon) return;
-    if (!turnTimer?.enabled || !turnTimer?.deadline) return;
-    if (Date.now() < turnTimer.deadline) return;
-    const key = `${battle.id}|${turnTimer.deadline}`;
-    if (timerFiredRef.current === key) return;
-    timerFiredRef.current = key;
+    // NOTE: no `result` guard — in fast chain mode a stale result from
+    // the previous battle used to block this effect forever, freezing
+    // the countdown at 0. Only an open decision modal pauses expiry.
+    const key = battle ? `${battle.id}|${turnTimer?.deadline || 0}` : '';
+    if (!timerShouldFire({
+      hasBattle: !!battle, busy, searching, hasStaleResult: !!result,
+      decisionPending: !!(movePokemon || evoPokemon),
+      enabled: !!turnTimer?.enabled, deadline: turnTimer?.deadline || 0,
+      now: Date.now(), firedKey: timerFiredRef.current.key,
+      firedAt: timerFiredRef.current.at, key,
+    })) return;
+    timerFiredRef.current = { key, at: Date.now() };
     const streak = (turnTimer.timeoutStreak || 0) + 1;
     const limit = turnTimer.timeoutsToForfeit ?? 2;
     say(limit > 0 && streak >= limit
@@ -1575,9 +1587,50 @@ export function BattleView({ ctx }: any) {
     // Nothing usable: still send a move — the server substitutes
     // Struggle on expiry, so the battle always advances.
     const pickFrom = pool.length ? pool : (battle.moveDetails || []);
-    if (pickFrom.length) act({ action: 'move', move: pickFrom[Math.floor(Math.random() * pickFrom.length)].name, timeout: true });
+    // Always send something: even with no move details the server
+    // substitutes a usable move/Struggle on expiry. Sending nothing
+    // after marking the expiry fired was another freeze-at-0 path.
+    act({ action: 'move',
+      move: pickFrom.length ? pickFrom[Math.floor(Math.random() * pickFrom.length)].name : 'struggle',
+      timeout: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timerNow, busy, battle?.id, turnTimer?.deadline]);
+  }, [timerNow, busy, searching, battle?.id, turnTimer?.deadline,
+    movePokemon?.id, evoPokemon?.id]);
+
+  // Resync watchdog (client side): if the deadline passed a while ago
+  // and this arena still shows the same battle/turn, the server
+  // watchdog has advanced or finished it without us (frozen tab, lost
+  // request). Poll the current battle and adopt whatever the server
+  // says instead of sitting frozen at 0.
+  const resyncRef = useRef(0);
+  useEffect(() => {
+    if (!battle || busy || searching || movePokemon || evoPokemon) return;
+    if (!turnTimer?.enabled || !turnTimer?.deadline) return;
+    if (Date.now() < turnTimer.deadline + 4000) return;
+    if (Date.now() - resyncRef.current < 2000) return;
+    resyncRef.current = Date.now();
+    const battleId = battle.id;
+    api(`/api/battle/current?battleId=${encodeURIComponent(battleId)}`).then((r: any) => {
+      if (battleRef.current?.id !== battleId) return;
+      if (r.battle && (r.battle.id !== battleId
+        || r.battle.turnTimer?.deadline !== turnTimer.deadline
+        || r.battle.turn !== battle.turn)) {
+        timerFiredRef.current = { key: '', at: 0 };
+        setBattle(r.battle);
+      } else if (!r.battle && r.result) {
+        // Watchdog finished it (forfeit/win): show the real result.
+        timerFiredRef.current = { key: '', at: 0 };
+        setBattle(null);
+        setResult({ ...r.result, _chainKey: battleId });
+        if (r.result.result === 'lost' && r.result.timeoutForfeit)
+          say(r.result.lossPenalty > 0
+            ? `⏰ הפסדת בקרב בגלל חוסר פעולה — שילמת ${fmt(r.result.lossPenalty)} כסף`
+            : '⏰ הפסדת בקרב בגלל חוסר פעולה', 'error', { key: 'loss-penalty' });
+        refresh();
+      }
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerNow, busy, searching, battle?.id, turnTimer?.deadline]);
 
   if (!battle) {
     const badges = boot.user.badges.length;
