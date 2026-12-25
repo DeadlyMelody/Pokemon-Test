@@ -2,6 +2,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ASSETS } from './assets';
+import { preloadSprite, rememberSpriteDims, resolveSpriteDims } from './sprite-size';
 
 export async function api(path: string, opts: any = {}) {
   const r = await fetch(path, {
@@ -276,27 +277,50 @@ export const battleSpriteFallback = (e: any, p: any) => {
   const next = candidates[candidates.indexOf(img.src) + 1];
   if (next) img.src = next;
 };
+// Warm the dimension cache for a Pokemon's sprite before it renders
+// (e.g. the next chained battle), so it paints at final size at once.
+export const preloadPokemonSprite = (p: any, back = false) =>
+  preloadSprite(pokemonSpriteCandidates(p, back)[0] || '');
+
 // Pokemon image with the animated-Showdown fallback chain. `back` renders
 // the player's fighter from behind. Natural size is exposed as CSS vars so
 // battle CSS can scale cropped sprites by one foreground factor.
+//
+// No size flash on battle transitions: dimensions come from a per-src
+// cache (known before first paint for anything seen before), and a
+// sprite whose real size is not known yet stays hidden until it loads
+// — it never paints at a guessed 96px and then jumps to its real size.
 export function PokeImg({ p, back = false, className = '', alt = '', loading, style, title, onClick }: any) {
   const candidates = React.useMemo(() => pokemonSpriteCandidates(p, back),
     [p?.speciesId, p?.species_id, p?.id, p?.name, p?.shiny, p?.gender, p?.artwork, p?.sprite, p?.formSpriteKey, p?.formSpriteId, back]);
   const chainKey = candidates.join('|');
-  const [index, setIndex] = React.useState(0);
-  const [natural, setNatural] = React.useState({ w: 96, h: 96 });
-  React.useEffect(() => { setIndex(0); setNatural({ w: 96, h: 96 }); }, [chainKey]);
+  // Fallback index is keyed by chain and resolved during render, so a
+  // new foe never renders one frame with the previous foe's src/size
+  // (the old useEffect reset ran after paint).
+  const [chain, setChain] = React.useState({ key: chainKey, index: 0 });
+  const index = chain.key === chainKey ? chain.index : 0;
   const src = candidates[Math.min(index, Math.max(0, candidates.length - 1))] || '';
+  const [loaded, setLoaded] = React.useState<{ src: string; w: number; h: number; failed?: boolean } | null>(null);
+  const dims = resolveSpriteDims(src, loaded);
+  const ready = !!dims || (loaded?.src === src && !!loaded.failed);
+  const natural = dims || { w: 96, h: 96 };
+  const measure = (img: any) => {
+    if (!img?.naturalWidth) return;
+    rememberSpriteDims(src, img.naturalWidth, img.naturalHeight);
+    setLoaded(prev => (prev?.src === src && prev.w === img.naturalWidth && prev.h === img.naturalHeight
+      ? prev : { src, w: img.naturalWidth, h: img.naturalHeight }));
+  };
   return (
     <img className={className} src={src} alt={alt} title={title} loading={loading} draggable={false} onClick={onClick}
+      ref={(img: any) => { if (img?.complete) measure(img); }}
       style={{ ['--nat-w' as any]: natural.w, ['--nat-h' as any]: natural.h,
-        ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h, ...style }}
-      onLoad={(e: any) => {
-        const w = e.currentTarget.naturalWidth || 96;
-        const h = e.currentTarget.naturalHeight || 96;
-        setNatural(prev => (prev.w === w && prev.h === h ? prev : { w, h }));
-      }}
-      onError={() => setIndex(i => Math.min(i + 1, Math.max(0, candidates.length - 1)))} />
+        ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h, ...style,
+        ...(ready ? {} : { visibility: 'hidden' as const }) }}
+      onLoad={(e: any) => measure(e.currentTarget)}
+      onError={() => {
+        if (index < candidates.length - 1) setChain({ key: chainKey, index: index + 1 });
+        else setLoaded({ src, w: 96, h: 96, failed: true });
+      }} />
   );
 }
 export function PlayerBattleSprite({ p, className = '', alt = '', loading }: any) {

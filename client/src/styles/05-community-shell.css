@@ -1180,6 +1180,10 @@ body { overflow-x: clip; }
   align-self: end; position: relative; z-index: 3; opacity: 1;
   margin-bottom: -16px; /* feet overlap the platform: grounded, not floating */
   animation-name: bobAnchored;
+  /* Final size from the first frame: no width/height transition may
+     animate a sprite between battles (size comes from cached natural
+     dimensions; see PokeImg). */
+  transition: none;
 }
 @keyframes bobAnchored {
   0%, 100% { transform: translateY(0) rotate(-.4deg); }
