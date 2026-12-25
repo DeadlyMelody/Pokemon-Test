@@ -2271,7 +2271,6 @@ export function TeamView({ ctx }: any) {
               onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOverId(p.id); }}
               onDragLeave={() => setOverId((o: string | null) => o === p.id ? null : o)}
               onDrop={e => { e.preventDefault(); dropOnTeam(p.id); setDragId(null); setOverId(null); }}>
-              <span className="team-order-pos" title={i === 0 ? 'מוביל — ראשון לקרב' : `מיקום ${i + 1} בשישייה`}>{i + 1}</span>
               <PokeCard p={cappedXp(p)} onClick={() => setSelected(p.id)}>
                 {i === 0 && <span className="lead-tag"><Icon name="crown" size={12} /> מוביל</span>}
                 <div className="team-order-actions">
