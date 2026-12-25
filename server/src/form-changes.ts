@@ -45,6 +45,20 @@ export interface FormChange {
   note?: string;
 }
 
+// Forms whose ability differs from the base species in a way that
+// matters on switch-in (weather setters / primal weather). Without
+// this a Primal Kyogre kept plain Drizzle and Mega Charizard Y kept
+// Blaze, so their entry weather never fired.
+export const FORM_ABILITY_OVERRIDES: Record<string, string[]> = {
+  'kyogre-primal': ['primordial-sea'],
+  'groudon-primal': ['desolate-land'],
+  'rayquaza-mega': ['delta-stream'],
+  'charizard-mega-y': ['drought'],
+  'tyranitar-mega': ['sand-stream'],
+  'abomasnow-mega': ['snow-warning'],
+  'manectric-mega': ['intimidate'],
+  'alakazam-mega': ['trace'],
+};
 export const FORM_CHANGES: FormChange[] = [
   // --- Mega stones (one dedicated stone per mega form) ---
   { itemId: 'venusaurite', itemEn: 'Venusaurite', itemHe: 'אבן מגה Venusaur', speciesId: 3, formId: 10033, formName: 'venusaur-mega', kind: 'mega', types: ['grass', 'poison'], base: { hp: 80, atk: 100, def: 123, spa: 122, spd: 120, spe: 80 } },

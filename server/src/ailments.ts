@@ -34,6 +34,9 @@ export interface Volatile {
   tarShot: boolean; saltCure: boolean; syrupTurns: number; charged: boolean;
   defenseCurl: boolean; lockOn: boolean; imprisonedMoves: string[]; grounded: boolean;
   atkDefSwapped: boolean; disguiseUsed: boolean; uproarTurns: number;
+  // Once-per-battle entry ability (Intrepid Sword / Dauntless Shield /
+  // Supersweet Syrup) already fired; preserved across switch-outs.
+  entryOnceUsed: boolean;
 }
 export const defaultVolatile = (): Volatile => ({
   confusionTurns: 0, cursed: false, leechSeed: false, trapTurns: 0,
@@ -59,6 +62,7 @@ export const defaultVolatile = (): Volatile => ({
   tarShot: false, saltCure: false, syrupTurns: 0, charged: false,
   defenseCurl: false, lockOn: false, imprisonedMoves: [], grounded: false,
   atkDefSwapped: false, disguiseUsed: false, uproarTurns: 0,
+  entryOnceUsed: false,
 });
 export const ensureVolatile = (v?: Partial<Volatile> | null): Volatile =>
   ({ ...defaultVolatile(), ...(v || {}) });

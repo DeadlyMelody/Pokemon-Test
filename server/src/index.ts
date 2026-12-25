@@ -37,6 +37,7 @@ import { ppAppliesToBattle } from './battle-pp.js';
 import { capNonKoDamage } from './false-swipe.js';
 import { executeMoveCore, calculateDamage, effectivePriority, fieldEndTurn, type MoveActor } from './battle-move.js';
 import { defaultField, ensureField, hazardOnSwitch, movesAfterFormChange, type FieldState } from './move-effects.js';
+import { applyEntryAbility, applyEntryAbilities } from './entry-abilities.js';
 import { CANONICAL_MOVES } from './move-data.js';
 import { MAX_SHOP_BUY_QTY, parseBuyQty, bagFullInfo, bagFullMessage } from './shop-buy.js';
 import { DEFAULT_DROPS, sanitizeDrops, wildSilver, rollAmount, rollChance, REGULAR_DROP_ITEMS } from './drops-config.js';
@@ -1082,7 +1083,8 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   lastCaptureAttempt?: any;
   field?: FieldState; voluntarySwitch?: boolean; batonPass?: boolean;
   playerTransform?: { types: string[]; stats: any; moves: string[] } | null;
-  paydaySilver?: number; phazeEnd?: boolean }
+  paydaySilver?: number; phazeEnd?: boolean;
+  playerEntryOnce?: Record<string, boolean> }
 const battles = new Map<string, Battle>();
 
 const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
@@ -1285,6 +1287,22 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
     playerStatus: '', playerStates: {}, playerVolatile: defaultVolatile(),
     playerStages: defaultStages(), rewardSilver, turn: 0, field: defaultField(), log: [`קרב התחיל: ${label}`], ...extra };
   await battleWeather(b); // snapshot zone+phase weather for the whole battle
+  // Opening switch-in abilities (Drizzle, Intimidate, terrain surges…)
+  // in speed order, so the slower weather setter wins.
+  const foe0 = b.opponents[0];
+  if (foe0 && foe0.hp > 0) {
+    const playerEntry: any = { ...active, status: '', sleepTurns: 0,
+      toxicCounter: 0, volatile: b.playerVolatile, stages: b.playerStages };
+    const foeEntry: any = { ...foe0, volatile: foe0.volatile, stages: foe0.stages };
+    b.log.push(...applyEntryAbilities(playerEntry, foeEntry, b.field!,
+      { aSide: b.field!.player, bSide: b.field!.foe }));
+    b.playerVolatile = playerEntry.volatile; b.playerStages = playerEntry.stages;
+    foe0.volatile = foeEntry.volatile; foe0.stages = foeEntry.stages;
+    if (playerEntry.volatile.entryOnceUsed) {
+      b.playerEntryOnce = b.playerEntryOnce || {};
+      b.playerEntryOnce[b.activeId] = true;
+    }
+  }
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
 }
@@ -1523,26 +1541,52 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const loaded = await loadInstance(b.activeId);
     if (!loaded) return;
     const pub = loaded.pub;
+    let hpNow = pub.hp;
     if (b.field.player.healingWish && pub.hp > 0) {
       b.field.player.healingWish = false;
+      hpNow = pub.maxHp;
       await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [pub.maxHp, b.activeId]);
       const st = playerStateOf(b); st.status = ''; st.sleepTurns = 0;
       b.log.push(`משאלת הריפוי ריפאה את ${displayName(pub)} לגמרי!`);
-      return;
+    } else {
+      const hz = hazardOnSwitch(b.field.player, pub.types, pub.maxHp,
+        (t) => typeEffectiveness(t, pub.types));
+      hz.texts.forEach(t => b.log.push(t));
+      if (hz.damage > 0 && pub.hp > 0) {
+        hpNow = Math.max(0, pub.hp - hz.damage);
+        await run('UPDATE pokemon_instances SET hp=? WHERE id=?',
+          [hpNow, b.activeId]);
+      }
+      if (hz.status && pub.hp > hz.damage) {
+        const st = playerStateOf(b);
+        if (!st.status) { st.status = hz.status; b.playerStatus = hz.status; }
+      }
+      if (hz.speedDrop) {
+        b.playerStages = { ...defaultStages(), ...(b.playerStages || {}) };
+        b.playerStages.spe = Math.max(-6, (b.playerStages.spe || 0) - 1);
+      }
     }
-    const hz = hazardOnSwitch(b.field.player, pub.types, pub.maxHp,
-      (t) => typeEffectiveness(t, pub.types));
-    hz.texts.forEach(t => b.log.push(t));
-    if (hz.damage > 0 && pub.hp > 0)
-      await run('UPDATE pokemon_instances SET hp=? WHERE id=?',
-        [Math.max(0, pub.hp - hz.damage), b.activeId]);
-    if (hz.status && pub.hp > hz.damage) {
+    // Switch-in ability, after hazards (no activation if they KO'd it).
+    if (hpNow > 0) {
       const st = playerStateOf(b);
-      if (!st.status) { st.status = hz.status; b.playerStatus = hz.status; }
-    }
-    if (hz.speedDrop) {
-      b.playerStages = { ...defaultStages(), ...(b.playerStages || {}) };
-      b.playerStages.spe = Math.max(-6, (b.playerStages.spe || 0) - 1);
+      const entry: any = { ...pub, hp: hpNow, status: st.status,
+        sleepTurns: st.sleepTurns, toxicCounter: st.toxicCounter || 0,
+        volatile: ensureVolatile(b.playerVolatile),
+        stages: { ...defaultStages(), ...(b.playerStages || {}) } };
+      entry.volatile.entryOnceUsed = !!(b.playerEntryOnce || {})[b.activeId];
+      const foeNow = ensureFighter(b.opponents[b.idx]);
+      const foeEntry: any = foeNow && foeNow.hp > 0
+        ? { ...foeNow, volatile: ensureVolatile(foeNow.volatile),
+            stages: { ...defaultStages(), ...(foeNow.stages || {}) } }
+        : null;
+      b.log.push(...applyEntryAbility(entry, foeEntry, b.field,
+        { entrySide: b.field.player, opponentSide: b.field.foe }));
+      b.playerVolatile = entry.volatile; b.playerStages = entry.stages;
+      if (entry.volatile.entryOnceUsed) {
+        b.playerEntryOnce = b.playerEntryOnce || {};
+        b.playerEntryOnce[b.activeId] = true;
+      }
+      if (foeEntry) { foeNow.volatile = foeEntry.volatile; foeNow.stages = foeEntry.stages; }
     }
   };
   const foeSwitchIn = async () => {
@@ -1553,16 +1597,37 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       b.field.foe.healingWish = false;
       foe.hp = foe.maxHp; foe.status = ''; foe.sleepTurns = 0;
       b.log.push(`משאלת הריפוי ריפאה את ${displayName(foe)} לגמרי!`);
-      return;
+    } else {
+      const hz = hazardOnSwitch(b.field.foe, foe.types, foe.maxHp,
+        (t) => typeEffectiveness(t, foe.types));
+      hz.texts.forEach(t => b.log.push(t));
+      if (hz.damage > 0) foe.hp = Math.max(0, foe.hp - hz.damage);
+      if (hz.status && foe.hp > 0 && !foe.status) foe.status = hz.status;
+      if (hz.speedDrop) {
+        foe.stages = { ...defaultStages(), ...(foe.stages || {}) };
+        foe.stages.spe = Math.max(-6, (foe.stages.spe || 0) - 1);
+      }
     }
-    const hz = hazardOnSwitch(b.field.foe, foe.types, foe.maxHp,
-      (t) => typeEffectiveness(t, foe.types));
-    hz.texts.forEach(t => b.log.push(t));
-    if (hz.damage > 0) foe.hp = Math.max(0, foe.hp - hz.damage);
-    if (hz.status && foe.hp > 0 && !foe.status) foe.status = hz.status;
-    if (hz.speedDrop) {
-      foe.stages = { ...defaultStages(), ...(foe.stages || {}) };
-      foe.stages.spe = Math.max(-6, (foe.stages.spe || 0) - 1);
+    // Switch-in ability, after hazards (no activation if they KO'd it).
+    if (foe.hp > 0) {
+      const entry: any = { ...foe, volatile: ensureVolatile(foe.volatile),
+        stages: { ...defaultStages(), ...(foe.stages || {}) } };
+      const loaded = await loadInstance(b.activeId).catch(() => null);
+      const pub = loaded?.pub;
+      const st = playerStateOf(b);
+      const playerEntry: any = pub && pub.hp > 0
+        ? { ...pub, status: st.status, sleepTurns: st.sleepTurns,
+            toxicCounter: st.toxicCounter || 0,
+            volatile: ensureVolatile(b.playerVolatile),
+            stages: { ...defaultStages(), ...(b.playerStages || {}) } }
+        : null;
+      b.log.push(...applyEntryAbility(entry, playerEntry, b.field,
+        { entrySide: b.field.foe, opponentSide: b.field.player }));
+      foe.volatile = entry.volatile; foe.stages = entry.stages;
+      if (playerEntry) {
+        b.playerVolatile = playerEntry.volatile;
+        b.playerStages = playerEntry.stages;
+      }
     }
   };
   // Execute one move through the shared engine (battle-move.ts) — the
@@ -1733,8 +1798,8 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     // Field tick: weather chip, grassy heal, wish / future sight landing.
     const p2 = await makePlayerSide(); const f2 = makeOppSide();
     for (const e of fieldEndTurn(b.field, [
-      { name: p2.name, types: p2.types, hp: p2.hp, maxHp: p2.maxHp, status: p2.status },
-      { name: f2.name, types: f2.types, hp: f2.hp, maxHp: f2.maxHp, status: f2.status },
+      { name: p2.name, types: p2.types, hp: p2.hp, maxHp: p2.maxHp, status: p2.status, abilities: p2.abilities, volatile: p2.volatile },
+      { name: f2.name, types: f2.types, hp: f2.hp, maxHp: f2.maxHp, status: f2.status, abilities: f2.abilities, volatile: f2.volatile },
     ])) {
       const side = e.side === 0 ? p2 : f2;
       if (e.damage && side.hp > 0) await side.setHp(side.hp - e.damage);
@@ -5399,14 +5464,16 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
   if (outcome.switchOut && atk.hp > 0) await autoSwitch(atkSide, outcome.batonPass);
   if (outcome.phaze && def.hp > 0) await autoSwitch(defSide);
 }
-async function applyLiveSwitch(state: any, side: any, index: number) {
+async function applyLiveSwitch(state: any, side: any, index: number,
+  opts: { deferEntry?: boolean } = {}) {
   const target = side.team[index];
   if (!target || target.hp <= 0 || index === side.active) return false;
   const out = liveActive(side);
   if (out) {
     const keep = { reflectTurns: ensureVolatile(out.volatile).reflectTurns,
       lightScreenTurns: ensureVolatile(out.volatile).lightScreenTurns };
-    out.volatile = { ...defaultVolatile(), ...keep };
+    out.volatile = { ...defaultVolatile(), ...keep,
+      entryOnceUsed: !!ensureVolatile(out.volatile).entryOnceUsed };
     out.stages = defaultStages(); out.toxicCounter = 0;
     const incoming = side.team[index];
     incoming.volatile = { ...ensureVolatile(incoming.volatile), ...keep };
@@ -5430,6 +5497,19 @@ async function applyLiveSwitch(state: any, side: any, index: number) {
       target.stages = { ...defaultStages(), ...(target.stages || {}) };
       target.stages.spe = Math.max(-6, (target.stages.spe || 0) - 1);
     }
+  }
+  // Switch-in ability, after hazards (no activation if they KO'd it).
+  // Simultaneous switches defer this so both enter first, then the
+  // abilities resolve in speed order (see resolveLiveTurn).
+  if (!opts.deferEntry && target.hp > 0) {
+    const foeSide = Object.values(state.sides)
+      .find((x: any) => x.userId !== side.userId) as any;
+    const foe = foeSide ? liveActive(foeSide) : null;
+    const foeField = foeSide && foeSide.userId === state.fieldPlayerId
+      ? state.field.player : state.field.foe;
+    state.log.push(...applyEntryAbility(liveCombatant(target),
+      foe && foe.hp > 0 ? liveCombatant(foe) : null, state.field,
+      { entrySide: sf, opponentSide: foeField }));
   }
   return true;
 }
@@ -5460,9 +5540,21 @@ async function resolveLiveTurn(row: any, state: any) {
   const cfg = await round4Cfg();
   const sides = [liveSide(state, row.p1), liveSide(state, row.p2)];
   if (state.phase === 'switch') {
-    for (const side of sides)
-      if (liveActive(side).hp <= 0 && side.choice?.type === 'switch')
-        await applyLiveSwitch(state, side, Number(side.choice.index));
+    const switching = sides.filter(side =>
+      liveActive(side).hp <= 0 && side.choice?.type === 'switch');
+    for (const side of switching)
+      await applyLiveSwitch(state, side, Number(side.choice.index),
+        { deferEntry: switching.length > 1 });
+    if (switching.length > 1) {
+      state.field = ensureField(state.field);
+      if (!state.fieldPlayerId) state.fieldPlayerId = sides[0].userId;
+      const sfOf = (side: any) => side.userId === state.fieldPlayerId
+        ? state.field.player : state.field.foe;
+      state.log.push(...applyEntryAbilities(
+        liveCombatant(liveActive(switching[0])),
+        liveCombatant(liveActive(switching[1])), state.field,
+        { aSide: sfOf(switching[0]), bSide: sfOf(switching[1]) }));
+    }
     for (const side of sides) side.choice = null;
     state.phase = 'choose';
     state.deadline = turnDeadline(await getTurnTimerConfig());
@@ -5475,9 +5567,24 @@ async function resolveLiveTurn(row: any, state: any) {
   // priority, then effective speed.
   const order = [...sides].sort((a, b) =>
     combatantSpeed(liveCombatant(liveActive(b))) - combatantSpeed(liveCombatant(liveActive(a))));
+  const switchingNow = order.filter(side => side.choice?.type === 'switch');
   for (const side of order) {
-    if (side.choice?.type === 'switch') { await applyLiveSwitch(state, side, Number(side.choice.index)); moved.add(side.userId); }
+    if (side.choice?.type === 'switch') {
+      await applyLiveSwitch(state, side, Number(side.choice.index),
+        { deferEntry: switchingNow.length > 1 });
+      moved.add(side.userId);
+    }
     else if (side.choice?.type === 'item') { await applyLiveItem(state, side, side.choice); moved.add(side.userId); }
+  }
+  if (switchingNow.length > 1) {
+    state.field = ensureField(state.field);
+    if (!state.fieldPlayerId) state.fieldPlayerId = sides[0].userId;
+    const sfOf = (side: any) => side.userId === state.fieldPlayerId
+      ? state.field.player : state.field.foe;
+    state.log.push(...applyEntryAbilities(
+      liveCombatant(liveActive(switchingNow[0])),
+      liveCombatant(liveActive(switchingNow[1])), state.field,
+      { aSide: sfOf(switchingNow[0]), bSide: sfOf(switchingNow[1]) }));
   }
   const movers = sides.filter(s => s.choice?.type === 'move' && liveActive(s).hp > 0);
   state.field = ensureField(state.field);
@@ -5528,7 +5635,7 @@ async function resolveLiveTurn(row: any, state: any) {
     const ordered = sides[0].userId === state.fieldPlayerId ? sides : [sides[1], sides[0]];
     for (const e of fieldEndTurn(state.field, ordered.map(side => {
       const f = liveActive(side);
-      return { name: f.name, types: f.types, hp: f.hp, maxHp: f.maxHp, status: f.status };
+      return { name: f.name, types: f.types, hp: f.hp, maxHp: f.maxHp, status: f.status, abilities: f.abilities, volatile: f.volatile };
     }))) {
       const f = liveActive(ordered[e.side]);
       if (e.damage && f.hp > 0) f.hp = Math.max(0, f.hp - e.damage);
@@ -5743,6 +5850,12 @@ app.post('/api/pvp/invites/:id/respond', auth, wrap(async (req: any, res: any) =
       `${u1.trainer_name} שולח את ${snap1.fighters[0].name}!`,
       `${u2.trainer_name} שולח את ${snap2.fighters[0].name}!`],
   };
+  // Opening switch-in abilities in speed order (slower weather wins).
+  state.field = defaultField();
+  state.fieldPlayerId = u1.id;
+  state.log.push(...applyEntryAbilities(
+    snap1.fighters[0], snap2.fighters[0], state.field,
+    { aSide: state.field.player, bSide: state.field.foe }));
   const battleId = uid();
   await run(`INSERT INTO pvp_live (id,p1,p2,rules,state,status,turn,deadline,created_at,updated_at)
     VALUES (?,?,?,?,?,'active',1,?,?,?)`,

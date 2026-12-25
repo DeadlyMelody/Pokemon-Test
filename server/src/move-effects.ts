@@ -277,7 +277,8 @@ export const FIXED_DAMAGE_MOVES = new Set(['seismic-toss', 'night-shade',
 export function effectiveMoveType(move: any, atk: any, field?: FieldState | null): string {
   const name = move?.name;
   if (name === 'weather-ball' && field?.weather)
-    return { sun: 'fire', rain: 'water', sand: 'rock', snow: 'ice', hail: 'ice' }[field.weather] || move.type;
+    return { sun: 'fire', rain: 'water', sand: 'rock', snow: 'ice', hail: 'ice',
+      'strong-winds': 'flying' }[field.weather] || move.type;
   if (name === 'terrain-pulse' && field?.terrain)
     return { electric: 'electric', grassy: 'grass', misty: 'fairy', psychic: 'psychic' }[field.terrain] || move.type;
   if (name === 'judgment' || name === 'multi-attack' || name === 'techno-blast')

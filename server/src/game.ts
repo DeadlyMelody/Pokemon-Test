@@ -6,7 +6,7 @@ import { rollGender, genderOf, pickEvolution, evolutionOptions,
   knownMoveTypes, sanitizeGender } from './round3.js';
 import { currentDailyPeriod, rarityTier } from './settings.js';
 import { EVOLUTION_DATA } from './evolution-data.js';
-import { FORM_CHANGES, formChangesForSpecies, formSpriteKey } from './form-changes.js';
+import { FORM_CHANGES, FORM_ABILITY_OVERRIDES, formChangesForSpecies, formSpriteKey } from './form-changes.js';
 import { EVOLUTION_FORMS } from './evolution-forms.js';
 import { dailyWeather } from './weather.js';
 
@@ -174,6 +174,7 @@ export function applyForm(species: any, row: any) {
   // numeric form id for mega/primal/Rotom/Giratina/… forms.
   const spriteKey = formSpriteKey(fc as any);
   return { ...species, name: fc.formName, types: fc.types, base: fc.base,
+    abilities: FORM_ABILITY_OVERRIDES[fc.formName] || species.abilities,
     bst: STAT_KEYS.reduce((sum, k) => sum + (fc.base[k] || 0), 0),
     sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${spriteKey}.png`,
     spriteShiny: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${spriteKey}.png`,

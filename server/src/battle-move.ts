@@ -22,6 +22,7 @@ import {
 } from './move-effects.js';
 import { typeEffectiveness } from './data.js';
 import { capNonKoDamage } from './false-swipe.js';
+import { weatherSuppressedBy, PRIMAL_WEATHER_ABILITIES } from './entry-abilities.js';
 
 export interface MoveActor extends Combatant {
   moves: string[];
@@ -90,7 +91,9 @@ function abilityOf(c: Combatant): string { return activeAbility(c); }
 export function calculateDamage(atk: MoveActor, def: MoveActor, move: any,
   ctx: MoveContext): any {
   const rng = ctx.rng || Math.random;
-  const field = ctx.field;
+  // Air Lock / Cloud Nine: weather stays set but has no effect.
+  const field = weatherSuppressedBy(atk, def)
+    ? { ...ctx.field, weather: '' } : ctx.field;
   const moveType = effectiveMoveType(move, atk, field);
   const defTypes = def.volatile.typesOverride?.length ? def.volatile.typesOverride : def.types;
   let eff = typeEffectiveness(moveType, defTypes);
@@ -100,6 +103,9 @@ export function calculateDamage(atk: MoveActor, def: MoveActor, move: any,
   if (eff === 0 && ((def.volatile.identified && ['normal', 'fighting'].includes(moveType))
     || (def.volatile.identifiedPsychic && moveType === 'psychic'))) eff = 1;
   if (move.name === 'struggle') eff = 1;
+  // Delta Stream: Flying types lose their weaknesses in strong winds.
+  if (field.weather === 'strong-winds' && defTypes.includes('flying')
+    && typeEffectiveness(moveType, ['flying']) > 1 && eff > 1) eff /= 2;
   // Levitate / gravity / grounded
   if (moveType === 'ground' && abilityOf(def) === 'levitate'
     && !(field.gravityTurns > 0) && !def.volatile.grounded && !def.volatile.ingrain
@@ -110,7 +116,7 @@ export function calculateDamage(atk: MoveActor, def: MoveActor, move: any,
 
   const isStatus = !move.power && move.cls === 'status'
     && !FIXED_DAMAGE_MOVES.has(move.name) && !OHKO_MOVES.has(move.name)
-    && effectivePower(move, atk, def, powerCtx(ctx, atk, def)) == null;
+    && effectivePower(move, atk, def, powerCtx({ ...ctx, field }, atk, def)) == null;
   // Accuracy
   let acc = move.accuracy;
   if (OHKO_MOVES.has(move.name)) acc = ohkoAccuracy(move.name, atk, def);
@@ -128,6 +134,7 @@ export function calculateDamage(atk: MoveActor, def: MoveActor, move: any,
     let a = acc * accuracyMult(atk.stages?.acc, def.stages?.eva);
     if (field.gravityTurns > 0) a *= 5 / 3;
     if (abilityOf(atk) === 'compound-eyes') a *= 1.3;
+    if (abilityOf(atk) === 'victory-star') a *= 1.1;
     if (abilityOf(def) === 'sand-veil' && field.weather === 'sand') a *= 0.8;
     if (abilityOf(def) === 'snow-cloak' && (field.weather === 'snow' || field.weather === 'hail')) a *= 0.8;
     if (rng() * 100 > a) return { dmg: 0, move, moveType, missed: true, eff, crit: false };
@@ -139,12 +146,12 @@ export function calculateDamage(atk: MoveActor, def: MoveActor, move: any,
 
   if (OHKO_MOVES.has(move.name))
     return { dmg: def.hp, move, moveType, missed: false, eff, crit: false, ohko: true, hits: 1 };
-  const fixed = fixedDamage(move, atk, def, powerCtx(ctx, atk, def));
+  const fixed = fixedDamage(move, atk, def, powerCtx({ ...ctx, field }, atk, def));
   if (fixed != null)
     return { dmg: capNonKoDamage(move.name, def.hp, fixed), move, moveType,
       missed: false, eff, crit: false, fixed: true, hits: 1 };
 
-  const power = effectivePower(move, atk, def, powerCtx(ctx, atk, def));
+  const power = effectivePower(move, atk, def, powerCtx({ ...ctx, field }, atk, def));
   if (!power) return { dmg: 0, move, moveType, missed: false, eff, crit: false, failed: true };
 
   const physical = move.cls !== 'special';
@@ -192,6 +199,12 @@ export function calculateDamage(atk: MoveActor, def: MoveActor, move: any,
   if (atk.volatile.charged && moveType === 'electric') mult *= 2;
   if (def.volatile.tarShot && moveType === 'fire') mult *= 2;
   const dab = abilityOf(def);
+  // Aura abilities (field-wide, announced on entry).
+  const auraOf = (kind: string) => abilityOf(atk) === kind || abilityOf(def) === kind;
+  if (moveType === 'dark' && auraOf('dark-aura'))
+    mult *= auraOf('aura-break') ? 0.75 : 1.33;
+  if (moveType === 'fairy' && auraOf('fairy-aura'))
+    mult *= auraOf('aura-break') ? 0.75 : 1.33;
   if (dab === 'thick-fat' && (moveType === 'fire' || moveType === 'ice')) mult *= 0.5;
   if (dab === 'heatproof' && moveType === 'fire') mult *= 0.5;
   if (dab === 'water-bubble' && moveType === 'fire') mult *= 0.5;
@@ -341,6 +354,21 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
   if (!releasing && !(await ctx.deductPp(md))) {
     ctx.log(`ל${atk.name} אין PP למהלך ${moveName}!`); return out;
   }
+  // Pressure: moves aimed at the bearer cost 1 extra PP.
+  if (!releasing && abilityOf(def) === 'pressure'
+    && !isSelfOrFieldStatusMove(md, atk.types))
+    await ctx.deductPp(md).catch(() => false);
+  // Primal weather: heavy rain extinguishes Fire moves, harsh sun
+  // evaporates Water moves, while the bearer is on the field.
+  const primalOf = (c: MoveActor) => PRIMAL_WEATHER_ABILITIES.has(abilityOf(c))
+    ? abilityOf(c) : '';
+  const primal = primalOf(atk) || primalOf(def);
+  const primalMoveType = effectiveMoveType(md, atk, field);
+  if ((primal === 'primordial-sea' && primalMoveType === 'fire')
+    || (primal === 'desolate-land' && primalMoveType === 'water')) {
+    ctx.log(`${moveName} נכשל — מזג האוויר הקדום ביטל אותו!`);
+    atk.sync?.(); return out;
+  }
   const prevMove = atk.volatile.lastMove;
   atk.volatile.lastMove = moveName;
   if (prevMove === moveName) atk.volatile.consecutiveCount = (atk.volatile.consecutiveCount || 0) + 1;
@@ -436,9 +464,10 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
 
   // Two-turn charge
   if (TWO_TURN_MOVES[moveName] && !releasing) {
-    const instant = (moveName === 'solar-beam' || moveName === 'solar-blade')
+    const instant = ((moveName === 'solar-beam' || moveName === 'solar-blade')
       && field.weather === 'sun'
-      || moveName === 'electro-shot' && field.weather === 'rain';
+      || moveName === 'electro-shot' && field.weather === 'rain')
+      && !weatherSuppressedBy(atk, def);
     if (!instant) {
       atk.volatile.chargingMove = moveName;
       atk.volatile.semiInvulnerable = TWO_TURN_MOVES[moveName] === 'charge'
@@ -627,8 +656,11 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
 
   // --- field / side effects ---
   if (WEATHER_MOVES[moveName]) {
-    field.weather = WEATHER_MOVES[moveName]; field.weatherTurns = 5;
-    ctx.log(`מזג האוויר השתנה בגלל ${moveName}!`);
+    if (primal) ctx.log(`${moveName} נכשל — מזג האוויר הקדום חזק מדי!`);
+    else {
+      field.weather = WEATHER_MOVES[moveName]; field.weatherTurns = 5;
+      ctx.log(`מזג האוויר השתנה בגלל ${moveName}!`);
+    }
   }
   if (TERRAIN_MOVES[moveName]) {
     field.terrain = TERRAIN_MOVES[moveName]; field.terrainTurns = 5;
@@ -654,7 +686,8 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
   if (moveName === 'mist') { ctx.atkSide.mistTurns = 5; ctx.log(`ערפל מגן על ${atk.name} מירידת סטטים!`); }
   if (moveName === 'lucky-chant') { ctx.atkSide.luckyChantTurns = 5; ctx.log(`שירת המזל מונעת קריטיים!`); }
   if (moveName === 'aurora-veil') {
-    if (field.weather === 'snow' || field.weather === 'hail') {
+    if ((field.weather === 'snow' || field.weather === 'hail')
+      && !weatherSuppressedBy(atk, def)) {
       ctx.atkSide.auroraVeilTurns = 5; ctx.log(`מסך Aurora Veil מגן על ${atk.name}!`);
     } else ctx.log(`aurora-veil נכשל — צריך שלג.`);
   }
@@ -685,8 +718,8 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
   }
 
   // --- healing / support ---
-  const weatherHeal = (base: number) => field.weather === 'sun' ? 2 / 3
-    : field.weather ? 1 / 4 : base;
+  const weatherHeal = (base: number) => weatherSuppressedBy(atk, def) ? base
+    : field.weather === 'sun' ? 2 / 3 : field.weather ? 1 / 4 : base;
   if (md.healing && atk.hp > 0 && !['rest', 'struggle'].includes(moveName)) {
     let frac = md.healing / 100;
     if (['synthesis', 'moonlight', 'morning-sun'].includes(moveName)) frac = weatherHeal(0.5);
@@ -893,7 +926,8 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
       ctx.log(`${atk.name} הקריב HP וההתקפה במקסימום!`);
     }
   }
-  if (moveName === 'growth' && field.weather === 'sun' && md.statChanges) {
+  if (moveName === 'growth' && field.weather === 'sun'
+    && !weatherSuppressedBy(atk, def) && md.statChanges) {
     md = { ...md, statChanges: md.statChanges.map((c: any) => ({ ...c, change: 2 })) };
   }
   if (moveName === 'clangorous-soul' || moveName === 'fillet-away') {
@@ -1036,14 +1070,17 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
 // End-of-turn field tick: weather/terrain countdown + chip/heal, wish and
 // future sight landing. Returns per-side events for the engine to apply.
 export function fieldEndTurn(field: FieldState,
-  sides: { name: string; types: string[]; hp: number; maxHp: number; status: string }[],
+  sides: { name: string; types: string[]; hp: number; maxHp: number; status: string; abilities?: string[]; volatile?: any }[],
 ): { side: number; damage?: number; heal?: number; text: string }[] {
   const out: { side: number; damage?: number; heal?: number; text: string }[] = [];
+  const suppressed = weatherSuppressedBy(...sides.map(s => ({
+    ...s, volatile: ensureVolatile(s.volatile),
+  } as any)));
   sides.forEach((s, i) => {
     if (s.hp <= 0) return;
-    if (field.weather === 'sand' && !s.types.some(t => ['rock', 'ground', 'steel'].includes(t)))
+    if (!suppressed && field.weather === 'sand' && !s.types.some(t => ['rock', 'ground', 'steel'].includes(t)))
       out.push({ side: i, damage: Math.max(1, Math.floor(s.maxHp / 16)), text: `${s.name} נפגע מסופת החול.` });
-    if (field.weather === 'hail' && !s.types.includes('ice'))
+    if (!suppressed && field.weather === 'hail' && !s.types.includes('ice'))
       out.push({ side: i, damage: Math.max(1, Math.floor(s.maxHp / 16)), text: `${s.name} נפגע מהברד.` });
     if (field.terrain === 'grassy' && !s.types.includes('flying') && s.hp < s.maxHp)
       out.push({ side: i, heal: Math.max(1, Math.floor(s.maxHp / 16)), text: `${s.name} התרפא מהשטח העשבוני.` });
