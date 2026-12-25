@@ -1406,6 +1406,9 @@ function GameSettings({ ctx }: any) {
   const [turnTimer, setTurnTimer] = useState<any>({ enabled: true, seconds: 60 });
   const [flee, setFlee] = useState<any>({ costPct: 5 });
   const [lossPenalty, setLossPenalty] = useState<any>({ silver: 100 });
+  const [grantAlert, setGrantAlert] = useState<any>({ enabled: true, silver: 50000,
+    gold: 500, candies: 500, pokemonLevel: 80, legendary: true, shiny: true,
+    itemValue: 20000, itemQty: 50, grantsPerHour: 10, pokemonPerHour: 3 });
   useEffect(() => {
     api('/api/admin/config').then(r => {
       setCfg(r.config); setQuests(r.quests);
@@ -1413,6 +1416,7 @@ function GameSettings({ ctx }: any) {
       if (r.turnTimer) setTurnTimer(r.turnTimer);
       if (r.flee) setFlee(r.flee);
       if (r.lossPenalty) setLossPenalty(r.lossPenalty);
+      if (r.grantAlert) setGrantAlert(r.grantAlert);
     }).catch((e: any) => say(e.message, 'error'));
   }, []);
   if (!cfg) return <p className="muted">טוען הגדרות…</p>;
@@ -1422,12 +1426,13 @@ function GameSettings({ ctx }: any) {
   const save = async () => {
     try {
       const r = await api('/api/admin/config', { method: 'PUT',
-        body: { ...cfg, drops: undefined, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee, lossPenalty } });
+        body: { ...cfg, drops: undefined, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee, lossPenalty, grantAlert } });
       setCfg(r.config);
       if (r.dailyReset?.resetTime) setDailyResetTime(r.dailyReset.resetTime);
       if (r.turnTimer) setTurnTimer(r.turnTimer);
       if (r.flee) setFlee(r.flee);
       if (r.lossPenalty) setLossPenalty(r.lossPenalty);
+      if (r.grantAlert) setGrantAlert(r.grantAlert);
       say('⚙️ ההגדרות נשמרו ונכנסו לתוקף מיד');
     } catch (e: any) { say(e.message, 'error'); }
   };
@@ -1482,6 +1487,38 @@ function GameSettings({ ctx }: any) {
               onChange={e => setLossPenalty({ silver: Number(e.target.value) })} />
           </label>
           <span className="muted">נגבה כשהצוות כולו מתעלף והקרב אבוד. לא יורד מתחת לאפס; 0 מבטל את הקנס.</span>
+        </div>
+      </section>
+
+      <section className="card">
+        <SectionTitle icon="shield">התראות הענקה חריגה ממנהל ראשי</SectionTitle>
+        <p className="muted" style={EXPLAIN}>
+          מנהל ראשי יכול להעניק מטבעות, פריטים ופוקימונים, וכל הענקה נרשמת בלוגים.
+          כשהענקה חוצה אחד מהספים כאן, תקבל מיד התראה עם הפרטים (מי העניק, למי ומה).
+          סף 0 מכבה את הבדיקה שלו. הענקות שלך כאדמין לא מתריעות.
+        </p>
+        <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
+          <label><input type="checkbox" checked={grantAlert.enabled !== false}
+            onChange={e => setGrantAlert({ ...grantAlert, enabled: e.target.checked })} />
+            {' '}🚨 התראות הענקה חריגה פעילות</label>
+          <label><input type="checkbox" checked={grantAlert.legendary !== false}
+            onChange={e => setGrantAlert({ ...grantAlert, legendary: e.target.checked })} />
+            {' '}👑 אגדי / מיתולוגי</label>
+          <label><input type="checkbox" checked={grantAlert.shiny !== false}
+            onChange={e => setGrantAlert({ ...grantAlert, shiny: e.target.checked })} />
+            {' '}✨ שייני</label>
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 12 }}>
+          {([['silver', '🪙 מעל כסף (Silver)'], ['gold', '⭐ מעל זהב'],
+            ['candies', '🍬 מעל ממתקים'], ['pokemonLevel', '🎁 פוקימון מרמה'],
+            ['itemValue', '🎒 פריטים בשווי כסף'], ['itemQty', '📦 כמות פריטים'],
+            ['grantsPerHour', '⏱️ הענקות בשעה (מעל)'],
+            ['pokemonPerHour', '🔥 הענקות פוקימון בשעה']] as any).map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} dir="ltr" style={{ width: 120 }}
+                value={grantAlert[k] ?? 0}
+                onChange={e => setGrantAlert({ ...grantAlert, [k]: Number(e.target.value) })} />
+            </label>))}
         </div>
       </section>
       <section className="card">

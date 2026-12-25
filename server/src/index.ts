@@ -29,6 +29,8 @@ import { sanitizeRich, richPlainText } from './richtext.js';
 import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { roleOf, can, canMute, maxMuteMinutes, canManageUser, sanitizeRoleInput, ROLE_HE, type Capability } from './roles.js';
+import { getGrantAlertConfig, setGrantAlertConfig, sanitizeGrantAlert,
+  grantAlertReasons, grantAlertBody, type GrantEvent } from './grant-alert.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
@@ -260,6 +262,31 @@ const moderationOnly = requireCap('moderation'); // all staff
 async function adminLog(req: any, action: string, target = '', details = '') {
   await run('INSERT INTO admin_log (id,admin_id,admin_name,action,target,details,created_at) VALUES (?,?,?,?,?,?,?)',
     [uid(), req.user.id, req.user.username, action, String(target), String(details).slice(0, 500), now()]);
+}
+// Unusual manager grant -> notify every admin (see grant-alert.ts).
+// Called after the grant's own adminLog row, so the hourly count
+// includes this grant. Admin grants never alert.
+async function maybeGrantAlert(req: any, targetName: string, summary: string, ev: GrantEvent) {
+  if (roleOf(req.user) !== 'manager') return;
+  const cfg = await getGrantAlertConfig();
+  if (!cfg.enabled) return;
+  const count = Number((await one(
+    `SELECT COUNT(*) AS c FROM admin_log WHERE admin_id=? AND created_at>?
+     AND action IN ('grant','pokemon.grant','item.grant')`,
+    [req.user.id, now() - 3600 * 1000]))?.c || 0);
+  const pokemonCount = ev.pokemon ? Number((await one(
+    `SELECT COUNT(*) AS c FROM admin_log WHERE admin_id=? AND created_at>?
+     AND (action='pokemon.grant' OR (action='grant' AND details LIKE '%🎁%'))`,
+    [req.user.id, now() - 3600 * 1000]))?.c || 0) : 0;
+  const reasons = grantAlertReasons(cfg,
+    { ...ev, grantsLastHour: count, pokemonGrantsLastHour: pokemonCount });
+  if (!reasons.length) return;
+  const body = grantAlertBody(req.user.username, targetName, summary, reasons);
+  const admins = await q(
+    "SELECT id FROM users WHERE role='admin' OR is_admin=1");
+  for (const a of admins)
+    if (a.id !== req.user.id) await notify(a.id, body, 'admin');
+  await adminLog(req, 'grant.alert', targetName, reasons.join(' · '));
 }
 // VIP = admin (e.g. Melody) or a veteran trainer (level 10+, same bar as
 // the VIP chat tag). Gates the premium field zone.
@@ -4213,6 +4240,15 @@ app.put('/api/admin/users/:id', ...panel, wrap(async (req: any, res: any) => {
   if (b.banned === true) { fields.push('token_version = token_version + 1'); }
   await run(`UPDATE users SET ${fields.join(', ')} WHERE id=?`, [...params, u.id]);
   await adminLog(req, 'user.update', u.username, changes.join(', '));
+  // Raising a balance by hand is a grant in effect — same alert.
+  const delta = (col: string) => b[col] != null
+    ? Math.max(0, clampInt(b[col], 0, 100000000) - Number(u[col] || 0)) : 0;
+  const currencyEv: GrantEvent = { silver: delta('silver'),
+    gold: delta('gold'), candies: delta('candies') };
+  if (currencyEv.silver || currencyEv.gold || currencyEv.candies)
+    await maybeGrantAlert(req, u.username,
+      `עריכת יתרות: כסף ${u.silver}→${b.silver ?? u.silver}, זהב ${u.gold}→${b.gold ?? u.gold}, ממתקים ${u.candies}→${b.candies ?? u.candies}`,
+      currencyEv);
   if (wantsRole !== undefined && wantsRole !== roleOf(u)) {
     await adminLog(req, 'user.role', u.username,
       `${ROLE_HE[roleOf(u)]} ← ${ROLE_HE[wantsRole]}`);
@@ -4271,6 +4307,9 @@ app.post('/api/admin/users/:id/grant-pokemon', ...panel, wrap(async (req: any, r
   });
   await notify(u.id, `🎁 קיבלת מהמנהל: ${sp.name} רמה ${level}${req.body.shiny ? ' שייני ✨' : ''}!`);
   await adminLog(req, 'pokemon.grant', u.username, `${sp.name} #${speciesId} Lv.${level}${req.body.shiny ? ' shiny' : ''}`);
+  await maybeGrantAlert(req, u.username, `${sp.name} Lv.${level}${req.body.shiny ? ' שייני' : ''}`,
+    { pokemon: { name: sp.name, level, shiny: !!req.body.shiny,
+      legendary: !!sp.legendary, mythical: !!sp.mythical } });
   res.json({ ok: true, pokemon: created!.pub });
 }));
 app.put('/api/admin/pokemon/:id', ...panel, wrap(async (req: any, res: any) => {
@@ -4325,6 +4364,8 @@ app.post('/api/admin/users/:id/give-item', ...panel, wrap(async (req: any, res: 
   if (qty > 0) await giveItem(u.id, item.id, qty);
   else if (!(await takeItem(u.id, item.id, -qty))) return res.status(400).json({ error: 'אין מספיק מהפריט אצל המשתמש' });
   await adminLog(req, 'item.grant', u.username, `${item.id} ×${qty}`);
+  if (qty > 0) await maybeGrantAlert(req, u.username, `${item.he} ×${qty}`,
+    { items: [{ he: item.he, qty, price: item.price, gold: item.gold }] });
   res.json({ ok: true });
 }));
 
@@ -4395,9 +4436,11 @@ app.post('/api/admin/grant', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [targetId]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
   const summary: string[] = [];
+  const grantEv: GrantEvent = { items: [] };
   for (const [field, col, icon] of [['silver', 'silver', '🪙'], ['gold', 'gold', '⭐'], ['candies', 'candies', '🍬']] as any) {
     const amount = clampInt(b[field], -1000000, 1000000, 0);
-    if (amount) { await addCurrency(u.id, col, amount); summary.push(`${icon} ${amount > 0 ? '+' : ''}${amount}`); }
+    if (amount) { await addCurrency(u.id, col, amount); summary.push(`${icon} ${amount > 0 ? '+' : ''}${amount}`);
+      if (amount > 0) (grantEv as any)[field] = amount; }
   }
   const items = await getItems();
   const grants: { itemId: string; qty: number }[] = Array.isArray(b.items) ? b.items : [];
@@ -4410,7 +4453,8 @@ app.post('/api/admin/grant', ...panel, wrap(async (req: any, res: any) => {
     const item = items[g.itemId];
     const qty = clampInt(g.qty, -999, 999, 0);
     if (!item || !qty) continue;
-    if (qty > 0) await giveItem(u.id, item.id, qty);
+    if (qty > 0) { await giveItem(u.id, item.id, qty);
+      grantEv.items!.push({ he: item.he, qty, price: item.price, gold: item.gold }); }
     else if (!(await takeItem(u.id, item.id, -qty))) continue;
     itemCount++;
     if (grants.length <= 5) summary.push(`${item.he} ×${qty}`);
@@ -4428,12 +4472,17 @@ app.post('/api/admin/grant', ...panel, wrap(async (req: any, res: any) => {
     const created = await createInstance(u.id, speciesId, level, { shiny: !!b.pokemon.shiny, happiness: 90, ivs, origin: 'admin',
       gender: sanitizeGender(b.pokemon.gender) || undefined });
     grantedPokemon = created!.pub;
+    grantEv.pokemon = { name: sp.name, level, shiny: !!b.pokemon.shiny,
+      legendary: !!sp.legendary, mythical: !!sp.mythical };
     summary.push(`🎁 ${sp.name} Lv.${level}${b.pokemon.shiny ? ' ✨' : ''}`);
   }
   let eggPlaced = false;
   if (b.egg) {
     const speciesId = b.egg.speciesId ? clampInt(b.egg.speciesId, 1, 100000) : 0;
-    if (speciesId && !(await getSpecies(speciesId))) return res.status(400).json({ error: 'מין ביצה לא קיים במאגר' });
+    const eggSp = speciesId ? await getSpecies(speciesId) : null;
+    if (speciesId && !eggSp) return res.status(400).json({ error: 'מין ביצה לא קיים במאגר' });
+    if (eggSp) grantEv.egg = { name: eggSp.name,
+      legendary: !!eggSp.legendary, mythical: !!eggSp.mythical };
     await run('INSERT INTO farm_plots (user_id,plot) VALUES (?,99) ON CONFLICT(user_id,plot) DO NOTHING', [u.id]);
     const incubator = await one('SELECT * FROM farm_plots WHERE user_id=? AND plot=99', [u.id]);
     if (incubator && !incubator.crop) {
@@ -4449,6 +4498,7 @@ app.post('/api/admin/grant', ...panel, wrap(async (req: any, res: any) => {
   if (!summary.length) return res.status(400).json({ error: 'לא נבחר שום דבר להענקה' });
   await notify(u.id, `🎁 קיבלת מהמנהל: ${summary.join(' · ')}`);
   await adminLog(req, 'grant', u.username, summary.join(' · '));
+  await maybeGrantAlert(req, u.username, summary.join(' · '), grantEv);
   res.json({ ok: true, summary, pokemon: grantedPokemon, eggPlaced, target: u.username });
 }));
 
@@ -4540,7 +4590,7 @@ app.delete('/api/admin/forum/posts/:id', ...moderation, wrap(async (req: any, re
 app.get('/api/admin/config', ...panel, wrap(async (_req: any, res: any) => {
   res.json({ config: await gameConfig(), quests: QUESTS, bannedWords: await bannedWords(),
     dailyReset: await currentDailyPeriod(), turnTimer: await getTurnTimerConfig(), flee: await getFleeConfig(),
-    lossPenalty: await getLossPenaltyConfig() });
+    lossPenalty: await getLossPenaltyConfig(), grantAlert: await getGrantAlertConfig() });
 }));
 app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
   const cur = await gameConfig();
@@ -4601,11 +4651,17 @@ app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
     await adminLog(req, 'daily_reset.update', 'daily_reset',
       `שעת איפוס יומית גלובלית: ${dailyResetTime(saved)} שעון ישראל`);
   }
+  let grantAlert = await getGrantAlertConfig();
+  if (req.body.grantAlert && typeof req.body.grantAlert === 'object') {
+    grantAlert = await setGrantAlertConfig(sanitizeGrantAlert(req.body.grantAlert));
+    await adminLog(req, 'grant_alert.update', 'grant_alert',
+      `enabled=${grantAlert.enabled} silver=${grantAlert.silver} gold=${grantAlert.gold} candies=${grantAlert.candies} level=${grantAlert.pokemonLevel} legendary=${grantAlert.legendary} shiny=${grantAlert.shiny} itemValue=${grantAlert.itemValue} itemQty=${grantAlert.itemQty} perHour=${grantAlert.grantsPerHour} pokemonPerHour=${grantAlert.pokemonPerHour}`);
+  }
   if (req.body.drops && typeof req.body.drops === 'object')
     await adminLog(req, 'drops.update', 'drops',
       `כסף/רמה=${next.drops.wildSilverPerLevel} זהב=${next.drops.goldChancePct}% ממתקים=${next.drops.candiesChancePct}% פריט=${next.drops.regularItemChancePct}% מגה=${next.drops.megaStoneDropPct}% פרימל=${next.drops.primalDropPct}% לוח=${next.drops.plateDropPct}% צורה=${next.drops.formItemDropPct}% התפתחות=${next.drops.evoItemDropPct}% אפריקורן=${next.drops.apricornChancePct}%`);
   await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
-  res.json({ ok: true, config: next, dailyReset, turnTimer, flee, lossPenalty });
+  res.json({ ok: true, config: next, dailyReset, turnTimer, flee, lossPenalty, grantAlert });
 }));
 app.get('/api/admin/moderation', ...panel, wrap(async (_req: any, res: any) => {
   const events = await q('SELECT * FROM moderation_events ORDER BY created_at DESC LIMIT 100');

@@ -12,6 +12,7 @@ export const NOTIF_KINDS = [
   { id: 'mentions', he: 'תיוגים', icon: '📣' },
   { id: 'achievements', he: 'הישגים', icon: '🏆' },
   { id: 'drops', he: 'דרופים מקרבות שדה', icon: '💎' },
+  { id: 'admin', he: 'התראות הנהלה', icon: '🚨' },
 ] as const;
 export const NOTIF_KIND_IDS = NOTIF_KINDS.map(k => k.id) as unknown as string[];
 export const sanitizeNotifKind = (k: any) => NOTIF_KIND_IDS.includes(k) ? k : 'system';
