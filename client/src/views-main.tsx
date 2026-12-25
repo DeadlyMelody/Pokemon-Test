@@ -885,6 +885,97 @@ export function EvolutionPrompt({ pokemon, onDecide, busy }: any) {
   );
 }
 
+// Mid-battle level-up move learning: full info on the new move and on
+// each of the current four; with a full moveset the player picks which
+// move to sacrifice. Refusing keeps the move in the Move Master.
+const MOVE_CLS_HE: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
+function MoveInfoCard({ d, pokemon, action }: any) {
+  if (!d) return null;
+  const mc = TYPE_COLOR[d.type] || '#7b8db0';
+  const stab = d.type && d.power > 0 && (pokemon?.types || []).includes(d.type);
+  const ailmentHe: any = { burn: 'כוויה', poison: 'הרעלה', paralysis: 'שיתוק', sleep: 'שינה',
+    freeze: 'הקפאה', confusion: 'בלבול', 'bad-poison': 'הרעלה חמורה' };
+  return (
+    <div className="pd-move pending-move-card" style={{ ['--move' as any]: mc }}>
+      <div className="pd-move-top">
+        <b dir="ltr">{moveHe(d.move || d.name)}</b>
+        {d.type && <span className="type" style={{ background: mc }}>{TYPE_HE[d.type]}</span>}
+      </div>
+      <div className="pd-move-meta">
+        <span>{d.power ? <>עוצמה <b dir="ltr">{d.power}</b></> : 'בלי נזק ישיר'}</span>
+        <span>דיוק <b dir="ltr">{d.accuracy ? d.accuracy + '%' : '—'}</b></span>
+        <span>PP <b dir="ltr">{d.pp || '—'}</b></span>
+        {(d.cls || d.damage_class) && <span>{MOVE_CLS_HE[d.cls || d.damage_class] || ''}</span>}
+        {d.priority ? <span>עדיפות <b dir="ltr">{d.priority > 0 ? '+' + d.priority : d.priority}</b></span> : null}
+        {stab && <span className="pd-stab">STAB ×1.5</span>}
+        {d.ailment && ailmentHe[d.ailment] && <span>{ailmentHe[d.ailment]}{d.ailmentChance ? ` ${d.ailmentChance}%` : ''}</span>}
+        {d.drain > 0 && <span>שואב {d.drain}% מהנזק</span>}
+        {d.drain < 0 && <span>נזק חוזר {Math.abs(d.drain)}%</span>}
+        {d.healing > 0 && <span>מרפא {d.healing}%</span>}
+        {d.minHits && <span>{d.minHits}–{d.maxHits} פגיעות</span>}
+        {(d.statChanges || []).map((c: any, i: number) => (
+          <span key={i}>{STAT_HE[c.stat] || c.stat} {c.change > 0 ? '+' : ''}{c.change}</span>))}
+      </div>
+      {d.power > 0 && <div className="pd-move-power"><i style={{ width: Math.min(100, d.power / 1.5) + '%' }} /></div>}
+      {action}
+    </div>
+  );
+}
+
+export function PendingMovePrompt({ pokemon, onDecide, busy }: any) {
+  const queue = pokemon?.pendingMoves || [];
+  const [data, setData] = useState<any>(null);
+  const headKey = queue[0] ? `${pokemon.id}|${queue[0].move}|${queue.length}` : '';
+  useEffect(() => {
+    if (!headKey) { setData(null); return; }
+    let live = true;
+    api(`/api/pokemon/${pokemon.id}/pending-moves`)
+      .then(r => { if (live) setData(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [headKey]);
+  if (!queue.length) return null;
+  const full = (pokemon.moves || []).length >= 4;
+  const pending = data?.pending;
+  return (
+    <Modal title="⚔️ מהלך חדש!" onClose={() => {}} wide>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <PokeImg p={pokemon} alt={pname(pokemon)} style={{ width: 72, height: 72 }} />
+          <div>
+            <b>{pname(pokemon)} עלה לרמה {pokemon.level} ויכול ללמוד מהלך חדש!</b>
+            <div><small className="muted">
+              {queue.length > 1 ? `ממתינים עוד ${queue.length - 1} מהלכים אחריו. ` : ''}
+              {full ? 'כל 4 המשבצות תפוסות — בחר מהלך להקריב, או סרב.' : 'יש משבצת פנויה — ללמוד אותו?'}
+              {' '}סירוב לא מוחק: המהלך יישאר זמין במאסטר המהלכים.
+            </small></div>
+          </div>
+        </div>
+        {pending
+          ? <MoveInfoCard d={pending} pokemon={pokemon} />
+          : <small className="muted">טוען פרטי מהלך…</small>}
+        {full && data?.current?.length > 0 && (
+          <>
+            <b>המהלכים הנוכחיים — לחץ על זה שתקריב:</b>
+            <div className="pd-moves">
+              {data.current.map((d: any) => (
+                <MoveInfoCard key={d.move} d={d} pokemon={pokemon}
+                  action={<button className="btn small danger" disabled={busy || !pending}
+                    onClick={() => onDecide(true, d.move)}>הקרב את {moveHe(d.move)}</button>} />
+              ))}
+            </div>
+          </>
+        )}
+        <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
+          {!full && <button className="btn primary" disabled={busy || !pending}
+            onClick={() => onDecide(true)}>למד את המהלך ⚔️</button>}
+          <button className="btn ghost danger" disabled={busy}
+            onClick={() => onDecide(false)}>לא עכשיו — ישאר במאסטר המהלכים</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -911,8 +1002,27 @@ export function BattleView({ ctx }: any) {
   const [thrownBall, setThrownBall] = useState<any>(null);
   const [result, setResult] = useState<any>(null);
   const [evoBusy, setEvoBusy] = useState(false);
-  const evoPokemon = battle?.active?.pendingEvo ? battle.active
-    : result?.activeAfter?.pendingEvo ? result.activeAfter : null;
+  const movePokemon = battle?.active?.pendingMoves?.length ? battle.active
+    : result?.activeAfter?.pendingMoves?.length ? result.activeAfter : null;
+  const [moveBusy, setMoveBusy] = useState(false);
+  const decideMove = async (approve: boolean, replaceMove?: string) => {
+    if (!movePokemon || moveBusy) return;
+    setMoveBusy(true);
+    try {
+      const r = await api(`/api/pokemon/${movePokemon.id}/move-decision`,
+        { body: { approve, replaceMove } });
+      say(r.learned ? `⚔️ ${pname(r.pokemon)} למד את ${moveHe(r.learned)}!${r.replaced ? ` במקום ${moveHe(r.replaced)}` : ''}`
+        : `${moveHe(r.refused)} לא נלמד — זמין במאסטר המהלכים`,
+        r.learned ? 'success' : 'warn', { image: pokemonImage(r.pokemon) });
+      setResult((prev: any) => prev ? { ...prev, activeAfter: r.pokemon } : prev);
+      if (r.battle) setBattle(r.battle);
+      else setBattle((prev: any) => prev ? { ...prev, active: { ...prev.active, ...r.pokemon } } : prev);
+      await refresh();
+    } catch (e: any) { say(e.message, 'error'); }
+    setMoveBusy(false);
+  };
+  const evoPokemon = !movePokemon && battle?.active?.pendingEvo ? battle.active
+    : !movePokemon && result?.activeAfter?.pendingEvo ? result.activeAfter : null;
   const decideEvolution = async (approve: boolean) => {
     if (!evoPokemon || evoBusy) return;
     setEvoBusy(true);
@@ -1123,7 +1233,7 @@ export function BattleView({ ctx }: any) {
   // so the player can always halt the chain.
   const autoRolledFor = useRef<any>(null);
   useEffect(() => {
-    if (!fast || battle || searching || !result || result.kind !== 'wild' || result.activeAfter?.pendingEvo) return;
+    if (!fast || battle || searching || !result || result.kind !== 'wild' || result.activeAfter?.pendingEvo || result.activeAfter?.pendingMoves?.length) return;
     if (result.result !== 'won' && result.result !== 'caught') return;
     if (chain?.pending || chain?.stoppedReason) return;
     if (autoRolledFor.current === result) return;
@@ -1283,7 +1393,7 @@ export function BattleView({ ctx }: any) {
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
         // Lost / fled / out of balls come back not-pending and stop below.
-        const next = fast && battle.kind === 'wild' && !r.activeAfter?.pendingEvo
+        const next = fast && battle.kind === 'wild' && !r.activeAfter?.pendingEvo && !r.activeAfter?.pendingMoves?.length
           ? advanceChain(chainRef.current, r,
               battle.zone?.id || zone, battle.levelLow ?? levelLow,
               ballsLeftNow(r.result === 'caught', r.inventory), battleId)
@@ -1355,7 +1465,7 @@ export function BattleView({ ctx }: any) {
   const timerRemain = turnTimer?.enabled && turnTimer?.deadline
     ? Math.max(0, Math.ceil((turnTimer.deadline - timerNow) / 1000)) : null;
   useEffect(() => {
-    if (!battle || busy || searching || result) return;
+    if (!battle || busy || searching || result || movePokemon || evoPokemon) return;
     if (!turnTimer?.enabled || !turnTimer?.deadline) return;
     if (Date.now() < turnTimer.deadline) return;
     const key = `${battle.id}|${turnTimer.deadline}`;
@@ -1468,6 +1578,7 @@ export function BattleView({ ctx }: any) {
             onHome={() => { stopChain(''); setResult(null); go('home'); }}
             onCenter={() => { stopChain(''); go('center'); }} onTeam={() => { stopChain(''); go('team'); }} />
         )}
+        {movePokemon && <PendingMovePrompt pokemon={movePokemon} busy={moveBusy} onDecide={decideMove} />}
         {evoPokemon && <EvolutionPrompt pokemon={evoPokemon} busy={evoBusy} onDecide={decideEvolution} />}
 
         <div className="zone-grid field-grid">
@@ -1632,6 +1743,8 @@ export function BattleView({ ctx }: any) {
     ...teamNow.map((x: any) => x.name)].filter(Boolean);
   return (
     <div className="battle-speed-scope battle-v3" style={{ ['--battle-speed' as any]: battleSpeed }}>
+      {movePokemon && <PendingMovePrompt pokemon={movePokemon} busy={moveBusy} onDecide={decideMove} />}
+      {evoPokemon && <EvolutionPrompt pokemon={evoPokemon} busy={evoBusy} onDecide={decideEvolution} />}
       <div className="row-between wrap battle-head">
         <h2>{battle.label}</h2>
         <div className="chips">
@@ -2187,6 +2300,16 @@ export function TeamView({ ctx }: any) {
 }
 
 export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
+  const [moveBusy, setMoveBusy] = useState(false);
+  const decideMove = async (approve: boolean, replaceMove?: string) => {
+    if (moveBusy) return;
+    setMoveBusy(true);
+    const r = await act(() => api(`/api/pokemon/${p.id}/move-decision`, { body: { approve, replaceMove } }));
+    if (r) say(r.learned ? `⚔️ ${pname(r.pokemon)} למד את ${moveHe(r.learned)}!`
+      : `${moveHe(r.refused)} לא נלמד — זמין במאסטר המהלכים`, r.learned ? 'success' : 'warn',
+      { image: pokemonImage(r.pokemon) });
+    setMoveBusy(false);
+  };
   const [nickname, setNickname] = useState(p.nickname || '');
   const [chain, setChain] = useState<any[]>([]);
   const [moveDetails, setMoveDetails] = useState<any[]>([]);
@@ -2211,6 +2334,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   const clsHe: any = { physical: 'פיזי', special: 'מיוחד', status: 'סטטוס' };
   return (
     <Modal title={`${pname(p)}${p.shiny ? ' · שייני' : ''} · רמה ${p.level}`} onClose={close} wide className={`poke-detail-modal ${legendTier(p) ? `legend-frame tier-${legendTier(p)}` : ''}`}>
+      {p.pendingMoves?.length > 0 && <PendingMovePrompt pokemon={p} busy={moveBusy} onDecide={decideMove} />}
       <div className="pd-hero" style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}>
         <OriginBadge p={p} className="pd-origin" />
         <LegendCrown p={p} className="pd-legend-crown" />

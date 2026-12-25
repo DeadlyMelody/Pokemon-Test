@@ -9,7 +9,7 @@ import { q, one, run, migrate, uid, now, usingPostgres, tx } from './db.js';
 import { seedLocalSpecies, syncAllSpecies, getMove, parse, formLearnset } from './pokeapi.js';
 import {
   getSpecies, serializeSpecies, loadInstance, userPokemon, createInstance,
-  grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus, evolutionDecision, maybePendingEvolution,
+  grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus, evolutionDecision, maybePendingEvolution, pendingMoveDecision,
   bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride, rarityOf, formOf,
@@ -842,6 +842,33 @@ app.post('/api/pokemon/:id/evolution-decision', auth, wrap(async (req: any, res:
   if (!result) return res.status(400).json({ error: 'אין התפתחות ממתינה להחלטה' });
   const after = await loadInstance(req.params.id);
   res.json({ ok: true, ...result, pokemon: after!.pub });
+}));
+// Pending level-up move queue: full detail for the head move and the
+// current four, so the player can choose what to sacrifice.
+app.get('/api/pokemon/:id/pending-moves', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const queue = loaded.pub.pendingMoves || [];
+  const head = queue[0] || null;
+  const detail = async (move: string, level: number | null) => ({ move, level, ...(await moveDef(move)) });
+  res.json({ pokemon: loaded.pub, queue,
+    pending: head ? await detail(head.move, head.level) : null,
+    current: await Promise.all((loaded.pub.moves || []).map((m: string) => detail(m, null))) });
+}));
+// Learn / sacrifice / refuse the head pending move. Refusal keeps the
+// move relearnable in the Move Master.
+app.post('/api/pokemon/:id/move-decision', auth, wrap(async (req: any, res: any) => {
+  const loaded = await loadInstance(req.params.id);
+  if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
+  const r: any = await pendingMoveDecision(req.params.id, !!req.body?.approve,
+    req.body?.replaceMove ? String(req.body.replaceMove) : undefined);
+  if (!r) return res.status(404).json({ error: 'לא נמצא' });
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  const after = await loadInstance(req.params.id);
+  const b = battles.get(req.user.id);
+  res.json({ ok: true, learned: r.learned, refused: r.refused, replaced: r.replaced,
+    pokemon: after!.pub,
+    battle: b && b.activeId === req.params.id ? await battleView(req.user.id, b) : null });
 }));
 // Use a form-change item (mega stone / primal orb / plate / mask…):
 

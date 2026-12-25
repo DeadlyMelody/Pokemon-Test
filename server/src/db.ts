@@ -450,6 +450,7 @@ export async function migrate() {
     // player's approve/refuse; evo_refused = JSON [speciesIds] refused
     // forever; form_id = permanent form change (mega/primal/plate/...).
     ['pokemon_instances', 'pending_evo', "TEXT DEFAULT ''"],
+    ['pokemon_instances', 'pending_moves', "TEXT DEFAULT '[]'"],
     ['pokemon_instances', 'evo_refused', "TEXT DEFAULT '[]'"],
     ['pokemon_instances', 'form_id', 'INTEGER DEFAULT 0'],
     ['species_cache', 'gender_rate', 'INTEGER'],

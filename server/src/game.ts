@@ -9,6 +9,7 @@ import { EVOLUTION_DATA } from './evolution-data.js';
 import { FORM_CHANGES, FORM_ABILITY_OVERRIDES, formChangesForSpecies, formSpriteKey } from './form-changes.js';
 import { EVOLUTION_FORMS } from './evolution-forms.js';
 import { dailyWeather } from './weather.js';
+import { crossedMoves, evolutionMoves, normalizePendingMoves, decidePendingMove } from './pending-moves.js';
 
 export const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 export const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
@@ -229,6 +230,7 @@ export function serializeInstance(r: any, speciesIn: any) {
       itemId: f.itemId, itemHe: f.itemHe, formId: f.formId,
       formName: f.formName, kind: f.kind, formSpriteKey: formSpriteKey(f) })),
     pendingEvo: parse(r.pending_evo, null),
+    pendingMoves: normalizePendingMoves(parse(r.pending_moves, [])),
     evoRefused: parse(r.evo_refused, []),
   };
 }
@@ -351,9 +353,16 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
       const fl = await formLearnset(form.formName).catch(() => null);
       if (fl?.learnset?.length) spForMoves = { ...sp, learnset: fl.learnset };
     }
-    const merged = movesAfterLevelUp(parse(row.moves, []), spForMoves, Number(row.level) || 1, level);
+    // Newly unlocked moves are NOT auto-learned: each waits in the
+    // pending-moves queue for the player's mid-battle decision (learn /
+    // sacrifice a slot / refuse — refused stays in the Move Master).
+    const queue = normalizePendingMoves(parse(row.pending_moves, []));
+    const fresh = crossedMoves(spForMoves.learnset, Number(row.level) || 1, level,
+      parse(row.moves, []), queue);
     const hp = oldHp <= 0 ? 0 : Math.min(loaded!.pub.maxHp, oldHp + Math.max(0, loaded!.pub.maxHp - oldMaxHp));
-    await run('UPDATE pokemon_instances SET moves=?, hp=? WHERE id=?', [JSON.stringify(merged), hp, instanceId]);
+    await run('UPDATE pokemon_instances SET pending_moves=?, hp=? WHERE id=?',
+      [JSON.stringify([...queue, ...fresh]), hp, instanceId]);
+    for (const f of fresh) events.push(`move-pending:${f.move}`);
     // Level/happiness evolution needs the player's explicit approval in
     // a mid-battle dialog; refusing blocks it forever. So XP only
     // creates a pending evolution, never evolves silently.
@@ -425,6 +434,29 @@ export async function maybePendingEvolution(instanceId: string) {
     [JSON.stringify(pending), instanceId]);
   return pending;
 }
+
+// Queue the evolved form's evolution/current-level moves for the player's
+// decision instead of silently filling free slots.
+async function queueEvolutionMoves(instanceId: string, row: any, target: any) {
+  const queue = normalizePendingMoves(parse(row.pending_moves, []));
+  const fresh = evolutionMoves(target.learnset, Number(row.level) || 1,
+    parse(row.moves, []), queue);
+  if (fresh.length)
+    await run('UPDATE pokemon_instances SET pending_moves=? WHERE id=?',
+      [JSON.stringify([...queue, ...fresh]), instanceId]);
+  return fresh;
+}
+// Player decision on the head pending move (learn / sacrifice / refuse).
+export async function pendingMoveDecision(instanceId: string, approve: boolean, replaceMove?: string) {
+  const loaded = await loadInstance(instanceId);
+  if (!loaded) return null;
+  const r = decidePendingMove(parse(loaded.row.moves, []),
+    normalizePendingMoves(parse(loaded.row.pending_moves, [])), approve, replaceMove);
+  if (!r.ok) return r;
+  await run('UPDATE pokemon_instances SET moves=?, pending_moves=? WHERE id=?',
+    [JSON.stringify(r.moves), JSON.stringify(r.queue), instanceId]);
+  return r;
+}
 // Player decision on a pending evolution. Approve evolves now; refuse
 // blocks that evolution forever (moves of the evolved form stay locked
 // because the species never changes).
@@ -442,9 +474,9 @@ export async function evolutionDecision(instanceId: string, approve: boolean) {
   }
   const target = await getSpecies(pending.to);
   if (!target) return null;
-  await run('UPDATE pokemon_instances SET species_id=?, moves=?, form_id=? WHERE id=?',
-    [pending.to, JSON.stringify(movesAfterEvolution(parse(loaded.row.moves, []), target, loaded.row.level)),
-     Number(pending.formId || 0), instanceId]);
+  await run('UPDATE pokemon_instances SET species_id=?, form_id=? WHERE id=?',
+    [pending.to, Number(pending.formId || 0), instanceId]);
+  await queueEvolutionMoves(instanceId, loaded.row, target);
   // Shedinja appears alongside Ninjask when Nincada evolves.
   if (Number(loaded.row.species_id) === 290 && Number(pending.to) === 291)
     await createInstance(loaded.row.user_id, 292, loaded.row.level,
@@ -471,9 +503,9 @@ export async function checkEvolutionDetailed(instanceId: string, trigger: string
   if (!evo) return null;
   const target = await getSpecies(evo.to);
   if (!target) return null;
-  await run('UPDATE pokemon_instances SET species_id=?, moves=?, form_id=? WHERE id=?',
-    [evo.to, JSON.stringify(movesAfterEvolution(parse(row.moves, []), target, row.level)),
-     Number(evo.formId || 0), instanceId]);
+  await run('UPDATE pokemon_instances SET species_id=?, form_id=? WHERE id=?',
+    [evo.to, Number(evo.formId || 0), instanceId]);
+  await queueEvolutionMoves(instanceId, row, target);
   if (Number(row.species_id) === 290 && Number(evo.to) === 291)
     await createInstance(row.user_id, 292, row.level,
       { shiny: !!row.shiny, origin: 'evolution' }).catch(() => null);

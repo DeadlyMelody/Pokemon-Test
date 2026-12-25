@@ -2107,3 +2107,4 @@ select { appearance: none; -webkit-appearance: none; cursor: pointer; font-weigh
 .drawer .theme-icon img, .dock .theme-icon img {
   filter: saturate(1.35) contrast(1.08) drop-shadow(0 4px 5px rgba(10,22,64,.45)); }
 
+.pending-move-card .btn { justify-self: start; }
