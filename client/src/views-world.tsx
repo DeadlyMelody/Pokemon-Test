@@ -1553,7 +1553,14 @@ export function TownView({ ctx }: any) {
   const { boot, say, refresh } = ctx;
   const [quests, setQuests] = useState<any[]>([]);
   const [cfg, setCfg] = useState<any>({ dailyBase: 500, dailyStep: 100,
-    wheel: ['200 כסף', '5 פוקדורים', '1,000 כסף', 'שיקוי־על', '5 זהב', 'כדור מעולה'] });
+    wheel: [
+      { label: '200 כסף', kind: 'silver', amount: 200, itemId: '' },
+      { label: '5 פוקדורים', kind: 'item', amount: 5, itemId: 'poke-ball' },
+      { label: '1,000 כסף', kind: 'silver', amount: 1000, itemId: '' },
+      { label: 'שיקוי־על', kind: 'item', amount: 1, itemId: 'super-potion' },
+      { label: '5 זהב', kind: 'gold', amount: 5, itemId: '' },
+      { label: 'כדור מעולה', kind: 'item', amount: 1, itemId: 'great-ball' },
+    ] });
   const [spinDeg, setSpinDeg] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const load = () => Promise.all([
@@ -1565,7 +1572,16 @@ export function TownView({ ctx }: any) {
     try { const r = await api(path, { body: {} }); await refresh(); await load(); say(msg ? msg(r) : 'בוצע!'); return r; }
     catch (e: any) { say(e.message, 'error'); }
   };
-  const prizes: string[] = cfg.wheel?.length ? cfg.wheel : ['פרס'];
+  const prizes: any[] = cfg.wheel?.length ? cfg.wheel : [{ label: 'פרס', kind: 'silver', amount: 0, itemId: '' }];
+  // Fresh availability from /api/town/config wins over the bootstrap
+  // snapshot, so a just-registered trainer never sees "already spun".
+  const wheelAvailable = cfg.wheelAvailable ?? boot.wheelAvailable;
+  const prizeIcon = (pr: any, size = 40) => pr.kind === 'item'
+    ? <ItemIcon item={boot.items?.[pr.itemId]} id={pr.itemId} size={size} />
+    : <CurrencyIcon kind={pr.kind === 'gold' ? 'gold' : pr.kind === 'candies' ? 'candy' : 'silver'} size={size} />;
+  const prizeAmount = (pr: any) => pr.kind === 'item'
+    ? (Number(pr.amount) > 1 ? `×${fmt(pr.amount)}` : '')
+    : fmt(pr.amount || 0);
   const seg = 360 / prizes.length;
   const spin = async () => {
     if (spinning) return;
@@ -1576,10 +1592,11 @@ export function TownView({ ctx }: any) {
       setSpinDeg(prev => prev + 1800 + ((360 - (idx * seg + seg / 2)) - (prev % 360) + 360) % 360);
       setTimeout(async () => { await refresh(); load();
         say(r.prizeKind === 'item' ? `זכית בגלגל המזל: ${r.prize}`
-            : `זכית בגלגל המזל: +${fmt(r.prizeAmount || 0)} ${r.prizeKind === 'gold' ? 'זהב' : 'כסף'}!`,
+            : `זכית בגלגל המזל: +${fmt(r.prizeAmount || 0)} ${r.prizeKind === 'gold' ? 'זהב' : r.prizeKind === 'candies' ? 'ממתקים' : 'כסף'}!`,
           'success', { key: 'wheel',
             image: r.prizeKind === 'item' && r.prizeItemId
-              ? itemImage(boot.items?.[r.prizeItemId], r.prizeItemId) : undefined,
+              ? itemImage(boot.items?.[r.prizeItemId], r.prizeItemId)
+              : itemSprite(r.prizeKind === 'gold' ? 'star-piece' : r.prizeKind === 'candies' ? 'rare-candy' : 'nugget'),
             imageAlt: r.prize });
         setSpinning(false); }, 3400);
     } catch (e: any) { say(e.message, 'error'); setSpinning(false); }
@@ -1608,8 +1625,8 @@ export function TownView({ ctx }: any) {
             <span><CurrencyIcon kind="gold" size={19} /> <b dir="ltr">{fmt(boot.user.gold)}</b> זהב</span>
             <span className={boot.dailyAvailable ? 'hot' : ''}><Icon name="gift" size={16} />
               {boot.dailyAvailable ? 'הפרס היומי מחכה לך' : 'הפרס היומי נאסף'}</span>
-            <span className={boot.wheelAvailable ? 'hot' : ''}><Icon name="sparkle" size={16} />
-              {boot.wheelAvailable ? 'סיבוב גלגל חינם זמין' : 'הגלגל סובב היום'}</span>
+            <span className={wheelAvailable ? 'hot' : ''}><Icon name="sparkle" size={16} />
+              {wheelAvailable ? 'סיבוב גלגל חינם זמין' : 'הגלגל סובב היום'}</span>
             {readyQuests > 0 && <span className="hot"><Icon name="trophy" size={16} />
               {readyQuests} משימות מוכנות לאיסוף</span>}
           </div>
@@ -1626,8 +1643,8 @@ export function TownView({ ctx }: any) {
           <div className="town-stage-head">
             <span className="town-disc gold"><img src={itemSprite('star-piece')} alt="" /></span>
             <div><b>גלגל המזל</b><small>סיבוב אחד חינם בכל יום — הפרס נקבע ברגע הסיבוב</small></div>
-            <span className={`town-status ${boot.wheelAvailable ? 'on' : ''}`}>
-              {spinning ? 'מסתובב…' : boot.wheelAvailable ? 'זמין עכשיו' : 'חזור מחר'}</span>
+            <span className={`town-status ${wheelAvailable ? 'on' : ''}`}>
+              {spinning ? 'מסתובב…' : wheelAvailable ? 'זמין עכשיו' : 'חזור מחר'}</span>
           </div>
           <div className={`wheel-stage-wrap ${spinning ? 'is-spinning' : ''}`}>
             <span className="wheel-glow" aria-hidden />
@@ -1640,21 +1657,24 @@ export function TownView({ ctx }: any) {
             <div className={`wheel wheel2 ${spinning ? 'spinning' : ''}`}
               style={{ background: wheelBg, transform: `rotate(${spinDeg}deg)` }}>
               {prizes.map((p, i) => (
-                <span key={i} className="wheel-seg"
-                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-122px) rotate(90deg)` }}>
-                  {p}</span>
+                <span key={i} className="wheel-seg" title={p.label} aria-label={p.label}
+                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-118px) rotate(90deg)` }}>
+                  <span className="wheel-seg-disc">{prizeIcon(p, 38)}</span>
+                  {!!prizeAmount(p) && <b dir="ltr">{prizeAmount(p)}</b>}
+                </span>
               ))}
             </div>
             <div className="wheel-hub2"><Pokeball size={54} spinning={spinning} /></div>
           </div>
           <div className="wheel-legend">
             {prizes.map((p, i) => (
-              <span key={i}><i style={{ background: WHEEL_COLORS[i % WHEEL_COLORS.length] }} />{p}</span>))}
+              <span key={i}><i style={{ background: WHEEL_COLORS[i % WHEEL_COLORS.length] }} />
+                {prizeIcon(p, 20)}{p.label}</span>))}
           </div>
-          <button className="btn primary big-btn town-cta wheel-cta" disabled={!boot.wheelAvailable || spinning} onClick={spin}>
+          <button className="btn primary big-btn town-cta wheel-cta" disabled={!wheelAvailable || spinning} onClick={spin}>
             {spinning
               ? <><Icon name="sparkle" size={19} /> הגלגל מסתובב…</>
-              : boot.wheelAvailable
+              : wheelAvailable
                 ? <><Icon name="sparkle" size={19} /> סובב את הגלגל!</>
                 : <><Icon name="check" size={19} /> סובבת היום — חזור מחר</>}
           </button>

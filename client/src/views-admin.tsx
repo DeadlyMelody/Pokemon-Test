@@ -1475,7 +1475,7 @@ function GameSettings({ ctx }: any) {
             <input value={p.label} style={{ width: 150 }} placeholder="תווית"
               onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], label: e.target.value }; setCfg({ ...cfg, wheel: w }); }} />
             <select value={p.kind} onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], kind: e.target.value }; setCfg({ ...cfg, wheel: w }); }}>
-              <option value="silver">🪙 כסף</option><option value="gold">⭐ זהב</option><option value="item">🎒 פריט</option>
+              <option value="silver">🪙 כסף</option><option value="gold">⭐ זהב</option><option value="candies">🍬 ממתקים</option><option value="item">🎒 פריט</option>
             </select>
             <input type="number" min={0} value={p.amount} style={{ width: 100 }} title="כמות"
               onChange={e => { const w = [...cfg.wheel]; w[i] = { ...w[i], amount: Number(e.target.value) }; setCfg({ ...cfg, wheel: w }); }} />

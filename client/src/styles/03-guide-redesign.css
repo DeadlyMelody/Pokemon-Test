@@ -1559,3 +1559,12 @@
 }
 .guide-hero-count, .town-hero-chips2 > span { white-space: nowrap; }
 
+
+/* Wheel segments: sprite + amount instead of rotated text */
+.wheel-stage-wrap .wheel-seg { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.wheel-seg-disc { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, rgba(255,255,255,.95), rgba(255,255,255,.72));
+  border: 2.5px solid rgba(16,32,74,.35); box-shadow: 0 4px 10px rgba(16,32,74,.35); }
+.wheel-seg-disc img { filter: drop-shadow(0 2px 3px rgba(16,32,74,.4)); }
+.wheel-stage-wrap .wheel-seg b { font-size: 17px; font-weight: 950; line-height: 1;
+  text-shadow: 0 2px 5px rgba(16,32,74,.8); }

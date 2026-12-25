@@ -257,6 +257,11 @@ export function dailyPeriod(resetHour: number, resetMinute = 0, at = now()) {
   const day = startDate.toISOString().slice(0, 10);
   return { day, periodStart: start, resetsAt, ...cfg, resetTime: dailyResetTime(cfg), timezone: TZ };
 }
+// A daily claim is available unless it was already claimed in the
+// current period. New accounts start with '' (never claimed), so they
+// can claim/spin on registration day.
+export const dailyClaimAvailable = (last: any, day: string) =>
+  String(last || '') !== day;
 export async function currentDailyPeriod(at = now()) {
   const cfg = await getDailyResetConfig();
   return dailyPeriod(cfg.resetHour, cfg.resetMinute, at);

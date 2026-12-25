@@ -100,3 +100,12 @@ test('luck boost: legendary is never more common than a rare tier', () => {
     { common: 60, uncommon: 25, rare: 10, veryRare: 0, legendary: 1, shiny: 0 });
   assert.equal(noVeryRare.legendary, 1);
 });
+
+import { dailyClaimAvailable } from './settings';
+test('wheel/daily: new account can claim on registration day', () => {
+  assert.equal(dailyClaimAvailable('', '2026-12-25'), true);
+  assert.equal(dailyClaimAvailable(null, '2026-12-25'), true);
+  assert.equal(dailyClaimAvailable(undefined, '2026-12-25'), true);
+  assert.equal(dailyClaimAvailable('2026-12-24', '2026-12-25'), true);
+  assert.equal(dailyClaimAvailable('2026-12-25', '2026-12-25'), false);
+});

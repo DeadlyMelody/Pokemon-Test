@@ -24,7 +24,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert,
   getTurnTimerConfig, setTurnTimerConfig, sanitizeTurnTimer, turnDeadline,
   getFleeConfig, setFleeConfig, sanitizeFlee, fleeChance, fleeCost,
-  getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge } from './settings.js';
+  getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge, dailyClaimAvailable } from './settings.js';
 import { sanitizeRich, richPlainText } from './richtext.js';
 import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
@@ -397,8 +397,8 @@ app.post('/api/auth/register', wrap(async (req: any, res: any) => {
   const exists = await one('SELECT id FROM users WHERE username=?', [username]);
   if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
   const id = uid();
-  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin) VALUES (?,?,?,?,?,?,?)`,
-    [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(), isBootstrapAdmin(username) ? 1 : 0]);
+  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,daily_last,wheel_last,winter_last) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(), isBootstrapAdmin(username) ? 1 : 0, '', '', '']);
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
   await systemChat(`🎉 מאמן חדש הצטרף לעולם: ${trainerName || username}!`);
   await touchDevice(req, id);
@@ -490,7 +490,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     achievementsReady: (await achievementsState(u)).filter((a: any) => a.done && !a.claimed).length,
     trainers: TRAINERS, quests: QUESTS,
     fieldLevels: fieldLevelInfo(await gameConfig(), u.level),
-    dailyAvailable: u.daily_last !== period.day, wheelAvailable: u.wheel_last !== period.day,
+    dailyAvailable: dailyClaimAvailable(u.daily_last, period.day), wheelAvailable: dailyClaimAvailable(u.wheel_last, period.day),
     winterAvailable: u.winter_last !== period.day,
     weather: dailyWeather(undefined, period.day, clock), serverTime: now(),
     fieldBattles: await fieldBattleStats(u.id),
@@ -3225,10 +3225,18 @@ app.post('/api/farm/juice', auth, wrap(async (req: any, res: any) => {
   await giveItem(req.user.id, 'lemonade', 1);
   res.json({ ok: true });
 }));
-app.get('/api/town/config', auth, wrap(async (_req: any, res: any) => {
+app.get('/api/town/config', auth, wrap(async (req: any, res: any) => {
   const cfg = await gameConfig();
+  // Fresh availability straight from the DB row: a brand-new account
+  // (wheel_last = '') can spin on registration day, and a stale client
+  // bootstrap must never show "already spun today" for it.
+  const u = await one('SELECT daily_last, wheel_last FROM users WHERE id=?', [req.user.id]);
+  const period = await currentDailyPeriod();
   res.json({ dailyBase: cfg.dailyBase, dailyStep: cfg.dailyStep,
-    wheel: cfg.wheel.map((p: any) => p.label) });
+    wheelAvailable: dailyClaimAvailable(u?.wheel_last, period.day),
+    dailyAvailable: dailyClaimAvailable(u?.daily_last, period.day),
+    wheel: cfg.wheel.map((p: any) => ({ label: p.label, kind: p.kind,
+      amount: Number(p.amount) || 0, itemId: p.itemId || '' })) });
 }));
 app.post('/api/town/daily', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
@@ -3244,14 +3252,14 @@ app.post('/api/town/daily', auth, wrap(async (req: any, res: any) => {
 app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   const period = await currentDailyPeriod();
-  if (u.wheel_last === period.day) return res.status(400).json({ error: 'כבר סובבת היום' });
+  if (!dailyClaimAvailable(u.wheel_last, period.day)) return res.status(400).json({ error: 'כבר סובבת היום' });
   await run('UPDATE users SET wheel_last=? WHERE id=?', [period.day, req.user.id]);
   const cfg = await gameConfig();
   const prizes = cfg.wheel;
   const prizeIndex = Math.floor(Math.random() * prizes.length);
   const prize = prizes[prizeIndex];
   if (prize.kind === 'item' && prize.itemId) await giveItem(req.user.id, prize.itemId, Math.max(1, Number(prize.amount) || 1));
-  else await addCurrency(req.user.id, prize.kind === 'gold' ? 'gold' : 'silver', Math.max(0, Number(prize.amount) || 0));
+  else await addCurrency(req.user.id, ['gold','candies'].includes(prize.kind) ? prize.kind : 'silver', Math.max(0, Number(prize.amount) || 0));
   res.json({ ok: true, prize: prize.label, prizeIndex, prizes: prizes.map(p => p.label),
     prizeKind: prize.kind, prizeItemId: prize.itemId || '', prizeAmount: Number(prize.amount) || 0 });
 }));
@@ -4476,7 +4484,7 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
   if (Array.isArray(req.body.wheel) && req.body.wheel.length >= 2 && req.body.wheel.length <= 12)
     next.wheel = req.body.wheel.map((p: any) => ({
       label: String(p.label || '').slice(0, 40) || 'פרס',
-      kind: ['silver','gold','item'].includes(p.kind) ? p.kind : 'silver',
+      kind: ['silver','gold','candies','item'].includes(p.kind) ? p.kind : 'silver',
       amount: Math.max(0, Math.min(100000, Number(p.amount) || 0)),
       itemId: String(p.itemId || '').slice(0, 60),
     }));
