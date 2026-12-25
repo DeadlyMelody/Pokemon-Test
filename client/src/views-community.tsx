@@ -1,6 +1,7 @@
 // Market, trade, PvP, leaderboard, forum, messages, profile, chat.
 import React, { useEffect, useRef, useState } from 'react';
 import { NOTIF_KIND_HE, GuidePager } from './views-round2';
+import { isNearBottom, lastMessageId, unseenMessages, messageIdSet, chatScrollAction } from './chat-scroll';
 import {
   api, TYPE_HE, pname, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, RarityTag,
@@ -2311,30 +2312,70 @@ export function ChatPanel({ ctx, close }: any) {
   const [newBelow, setNewBelow] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // stickRef = reader is at (or near) the bottom, so new messages may
+  // autoscroll. forceScrollRef = next render must land at the bottom no
+  // matter what (first open, own message just sent).
   const stickRef = useRef(true);
-  const countRef = useRef(0);
+  const forceScrollRef = useRef(true);
+  const seenIdsRef = useRef<Set<string> | null>(null);
+  const programmaticRef = useRef(0);
+  const viewingRef = useRef(true);
+  viewingRef.current = tab === 'chat' && !minimized;
   const me = boot.user.trainerName;
+  const scrollToBottom = (smooth = false) => {
+    const el = boxRef.current; if (!el) return;
+    // A smooth programmatic scroll fires onScroll mid-flight, far from the
+    // bottom; ignore those events briefly so they don't unstick the view.
+    programmaticRef.current = Date.now() + (smooth ? 700 : 120);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const box = boxRef.current; if (!box) return;
+      if (smooth) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+      else box.scrollTop = box.scrollHeight;
+    }));
+  };
   const load = () => api('/api/chat').then(r => {
     r.messages = orderedChatMessages(r.messages);
-    const n = r.messages.length;
-    if (!stickRef.current && n > countRef.current) setNewBelow(x => x + (n - countRef.current));
-    countRef.current = n;
+    // The endpoint returns only the newest 80 messages: once that window is
+    // full the length stops changing, so new messages are detected by id.
+    const fresh = unseenMessages(seenIdsRef.current, r.messages);
+    seenIdsRef.current = messageIdSet(r.messages);
+    const action = chatScrollAction({
+      freshCount: fresh.length,
+      hasOwnFresh: fresh.some((m: any) => m.mine || m.username === me),
+      forceScroll: forceScrollRef.current,
+      nearBottom: stickRef.current,
+      viewing: viewingRef.current,
+    });
+    if (action === 'count-new') { stickRef.current = false; setNewBelow(x => x + fresh.length); }
+    if (action === 'scroll') { stickRef.current = true; forceScrollRef.current = true; setNewBelow(0); }
     setData(r);
   }).catch(() => {});
   useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, []);
+  const lastId = lastMessageId(data?.messages);
   useEffect(() => {
-    if (stickRef.current && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  }, [data?.messages?.length, tab, expanded, minimized]);
+    if (tab !== 'chat' || minimized) return;
+    if (forceScrollRef.current || stickRef.current) {
+      forceScrollRef.current = false;
+      setNewBelow(0);
+      scrollToBottom();
+    }
+  }, [lastId, tab, expanded, minimized]);
   const onScroll = () => {
     const el = boxRef.current; if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-    if (stickRef.current) setNewBelow(0);
+    const near = isNearBottom(el);
+    if (!near && Date.now() < programmaticRef.current) return;
+    stickRef.current = near;
+    if (near) setNewBelow(0);
   };
-  const jumpDown = () => { stickRef.current = true; setNewBelow(0);
-    if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight; };
+  const jumpDown = () => {
+    stickRef.current = true; forceScrollRef.current = false; setNewBelow(0);
+    scrollToBottom(true);
+  };
   const send = async () => {
     if (!body.trim()) return;
-    try { await api('/api/chat', { body: { body } }); setBody(''); stickRef.current = true; load(); }
+    // Own message always lands at the bottom, even if scrolled up reading.
+    stickRef.current = true; forceScrollRef.current = true; setNewBelow(0);
+    try { await api('/api/chat', { body: { body } }); setBody(''); scrollToBottom(); load(); }
     catch (e: any) { say(e.message, 'error'); }
   };
   const react = async (id: string, emoji: string) => {
@@ -2598,7 +2639,7 @@ export function ChatPanel({ ctx, close }: any) {
           </div>
           {newBelow > 0 && (
             <button className="chat-new-below" onClick={jumpDown}>
-              <Icon name="bell" size={14} /> {newBelow} הודעות חדשות</button>
+              <Icon name="bell" size={14} /> {newBelow === 1 ? 'הודעה חדשה' : `${newBelow} הודעות חדשות`} ↓</button>
           )}
           <div className="chat-quick-emoji">
             {QUICK_EMOJI.map(e => (
