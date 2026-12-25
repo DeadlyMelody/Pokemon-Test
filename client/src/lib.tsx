@@ -652,7 +652,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
           <StatusTags sources={[p]} />
         </span>
         <HpBar hp={p.hp} max={p.maxHp} />
-        <ExpBar p={p} />
+        <span className="poke-exp-row"><ExpBar p={p} /></span>
         {children}
       </div>
     </div>

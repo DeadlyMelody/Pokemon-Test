@@ -136,3 +136,30 @@
   height: min(calc(var(--nat-h, 96) * 0.8 * 1px), 62px);
   max-height: 62px; margin-top: 0;
 }
+
+/* ---- Uniform pokemon-card anatomy, no empty gaps ----
+   Sprite display height follows natural size (small species render
+   shorter than Deoxys/Zacian), which used to shorten the whole card
+   content; with the action pinned to the row bottom that left a huge
+   blank hole between the EXP bar and the button on small pokemon.
+   Fix: the art area is one fixed height for every card and the sprite
+   sits on its floor, so the extra room is sky behind the pokemon —
+   exactly how the tall cards already looked. The type row and the
+   EXP row also reserve their height always (types/status may be
+   absent, MAX tag only at level 100), so every card in a row has
+   identical section heights and no blank space anywhere. */
+.poke-card .poke-art {
+  display: flex; flex-direction: column;
+  height: 140px; box-sizing: border-box; padding-bottom: 6px;
+}
+.poke-card .poke-art > img { margin-top: auto; }
+.battle-switch-grid .poke-card .poke-art { height: 96px; }
+.poke-card .poke-name-strip { height: 38px; box-sizing: border-box; }
+.poke-card-body > .row.tight {
+  min-height: 24px; align-items: center; align-content: center;
+}
+.poke-exp-row {
+  display: flex; align-items: center; gap: 6px; height: 18px;
+}
+.poke-exp-row .expbar { flex: 1 1 auto; min-width: 0; margin-top: 0; }
+.poke-exp-row .exp-max-tag { margin-top: 0; flex-shrink: 0; }
