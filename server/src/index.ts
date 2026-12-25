@@ -30,6 +30,7 @@ import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-serv
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
+import { ppAppliesToBattle } from './battle-pp.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
@@ -1146,7 +1147,11 @@ async function battleView(userId: string, b: Battle) {
     const maxPp = Math.max(1, Number(md.pp) || 20);
     const currentPp = Math.max(0, Math.min(maxPp, ppMap[m] ?? maxPp));
     // pp is the REMAINING pp (what the client renders); maxPp alongside.
-    md.pp = currentPp; md.currentPp = currentPp; md.maxPp = maxPp;
+    // Field battles have infinite PP: pp/currentPp are null, ppInfinite set.
+    md.ppInfinite = !ppAppliesToBattle(b.kind);
+    md.pp = md.ppInfinite ? null : currentPp;
+    md.currentPp = md.ppInfinite ? null : currentPp;
+    md.maxPp = maxPp;
     // STAB/effectiveness multipliers apply to damaging moves only. A
     // status move reports eff 1 (or 0 when the opponent is type-immune
     // to it, e.g. Confuse Ray vs Normal) and stab false, plus an
@@ -1640,6 +1645,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   };
 
   const deductPlayerPp = async (moveName: string, md: any) => {
+    if (!ppAppliesToBattle(b.kind)) return true; // field battles: no PP
     const maxPp = Math.max(1, Number(md.pp) || 20);
     const pp = await readMovePp(b.activeId);
     const current = Math.max(0, Math.min(maxPp, pp[moveName] ?? maxPp));
@@ -1649,6 +1655,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     return true;
   };
   const deductOppPp = async (moveName: string, md: any) => {
+    if (!ppAppliesToBattle(b.kind)) return true; // field battles: no PP
     const maxPp = Math.max(1, Number(md.pp) || 20);
     opp.pp = opp.pp || {};
     const current = Math.max(0, Math.min(maxPp, opp.pp[moveName] ?? maxPp));
@@ -1664,7 +1671,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const usable: string[] = [];
     for (const m of opp.moves) {
       const md = await moveDef(m);
-      if (((opp.pp || {})[m] ?? Math.max(1, Number(md.pp) || 20)) <= 0) continue;
+      if (ppAppliesToBattle(b.kind) && ((opp.pp || {})[m] ?? Math.max(1, Number(md.pp) || 20)) <= 0) continue;
       if (v.disableTurns > 0 && v.disableMove === m) continue;
       if (v.tauntTurns > 0 && (!md.power || md.cls === 'status')) continue;
       if (v.torment && v.lastMove === m) continue;
@@ -2010,7 +2017,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (restriction) return res.status(400).json({ error: restriction, battle: await battleView(req.user.id, b) });
     const maxPp = Math.max(1, Number(md.pp) || 20);
     const ppNow = (await readMovePp(b.activeId))[move] ?? maxPp;
-    if (ppNow <= 0) return res.status(400).json({ error: `אין PP למהלך ${move} — רפא בפוקי־סנטר`, code: 'NO_PP',
+    if (ppAppliesToBattle(b.kind) && ppNow <= 0) return res.status(400).json({ error: `אין PP למהלך ${move} — רפא בפוקי־סנטר`, code: 'NO_PP',
       battle: await battleView(req.user.id, b) });
     const player = await makePlayerSide();
     const foe = makeOppSide();

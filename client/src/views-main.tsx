@@ -465,7 +465,7 @@ function MoveTip({ tip, opp, active, onClose }: any) {
       <div className="move-tip-stats">
         <span><small>עוצמה</small><b>{m.power || '—'}</b></span>
         <span><small>דיוק</small><b>{m.accuracy ? `${m.accuracy}%` : 'תמיד'}</b></span>
-        <span><small>PP</small><b>{m.pp || '—'}</b></span>
+        <span><small>PP</small><b>{m.ppInfinite ? '∞' : m.pp ?? '—'}</b></span>
       </div>
       <p className="move-tip-effect">{moveEffectText(m)}</p>
       {!isStatusMove(m) && (
@@ -1358,7 +1358,7 @@ export function BattleView({ ctx }: any) {
       const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);
       if (sub) { act({ action: 'switch', switchTo: sub.id, timeout: true }); return; }
     }
-    const usable = (battle.moveDetails || []).filter((m: any) => (m.pp ?? m.currentPp ?? 1) > 0);
+    const usable = (battle.moveDetails || []).filter((m: any) => m.ppInfinite || (m.pp ?? m.currentPp ?? 1) > 0);
     const pool = usable.length ? usable : (battle.moveDetails || []);
     if (pool.length) act({ action: 'move', move: pool[Math.floor(Math.random() * pool.length)].name, timeout: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1806,8 +1806,8 @@ export function BattleView({ ctx }: any) {
                     </span>
                     <span className={`move-stat pp ${m.pp != null && m.maxPp && m.pp / m.maxPp <= .25 ? 'low' : ''}`}>
                       <small>PP</small>
-                      <b dir="ltr">{m.pp != null ? `${m.pp}/${m.maxPp || m.pp}` : '—'}</b>
-                      <span className="move-meter pp-meter"><i style={{ width: `${m.maxPp ? (m.pp / m.maxPp) * 100 : 100}%` }} /></span>
+                      <b dir="ltr">{m.ppInfinite ? '∞' : m.pp != null ? `${m.pp}/${m.maxPp || m.pp}` : '—'}</b>
+                      <span className="move-meter pp-meter"><i style={{ width: `${m.ppInfinite ? 100 : m.maxPp ? (m.pp / m.maxPp) * 100 : 100}%` }} /></span>
                     </span>
                   </span>
                 </button>
