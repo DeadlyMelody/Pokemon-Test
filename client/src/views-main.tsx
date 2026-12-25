@@ -7,6 +7,7 @@ import {
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { visibleAlertBanner } from './alert-banner';
+import { moveDescription } from './move-desc';
 import { OnboardingPanel, GuidePager } from './views-round2';
 import { Pager } from './views-admin';
 
@@ -415,26 +416,9 @@ function LogText({ text, names }: any) {
     uniq.some((n: string) => n.toLowerCase() === x.toLowerCase())
       ? <b key={i} className="log-name" dir="ltr">{x}</b> : <span key={i}>{x}</span>)}</>;
 }
-const AILMENT_HE: any = { burn: 'לשרוף', paralysis: 'לשתק', poison: 'להרעיל', sleep: 'להרדים', freeze: 'להקפיא', confusion: 'לבלבל',
-  'leech-seed': 'לזרוע זרעי יניקה ב', trap: 'ללכוד את', infatuation: 'להאהיב את', nightmare: 'להכניס לסיוט את',
-  yawn: 'להרדים בפיהוק את', torment: 'לייסר את', disable: 'לנטרל מהלך של', embargo: 'להטיל אמברגו על',
-  'heal-block': 'לחסום ריפוי של', 'perish-song': 'להשמיע שיר כיליון ל', ingrain: 'להשריש שורשים' };
-function moveEffectText(m: any) {
-  const parts: string[] = [];
-  if (m.name === 'toxic') parts.push('מרעיל קשות את היריב — הנזק גדל בכל תור');
-  else if (m.ailment) {
-    const chance = m.cls === 'status' || !m.power ? null
-      : (m.ailmentChance != null && m.ailmentChance > 0 ? m.ailmentChance : null);
-    parts.push(chance != null
-      ? `סיכוי ${chance}% ${AILMENT_HE[m.ailment] || m.ailment} את היריב`
-      : `גורם ${AILMENT_HE[m.ailment] || m.ailment} את היריב`);
-  }
-  if (m.flinchChance) parts.push(`סיכוי ${m.flinchChance}% לגרום ליריב להירתע`);
-  if (m.drain) parts.push(`שואב ${m.drain}% מהנזק כ-HP`);
-  if (m.healing) parts.push(`מרפא ${m.healing}% מה-HP המקסימלי`);
-  if (!parts.length) parts.push(m.power ? 'מתקפת נזק ישירה' : 'מהלך תמיכה שמשנה את מהלך הקרב');
-  return parts.join(' · ');
-}
+// Specific description from canonical move data (move-desc.ts) —
+// Leech Seed drains HP each turn, Growl lowers Attack, and so on.
+function moveEffectText(m: any) { return moveDescription(m); }
 function MoveTip({ tip, opp, active, onClose }: any) {
   const tipRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<any>(null);
@@ -912,7 +896,7 @@ export function EvolutionPrompt({ pokemon, onDecide, busy }: any) {
             <button className="celeb-btn gold" disabled={busy} onClick={() => onDecide(true)}>
               ✨ להתפתח עכשיו!</button>
             <button className="celeb-btn ghost" disabled={busy} onClick={() => onDecide(false)}>
-              לא, לעולם לא</button>
+              לא</button>
           </div>
         </div>
       </div>
@@ -929,7 +913,10 @@ function MoveInfoCard({ d, pokemon, action }: any) {
   const mc = TYPE_COLOR[d.type] || '#7b8db0';
   const stab = d.type && d.power > 0 && (pokemon?.types || []).includes(d.type);
   const ailmentHe: any = { burn: 'כוויה', poison: 'הרעלה', paralysis: 'שיתוק', sleep: 'שינה',
-    freeze: 'הקפאה', confusion: 'בלבול', 'bad-poison': 'הרעלה חמורה' };
+    freeze: 'הקפאה', confusion: 'בלבול', 'bad-poison': 'הרעלה חמורה', trap: 'לכידה',
+    'leech-seed': 'זרעי יניקה', infatuation: 'התאהבות', nightmare: 'סיוט', yawn: 'פיהוק',
+    torment: 'ייסורים', disable: 'נטרול', embargo: 'אמברגו', 'heal-block': 'חסימת ריפוי',
+    'perish-song': 'שיר כיליון', ingrain: 'השרשה', 'tar-shot': 'זפת', silence: 'השתקה' };
   const tags: any[] = [];
   if (stab) tags.push(<span key="stab" className="celeb-tag hot">STAB ×1.5 ⭐</span>);
   if (d.ailment && ailmentHe[d.ailment])
@@ -938,8 +925,8 @@ function MoveInfoCard({ d, pokemon, action }: any) {
   if (d.drain < 0) tags.push(<span key="rc" className="celeb-tag">נזק חוזר {Math.abs(d.drain)}%</span>);
   if (d.healing > 0) tags.push(<span key="he" className="celeb-tag">מרפא {d.healing}%</span>);
   if (d.minHits) tags.push(<span key="mh" className="celeb-tag">{d.minHits}–{d.maxHits} פגיעות</span>);
-  (d.statChanges || []).forEach((c: any, i: number) => tags.push(
-    <span key={'st' + i} className="celeb-tag">{STAT_HE[c.stat] || c.stat} {c.change > 0 ? '+' : ''}{c.change}</span>));
+  // Stat changes are spelled out in the description below (Hebrew stat
+  // names), so no duplicate English tags here.
   return (
     <div className="celeb-move" style={{ ['--move' as any]: mc }}>
       <div className="celeb-move-top">
@@ -957,9 +944,9 @@ function MoveInfoCard({ d, pokemon, action }: any) {
         <div className="celeb-stat"><small>עדיפות</small>
           <b dir="ltr">{d.priority ? (d.priority > 0 ? '+' + d.priority : d.priority) : '0'}</b></div>
       </div>
-      {d.power > 0
-        ? <div className="celeb-power"><i style={{ width: Math.min(100, d.power / 1.5) + '%' }} /></div>
-        : <div className="celeb-tags"><span className="celeb-tag">בלי נזק ישיר</span></div>}
+      {d.power > 0 &&
+        <div className="celeb-power"><i style={{ width: Math.min(100, d.power / 1.5) + '%' }} /></div>}
+      <p className="celeb-move-desc">{moveDescription(d)}</p>
       {tags.length > 0 && <div className="celeb-tags">{tags}</div>}
       {action}
     </div>
@@ -970,6 +957,17 @@ export function PendingMovePrompt({ pokemon, onDecide, busy }: any) {
   const queue = pokemon?.pendingMoves || [];
   const [data, setData] = useState<any>(null);
   const headKey = queue[0] ? `${pokemon.id}|${queue[0].move}|${queue.length}` : '';
+  // Synchronous submit lock: the parent's busy state only disables the
+  // buttons after a re-render, so a fast double-click sent the decision
+  // twice and the second request toasted "אין מהלך ממתין להחלטה".
+  const lockRef = useRef('');
+  const decide = (approve: boolean, replaceMove?: string) => {
+    if (lockRef.current === headKey) return;
+    lockRef.current = headKey;
+    Promise.resolve(onDecide(approve, replaceMove))
+      .catch(() => {})
+      .finally(() => { if (lockRef.current === headKey) lockRef.current = ''; });
+  };
   useEffect(() => {
     if (!headKey) { setData(null); return; }
     let live = true;
@@ -1016,7 +1014,7 @@ export function PendingMovePrompt({ pokemon, onDecide, busy }: any) {
                 {data.current.map((d: any) => (
                   <MoveInfoCard key={d.move} d={d} pokemon={pokemon}
                     action={<button className="celeb-sacrifice" disabled={busy || !pending}
-                      onClick={() => onDecide(true, d.move)}>
+                      onClick={() => decide(true, d.move)}>
                       להקריב את <span dir="ltr">{moveHe(d.move)}</span></button>} />
                 ))}
               </div>
@@ -1024,9 +1022,9 @@ export function PendingMovePrompt({ pokemon, onDecide, busy }: any) {
           )}
           <div className="celeb-actions">
             {!full && <button className="celeb-btn" disabled={busy || !pending}
-              onClick={() => onDecide(true)}>⚔️ למד את המהלך!</button>}
+              onClick={() => decide(true)}>⚔️ למד את המהלך!</button>}
             <button className="celeb-btn ghost" disabled={busy}
-              onClick={() => onDecide(false)}>לא עכשיו — יישאר במאסטר המהלכים</button>
+              onClick={() => decide(false)}>לא עכשיו — יישאר במאסטר המהלכים</button>
           </div>
           <div className="celeb-note">סירוב לא מוחק כלום: המהלך יישאר זמין במאסטר המהלכים מתי שתרצה.</div>
         </div>
@@ -1065,9 +1063,10 @@ export function BattleView({ ctx }: any) {
   const movePokemon = battle?.active?.pendingMoves?.length ? battle.active
     : result?.activeAfter?.pendingMoves?.length ? result.activeAfter : null;
   const [moveBusy, setMoveBusy] = useState(false);
+  const moveBusyRef = useRef(false);
   const decideMove = async (approve: boolean, replaceMove?: string) => {
-    if (!movePokemon || moveBusy) return;
-    setMoveBusy(true);
+    if (!movePokemon || moveBusyRef.current) return;
+    moveBusyRef.current = true; setMoveBusy(true);
     try {
       const r = await api(`/api/pokemon/${movePokemon.id}/move-decision`,
         { body: { approve, replaceMove } });
@@ -1078,8 +1077,13 @@ export function BattleView({ ctx }: any) {
       if (r.battle) setBattle(r.battle);
       else setBattle((prev: any) => prev ? { ...prev, active: { ...prev.active, ...r.pokemon } } : prev);
       await refresh();
-    } catch (e: any) { say(e.message, 'error'); }
-    setMoveBusy(false);
+    } catch (e: any) {
+      // Already decided (double submit / stale modal): resync quietly
+      // instead of an error toast for a decision that actually landed.
+      if (/אין מהלך ממתין/.test(e.message || '')) await refresh();
+      else say(e.message, 'error');
+    }
+    moveBusyRef.current = false; setMoveBusy(false);
   };
   const evoPokemon = !movePokemon && battle?.active?.pendingEvo ? battle.active
     : !movePokemon && result?.activeAfter?.pendingEvo ? result.activeAfter : null;
@@ -2435,14 +2439,20 @@ export function TeamView({ ctx }: any) {
 
 export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
   const [moveBusy, setMoveBusy] = useState(false);
+  const moveBusyRef = useRef(false);
   const decideMove = async (approve: boolean, replaceMove?: string) => {
-    if (moveBusy) return;
-    setMoveBusy(true);
-    const r = await act(() => api(`/api/pokemon/${p.id}/move-decision`, { body: { approve, replaceMove } }));
-    if (r) say(r.learned ? `⚔️ ${pname(r.pokemon)} למד את ${moveHe(r.learned)}!`
+    if (moveBusyRef.current) return;
+    moveBusyRef.current = true; setMoveBusy(true);
+    const r = await act(() => api(`/api/pokemon/${p.id}/move-decision`, { body: { approve, replaceMove } })
+      .catch((e: any) => {
+        // Already decided elsewhere: not an error worth a toast.
+        if (/אין מהלך ממתין/.test(e.message || '')) return { stale: true };
+        throw e;
+      }));
+    if (r && !r.stale) say(r.learned ? `⚔️ ${pname(r.pokemon)} למד את ${moveHe(r.learned)}!`
       : `${moveHe(r.refused)} לא נלמד — זמין במאסטר המהלכים`, r.learned ? 'success' : 'warn',
       { image: pokemonImage(r.pokemon) });
-    setMoveBusy(false);
+    moveBusyRef.current = false; setMoveBusy(false);
   };
   const [nickname, setNickname] = useState(p.nickname || '');
   const [chain, setChain] = useState<any[]>([]);
@@ -2600,7 +2610,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
               <div style={{ flex: 1 }}><b>{pname(p)} רוצה להתפתח ל־{capName(p.pendingEvo.toName || '')}!</b>
                 <small className="muted"> סירוב = ההתפתחות לא תוצע שוב לעולם.</small></div>
               <button className="btn small primary" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolution-decision`, { body: { approve: true } }))}>פתח ✨</button>
-              <button className="btn small ghost danger" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolution-decision`, { body: { approve: false } }))}>לעולם לא</button>
+              <button className="btn small ghost danger" onClick={() => act(() => api(`/api/pokemon/${p.id}/evolution-decision`, { body: { approve: false } }))}>לא</button>
             </div>
           )}
           {(p.evolutions || []).filter((e: any, i: number, arr: any[]) =>

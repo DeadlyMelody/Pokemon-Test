@@ -4,17 +4,58 @@ import { createPortal } from 'react-dom';
 import { ASSETS } from './assets';
 import { preloadSprite, rememberSpriteDims, resolveSpriteDims } from './sprite-size';
 
+// Silent client-error reporter for the admin debugger (no popup, deduped).
+const reportedErrs = new Map<string, number>();
+export function reportClientError(message: string, extra: any = {}) {
+  try {
+    const key = message + '|' + (extra.endpoint || '');
+    if (Date.now() - (reportedErrs.get(key) || 0) < 60000) return;
+    reportedErrs.set(key, Date.now());
+    fetch('/api/debug/client-error', { method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ message: String(message).slice(0, 500),
+        stack: String(extra.stack || '').slice(0, 6000),
+        endpoint: extra.endpoint || '', method: extra.method || '',
+        status: extra.status || 0, page: location.pathname + location.hash,
+        context: extra.context || {} }) }).catch(() => {});
+  } catch {}
+}
+if (typeof window !== 'undefined' && !(window as any).__dbgHooked) {
+  (window as any).__dbgHooked = true;
+  window.addEventListener('error', (e: any) =>
+    reportClientError(e.message || 'שגיאת לקוח', { stack: e.error?.stack || `${e.filename}:${e.lineno}` }));
+  window.addEventListener('unhandledrejection', (e: any) =>
+    reportClientError(e.reason?.message || String(e.reason || 'unhandled rejection'),
+      { stack: e.reason?.stack || '' }));
+}
+
 export async function api(path: string, opts: any = {}) {
-  const r = await fetch(path, {
-    method: opts.method || (opts.body ? 'POST' : 'GET'),
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let r: Response;
+  try {
+    r = await fetch(path, {
+      method: opts.method || (opts.body ? 'POST' : 'GET'),
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (e: any) {
+    if (!path.includes('/api/debug/'))
+      reportClientError('כשל רשת: ' + (e.message || path),
+        { endpoint: path, method: opts.method || 'GET', stack: e.stack });
+    // Hebrew, actionable message — never a bare "שגיאה"/"Failed to fetch".
+    const err: any = new Error('אין חיבור לשרת כרגע — נסה שוב בעוד רגע');
+    err.code = 'NETWORK'; err.status = 0;
+    throw err;
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const err: any = new Error(data.error || 'שגיאה');
+    const err: any = new Error(data.error
+      || `השרת החזיר שגיאה (${r.status}) — נסה שוב בעוד רגע`);
     err.code = data.code || ''; err.status = r.status; err.data = data;
+    // 5xx already logged server-side with stack; client row adds page context.
+    if (r.status >= 500 && !path.includes('/api/debug/'))
+      reportClientError(err.message, { endpoint: path, status: r.status,
+        method: opts.method || (opts.body ? 'POST' : 'GET') });
     throw err;
   }
   return data;

@@ -184,16 +184,21 @@
   color: color-mix(in srgb, var(--move) 60%, #12224a); box-shadow: none; }
 .celeb-grid .celeb-tag.hot { background: linear-gradient(180deg, #ffe98a, #ffb703);
   border-color: #f0a500; color: #5b3a00; }
+/* Soft sacrifice button: pale rose with deep-red text, no glow —
+   the bright red gradient was blinding next to the light cards. */
 .celeb-sacrifice { margin-top: auto; width: 100%; min-height: 44px;
-  border: none; cursor: pointer; font: inherit; font-weight: 1000;
-  font-size: 14.5px; padding: 11px 18px; border-radius: 999px; color: #fff;
-  background: linear-gradient(180deg, #ff8a6b, #e8452c 55%, #c22e18);
-  box-shadow: 0 10px 22px rgba(200,50,25,.35), 0 3px 0 #8f1f0e,
-    inset 0 1px 0 rgba(255,255,255,.55);
-  transition: transform .15s, filter .15s; }
-.celeb-sacrifice:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.06); }
-.celeb-sacrifice:active:not(:disabled) { transform: translateY(1px); }
-.celeb-sacrifice:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+  border: 1.5px solid #f3c1b8; cursor: pointer; font: inherit; font-weight: 900;
+  font-size: 14.5px; padding: 11px 18px; border-radius: 999px; color: #a93226;
+  background: linear-gradient(180deg, #fff5f2, #ffe9e3);
+  box-shadow: 0 4px 12px rgba(169,50,38,.1), inset 0 1px 0 #fff;
+  transition: transform .15s, background .15s, border-color .15s; }
+.celeb-sacrifice:hover:not(:disabled) { transform: translateY(-1px);
+  background: linear-gradient(180deg, #ffe9e3, #ffdcd2); border-color: #eda294; }
+.celeb-sacrifice:active:not(:disabled) { transform: translateY(0); }
+.celeb-sacrifice:focus-visible { outline: 3px solid #f0a49c; outline-offset: 2px; }
+.celeb-move-desc { margin: 0; font-weight: 750; font-size: 14px; line-height: 1.55;
+  color: rgba(255,255,255,.96); text-shadow: 0 1px 8px rgba(8,18,60,.35); }
+.celeb-grid .celeb-move-desc { color: #3d4a68; text-shadow: none; font-size: 13.5px; }
 .celeb-sacrifice:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 560px) { .celeb-grid { grid-template-columns: 1fr; } }
 .celeb-section { display: flex; align-items: center; gap: 10px; font-weight: 1000;

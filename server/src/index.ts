@@ -82,6 +82,7 @@ import { NOTIF_KINDS, sanitizeNotifKind, NEWS_CATEGORIES, sanitizeNewsCategory,
 import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel,
   pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import zlib from 'node:zlib';
+import { normalizeError } from './error-log.js';
 
 const app = express();
 // gzip JSON responses (Pokedex/bootstrap payloads shrink ~85% on the wire).
@@ -274,6 +275,26 @@ async function adminLog(req: any, action: string, target = '', details = '') {
   await run('INSERT INTO admin_log (id,admin_id,admin_name,action,target,details,created_at) VALUES (?,?,?,?,?,?,?)',
     [uid(), req.user.id, req.user.username, action, String(target), String(details).slice(0, 500), now()]);
 }
+// Admin debugger: every server/client error lands in error_log with its
+// cause (message + stack + endpoint + user). Never throws, never popups.
+async function logError(input: any) {
+  try {
+    const r = normalizeError(input);
+    await run(`INSERT INTO error_log (id,source,message,stack,endpoint,method,status,
+      user_id,username,page,context,fingerprint,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [uid(), r.source, r.message, r.stack, r.endpoint, r.method, r.status,
+        r.userId, r.username, r.page, r.context, r.fingerprint, now()]);
+    // keep the table bounded
+    await run(`DELETE FROM error_log WHERE id NOT IN
+      (SELECT id FROM error_log ORDER BY created_at DESC LIMIT 2000)`).catch(() => {});
+  } catch (e) { console.error('[error-log]', e); }
+}
+const reqError = (req: any, e: any, status = 500) => logError({
+  source: 'server', message: e?.message || String(e), stack: e?.stack || '',
+  endpoint: req?.originalUrl || req?.path || '', method: req?.method || '', status,
+  userId: req?.user?.id || '', username: req?.user?.username || '',
+  context: { body: req?.body, params: req?.params, query: req?.query },
+});
 // Unusual manager grant -> notify every admin (see grant-alert.ts).
 // Called after the grant's own adminLog row, so the hourly count
 // includes this grant. Admin grants never alert.
@@ -382,7 +403,8 @@ async function profilePayload(target: any, viewer: any) {
   };
 }
 const wrap = (fn: any) => (req: any, res: any) => fn(req, res).catch((e: any) => {
-  console.error(e); res.status(500).json({ error: e.message || 'שגיאת שרת' });
+  console.error(e); reqError(req, e);
+  if (!res.headersSent) res.status(500).json({ error: e.message || 'שגיאת שרת' });
 });
 async function inventory(userId: string) {
   const rows = await q('SELECT * FROM inventory WHERE user_id=? AND qty>0', [userId]);
@@ -858,7 +880,12 @@ app.post('/api/pokemon/:id/evolution-decision', auth, wrap(async (req: any, res:
   const result = await evolutionDecision(req.params.id, !!req.body?.approve);
   if (!result) return res.status(400).json({ error: 'אין התפתחות ממתינה להחלטה' });
   const after = await loadInstance(req.params.id);
-  res.json({ ok: true, ...result, pokemon: after!.pub });
+  // Decision time never counts against the turn clock.
+  const b = battles.get(req.user.id);
+  if (b && b.activeId === req.params.id)
+    b.turnDeadlineAt = turnDeadline(await getTurnTimerConfig());
+  res.json({ ok: true, ...result, pokemon: after!.pub,
+    battle: b && b.activeId === req.params.id ? await battleView(req.user.id, b) : null });
 }));
 // Pending level-up move queue: full detail for the head move and the
 // current four, so the player can choose what to sacrifice.
@@ -883,6 +910,9 @@ app.post('/api/pokemon/:id/move-decision', auth, wrap(async (req: any, res: any)
   if (!r.ok) return res.status(400).json({ error: r.error });
   const after = await loadInstance(req.params.id);
   const b = battles.get(req.user.id);
+  // Decision time never counts against the turn clock.
+  if (b && b.activeId === req.params.id)
+    b.turnDeadlineAt = turnDeadline(await getTurnTimerConfig());
   res.json({ ok: true, learned: r.learned, refused: r.refused, replaced: r.replaced,
     pokemon: after!.pub,
     battle: b && b.activeId === req.params.id ? await battleView(req.user.id, b) : null });
@@ -1291,7 +1321,14 @@ async function battleView(userId: string, b: Battle) {
   b.needSwitch = needSwitch;
   const timerCfg = await getTurnTimerConfig();
   const timerKey = `${b.turn || 0}|${b.idx}|${b.activeId}|${needSwitch ? 1 : 0}`;
-  if (b.timerKey !== timerKey) {
+  // A pending move/evolution decision modal pauses the turn clock: the
+  // deadline keeps sliding while it is open, so deciding slowly can
+  // never expire the turn (or forfeit) the moment the modal closes.
+  const decisionPending = !!(active?.pub.pendingMoves?.length || active?.pub.pendingEvo);
+  if (decisionPending) {
+    b.timerKey = timerKey;
+    b.turnDeadlineAt = turnDeadline(timerCfg);
+  } else if (b.timerKey !== timerKey) {
     b.timerKey = timerKey;
     b.turnDeadlineAt = turnDeadline(timerCfg);
   } else if (!timerCfg.enabled) b.turnDeadlineAt = 0;
@@ -1534,7 +1571,9 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   // The streak only commits on a successful action, so an invalid
   // manual click cannot reset it.
   const timerCfg = await getTurnTimerConfig();
-  const timedOut = timerCfg.enabled && !!b.turnDeadlineAt
+  // Never judge expiry while a move/evolution decision modal is open.
+  const decisionPending = !!(activeAtStart?.pendingMoves?.length || activeAtStart?.pendingEvo);
+  const timedOut = !decisionPending && timerCfg.enabled && !!b.turnDeadlineAt
     && now() >= b.turnDeadlineAt - 1000;
   const prevTimeoutStreak = b.timeoutStreak || 0;
   const timeoutStreak = nextTimeoutStreak(prevTimeoutStreak, timedOut);
@@ -5048,6 +5087,46 @@ app.delete('/api/admin/news/:id', ...moderation, wrap(async (req: any, res: any)
   await run('DELETE FROM news_comments WHERE news_id=?', [req.params.id]);
   await run('DELETE FROM news WHERE id=?', [req.params.id]);
   await adminLog(req, 'news.delete', req.params.id, '');
+  res.json({ ok: true });
+}));
+// Client error reporter (silent; feeds the admin debugger, no popup).
+const clientErrHits = new Map<string, number[]>();
+app.post('/api/debug/client-error', wrap(async (req: any, res: any) => {
+  const key = String(req.ip || 'x');
+  const hits = (clientErrHits.get(key) || []).filter(t => t > now() - 60000);
+  if (hits.length >= 30) return res.json({ ok: true });
+  hits.push(now()); clientErrHits.set(key, hits);
+  let user: any = null;
+  try {
+    const s = verifyToken(cookies(req).session || '');
+    if (s) user = await one('SELECT id, username FROM users WHERE id=?', [s.sub]);
+  } catch {}
+  const b = req.body || {};
+  await logError({ source: 'client', message: b.message, stack: b.stack,
+    endpoint: b.endpoint, method: b.method, status: b.status, page: b.page,
+    userId: user?.id || '', username: user?.username || '',
+    context: { ua: req.headers['user-agent'], ...(b.context || {}) } });
+  res.json({ ok: true });
+}));
+// Debugger tab data — admin only (critical), managers/moderators blocked.
+app.get('/api/admin/debug/errors', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const source = ['server', 'client'].includes(String(req.query.source)) ? String(req.query.source) : '';
+  const qText = String(req.query.q || '').slice(0, 100);
+  const limit = clampInt(req.query.limit, 10, 300, 100);
+  let sql = 'SELECT * FROM error_log WHERE 1=1'; const args: any[] = [];
+  if (source) { sql += ' AND source=?'; args.push(source); }
+  if (qText) { sql += ' AND (message LIKE ? OR endpoint LIKE ? OR username LIKE ?)';
+    args.push(`%${qText}%`, `%${qText}%`, `%${qText}%`); }
+  const rows = await q(sql + ' ORDER BY created_at DESC LIMIT ?', [...args, limit]);
+  const counts = await q(`SELECT source, COUNT(*) AS c FROM error_log
+    WHERE created_at>? GROUP BY source`, [now() - 24 * 3600 * 1000]);
+  const top = await q(`SELECT fingerprint, message, endpoint, COUNT(*) AS c, MAX(created_at) AS last
+    FROM error_log GROUP BY fingerprint, message, endpoint ORDER BY c DESC LIMIT 10`);
+  res.json({ rows, counts, top });
+}));
+app.delete('/api/admin/debug/errors', auth, adminOnly, wrap(async (req: any, res: any) => {
+  await run('DELETE FROM error_log');
+  await adminLog(req, 'debug.clear', '', '');
   res.json({ ok: true });
 }));
 app.get('/api/admin/logs', ...panel, wrap(async (req: any, res: any) => {

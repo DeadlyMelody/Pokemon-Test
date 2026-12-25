@@ -38,6 +38,8 @@ const TABS: any[] = [
     note: 'השלמות ספר האוספים שנאספו ואיפוס לפרס חוזר.' },
   { id: 'logs', he: 'לוגים', sub: 'הכול מתועד', item: 'exp-share', color: '#96d9d6',
     note: 'פעולות אדמין, צ׳אט, פורום, שוק, מסחר וקרבות.' },
+  { id: 'debug', he: 'דיבאג', sub: 'שגיאות וסיבות', item: 'scope-lens', color: '#e03131',
+    note: 'כל שגיאת שרת ולקוח עם סיבה, stack, endpoint ומשתמש — לאדמין בלבד.' },
 ];
 const tabMeta = (id: string) => TABS.find(t => t.id === id) || TABS[0];
 const stagger = (i: number) => ({ ['--i' as any]: Math.min(i, 24) });
@@ -83,7 +85,7 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 // Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
 // settings/economy, and the species/item catalogs (appearance + prices).
 // The server enforces the same split on every endpoint (roles.ts).
-const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items'];
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   const myRole = roleOfUser(ctx.boot.user);
@@ -124,6 +126,7 @@ export function AdminView({ ctx }: any) {
       {activeTab === 'achievements' && <AchievementsAdmin ctx={ctx} />}
       {activeTab === 'collections' && <CollectionsAdmin ctx={ctx} />}
       {activeTab === 'logs' && <Logs ctx={ctx} />}
+      {activeTab === 'debug' && <DebugErrors ctx={ctx} />}
     </div>
   );
 }
@@ -630,6 +633,67 @@ function ChatModeration({ ctx }: any) {
         </div>
       ))}
       {data.messages.length === 0 && <Empty icon="chat" text="אין הודעות בצ׳אט." />}
+    </section>
+  );
+}
+
+function DebugErrors({ ctx }: any) {
+  const { say } = ctx;
+  const [source, setSource] = useState('');
+  const [qText, setQText] = useState('');
+  const [open, setOpen] = useState('');
+  const path = `/api/admin/debug/errors?source=${source}&q=${encodeURIComponent(qText)}`;
+  const { data, error, load } = useLoad(path, [source]);
+  const clear = async () => {
+    if (!await confirmDialog('לנקות את כל לוג השגיאות?', { confirmText: 'נקה' })) return;
+    try { await api('/api/admin/debug/errors', { method: 'DELETE' }); say('לוג השגיאות נוקה'); load(); }
+    catch (e: any) { say(e.message, 'error'); }
+  };
+  const count24 = (s: string) => Number(data?.counts?.find((c: any) => c.source === s)?.c || 0);
+  return (
+    <section className="card">
+      <SectionTitle icon="alert">דיבאגר — שגיאות שרת ולקוח</SectionTitle>
+      <p className="muted">ב־24 השעות האחרונות: שרת {count24('server')} · לקוח {count24('client')}.
+        כל שגיאה נרשמת כאן עם הסיבה, לא בפופאפ לשחקן.</p>
+      <div className="chips">
+        {[['', 'הכול'], ['server', 'שרת'], ['client', 'לקוח']].map(([id, label]) => (
+          <button key={id} className={`chip btn-chip ${source === id ? 'active' : ''}`}
+            onClick={() => setSource(id)}>{label}</button>))}
+        <button className="chip btn-chip" onClick={load}>↻ רענן</button>
+        <button className="chip btn-chip" onClick={clear}>נקה לוג</button>
+      </div>
+      <SearchBox value={qText} onChange={setQText} placeholder="חיפוש בהודעה / endpoint / משתמש…" />
+      <button className="btn small" onClick={load} style={{ marginTop: 8 }}>חפש</button>
+      {!!data?.top?.length && <div style={{ marginTop: 12 }}>
+        <b>השגיאות הנפוצות:</b>
+        {data.top.map((t: any) => (
+          <div key={t.fingerprint} className="admin-row">
+            <span style={ROW_TEXT}><b>×{t.c}</b> {t.message} <span className="muted" dir="ltr">{t.endpoint}</span></span>
+            <small className="muted" dir="ltr" style={TIME_CELL}>{dt(t.last)}</small>
+          </div>))}
+      </div>}
+      {error ? <Empty icon="alert" text={error} /> : !data ? 'טוען…'
+        : data.rows.length === 0 ? <Empty icon="check" text="אין שגיאות. הכול נקי." />
+        : data.rows.map((r: any) => (
+          <div key={r.id} className="admin-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <span style={ROW_TEXT}>
+              <Chip kind={r.source === 'server' ? 'bad' : 'warn'}>{r.source === 'server' ? 'שרת' : 'לקוח'}</Chip>{' '}
+              <b>{r.message}</b><br />
+              <span className="muted" dir="ltr">{r.method} {r.endpoint} {r.status || ''}</span>
+              <span className="muted"> · {r.username || 'אורח'}{r.page ? ` · ${r.page}` : ''}</span>
+              {open === r.id && <>
+                {!!r.stack && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', fontSize: 12,
+                  background: 'rgba(16,32,74,.06)', padding: 10, borderRadius: 10 }}>{r.stack}</pre>}
+                {!!r.context && r.context !== '{}' && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap',
+                  fontSize: 12, background: 'rgba(16,32,74,.06)', padding: 10, borderRadius: 10 }}>{r.context}</pre>}
+              </>}
+            </span>
+            <span className="admin-actions" style={{ flexShrink: 0, flexWrap: 'nowrap' }}>
+              <small className="muted" dir="ltr" style={TIME_CELL}>{dt(r.created_at)}</small>
+              <button className="btn small ghost" onClick={() => setOpen(open === r.id ? '' : r.id)}>
+                {open === r.id ? 'סגור' : 'פירוט'}</button>
+            </span>
+          </div>))}
     </section>
   );
 }
