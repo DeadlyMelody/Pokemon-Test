@@ -2281,7 +2281,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     }
     const xpGain = Math.round(Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5)) * await boostMult(req.user.id, 'xp'));
     const xpEvents = await grantXp(b.activeId, xpGain);
-    if (xpEvents.some(e => e.startsWith('level'))) b.log.push(`${displayName(activeNow)} עלה רמה!`);
+    if (xpEvents.some(e => e.startsWith('level'))) b.log.push(`${displayName(activeNow)} עלה רמה והתמלא ב־HP מלא! 💚`);
     if (xpEvents.some(e => e.startsWith('evolved'))) b.log.push(`✨ ${displayName(activeNow)} התפתח!`);
     if (xpEvents.some(e => e.startsWith('evo-pending'))) b.log.push(`✨ ${displayName(activeNow)} רוצה להתפתח!`);
     b.idx++;
