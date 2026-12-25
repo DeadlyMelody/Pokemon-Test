@@ -9,7 +9,8 @@ test('turn timer defaults and clamps', () => {
     { enabled: false, seconds: 30, timeoutsToForfeit: 2 });
   assert.equal(sanitizeTurnTimer({ seconds: 1 }).seconds, 5);
   assert.equal(sanitizeTurnTimer({ seconds: 9999 }).seconds, 600);
-  assert.equal(sanitizeTurnTimer({ seconds: 'x' }).seconds, 60);
+  assert.equal(sanitizeTurnTimer({ seconds: 'x' }).seconds, 20);
+  assert.equal(DEFAULT_TURN_TIMER.seconds, 20);
 });
 test('deadline respects enabled flag', () => {
   assert.equal(turnDeadline({ enabled: true, seconds: 45, timeoutsToForfeit: 2 }, 1000), 46000);

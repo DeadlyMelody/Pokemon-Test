@@ -450,6 +450,7 @@ const ICON_PATHS: any = {
   wave: <><path d="M2.5 9c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /><path d="M2.5 15c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 3-2 4-1" /></>,
   music: <><path d="M9 18V5.5L20 3v12.5" /><circle cx="6.5" cy="18" r="2.8" /><circle cx="17.5" cy="15.5" r="2.8" /></>,
   mute: <><path d="M9 18V5.5L20 3v12.5" /><circle cx="6.5" cy="18" r="2.8" /><circle cx="17.5" cy="15.5" r="2.8" /><path d="m3.5 3.5 17 17" /></>,
+  edit: <><path d="M4 20h4.5L20 8.5a2.4 2.4 0 0 0-3.4-3.4L5 16.5Z" /><path d="m14.5 7 2.5 2.5" /></>,
   grid: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
 };
 export function Icon({ name, size = 20, className = '' }: any) {

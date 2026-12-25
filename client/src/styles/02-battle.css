@@ -357,6 +357,23 @@ button.empty-slot:hover .empty-slot-ball { opacity: .85; filter: none; }
   color: var(--ink-soft); font-weight: 750; font-size: 13.5px; }
 .team-hint .svg-icon { color: var(--accent); }
 .team-grid, .pc-grid { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); }
+/* team order editing: drag a card or use the arrows; slot 1 is the lead */
+.team-order-wrap { position: relative; display: flex; cursor: grab; border-radius: 22px;
+  transition: opacity .15s, transform .15s, box-shadow .15s; }
+.team-order-wrap:active { cursor: grabbing; }
+.team-order-wrap .poke-card { flex: 1; display: flex; flex-direction: column; }
+.team-order-wrap .poke-card-body { flex: 1; display: flex; flex-direction: column; }
+.team-order-wrap.dragging { opacity: .45; transform: scale(.97); }
+.team-order-wrap.drag-over { box-shadow: 0 0 0 3.5px var(--accent), 0 14px 30px rgba(47,127,224,.35); }
+.team-order-pos { position: absolute; top: 8px; inset-inline-end: 8px; z-index: 4;
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  color: #fff; font-weight: 900; font-size: 13px;
+  background: linear-gradient(160deg, #1b3268, #10204a);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 6px 14px rgba(16,32,74,.4); }
+.team-order-actions { display: flex; gap: 7px; align-items: stretch; margin-top: auto; }
+.team-order-actions .poke-move-btn { flex: 1; min-width: 0; }
+.team-order-btn { flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--ink); }
 .pc-toolbar { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin: 6px 0 14px;
   background: linear-gradient(160deg, rgba(16,32,74,.94), rgba(27,74,138,.92));
   border: 1px solid rgba(255,255,255,.35); border-radius: 18px; padding: 11px;

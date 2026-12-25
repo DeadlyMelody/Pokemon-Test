@@ -2072,6 +2072,8 @@ export function TeamView({ ctx }: any) {
   const [selected, setSelected] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [pcPage, setPcPage] = useState(1);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
   useEffect(() => { setPcPage(1); }, [search, pcTab, genderFilter, filter, sort]);
   const load = () => api('/api/pokemon').then(setData).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
@@ -2085,6 +2087,32 @@ export function TeamView({ ctx }: any) {
       await load(); await refresh();
       return r;
     } catch (e: any) { say(e.message, 'error'); }
+  };
+  // Team order (slot 0 = lead): optimistic locally, saved on the server.
+  const reorderTeam = async (team: any[]) => {
+    setData((d: any) => ({ ...d, team }));
+    try {
+      const r = await api('/api/pokemon/team-order', { body: { ids: team.map((p: any) => p.id) } });
+      if (r?.team) setData((d: any) => ({ ...d, team: r.team }));
+      await refresh();
+    } catch (e: any) { say(e.message, 'error'); await load(); }
+  };
+  const moveInTeam = (i: number, dir: number) => {
+    const j = i + dir;
+    if (j < 0 || j >= data.team.length) return;
+    const team = [...data.team];
+    [team[i], team[j]] = [team[j], team[i]];
+    reorderTeam(team);
+  };
+  const dropOnTeam = (targetId: string) => {
+    if (!dragId || dragId === targetId) return;
+    const team = [...data.team];
+    const from = team.findIndex((p: any) => p.id === dragId);
+    const to = team.findIndex((p: any) => p.id === targetId);
+    if (from < 0 || to < 0) return;
+    const [moved] = team.splice(from, 1);
+    team.splice(to, 0, moved);
+    reorderTeam(team);
   };
   const sortFn = (a: any, b: any) =>
     sort === 'level' ? b.level - a.level : sort === 'iv' ? b.ivPercent - a.ivPercent
@@ -2175,14 +2203,33 @@ export function TeamView({ ctx }: any) {
             <span><small>IV ממוצע</small><b dir="ltr">{avgIv}%</b></span>
           </div>
         </div>
-        <p className="team-hint"><Icon name="target" size={15} /> לחץ על פוקימון לפרטים מלאים — IV, EV, מצב, מהלכים והתפתחות</p>
+        <p className="team-hint"><Icon name="target" size={15} /> לחץ על פוקימון לפרטים מלאים — IV, EV, מצב, מהלכים והתפתחות · גרור כרטיס או השתמש בחצים כדי לשנות את סדר השישייה (הראשון הוא המוביל)</p>
         <div className="poke-grid team-grid">
           {data.team.map((p: any, i: number) => (
-            <PokeCard key={p.id} p={cappedXp(p)} onClick={() => setSelected(p.id)}>
-              {i === 0 && <span className="lead-tag"><Icon name="crown" size={12} /> מוביל</span>}
-              <button className="btn small poke-move-btn" onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'pc' } }), 'הועבר ל-PC'); }}>
-                <Icon name="swap" size={14} /> ל־PC</button>
-            </PokeCard>
+            <div key={p.id}
+              className={`team-order-wrap ${dragId === p.id ? 'dragging' : ''} ${overId === p.id && dragId !== p.id ? 'drag-over' : ''}`}
+              draggable
+              onDragStart={e => { setDragId(p.id); e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', p.id); } catch { /* noop */ } }}
+              onDragEnd={() => { setDragId(null); setOverId(null); }}
+              onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOverId(p.id); }}
+              onDragLeave={() => setOverId((o: string | null) => o === p.id ? null : o)}
+              onDrop={e => { e.preventDefault(); dropOnTeam(p.id); setDragId(null); setOverId(null); }}>
+              <span className="team-order-pos" title={i === 0 ? 'מוביל — ראשון לקרב' : `מיקום ${i + 1} בשישייה`}>{i + 1}</span>
+              <PokeCard p={cappedXp(p)} onClick={() => setSelected(p.id)}>
+                {i === 0 && <span className="lead-tag"><Icon name="crown" size={12} /> מוביל</span>}
+                <div className="team-order-actions">
+                  <button className="btn small team-order-btn" disabled={i === 0}
+                    title="הקדם בסדר" aria-label={`הקדם את ${pname(p)} בסדר השישייה`}
+                    onClick={e => { e.stopPropagation(); moveInTeam(i, -1); }}>▶</button>
+                  <button className="btn small poke-move-btn" onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'pc' } }), 'הועבר ל-PC'); }}>
+                    <Icon name="swap" size={14} /> ל־PC</button>
+                  <button className="btn small team-order-btn" disabled={i === data.team.length - 1}
+                    title="אחר בסדר" aria-label={`אחר את ${pname(p)} בסדר השישייה`}
+                    onClick={e => { e.stopPropagation(); moveInTeam(i, 1); }}>◀</button>
+                </div>
+              </PokeCard>
+            </div>
           ))}
           {Array.from({ length: 6 - data.team.length }).map((_, i) => (
             <EmptySlot key={i} onClick={() => go('battle')} />
@@ -2673,7 +2720,7 @@ export function EvTrainingView({ ctx }: any) {
             <div className="r3-hero-chips dark-chips">
               <span className="r3-chip light"><Icon name="sparkle" size={14} /> מצב <bdi dir="ltr">{p.natureEn || p.natureHe}</bdi></span>
               <span className="r3-chip light"><Icon name="target" size={14} /> <bdi dir="ltr">IV {p.ivPercent}% ({p.ivGrade})</bdi></span>
-              <span className="r3-chip light"><CurrencyIcon kind="silver" size={16} /> אימון <bdi dir="ltr">160</bdi> כסף ל־<bdi dir="ltr">+4 EV</bdi></span>
+              <span className="r3-chip light"><CurrencyIcon kind="silver" size={16} /> אימון <bdi dir="ltr">{boot.evTrain?.silverPerSession ?? 160}</bdi> כסף ל־<bdi dir="ltr">+{boot.evTrain?.gainPerSession ?? 4} EV</bdi></span>
               <span className="r3-chip light"><Icon name="bolt" size={14} /> EV <bdi dir="ltr">{p.evTotal || 0}/510</bdi></span>
             </div>
           </div>

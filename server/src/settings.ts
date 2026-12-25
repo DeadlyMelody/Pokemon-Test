@@ -351,7 +351,7 @@ export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfi
 // or switches the timer off.
 export interface TurnTimerConfig { enabled: boolean; seconds: number; timeoutsToForfeit: number }
 export const DEFAULT_TURN_TIMER: TurnTimerConfig =
-  { enabled: true, seconds: 60, timeoutsToForfeit: 2 };
+  { enabled: true, seconds: 20, timeoutsToForfeit: 2 };
 export function sanitizeTurnTimer(input: any): TurnTimerConfig {
   const n = Number(input?.seconds);
   const t = Number(input?.timeoutsToForfeit);
@@ -375,6 +375,16 @@ export async function getTurnTimerConfig(): Promise<TurnTimerConfig> {
   if (turnTimerCache) return turnTimerCache;
   const row = await one("SELECT value FROM game_settings WHERE key='turn_timer'");
   turnTimerCache = row ? sanitizeTurnTimer(parse(row.value, {})) : { ...DEFAULT_TURN_TIMER };
+  // One-time owner request (2026-12-26): shorten the turn timer from the
+  // old 60s default to 20s on the live DB too. The marker means an admin
+  // who later sets 60s again keeps it — this migration never re-fires.
+  const marker = await one("SELECT value FROM game_settings WHERE key='turn_timer_20s_v1'");
+  if (!marker) {
+    await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('turn_timer_20s_v1','1',?)
+      ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at`, [now()]);
+    if (row && turnTimerCache.seconds === 60)
+      turnTimerCache = await setTurnTimerConfig({ ...turnTimerCache, seconds: 20 });
+  }
   return turnTimerCache;
 }
 export async function setTurnTimerConfig(cfg: any): Promise<TurnTimerConfig> {

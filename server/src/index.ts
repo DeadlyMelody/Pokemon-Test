@@ -33,6 +33,7 @@ import { roleOf, can, canMute, maxMuteMinutes, canManageUser, sanitizeRoleInput,
 import { getGrantAlertConfig, setGrantAlertConfig, sanitizeGrantAlert,
   grantAlertReasons, grantAlertBody, type GrantEvent } from './grant-alert.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
+import { validateTeamOrder } from './team-order.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
 import { capNonKoDamage } from './false-swipe.js';
@@ -77,6 +78,8 @@ import { dailyBoard, dailyRewardForStreak, forumUnreadCount, rankSearch } from '
 import { NOTIF_KINDS, sanitizeNotifKind, NEWS_CATEGORIES, sanitizeNewsCategory,
   BUG_CATEGORIES, BUG_STATUSES, DEFAULT_ROUND2, sanitizeRound2, sanitizeSettings,
   ONBOARDING, ACHIEVEMENTS, achievementById, GUIDE_ARTICLES, LEGAL_PAGES } from './round2.js';
+import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel,
+  sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import zlib from 'node:zlib';
 
 const app = express();
@@ -515,7 +518,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
       current: (u.region || 'Kanto') === r.id })),
     clock, services: await serviceState(u),
     round2: sanitizeRound2((await gameConfig()).round2),
-    round3: await round3Cfg(),
+    round3: await round3Cfg(), evTrain: (await gameConfig()).evTrain,
     round4: await round4Cfg(),
     guild: await myGuildMini(u.id).catch(() => null),
     pvpInvitesPending: Number((await one(
@@ -766,6 +769,16 @@ app.get('/api/pokemon', auth, wrap(async (req: any, res: any) => {
   res.json({ team: await userPokemon(req.user.id, 'team'),
     pc: await userPokemon(req.user.id, 'pc'), pcCapacity: svc.pc });
 }));
+// Reorder the six: slot 0 is the lead. Must name exactly the current team.
+app.post('/api/pokemon/team-order', auth, wrap(async (req: any, res: any) => {
+  const rows = await q("SELECT id FROM pokemon_instances WHERE user_id=? AND location='team' ORDER BY slot, caught_at",
+    [req.user.id]);
+  const v = validateTeamOrder(rows.map((r: any) => r.id), req.body?.ids);
+  if (!v.ok) return res.status(400).json({ error: (v as any).error });
+  for (let i = 0; i < v.ids.length; i++)
+    await run('UPDATE pokemon_instances SET slot=? WHERE id=? AND user_id=?', [i, v.ids[i], req.user.id]);
+  res.json({ ok: true, team: await userPokemon(req.user.id, 'team') });
+}));
 app.get('/api/pokemon/:id/evolution', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
   if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
@@ -809,7 +822,10 @@ app.post('/api/pokemon/:id/move', auth, wrap(async (req: any, res: any) => {
         return res.status(400).json({ error: `ה־PC מלא (${svc.pc.used}/${svc.pc.capacity}) — הרחב אותו בחנות` });
     }
   }
-  await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, req.params.id]);
+  if (to === 'team') {
+    const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
+    await run('UPDATE pokemon_instances SET location=?, slot=? WHERE id=?', [to, Number(c.c), req.params.id]);
+  } else await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, req.params.id]);
   res.json({ ok: true });
 }));
 app.post('/api/pokemon/:id/care', auth, wrap(async (req: any, res: any) => {
@@ -951,7 +967,7 @@ app.post('/api/items/convert-mega-stone', auth, wrap(async (req: any, res: any) 
     inventory: await inventory(req.user.id) });
 }));
 // ---------- EV training ----------
-export const EV_TRAIN = { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 };
+export const EV_TRAIN = { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 }; // defaults; live values in config.evTrain
 app.post('/api/pokemon/:id/ev-train', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
   if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
@@ -962,9 +978,10 @@ app.post('/api/pokemon/:id/ev-train', auth, wrap(async (req: any, res: any) => {
   const room = Math.min(EV_PER_STAT - (pub.evs?.[stat] || 0), EV_TOTAL - (pub.evTotal || 0));
   if (room <= 0) return res.status(400).json({ error: (pub.evs?.[stat] || 0) >= EV_PER_STAT
     ? 'הסטט הזה כבר מלא ב-EV (252)' : 'סך ה-EV מלא (510) — אפס EV כדי לאמן אחרת' });
-  const want = sessions * EV_TRAIN.gainPerSession;
+  const evCfg = (await gameConfig()).evTrain;
+  const want = sessions * evCfg.gainPerSession;
   const gain = Math.min(want, room);
-  const cost = Math.ceil(gain / EV_TRAIN.gainPerSession) * EV_TRAIN.silverPerSession;
+  const cost = Math.ceil(gain / evCfg.gainPerSession) * evCfg.silverPerSession;
   const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
   if (Number(u.silver) < cost) return res.status(400).json({ error: `אין מספיק כסף — האימון עולה ${cost}` });
   await addCurrency(req.user.id, 'silver', -cost);
@@ -979,7 +996,8 @@ app.post('/api/pokemon/:id/ev-reset', auth, wrap(async (req: any, res: any) => {
   if (stat && !STAT_KEYS.includes(stat)) return res.status(400).json({ error: 'סטט לא מוכר' });
   const evs = normalizeEvs(loaded.pub.evs || {});
   if (stat ? !evs[stat] : evTotal(evs) === 0) return res.status(400).json({ error: 'אין EV לאפס' });
-  const cost = stat ? EV_TRAIN.resetStatGold : EV_TRAIN.resetGold;
+  const evCfg = (await gameConfig()).evTrain;
+  const cost = stat ? evCfg.resetStatGold : evCfg.resetGold;
   const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
   if (Number(u.gold) < cost) return res.status(400).json({ error: `איפוס EV עולה ${cost} זהב` });
   await addCurrency(req.user.id, 'gold', -cost);
@@ -2907,6 +2925,7 @@ const DEFAULT_CONFIG: any = {
   round3: { ...DEFAULT_ROUND3 },
   round4: { ...DEFAULT_ROUND4 },
   drops: { ...DEFAULT_DROPS },
+  evTrain: { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 },
 };
 function sanitizeFieldLevels(v: any) {
   const d = DEFAULT_CONFIG.fieldLevels;
@@ -2935,6 +2954,18 @@ function fieldLevelInfo(cfg: any, trainerLevel: number) {
   }
   return { ...fl, trainerLevel: lvl, unlockedMax, maxLow, nextTrainerLevel, nextUnlockedMax };
 }
+function sanitizeEvTrain(v: any) {
+  const d = DEFAULT_CONFIG.evTrain;
+  const num = (x: any, lo: number, hi: number, fb: number) => {
+    const n = Number(x); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : fb;
+  };
+  return {
+    gainPerSession: num(v?.gainPerSession, 1, 252, d.gainPerSession),
+    silverPerSession: num(v?.silverPerSession, 0, 1000000, d.silverPerSession),
+    resetGold: num(v?.resetGold, 0, 100000, d.resetGold),
+    resetStatGold: num(v?.resetStatGold, 0, 100000, d.resetStatGold),
+  };
+}
 async function gameConfig() {
   const row = await one("SELECT value FROM game_settings WHERE key='config'");
   const saved = parse(row?.value, {});
@@ -2943,7 +2974,7 @@ async function gameConfig() {
     questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels),
     expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
     round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4),
-    drops: sanitizeDrops(saved.drops, saved.round3) };
+    drops: sanitizeDrops(saved.drops, saved.round3), evTrain: sanitizeEvTrain(saved.evTrain) };
 }
 app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
@@ -3932,7 +3963,10 @@ app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
       const svc = await serviceState(req.user);
       if (!pcHasRoom(svc.pc.used, svc.pc.capacity, !!Number(req.user.is_admin))) { pcFull = true; break; }
     }
-    await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, id]);
+    if (to === 'team') {
+      const c = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [req.user.id]);
+      await run('UPDATE pokemon_instances SET location=?, slot=? WHERE id=?', [to, Number(c.c), id]);
+    } else await run('UPDATE pokemon_instances SET location=? WHERE id=?', [to, id]);
     moved++;
   }
   res.json({ ok: true, moved, pcFull,
@@ -4806,6 +4840,97 @@ app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
       `כסף/רמה=${next.drops.wildSilverPerLevel} זהב=${next.drops.goldChancePct}% ממתקים=${next.drops.candiesChancePct}% פריט=${next.drops.regularItemChancePct}% מגה=${next.drops.megaStoneDropPct}% פרימל=${next.drops.primalDropPct}% לוח=${next.drops.plateDropPct}% צורה=${next.drops.formItemDropPct}% התפתחות=${next.drops.evoItemDropPct}% אפריקורן=${next.drops.apricornChancePct}%`);
   await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
   res.json({ ok: true, config: next, dailyReset, turnTimer, flee, lossPenalty, grantAlert });
+}));
+
+// ----- in-page editing (small edit button above every page) -----
+// ADMIN ONLY: the 'critical' guard rejects managers and moderators too,
+// exactly like prices/rates in the panel. The registry in page-edit.ts
+// decides which knobs belong to the page; anything else is ignored.
+async function pageEditRoot() {
+  return {
+    config: await gameConfig(),
+    turnTimer: await getTurnTimerConfig(),
+    flee: await getFleeConfig(),
+    lossPenalty: await getLossPenaltyConfig(),
+  };
+}
+async function pageEditPayload(view: string) {
+  const root = await pageEditRoot();
+  const payload: any = {
+    view, label: pageLabel(view),
+    fields: pageFieldValues(view, root),
+  };
+  if (pageHasItems(view))
+    payload.items = Object.values(await getItems()).map((i: any) => ({
+      id: i.id, he: i.he, en: i.en, price: i.price, gold: i.gold,
+      active: i.active, kind: i.kind, category: i.category,
+      description: i.desc, sprite: i.sprite, machine: i.machine || '',
+    }));
+  if (pageHasWheel(view)) payload.wheel = root.config.wheel;
+  return payload;
+}
+app.get('/api/admin/page-edit/:view', ...admin, wrap(async (req: any, res: any) => {
+  res.json(await pageEditPayload(String(req.params.view || 'home')));
+}));
+app.put('/api/admin/page-edit/:view', ...admin, wrap(async (req: any, res: any) => {
+  const view = String(req.params.view || 'home');
+  const root = await pageEditRoot();
+  const changes = applyPageFields(view, root, req.body?.fields || {});
+  const details: string[] = changes.map(c =>
+    `${c.label}: ${c.from} ← ${c.to}`);
+  // Persist: config blob (re-sanitized) + the standalone setting rows.
+  const cfg = root.config;
+  cfg.expansion = sanitizeExpansion(cfg.expansion);
+  cfg.round2 = sanitizeRound2(cfg.round2);
+  cfg.round3 = sanitizeRound3(cfg.round3);
+  cfg.round4 = sanitizeRound4(cfg.round4);
+  cfg.fieldLevels = sanitizeFieldLevels(cfg.fieldLevels);
+  cfg.evTrain = sanitizeEvTrain(cfg.evTrain);
+  if (pageHasWheel(view) && req.body?.wheel !== undefined) {
+    const wheel = sanitizeWheelEdit(req.body.wheel);
+    if (!wheel) return res.status(400).json({ error: 'גלגל המזל צריך 2–12 פלחים' });
+    if (JSON.stringify(wheel) !== JSON.stringify(cfg.wheel)) {
+      cfg.wheel = wheel;
+      details.push(`גלגל מזל: ${wheel.length} פלחים`);
+    }
+  }
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(cfg), now()]);
+  if (changes.some(c => c.path.startsWith('turnTimer.')))
+    await setTurnTimerConfig(sanitizeTurnTimer(root.turnTimer));
+  if (changes.some(c => c.path.startsWith('flee.')))
+    await setFleeConfig(sanitizeFlee(root.flee));
+  if (changes.some(c => c.path.startsWith('lossPenalty.')))
+    await setLossPenaltyConfig(sanitizeLossPenalty(root.lossPenalty));
+  // Catalog rows edited from the shop page (price/gold/availability/text).
+  if (pageHasItems(view) && Array.isArray(req.body?.items)) {
+    let touched = 0;
+    for (const raw of req.body.items.slice(0, 500)) {
+      const edit = sanitizeItemEdit(raw);
+      if (!edit) continue;
+      const existing = await one('SELECT * FROM shop_items WHERE id=?', [edit.id]);
+      if (!existing) continue;
+      const next = {
+        price: edit.price ?? Number(existing.price || 0),
+        gold: edit.gold ?? Number(existing.gold || 0),
+        active: edit.active ?? Number(existing.active),
+        he: edit.he ?? existing.he,
+        description: edit.description ?? existing.description,
+      };
+      if (next.price === Number(existing.price || 0) && next.gold === Number(existing.gold || 0)
+        && next.active === Number(existing.active) && next.he === existing.he
+        && next.description === existing.description) continue;
+      await run('UPDATE shop_items SET price=?,gold=?,active=?,he=?,description=?,updated_at=? WHERE id=?',
+        [next.price, next.gold, next.active, next.he, next.description, now(), edit.id]);
+      touched++;
+      details.push(`${existing.he}: ${existing.price}←${next.price} כסף, ${existing.gold}←${next.gold} זהב, פעיל=${next.active}`);
+    }
+    if (touched) invalidateCatalog();
+  }
+  await adminLog(req, 'page_edit.update', view,
+    details.length ? details.join(' · ') : 'ללא שינוי');
+  res.json({ ok: true, changed: details.length, ...(await pageEditPayload(view)) });
 }));
 app.get('/api/admin/moderation', ...panel, wrap(async (_req: any, res: any) => {
   const events = await q('SELECT * FROM moderation_events ORDER BY created_at DESC LIMIT 100');

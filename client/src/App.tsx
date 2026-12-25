@@ -12,6 +12,7 @@ import {
 import { AdminView } from './views-admin';
 import { GuideView, SettingsView, AchievementsView, LegalView, BugReportFab, MusicEngine, SnowOverlay } from './views-round2';
 import { GuildsView } from './views-round4';
+import { PageEditFab } from './page-edit';
 
 const NAV: any[] = [
   { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['news','news','חדשות'],['wiki','book','מדריך ופוקיפדיה'],['achievements','trophy','הישגים ותארים'],['town','town','עירייה']] },
@@ -44,6 +45,7 @@ export default function App() {
   const [nowTick, setNowTick] = useState(Date.now());
   const [battleOrigin, setBattleOrigin] = useState('');
   const [newsPostId, setNewsPostId] = useState<any>(null);
+  const [viewKey, setViewKey] = useState(0); // remount page after in-page admin edit
   const bootRef = useRef<any>(undefined);
   // Day/night follows the game clock everywhere, never the device clock.
   const gameClock = useGameClock(boot?.clock);
@@ -314,8 +316,11 @@ export default function App() {
         </div>
       </aside>
       <main className="content">
-        <Views view={view} ctx={ctx} profileTarget={profileTarget} newsPostId={newsPostId} clearNewsPost={() => setNewsPostId(null)} />
+        <Views key={viewKey} view={view} ctx={ctx} profileTarget={profileTarget} newsPostId={newsPostId} clearNewsPost={() => setNewsPostId(null)} />
       </main>
+      {roleOfUser(u) === 'admin' && (
+        <PageEditFab view={view} say={say} refresh={refresh}
+          onSaved={() => setViewKey(k => k + 1)} />)}
       <nav className="dock r5-dock" aria-label="ניווט מהיר">
         {[['home','בית'],['battle','שדה'],['team','צוות'],['center','מרכז']].map(([id, label]: any) => (
           <button key={id} className={view === id ? 'active' : ''}

@@ -1403,7 +1403,7 @@ function GameSettings({ ctx }: any) {
   const [cfg, setCfg] = useState<any>(null);
   const [quests, setQuests] = useState<any[]>([]);
   const [dailyResetTime, setDailyResetTime] = useState('00:00');
-  const [turnTimer, setTurnTimer] = useState<any>({ enabled: true, seconds: 60 });
+  const [turnTimer, setTurnTimer] = useState<any>({ enabled: true, seconds: 20 });
   const [flee, setFlee] = useState<any>({ costPct: 5 });
   const [lossPenalty, setLossPenalty] = useState<any>({ silver: 100 });
   const [grantAlert, setGrantAlert] = useState<any>({ enabled: true, silver: 50000,
@@ -1469,10 +1469,10 @@ function GameSettings({ ctx }: any) {
             {' '}⏰ טיימר תור פעיל</label>
           <label>שניות לתור{' '}
             <input type="number" min={5} max={600} dir="ltr" style={{ width: 110 }}
-              value={turnTimer.seconds ?? 60} disabled={turnTimer.enabled === false}
+              value={turnTimer.seconds ?? 20} disabled={turnTimer.enabled === false}
               onChange={e => setTurnTimer({ ...turnTimer, seconds: Number(e.target.value) })} />
           </label>
-          <span className="muted">בין 5 ל־600 שניות. נשמר עם כפתור השמירה למטה.</span>
+          <span className="muted">בין 5 ל־600 שניות (ברירת מחדל 20). נשמר עם כפתור השמירה למטה, וגם מכפתור העריכה שמעל כל עמוד.</span>
           <label>⏰ תפוגות רצופות להפסד קרב{' '}
             <input type="number" min={0} max={10} dir="ltr" style={{ width: 90 }}
               value={turnTimer.timeoutsToForfeit ?? 2} disabled={turnTimer.enabled === false}

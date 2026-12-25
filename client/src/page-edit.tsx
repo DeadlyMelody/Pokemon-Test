@@ -1,0 +1,204 @@
+// In-page admin editing: a small edit button at the top-left of every
+// page, rendered ONLY for the admin (role 'admin' — managers and
+// moderators never see it, and the server rejects them with 403 anyway).
+// Opens the prices / availability / content knobs of the current page.
+import { useEffect, useMemo, useState } from 'react';
+import { api, Icon, Modal, fmt } from './lib';
+
+export function PageEditFab({ view, say, refresh, onSaved }: any) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="page-edit-fab" title="עריכת העמוד (אדמין בלבד)"
+        aria-label="עריכת העמוד" onClick={() => setOpen(true)}>
+        <Icon name="edit" size={16} /><span>ערוך עמוד</span>
+      </button>
+      {open && <PageEditModal view={view} say={say} refresh={refresh}
+        onSaved={onSaved} close={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function PageEditModal({ view, say, refresh, onSaved, close }: any) {
+  const [data, setData] = useState<any>(null);
+  const [fields, setFields] = useState<any>({});
+  const [items, setItems] = useState<any[] | null>(null);
+  const [wheel, setWheel] = useState<any[] | null>(null);
+  const [q, setQ] = useState('');
+  const [onlyActive, setOnlyActive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api(`/api/admin/page-edit/${encodeURIComponent(view)}`)
+      .then((r: any) => {
+        setData(r);
+        setFields(Object.fromEntries((r.fields || []).map((f: any) => [f.path, f.value])));
+        setItems(r.items ? r.items.map((i: any) => ({ ...i })) : null);
+        setWheel(r.wheel ? r.wheel.map((w: any) => ({ ...w })) : null);
+      })
+      .catch((e: any) => setError(e.message || 'טעינה נכשלה'));
+  }, [view]);
+
+  const groups = useMemo(() => {
+    const out: [string, any[]][] = [];
+    for (const f of data?.fields || []) {
+      const g = out.find(([name]) => name === f.group);
+      if (g) g[1].push(f); else out.push([f.group, [f]]);
+    }
+    return out;
+  }, [data]);
+
+  const shownItems = useMemo(() => {
+    if (!items) return [];
+    const needle = q.trim().toLowerCase();
+    return items.filter(i =>
+      (!onlyActive || i.active) &&
+      (!needle || i.he.includes(needle) || (i.en || '').toLowerCase().includes(needle)
+        || i.id.includes(needle) || (i.machine || '').toLowerCase().includes(needle)));
+  }, [items, q, onlyActive]);
+
+  const setItem = (id: string, patch: any) =>
+    setItems(list => (list || []).map(i => i.id === id ? { ...i, ...patch } : i));
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const body: any = { fields };
+      if (items) body.items = items.map(i => ({
+        id: i.id, price: Number(i.price) || 0, gold: Number(i.gold) || 0,
+        active: !!i.active, he: i.he, description: i.description,
+      }));
+      if (wheel) body.wheel = wheel;
+      const r = await api(`/api/admin/page-edit/${encodeURIComponent(view)}`,
+        { method: 'PUT', body });
+      say(r.changed ? `נשמרו ${r.changed} שינויים בעמוד ${r.label} — נרשם בלוג` : 'אין שינויים לשמור',
+        'success');
+      await refresh();
+      onSaved?.();
+      close();
+    } catch (e: any) {
+      say(e.message || 'השמירה נכשלה', 'error');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal wide className="page-edit-modal"
+      title={<><Icon name="edit" size={20} /> עריכת עמוד — {data?.label || '…'}</>}
+      onClose={close}>
+      <p className="muted page-edit-note">
+        אדמין בלבד. מחירים, זמינות ותוכן של העמוד הזה — נשמר מיד, חל על כל
+        השחקנים ונרשם בלוג האדמין.
+      </p>
+      {error && <p className="page-edit-error">{error}</p>}
+      {!data && !error && <p className="muted center">טוען הגדרות עמוד…</p>}
+      {data && <>
+        {groups.map(([group, list]) => (
+          <section key={group} className="page-edit-group">
+            <h4>{group}</h4>
+            <div className="page-edit-fields">
+              {list.map((f: any) => f.type === 'bool' ? (
+                <label key={f.path} className="page-edit-bool">
+                  <input type="checkbox" checked={fields[f.path] !== false}
+                    onChange={e => setFields({ ...fields, [f.path]: e.target.checked })} />
+                  <span>{f.label}</span>
+                  {f.hint && <small>{f.hint}</small>}
+                </label>
+              ) : (
+                <label key={f.path} className="page-edit-field">
+                  <span>{f.label}{f.suffix ? ` (${f.suffix})` : ''}</span>
+                  <input type="number" dir="ltr" min={f.min} max={f.max} step={f.step || 1}
+                    value={fields[f.path] ?? ''}
+                    onChange={e => setFields({ ...fields, [f.path]: e.target.value })} />
+                  {f.hint && <small>{f.hint}</small>}
+                </label>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        {wheel && (
+          <section className="page-edit-group">
+            <h4>גלגל המזל — פרסים</h4>
+            <div className="page-edit-wheel">
+              {wheel.map((w, i) => (
+                <div key={i} className="page-edit-wheel-row">
+                  <input value={w.label} placeholder="תווית" maxLength={40}
+                    onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
+                  <select value={w.kind}
+                    onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, kind: e.target.value } : x))}>
+                    <option value="silver">כסף</option>
+                    <option value="gold">זהב</option>
+                    <option value="candies">ממתקים</option>
+                    <option value="item">פריט</option>
+                  </select>
+                  <input type="number" dir="ltr" min={0} value={w.amount}
+                    onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />
+                  {w.kind === 'item' && (
+                    <input dir="ltr" value={w.itemId} placeholder="item-id"
+                      onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, itemId: e.target.value } : x))} />)}
+                  <button className="btn small ghost" disabled={wheel.length <= 2}
+                    onClick={() => setWheel(wheel.filter((_, j) => j !== i))}>הסר</button>
+                </div>
+              ))}
+              <button className="btn small" disabled={wheel.length >= 12}
+                onClick={() => setWheel([...wheel, { label: 'פרס', kind: 'silver', amount: 100, itemId: '' }])}>
+                + הוסף פלח
+              </button>
+            </div>
+          </section>
+        )}
+
+        {items && (
+          <section className="page-edit-group">
+            <h4>פריטים — מחיר, זהב, זמינות ותוכן ({fmt(items.length)})</h4>
+            <div className="page-edit-item-tools">
+              <input value={q} placeholder="חיפוש פריט בעברית / English / TM…"
+                onChange={e => setQ(e.target.value)} />
+              <label><input type="checkbox" checked={onlyActive}
+                onChange={e => setOnlyActive(e.target.checked)} /> רק פעילים בחנות</label>
+              <small className="muted">מוצגים {fmt(shownItems.length)}</small>
+            </div>
+            <div className="page-edit-items">
+              {shownItems.slice(0, 120).map(i => (
+                <div key={i.id} className={`page-edit-item ${i.active ? '' : 'inactive'}`}>
+                  {i.sprite
+                    ? <img src={i.sprite} alt="" loading="lazy"
+                        onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                    : <span className="page-edit-item-blank" />}
+                  <div className="page-edit-item-main">
+                    <input className="page-edit-item-name" value={i.he} maxLength={60}
+                      onChange={e => setItem(i.id, { he: e.target.value })} />
+                    <small dir="ltr">{i.machine ? `${i.machine} · ` : ''}{i.en || i.id}</small>
+                    <input className="page-edit-item-desc" value={i.description || ''}
+                      placeholder="תיאור" maxLength={300}
+                      onChange={e => setItem(i.id, { description: e.target.value })} />
+                  </div>
+                  <label>כסף<input type="number" dir="ltr" min={0} value={i.price}
+                    onChange={e => setItem(i.id, { price: e.target.value })} /></label>
+                  <label>זהב<input type="number" dir="ltr" min={0} value={i.gold}
+                    onChange={e => setItem(i.id, { gold: e.target.value })} /></label>
+                  <label className="page-edit-item-active">
+                    <input type="checkbox" checked={!!i.active}
+                      onChange={e => setItem(i.id, { active: e.target.checked })} />
+                    בחנות
+                  </label>
+                </div>
+              ))}
+              {shownItems.length > 120 &&
+                <p className="muted center">מוצגים 120 ראשונים — חפש כדי לצמצם. השמירה כוללת את כל הפריטים.</p>}
+              {!shownItems.length && <p className="muted center">אין פריטים תואמים.</p>}
+            </div>
+          </section>
+        )}
+
+        <div className="page-edit-actions">
+          <button className="btn primary" disabled={busy} onClick={save}>
+            {busy ? 'שומר…' : 'שמור שינויים'}
+          </button>
+          <button className="btn ghost" disabled={busy} onClick={close}>ביטול</button>
+        </div>
+      </>}
+    </Modal>
+  );
+}
