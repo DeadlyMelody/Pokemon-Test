@@ -119,3 +119,20 @@
 /* Pokemon card action rows: buttons share the width, same height. */
 .pc-card-actions { align-items: center; }
 .pc-card-actions .btn { flex: 1 1 auto; min-width: 0; }
+
+/* Card sprites: scale from natural size with one uniform cap, so tall or
+   wide species (Arceus, Voltorb) no longer fill the whole art box.
+   Display size = natural x1.1, capped at 148px wide / 104px tall inside
+   the fixed 128px art area; object-fit contain keeps the aspect ratio. */
+.poke-art > img {
+  width: min(calc(var(--nat-w, 96) * 1.1 * 1px), 100%, 148px);
+  height: min(calc(var(--nat-h, 96) * 1.1 * 1px), 104px);
+  max-width: 100%; max-height: 104px;
+  margin-inline: auto; margin-top: 12px;
+  object-fit: contain; object-position: center bottom;
+}
+.battle-switch-grid .poke-art > img {
+  width: min(calc(var(--nat-w, 96) * 0.8 * 1px), 100%, 96px);
+  height: min(calc(var(--nat-h, 96) * 0.8 * 1px), 62px);
+  max-height: 62px; margin-top: 0;
+}

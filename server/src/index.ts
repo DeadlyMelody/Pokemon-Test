@@ -31,6 +31,7 @@ import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, i
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
+import { DEFAULT_DROPS, sanitizeDrops, wildSilver, rollAmount, rollChance, REGULAR_DROP_ITEMS } from './drops-config.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
@@ -186,6 +187,7 @@ async function bumpDailyEncounters(userId: string) {
 // ---------- round-1 expansion helpers ----------
 async function expansionCfg() { return sanitizeExpansion((await gameConfig()).expansion); }
 async function round3Cfg() { return sanitizeRound3((await gameConfig()).round3); }
+async function dropsCfg() { const c = await gameConfig(); return sanitizeDrops(c.drops, c.round3); }
 async function round4Cfg(): Promise<Round4Config> { return sanitizeRound4((await gameConfig()).round4); }
 // Round-4: remember the player's device kind (chat icon) from the
 // user-agent on login / bootstrap heartbeat / chat activity.
@@ -1314,7 +1316,7 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
     const icon = alert.tier === 'shiny' ? '✨' : alert.tier === 'veryRare' ? '🌟' : '👑';
     await systemChat(`${icon} ${alert.tierHe} הופיע! ${req.user.trainer_name} פגש ${sp.name}${alert.shiny && alert.tier !== 'shiny' ? ' שייני' : ''} ברמה ${level} ב${zone.he} · ${req.user.region || 'Kanto'}!`).catch(() => {});
   }
-  await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], level * 8, { zone: zone.id, levelLow, levelHigh, alert });
+  await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], wildSilver(level, await dropsCfg()), { zone: zone.id, levelLow, levelHigh, alert });
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   const gym = ALL_GYMS.find(g => g.id === req.body.gymId);
@@ -1366,7 +1368,7 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   const fighters: Fighter[] = team.map(p => ({ speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, types: p.types,
     level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite, artwork: p.artwork,
     shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [], gender: p.gender }));
-  await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, 1000, { opponentUserId: opponent.id });
+  await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, (await dropsCfg()).pvpSilver, { opponentUserId: opponent.id });
 }));
 
 async function damageCalc(attacker: any, defender: any, moveName: string,
@@ -1751,13 +1753,15 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   // ONE notification listing every reward the battle paid (silver/gold/
   // candies/items/badge/catch) — money drops were missing from the bell.
   const notifyBattleRewards = async (r: { silver?: number; gold?: number; candies?: number;
-      itemIds?: (string | null)[]; badge?: string | null; caughtName?: string | null }) => {
+      itemIds?: ({ id: string; qty: number } | string | null)[]; badge?: string | null; caughtName?: string | null }) => {
     const items = [];
     let image = '';
-    for (const id of r.itemIds || []) {
-      if (!id) continue;
+    for (const entry of r.itemIds || []) {
+      if (!entry) continue;
+      const id = typeof entry === 'string' ? entry : entry.id;
+      const qty = typeof entry === 'string' ? 1 : entry.qty;
       const it = await getItem(id);
-      items.push({ he: it?.he || id, qty: 1 });
+      items.push({ he: it?.he || id, qty });
       if (!image) image = it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${id}.png`;
     }
     const body = battleRewardBody(b.kind, { ...r, items });
@@ -1765,18 +1769,21 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     if (!image) image = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${(r.gold || 0) > 0 ? 'star-piece' : (r.candies || 0) > 0 ? 'rare-candy' : 'nugget'}.png`;
     await notify(req.user.id, body, battleRewardKind(b.kind), image);
   };
-  // Apricorns drop from wild battles (workshop material).
-  const apricornDrop = async (): Promise<string | null> => {
-    if (b.kind !== 'wild') return null;
-    const cfg3 = await round3Cfg();
-    if (Math.random() * 100 >= cfg3.battleApricornChancePct) return null;
-    const drop = APRICORNS[Math.floor(Math.random() * APRICORNS.length)].id;
-    await giveItem(req.user.id, drop, 1);
-    b.log.push(`🌰 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
-    return drop;
+  // All field-battle drops are admin-editable in the "דרופים" tab
+  // (drops-config.ts): apricorn, mega/primal/plate/form/evo items,
+  // a regular consumable, plus gold/candies currency rolls.
+  type ItemDrop = { id: string; qty: number } | null;
+  const giveDrop = async (id: string, qty: number, icon: string): Promise<ItemDrop> => {
+    await giveItem(req.user.id, id, qty);
+    b.log.push(`${icon} מצאת ${(await getItem(id))?.he || id} ×${qty} אחרי הקרב!`);
+    return { id, qty };
   };
-  // Mega stones / primal orbs / plates / form items / evolution items
-  // are found in field battles; each category chance is admin-editable.
+  const apricornDrop = async (): Promise<ItemDrop> => {
+    if (b.kind !== 'wild') return null;
+    const cfg = await dropsCfg();
+    if (!rollChance(cfg.apricornChancePct)) return null;
+    return giveDrop(APRICORNS[Math.floor(Math.random() * APRICORNS.length)].id, cfg.apricornQty, '🌰');
+  };
   const EVO_DROP_ITEMS = ['fire-stone','water-stone','thunder-stone','leaf-stone',
     'moon-stone','sun-stone','shiny-stone','dusk-stone','dawn-stone','ice-stone',
     'sweet-apple','tart-apple','syrupy-apple','galarica-cuff','galarica-wreath',
@@ -1785,36 +1792,47 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     'black-augurite','peat-block','metal-alloy','linking-cord',
     'strawberry-sweet','love-sweet','berry-sweet','clover-sweet','flower-sweet',
     'star-sweet','ribbon-sweet'];
-  const formDrop = async (): Promise<string | null> => {
+  const formDrop = async (): Promise<ItemDrop> => {
     if (b.kind !== 'wild') return null;
-    const cfg3 = await round3Cfg();
-    const pools: [number, string[]][] = [
+    const cfg = await dropsCfg();
+    const pools: [number, number, string[]][] = [
       // Mega drops are always the one generic stone; the player converts
       // it into the specific stone they want (see /api/items/convert-mega-stone).
-      [cfg3.megaStoneDropPct, [GENERIC_MEGA_STONE_ID]],
-      [cfg3.primalDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'primal').map(f => f.itemId))]],
-      [cfg3.plateDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'plate').map(f => f.itemId))]],
-      [cfg3.formItemDropPct, [...new Set(FORM_CHANGES.filter(f => f.kind === 'form').map(f => f.itemId))]],
-      [cfg3.evoItemDropPct, EVO_DROP_ITEMS],
+      [cfg.megaStoneDropPct, cfg.megaStoneQty, [GENERIC_MEGA_STONE_ID]],
+      [cfg.primalDropPct, cfg.primalQty, [...new Set(FORM_CHANGES.filter(f => f.kind === 'primal').map(f => f.itemId))]],
+      [cfg.plateDropPct, cfg.plateQty, [...new Set(FORM_CHANGES.filter(f => f.kind === 'plate').map(f => f.itemId))]],
+      [cfg.formItemDropPct, cfg.formItemQty, [...new Set(FORM_CHANGES.filter(f => f.kind === 'form').map(f => f.itemId))]],
+      [cfg.evoItemDropPct, cfg.evoItemQty, EVO_DROP_ITEMS],
     ];
-    for (const [pct, pool] of pools) {
-      if (pct > 0 && pool.length && Math.random() * 100 < pct) {
-        const drop = pool[Math.floor(Math.random() * pool.length)];
-        await giveItem(req.user.id, drop, 1);
-        b.log.push(`💎 מצאת ${(await getItem(drop))?.he || drop} אחרי הקרב!`);
-            return drop;
-      }
-    }
+    for (const [pct, qty, pool] of pools)
+      if (pool.length && rollChance(pct))
+        return giveDrop(pool[Math.floor(Math.random() * pool.length)], qty, '💎');
     return null;
   };
-  // Drop detail for the client toast/result chip: name + sprite, so a
-  // found mega stone is impossible to miss (log line alone was missed).
-  const dropDetail = async (ids: (string | null)[]) => {
+  const regularDrop = async (): Promise<ItemDrop> => {
+    if (b.kind !== 'wild') return null;
+    const cfg = await dropsCfg();
+    if (!rollChance(cfg.regularItemChancePct)) return null;
+    return giveDrop(REGULAR_DROP_ITEMS[Math.floor(Math.random() * REGULAR_DROP_ITEMS.length)],
+      cfg.regularItemQty, '🎒');
+  };
+  // Gold + candies currency drops (field battles only).
+  const currencyDrops = async () => {
+    if (b.kind !== 'wild') return { gold: 0, candies: 0 };
+    const cfg = await dropsCfg();
+    const gold = rollAmount(cfg.goldChancePct, cfg.goldMin, cfg.goldMax);
+    const candies = rollAmount(cfg.candiesChancePct, cfg.candiesMin, cfg.candiesMax);
+    if (gold > 0) { await addCurrency(req.user.id, 'gold', gold); b.log.push(`⭐ מצאת ${gold} זהב אחרי הקרב!`); }
+    if (candies > 0) { await addCurrency(req.user.id, 'candies', candies); b.log.push(`🍬 מצאת ${candies} ממתקים אחרי הקרב!`); }
+    return { gold, candies };
+  };
+  // Drop detail for the client toast/result chip: name + sprite + qty.
+  const dropDetail = async (drops: ItemDrop[]) => {
     const out: any[] = [];
-    for (const id of ids) {
-      if (!id) continue;
-      const it = await getItem(id);
-      out.push({ itemId: id, he: it?.he || id, en: it?.en || id,
+    for (const d of drops) {
+      if (!d) continue;
+      const it = await getItem(d.id);
+      out.push({ itemId: d.id, qty: d.qty, he: it?.he || d.id, en: it?.en || d.id,
         kind: it?.kind || '', sprite: it?.sprite || '' });
     }
     return out;
@@ -1916,9 +1934,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const xpEvents = await grantXp(b.activeId, catchXp);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
-      await notifyBattleRewards({ itemIds: [fDrop, drop], caughtName: displayName(opp) });
+      const rDrop = await regularDrop();
+      const cur = await currencyDrops();
+      await notifyBattleRewards({ gold: cur.gold, candies: cur.candies,
+        itemIds: [fDrop, drop, rDrop], caughtName: displayName(opp) });
       return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
-        apricornDrop: drop, formDrop: fDrop, drops: await dropDetail([fDrop, drop]),
+        rewardGold: cur.gold, rewardCandies: cur.candies,
+        apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
+        drops: await dropDetail([fDrop, drop, rDrop]),
         // The exact ball that caught it (also stored as caught.origin),
         // so the result screen can show that ball's real sprite.
         catchBall: itemId, captureAttempt: b.lastCaptureAttempt,
@@ -2082,9 +2105,13 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       b.log.push(`ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
-      await notifyBattleRewards({ silver: rewardSilver, itemIds: [fDrop, drop], badge });
-      return finish('won', { rewardSilver, badge, xpEvents, xpGain, apricornDrop: drop, formDrop: fDrop,
-        drops: await dropDetail([fDrop, drop]),
+      const rDrop = await regularDrop();
+      const cur = await currencyDrops();
+      await notifyBattleRewards({ silver: rewardSilver, gold: cur.gold, candies: cur.candies,
+        itemIds: [fDrop, drop, rDrop], badge });
+      return finish('won', { rewardSilver, rewardGold: cur.gold, rewardCandies: cur.candies,
+        badge, xpEvents, xpGain, apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
+        drops: await dropDetail([fDrop, drop, rDrop]),
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
@@ -2700,6 +2727,7 @@ const DEFAULT_CONFIG: any = {
   round2: { ...DEFAULT_ROUND2 },
   round3: { ...DEFAULT_ROUND3 },
   round4: { ...DEFAULT_ROUND4 },
+  drops: { ...DEFAULT_DROPS },
 };
 function sanitizeFieldLevels(v: any) {
   const d = DEFAULT_CONFIG.fieldLevels;
@@ -2735,7 +2763,8 @@ async function gameConfig() {
     wheel: Array.isArray(saved.wheel) && saved.wheel.length >= 2 ? saved.wheel : DEFAULT_CONFIG.wheel,
     questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels),
     expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
-    round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4) };
+    round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4),
+    drops: sanitizeDrops(saved.drops, saved.round3) };
 }
 app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
@@ -4461,6 +4490,8 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
       recipeEnabled: { ...cur.round3.recipeEnabled, ...(req.body.round3.recipeEnabled || {}) } });
   if (req.body.round4 && typeof req.body.round4 === 'object')
     next.round4 = sanitizeRound4({ ...cur.round4, ...req.body.round4 });
+  if (req.body.drops && typeof req.body.drops === 'object')
+    next.drops = sanitizeDrops({ ...cur.drops, ...req.body.drops }, cur.round3);
   if (req.body.questRewards && typeof req.body.questRewards === 'object') {
     next.questRewards = {};
     for (const qst of QUESTS)
@@ -4493,6 +4524,9 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
     await adminLog(req, 'daily_reset.update', 'daily_reset',
       `שעת איפוס יומית גלובלית: ${dailyResetTime(saved)} שעון ישראל`);
   }
+  if (req.body.drops && typeof req.body.drops === 'object')
+    await adminLog(req, 'drops.update', 'drops',
+      `כסף/רמה=${next.drops.wildSilverPerLevel} זהב=${next.drops.goldChancePct}% ממתקים=${next.drops.candiesChancePct}% פריט=${next.drops.regularItemChancePct}% מגה=${next.drops.megaStoneDropPct}% פרימל=${next.drops.primalDropPct}% לוח=${next.drops.plateDropPct}% צורה=${next.drops.formItemDropPct}% התפתחות=${next.drops.evoItemDropPct}% אפריקורן=${next.drops.apricornChancePct}%`);
   await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
   res.json({ ok: true, config: next, dailyReset, turnTimer, flee, lossPenalty });
 }));

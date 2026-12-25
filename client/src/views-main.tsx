@@ -533,6 +533,8 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
       <p className="battle-result-sub">{sub}</p>
       <div className="battle-rewards" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
         {result.rewardSilver > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">+{fmt(result.rewardSilver)}</b><small>כסף</small></span>}
+        {result.rewardGold > 0 && <span className="reward-chip gold"><CurrencyIcon kind="gold" size={26} /><b dir="ltr">+{fmt(result.rewardGold)}</b><small>זהב · דרופ</small></span>}
+        {result.rewardCandies > 0 && <span className="reward-chip gold"><CurrencyIcon kind="candy" size={26} /><b dir="ltr">+{fmt(result.rewardCandies)}</b><small>ממתקים · דרופ</small></span>}
         {r === 'lost' && result.lossPenalty > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">−{fmt(result.lossPenalty)}</b><small>כסף · קנס הפסד</small></span>}
         {(r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} /><b dir="ltr">+{fmt(expGain)} EXP</b><small>{result.activeAfter?.xpNext ? `${pname(result.activeAfter)} · EXP ${fmt(Math.min(result.activeAfter.xp || 0, result.activeAfter.xpNext))}/${fmt(result.activeAfter.xpNext)}` : 'EXP לצוות'}</small></span>}
         {(r === 'won' || r === 'caught') && evEntries.map(([k, v]: any) => (
@@ -545,7 +547,7 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
         {(result.drops || []).map((d: any) => (
           <span key={d.itemId} className="reward-chip gold">
             <ItemIcon item={d} id={d.itemId} size={26} />
-            <b>{d.he}</b><small>מצאת בקרב · נוסף לתיק</small></span>))}
+            <b>{d.he}{d.qty > 1 ? ` ×${d.qty}` : ''}</b><small>מצאת בקרב · נוסף לתיק</small></span>))}
         {result.trainerLevelUp && <span className="reward-chip gold"><Icon name="star" size={26} /><b>דרגת מאמן {result.trainerLevel}</b><small>טווחי שדה חדשים נפתחו</small></span>}
         {result.activeAfter && <span className="reward-chip"><Icon name="heart" size={24} />
           <b dir="ltr">{result.activeAfter.hp}/{result.activeAfter.maxHp} HP</b>
@@ -1265,7 +1267,7 @@ export function BattleView({ ctx }: any) {
         // prominent toast with the item picture — the log line alone
         // was easy to miss, especially in fast chain mode.
         for (const d of (r.drops || []))
-          say(`מצאת ${d.he}! נוסף לתיק`, 'success',
+          say(`מצאת ${d.he}${d.qty > 1 ? ` ×${d.qty}` : ''}! נוסף לתיק`, 'success',
             { key: `drop-${d.itemId}`, duration: 7000,
               image: d.sprite || itemImage(null, d.itemId), imageAlt: d.en || d.he });
         if (r.result === 'lost' && r.lossPenalty > 0)

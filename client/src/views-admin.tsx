@@ -16,6 +16,8 @@ const TABS: any[] = [
     note: 'מטבעות, פריטים, פוקימון וביצה — לעצמך או לכל שחקן, עם התראה ולוג.' },
   { id: 'rates', he: 'אחוזי הופעה', sub: 'נדירות ומזל', item: 'lucky-egg', color: '#3ddc84',
     note: 'משקלי הופעה במפגשי שדה, שייני ו־Luck Boost יומי — נכנס לתוקף מיד.' },
+  { id: 'drops', he: 'דרופים', sub: 'כל מה שנופל בקרבות', item: 'nugget', color: '#d4a017',
+    note: 'כסף, זהב, ממתקים, אבני מגה, לוחות, חפצי צורה והתפתחות, אפריקורן ופריטים — סיכויים וכמויות.' },
   { id: 'characters', he: 'דמויות', sub: 'מאמנים לבחירה', art: 133, color: '#b06ee8',
     note: 'דמויות המאמן שהשחקנים בוחרים בפרופיל שלהם.' },
   { id: 'users', he: 'משתמשים', sub: 'חשבונות וצוותים', art: 448, color: '#4da3ff',
@@ -101,6 +103,7 @@ export function AdminView({ ctx }: any) {
       {tab === 'items' && <Items ctx={ctx} />}
       {tab === 'grant' && <Grant ctx={ctx} />}
       {tab === 'rates' && <Rates ctx={ctx} />}
+      {tab === 'drops' && <DropsAdmin ctx={ctx} />}
       {tab === 'characters' && <Characters ctx={ctx} />}
       {tab === 'users' && <Users ctx={ctx} />}
       {tab === 'chat' && <ChatModeration ctx={ctx} />}
@@ -1254,6 +1257,125 @@ function Round4AdminLists({ ctx }: any) {
 }
 
 // ---------------- Game settings (town, wheel, quests, battle rewards) ----------------
+
+// Dedicated drops tab: EVERYTHING a battle can drop — silver, gold,
+// candies, generic mega stone, primal orbs, Arceus plates, form items,
+// evolution items, apricorns and regular consumables — chances + amounts,
+// plus fixed battle rewards (gym/league/trainer/PvP). Saved via the same
+// config endpoint; the server logs drops.update.
+function DropsAdmin({ ctx }: any) {
+  const { say } = ctx;
+  const [cfg, setCfg] = useState<any>(null);
+  useEffect(() => {
+    api('/api/admin/config').then(r => setCfg(r.config))
+      .catch((e: any) => say(e.message, 'error'));
+  }, []);
+  if (!cfg) return <p className="muted">טוען דרופים…</p>;
+  const d = cfg.drops || {};
+  const setD = (k: string, v: number) => setCfg({ ...cfg, drops: { ...d, [k]: v } });
+  const field = (k: string, label: string, opts: any = {}) => (
+    <label key={k}>{label}{' '}
+      <input type="number" min={opts.min ?? 0} max={opts.max} step={opts.step ?? 1} dir="ltr"
+        style={{ width: 110 }} value={d[k] ?? ''}
+        onChange={e => setD(k, Number(e.target.value))} />
+    </label>);
+  const pctQty = (pctK: string, qtyK: string, label: string, item: string, desc: string) => (
+    <div key={pctK} className="row wrap" style={{ gap: 18, alignItems: 'center',
+      padding: '10px 0', borderBottom: '1px solid rgba(16,32,74,.08)' }}>
+      <img src={itemSprite(item)} alt="" width={40} height={40}
+        onError={(e: any) => { e.currentTarget.style.visibility = 'hidden'; }} />
+      <span style={{ flex: '1 1 260px', minWidth: 0 }}><b>{label}</b>
+        <small className="muted" style={{ display: 'block', lineHeight: 1.5 }}>{desc}</small></span>
+      {field(pctK, 'סיכוי %', { max: 100, step: 0.5 })}
+      {field(qtyK, 'כמות', { min: 1, max: 99 })}
+    </div>);
+  const save = async () => {
+    try {
+      const r = await api('/api/admin/config', { method: 'PUT', body: {
+        drops: d, gymReward: cfg.gymReward, leagueReward: cfg.leagueReward,
+        trainerReward: cfg.trainerReward,
+        round4: { pvpWinSilver: cfg.round4?.pvpWinSilver, pvpWinGold: cfg.round4?.pvpWinGold,
+          pvpLoseSilver: cfg.round4?.pvpLoseSilver } } });
+      setCfg(r.config);
+      say('💎 הדרופים נשמרו ונכנסו לתוקף מיד');
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  return (
+    <div className="grid" style={{ gap: 16 }}>
+      <section className="card" style={{ border: '2px solid #d4a017', boxShadow: '0 0 0 3px rgba(212,160,23,.18)' }}>
+        <SectionTitle icon="crown">כסף ומטבעות מקרבות שדה</SectionTitle>
+        <p className="muted" style={EXPLAIN}>
+          כסף נופל בכל ניצחון בקרב שדה: רמת היריב × הכסף־לרמה, עם פיזור אקראי
+          אופציונלי של ± אחוזים. זהב וממתקים נופלים לפי סיכוי, בטווח כמות.
+          0% = כבוי. הכול נכנס להתראות הדרופים של השחקן.
+        </p>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {field('wildSilverPerLevel', '🪙 כסף לכל רמת יריב', { step: 0.5 })}
+          {field('wildSilverVariancePct', '🪙 פיזור כסף ±%', { max: 100, step: 5 })}
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 12 }}>
+          {field('goldChancePct', '⭐ סיכוי זהב %', { max: 100, step: 0.5 })}
+          {field('goldMin', '⭐ זהב מינימום', { min: 0 })}
+          {field('goldMax', '⭐ זהב מקסימום', { min: 0 })}
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 12 }}>
+          {field('candiesChancePct', '🍬 סיכוי ממתקים %', { max: 100, step: 0.5 })}
+          {field('candiesMin', '🍬 ממתקים מינימום', { min: 0 })}
+          {field('candiesMax', '🍬 ממתקים מקסימום', { min: 0 })}
+        </div>
+      </section>
+      <section className="card">
+        <SectionTitle icon="sparkle">חפצים נדירים מקרבות שדה</SectionTitle>
+        <p className="muted" style={EXPLAIN}>
+          כל קטגוריה מגלגלת בנפרד בסיום קרב שדה (ניצחון או תפיסה), והראשונה
+          שמצליחה נופלת. החפצים האלה לא נמכרים בחנות — רק נמצאים בקרבות שדה.
+        </p>
+        {pctQty('megaStoneDropPct', 'megaStoneQty', '💎 אבן מגה כללית', 'key-stone',
+          'השחקן ממיר אותה בתיק לאבן המגה הספציפית של הפוקימון שירצה לפתח לצורת Mega לצמיתות.')}
+        {pctQty('primalDropPct', 'primalQty', '🔥 אבן פרימל', 'red-orb',
+          'Red/Blue Orb ל־Primal Groudon/Kyogre לצמיתות.')}
+        {pctQty('plateDropPct', 'plateQty', '✨ לוח Arceus', 'flame-plate',
+          'לוחות Arceus משנים את טיפוסו לצמיתות (כולל זיכרונות Silvally ו־drives של Genesect).')}
+        {pctQty('formItemDropPct', 'formItemQty', '🎭 חפץ צורה', 'meteorite',
+          'משנה צורה לצמיתות — Deoxys, Rotom, מסכות Ogerpon, חרב Zacian ועוד.')}
+        {pctQty('evoItemDropPct', 'evoItemQty', '🧬 חפץ התפתחות', 'fire-stone',
+          'אבני התפתחות וחפצים כמו תפוחי Applin, שריונות Charcadet ומגילות Kubfu.')}
+      </section>
+      <section className="card">
+        <SectionTitle icon="bag">פריטים רגילים ואפריקורן</SectionTitle>
+        {pctQty('regularItemChancePct', 'regularItemQty', '🎒 פריט רגיל', 'poke-ball',
+          'כדורים, שיקויים, פירות מרפא ו־Rare Candy — נבחר אקראית מהמאגר.')}
+        {pctQty('apricornChancePct', 'apricornQty', '🌰 אפריקורן', 'red-apricorn',
+          'חומר גלם לסדנה לייצור כדורים מיוחדים.')}
+      </section>
+      <section className="card">
+        <SectionTitle icon="sword">פרסי קרבות קבועים</SectionTitle>
+        <div className="row wrap" style={{ gap: 18 }}>
+          {[['gymReward','ניצחון במכון 🪙'],['leagueReward','ניצחון בליגה 🪙'],
+            ['trainerReward','ניצחון על מאמן 🪙']].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} dir="ltr" style={{ width: 120 }} value={cfg[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, [k]: Number(e.target.value) })} /></label>
+          ))}
+          {field('pvpSilver', 'PvP אסינכרוני — ניצחון 🪙')}
+        </div>
+        <div className="row wrap" style={{ gap: 18, marginTop: 12 }}>
+          {[['pvpWinSilver','PvP חי — פרס ניצחון 🪙'],['pvpWinGold','PvP חי — פרס ניצחון ⭐'],
+            ['pvpLoseSilver','PvP חי — פרס ניחומים 🪙']].map(([k, label]: any) => (
+            <label key={k}>{label}{' '}
+              <input type="number" min={0} dir="ltr" style={{ width: 120 }}
+                value={cfg.round4?.[k] ?? ''}
+                onChange={e => setCfg({ ...cfg, round4: { ...cfg.round4, [k]: Number(e.target.value) } })} /></label>
+          ))}
+        </div>
+        <div style={{ marginTop: 16 }}>
+          <button className="btn primary big-btn" onClick={save}>💾 שמור דרופים</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function GameSettings({ ctx }: any) {
   const { say } = ctx;
   const [cfg, setCfg] = useState<any>(null);
@@ -1278,7 +1400,7 @@ function GameSettings({ ctx }: any) {
   const save = async () => {
     try {
       const r = await api('/api/admin/config', { method: 'PUT',
-        body: { ...cfg, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee, lossPenalty } });
+        body: { ...cfg, drops: undefined, dailyReset: { resetTime: dailyResetTime }, turnTimer, flee, lossPenalty } });
       setCfg(r.config);
       if (r.dailyReset?.resetTime) setDailyResetTime(r.dailyReset.resetTime);
       if (r.turnTimer) setTurnTimer(r.turnTimer);
@@ -1289,29 +1411,6 @@ function GameSettings({ ctx }: any) {
   };
   return (
     <div className="grid" style={{ gap: 16 }}>
-      <section className="card" style={{ border: '2px solid #d4a017', boxShadow: '0 0 0 3px rgba(212,160,23,.18)' }}>
-        <SectionTitle icon="crown">דרופים מקרבות שדה — אבני מגה וצורות</SectionTitle>
-        <p className="muted" style={EXPLAIN}>
-          הסיכוי (באחוזים) שקרב שדה יפיל חפץ נדיר בסיום הקרב. אבן מגה כללית אחת
-          נופלת בקרבות שדה, והשחקן ממיר אותה בתיק לאבן המגה הספציפית של הפוקימון
-          שירצה לפתח לצורת Mega לצמיתות. אבני פרימל ל־Primal, לוחות Arceus משנים את טיפוסו, חפצי צורה
-          משנים צורה (למשל Deoxys, Rotom, מסכות Ogerpon), וחפצי התפתחות מפתחים פוקימונים
-          שדורשים חפץ. החפצים האלה לא נמכרים בחנות — רק נמצאים בקרבות שדה.
-          0 = כבוי. נשמר עם כפתור השמירה למטה ונכנס לתוקף מיד.
-        </p>
-        <div className="row wrap" style={{ gap: 18 }}>
-          {[['megaStoneDropPct','💎 סיכוי אבן מגה כללית %'],['primalDropPct','🔥 סיכוי אבן פרימל %'],
-            ['plateDropPct','✨ סיכוי לוח Arceus %'],['formItemDropPct','🎭 סיכוי חפץ צורה %'],
-            ['evoItemDropPct','🧬 סיכוי חפץ התפתחות %'],
-          ].map(([k, label]: any) => (
-            <label key={k}>{label}{' '}
-              <input type="number" min={0} max={100} step={0.5} dir="ltr" style={{ width: 110 }}
-                value={cfg.round3?.[k] ?? ''}
-                onChange={e => setCfg({ ...cfg, round3: { ...cfg.round3, [k]: Number(e.target.value) } })} />
-            </label>
-          ))}
-        </div>
-      </section>
       <section className="card">
         <SectionTitle icon="sun">איפוס יומי גלובלי</SectionTitle>
         <p className="muted" style={EXPLAIN}>
@@ -1486,7 +1585,6 @@ function GameSettings({ ctx }: any) {
             ['farmHelperSilver','עוזר חווה (כסף)'],['farmHelperGold','עוזר חווה (זהב)'],
             ['farmHelperDays','עוזר — ימים'],['farmHelperYieldBonusPct','עוזר — בונוס תפוקה %'],
             ['apricornGrowMinutes','עץ אפריקורן — דקות'],['apricornYield','עץ אפריקורן — תפוקה'],
-            ['battleApricornChancePct','סיכוי אפריקורן מקרב %'],
           ].map(([k, label]: any) => (
             <label key={k}>{label}{' '}
               <input type="number" min={0} step={k === 'farmHelperDays' ? 0.5 : 1} style={{ width: 110 }}
@@ -1547,8 +1645,6 @@ function GameSettings({ ctx }: any) {
           עמלת שוק, עלות יצירת קבוצה, קטגוריות פורום וטיפי הפרופסור בצ׳אט. נשמר עם כפתור השמירה למטה.</p>
         <div className="row wrap" style={{ gap: 18 }}>
           {[['pvpTurnTimeoutSec','PvP — טיימאאוט לתור (שניות)'],['pvpInviteTimeoutSec','PvP — תפוגת הזמנה (שניות)'],
-            ['pvpWinSilver','PvP — פרס ניצחון (כסף)'],['pvpWinGold','PvP — פרס ניצחון (זהב)'],
-            ['pvpLoseSilver','PvP — פרס ניחומים (כסף)'],
             ['transferTaxPct','מס שליחת כסף %'],['transferMinSilver','שליחה — מינימום כסף'],
             ['transferMinGold','שליחה — מינימום זהב'],['transferMaxSilver','שליחה — מקסימום כסף'],
             ['transferMaxGold','שליחה — מקסימום זהב'],
@@ -1608,13 +1704,7 @@ function GameSettings({ ctx }: any) {
         <Round4AdminLists ctx={ctx} />
       </section>
       <section className="card">
-        <SectionTitle icon="sword">תגמולי קרבות</SectionTitle>
-        <div className="row wrap" style={{ gap: 18 }}>
-          <label>ניצחון במכון 🪙 {num('gymReward')}</label>
-          <label>ניצחון בליגה 🪙 {num('leagueReward')}</label>
-          <label>ניצחון על מאמן 🪙 {num('trainerReward')}</label>
-        </div>
-        <p className="muted" style={EXPLAIN}>מחירי חנות נערכים בלשונית פריטים; אחוזי הופעה בלשונית אחוזי הופעה.</p>
+        <p className="muted" style={EXPLAIN}>דרופים ותגמולי קרבות נערכים בלשונית דרופים; מחירי חנות בלשונית פריטים; אחוזי הופעה בלשונית אחוזי הופעה.</p>
         <button className="btn primary big-btn" onClick={save}>💾 שמור הגדרות</button>
       </section>
     </div>
