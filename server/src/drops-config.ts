@@ -2,6 +2,13 @@
 // in the dedicated "דרופים" admin tab. Stored inside game config as
 // `drops`; legacy chances that used to live in round3 (mega/primal/plate/
 // form/evo/apricorn) are inherited when `drops` was never saved.
+// Admin-added field-battle item drops (edited from the battle page's
+// in-page editor): each entry rolls independently on win/catch.
+export interface CustomDropItem {
+  itemId: string;
+  chancePct: number;
+  qty: number;
+}
 export interface DropsConfig {
   wildSilverPerLevel: number;   // field-battle silver = foe level x this
   wildSilverVariancePct: number; // ± random spread around that amount
@@ -15,6 +22,7 @@ export interface DropsConfig {
   formItemDropPct: number; formItemQty: number;
   evoItemDropPct: number; evoItemQty: number;
   apricornChancePct: number; apricornQty: number;
+  customItems: CustomDropItem[];
 }
 export const DEFAULT_DROPS: DropsConfig = {
   wildSilverPerLevel: 8, wildSilverVariancePct: 0, pvpSilver: 1000,
@@ -27,7 +35,26 @@ export const DEFAULT_DROPS: DropsConfig = {
   formItemDropPct: 3, formItemQty: 1,
   evoItemDropPct: 5, evoItemQty: 1,
   apricornChancePct: 15, apricornQty: 1,
+  customItems: [],
 };
+export const MAX_CUSTOM_DROPS = 50;
+// Keep only well-formed entries: slug item ids, clamped chance/qty,
+// one entry per item (a later duplicate replaces the earlier one).
+export function sanitizeCustomDrops(input: any): CustomDropItem[] {
+  if (!Array.isArray(input)) return [];
+  const byId = new Map<string, CustomDropItem>();
+  for (const raw of input) {
+    const itemId = String(raw?.itemId || '').trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(itemId)) continue;
+    byId.set(itemId, {
+      itemId,
+      chancePct: num(raw?.chancePct, 0, 100, 0),
+      qty: Math.round(num(raw?.qty, 1, 99, 1)),
+    });
+    if (byId.size >= MAX_CUSTOM_DROPS && !byId.has(itemId)) break;
+  }
+  return [...byId.values()].slice(0, MAX_CUSTOM_DROPS);
+}
 // Ordinary consumables that can drop in field battles.
 export const REGULAR_DROP_ITEMS = ['poke-ball', 'great-ball', 'potion',
   'super-potion', 'oran-berry', 'sitrus-berry', 'antidote', 'paralyze-heal',
@@ -63,6 +90,7 @@ export function sanitizeDrops(input: any, legacyRound3?: any): DropsConfig {
     formItemDropPct: pct('formItemDropPct', 'formItemDropPct'), formItemQty: qty('formItemQty'),
     evoItemDropPct: pct('evoItemDropPct', 'evoItemDropPct'), evoItemQty: qty('evoItemQty'),
     apricornChancePct: pct('apricornChancePct', 'battleApricornChancePct'), apricornQty: qty('apricornQty'),
+    customItems: sanitizeCustomDrops(src.customItems),
   };
 }
 // Field-battle silver for a foe of this level, with optional ± variance.
@@ -79,3 +107,7 @@ export function rollAmount(chancePct: number, min: number, max: number, rand = M
 }
 export const rollChance = (chancePct: number, rand = Math.random) =>
   chancePct > 0 && rand() * 100 < chancePct;
+// Roll every admin-added drop independently; returns the ones that hit.
+export function rollCustomDrops(cfg: DropsConfig, rand = Math.random): CustomDropItem[] {
+  return (cfg.customItems || []).filter(d => rollChance(d.chancePct, rand));
+}

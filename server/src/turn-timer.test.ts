@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeTurnTimer, turnDeadline, DEFAULT_TURN_TIMER,
-  nextTimeoutStreak, timeoutForfeits } from './settings.js';
+  nextTimeoutStreak, timeoutForfeits, migrateTurnTimer20s,
+  TURN_TIMER_20S_MARKER } from './settings.js';
 
 test('turn timer defaults and clamps', () => {
   assert.deepEqual(sanitizeTurnTimer(null), DEFAULT_TURN_TIMER);
@@ -11,6 +12,14 @@ test('turn timer defaults and clamps', () => {
   assert.equal(sanitizeTurnTimer({ seconds: 9999 }).seconds, 600);
   assert.equal(sanitizeTurnTimer({ seconds: 'x' }).seconds, 20);
   assert.equal(DEFAULT_TURN_TIMER.seconds, 20);
+});
+test('20s migration rewrites any saved seconds once, keeping other fields', () => {
+  // Live regression: a saved 30s survived the v1 migration (60s-only).
+  assert.equal(TURN_TIMER_20S_MARKER, 'turn_timer_20s_v2');
+  assert.deepEqual(migrateTurnTimer20s({ enabled: true, seconds: 30, timeoutsToForfeit: 2 }),
+    { enabled: true, seconds: 20, timeoutsToForfeit: 2 });
+  assert.deepEqual(migrateTurnTimer20s({ enabled: false, seconds: 60, timeoutsToForfeit: 3 }),
+    { enabled: false, seconds: 20, timeoutsToForfeit: 3 });
 });
 test('deadline respects enabled flag', () => {
   assert.equal(turnDeadline({ enabled: true, seconds: 45, timeoutsToForfeit: 2 }, 1000), 46000);

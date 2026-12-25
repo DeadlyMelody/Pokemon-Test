@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeDrops, wildSilver, rollAmount, DEFAULT_DROPS } from './drops-config.ts';
+import { sanitizeDrops, sanitizeCustomDrops, rollCustomDrops,
+  wildSilver, rollAmount, DEFAULT_DROPS } from './drops-config.ts';
 
 test('defaults preserve current economy', () => {
   const cfg = sanitizeDrops(undefined);
@@ -34,4 +35,26 @@ test('silver variance and amount rolls', () => {
   assert.equal(rollAmount(0, 1, 3), 0);
   assert.equal(rollAmount(100, 2, 2), 2);
   assert.equal(rollAmount(50, 1, 1, () => 0.9), 0);
+});
+
+test('custom item drops sanitize, dedupe and roll independently', () => {
+  const custom = sanitizeCustomDrops([
+    { itemId: 'Great-Ball', chancePct: 150, qty: 0 },
+    { itemId: 'great-ball', chancePct: 25, qty: 3 },
+    { itemId: 'bad id!', chancePct: 50, qty: 1 },
+    { itemId: 'rare-candy', chancePct: -5, qty: 500 },
+    'junk', null,
+  ]);
+  assert.deepEqual(custom, [
+    { itemId: 'great-ball', chancePct: 25, qty: 3 },
+    { itemId: 'rare-candy', chancePct: 0, qty: 99 },
+  ]);
+  assert.deepEqual(sanitizeCustomDrops('nope'), []);
+  const cfg = sanitizeDrops({ customItems: custom });
+  assert.deepEqual(cfg.customItems, custom);
+  // Each entry rolls on its own: first hits, second is 0% (never).
+  const rolls = [0.1, 0.0];
+  assert.deepEqual(rollCustomDrops(cfg, () => rolls.shift() ?? 1),
+    [{ itemId: 'great-ball', chancePct: 25, qty: 3 }]);
+  assert.deepEqual(rollCustomDrops(sanitizeDrops(undefined)), []);
 });

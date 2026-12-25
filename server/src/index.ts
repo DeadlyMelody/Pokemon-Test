@@ -42,7 +42,7 @@ import { defaultField, ensureField, hazardOnSwitch, movesAfterFormChange, type F
 import { applyEntryAbility, applyEntryAbilities } from './entry-abilities.js';
 import { CANONICAL_MOVES } from './move-data.js';
 import { MAX_SHOP_BUY_QTY, parseBuyQty, bagFullInfo, bagFullMessage } from './shop-buy.js';
-import { DEFAULT_DROPS, sanitizeDrops, wildSilver, rollAmount, rollChance, REGULAR_DROP_ITEMS } from './drops-config.js';
+import { DEFAULT_DROPS, sanitizeDrops, sanitizeCustomDrops, wildSilver, rollAmount, rollChance, rollCustomDrops, REGULAR_DROP_ITEMS } from './drops-config.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
@@ -80,7 +80,7 @@ import { NOTIF_KINDS, sanitizeNotifKind, NEWS_CATEGORIES, sanitizeNewsCategory,
   BUG_CATEGORIES, BUG_STATUSES, DEFAULT_ROUND2, sanitizeRound2, sanitizeSettings,
   ONBOARDING, ACHIEVEMENTS, achievementById, GUIDE_ARTICLES, LEGAL_PAGES } from './round2.js';
 import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel,
-  sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
+  pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import zlib from 'node:zlib';
 
 const app = express();
@@ -1985,6 +1985,18 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     return giveDrop(REGULAR_DROP_ITEMS[Math.floor(Math.random() * REGULAR_DROP_ITEMS.length)],
       cfg.regularItemQty, '🎒');
   };
+  // Admin-added item drops (battle page editor): each entry rolls
+  // independently; unknown catalog ids are skipped, never granted.
+  const customItemDrops = async (): Promise<ItemDrop[]> => {
+    if (b.kind !== 'wild') return [];
+    const cfg = await dropsCfg();
+    const out: ItemDrop[] = [];
+    for (const d of rollCustomDrops(cfg)) {
+      if (!(await getItem(d.itemId))) continue;
+      out.push(await giveDrop(d.itemId, d.qty, '🎁'));
+    }
+    return out;
+  };
   // Gold + candies currency drops (field battles only).
   const currencyDrops = async () => {
     if (b.kind !== 'wild') return { gold: 0, candies: 0 };
@@ -2121,13 +2133,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const drop = await apricornDrop();
       const fDrop = await formDrop();
       const rDrop = await regularDrop();
+      const cDrops = await customItemDrops();
       const cur = await currencyDrops();
       await notifyBattleRewards({ gold: cur.gold, candies: cur.candies,
-        itemIds: [fDrop, drop, rDrop], caughtName: displayName(opp) });
+        itemIds: [fDrop, drop, rDrop, ...cDrops], caughtName: displayName(opp) });
       return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
         rewardGold: cur.gold, rewardCandies: cur.candies,
         apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
-        drops: await dropDetail([fDrop, drop, rDrop]),
+        drops: await dropDetail([fDrop, drop, rDrop, ...cDrops]),
         // The exact ball that caught it (also stored as caught.origin),
         // so the result screen can show that ball's real sprite.
         catchBall: itemId, captureAttempt: b.lastCaptureAttempt,
@@ -2308,12 +2321,13 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       const drop = await apricornDrop();
       const fDrop = await formDrop();
       const rDrop = await regularDrop();
+      const cDrops = await customItemDrops();
       const cur = await currencyDrops();
       await notifyBattleRewards({ silver: rewardSilver, gold: cur.gold, candies: cur.candies,
-        itemIds: [fDrop, drop, rDrop], badge });
+        itemIds: [fDrop, drop, rDrop, ...cDrops], badge });
       return finish('won', { rewardSilver, rewardGold: cur.gold, rewardCandies: cur.candies,
         badge, xpEvents, xpGain, apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
-        drops: await dropDetail([fDrop, drop, rDrop]),
+        drops: await dropDetail([fDrop, drop, rDrop, ...cDrops]),
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
@@ -4879,6 +4893,15 @@ async function pageEditPayload(view: string) {
       description: i.desc, sprite: i.sprite, machine: i.machine || '',
     }));
   if (pageHasWheel(view)) payload.wheel = root.config.wheel;
+  if (pageHasDrops(view)) {
+    // Custom item-drop list + the catalog to pick from (any item,
+    // including ones not sold in the shop).
+    payload.customDrops = root.config.drops.customItems || [];
+    payload.dropCatalog = Object.values(await getItems()).map((i: any) => ({
+      id: i.id, he: i.he, en: i.en, sprite: i.sprite, kind: i.kind,
+      category: i.category, machine: i.machine || '',
+    }));
+  }
   return payload;
 }
 app.get('/api/admin/page-edit/:view', ...admin, wrap(async (req: any, res: any) => {
@@ -4898,6 +4921,21 @@ app.put('/api/admin/page-edit/:view', ...admin, wrap(async (req: any, res: any) 
   cfg.round4 = sanitizeRound4(cfg.round4);
   cfg.fieldLevels = sanitizeFieldLevels(cfg.fieldLevels);
   cfg.evTrain = sanitizeEvTrain(cfg.evTrain);
+  cfg.drops = sanitizeDrops(cfg.drops, cfg.round3);
+  if (pageHasDrops(view) && req.body?.customDrops !== undefined) {
+    if (!Array.isArray(req.body.customDrops))
+      return res.status(400).json({ error: 'רשימת דרופים לא תקינה' });
+    // Only real catalog items can be added as drops.
+    const catalog = await getItems();
+    const custom = sanitizeCustomDrops(req.body.customDrops)
+      .filter(d => catalog[d.itemId]);
+    if (JSON.stringify(custom) !== JSON.stringify(cfg.drops.customItems)) {
+      cfg.drops.customItems = custom;
+      details.push(`דרופי פריט מותאמים: ${custom.length
+        ? custom.map(d => `${catalog[d.itemId]?.he || d.itemId} ${d.chancePct}% ×${d.qty}`).join(', ')
+        : 'אין'}`);
+    }
+  }
   if (pageHasWheel(view) && req.body?.wheel !== undefined) {
     const wheel = sanitizeWheelEdit(req.body.wheel);
     if (!wheel) return res.status(400).json({ error: 'גלגל המזל צריך 2–12 פלחים' });

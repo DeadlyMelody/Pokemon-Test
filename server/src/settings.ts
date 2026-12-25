@@ -370,20 +370,27 @@ export const nextTimeoutStreak = (streak: number, timedOut: boolean) =>
 // Does this streak forfeit the battle under the admin config?
 export const timeoutForfeits = (streak: number, cfg: TurnTimerConfig) =>
   cfg.enabled && cfg.timeoutsToForfeit > 0 && streak >= cfg.timeoutsToForfeit;
+// One-time owner request (2026-12-26): the live turn timer is 20s.
+// v1 only rewrote a saved 60s, so a live DB that already held another
+// value (30s was observed in battle) kept showing it. v2 therefore
+// rewrites any saved seconds once, preserving enabled/timeoutsToForfeit;
+// its marker means an admin choice made after this migration is kept.
+export const TURN_TIMER_20S_MARKER = 'turn_timer_20s_v2';
+export const migrateTurnTimer20s = (cfg: TurnTimerConfig): TurnTimerConfig =>
+  ({ ...cfg, seconds: 20 });
 let turnTimerCache: TurnTimerConfig | null = null;
 export async function getTurnTimerConfig(): Promise<TurnTimerConfig> {
   if (turnTimerCache) return turnTimerCache;
   const row = await one("SELECT value FROM game_settings WHERE key='turn_timer'");
   turnTimerCache = row ? sanitizeTurnTimer(parse(row.value, {})) : { ...DEFAULT_TURN_TIMER };
-  // One-time owner request (2026-12-26): shorten the turn timer from the
-  // old 60s default to 20s on the live DB too. The marker means an admin
-  // who later sets 60s again keeps it — this migration never re-fires.
-  const marker = await one("SELECT value FROM game_settings WHERE key='turn_timer_20s_v1'");
+  const marker = await one(
+    'SELECT value FROM game_settings WHERE key=?', [TURN_TIMER_20S_MARKER]);
   if (!marker) {
-    await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('turn_timer_20s_v1','1',?)
-      ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at`, [now()]);
-    if (row && turnTimerCache.seconds === 60)
-      turnTimerCache = await setTurnTimerConfig({ ...turnTimerCache, seconds: 20 });
+    await run(`INSERT INTO game_settings (key,value,updated_at) VALUES (?,'1',?)
+      ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at`,
+      [TURN_TIMER_20S_MARKER, now()]);
+    if (turnTimerCache.seconds !== 20)
+      turnTimerCache = await setTurnTimerConfig(migrateTurnTimer20s(turnTimerCache));
   }
   return turnTimerCache;
 }

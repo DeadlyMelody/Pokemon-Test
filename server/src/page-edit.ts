@@ -62,6 +62,42 @@ const PREMIUM_PRICES: PageField[] = [
 const EXCHANGE: PageField[] = [
   n('config.expansion.exchangeSilverPerGold', 'שער המרה: כסף לזהב אחד', 'המרות', 'כסף', 1, 1000000),
 ];
+// Full field-battle drops (same knobs as the admin "דרופים" tab),
+// editable from the battle page itself. Custom item drops ride along
+// as a list (pageHasDrops), not as scalar fields.
+const pctQty = (pctPath: string, qtyPath: string, label: string,
+  group: string, hint?: string): PageField[] => [
+  n(pctPath, `${label} — סיכוי`, group, '%', 0, 100, 0.5, hint),
+  n(qtyPath, `${label} — כמות`, group, 'יחידות', 1, 99),
+];
+const DROP_FIELDS: PageField[] = [
+  n('config.drops.wildSilverPerLevel', 'כסף לכל רמת יריב', 'דרופים — כסף ומטבעות', 'כסף', 0, 10000, 0.5,
+    'כסף נופל בכל ניצחון: רמת היריב × הערך הזה.'),
+  n('config.drops.wildSilverVariancePct', 'פיזור כסף', 'דרופים — כסף ומטבעות', '±%', 0, 100, 5),
+  n('config.drops.goldChancePct', 'זהב — סיכוי', 'דרופים — כסף ומטבעות', '%', 0, 100, 0.5, '0% = כבוי.'),
+  n('config.drops.goldMin', 'זהב — מינימום', 'דרופים — כסף ומטבעות', 'זהב', 0, 100000),
+  n('config.drops.goldMax', 'זהב — מקסימום', 'דרופים — כסף ומטבעות', 'זהב', 0, 100000),
+  n('config.drops.candiesChancePct', 'ממתקים — סיכוי', 'דרופים — כסף ומטבעות', '%', 0, 100, 0.5, '0% = כבוי.'),
+  n('config.drops.candiesMin', 'ממתקים — מינימום', 'דרופים — כסף ומטבעות', 'ממתקים', 0, 100000),
+  n('config.drops.candiesMax', 'ממתקים — מקסימום', 'דרופים — כסף ומטבעות', 'ממתקים', 0, 100000),
+  ...pctQty('config.drops.megaStoneDropPct', 'config.drops.megaStoneQty',
+    'אבן מגה כללית', 'דרופים — חפצים נדירים',
+    'השחקן ממיר אותה בתיק לאבן המגה של הפוקימון שירצה.'),
+  ...pctQty('config.drops.primalDropPct', 'config.drops.primalQty',
+    'אבן פרימל', 'דרופים — חפצים נדירים'),
+  ...pctQty('config.drops.plateDropPct', 'config.drops.plateQty',
+    'לוח Arceus', 'דרופים — חפצים נדירים'),
+  ...pctQty('config.drops.formItemDropPct', 'config.drops.formItemQty',
+    'חפץ צורה', 'דרופים — חפצים נדירים'),
+  ...pctQty('config.drops.evoItemDropPct', 'config.drops.evoItemQty',
+    'חפץ התפתחות', 'דרופים — חפצים נדירים'),
+  ...pctQty('config.drops.regularItemChancePct', 'config.drops.regularItemQty',
+    'פריט רגיל', 'דרופים — פריטים ואפריקורן',
+    'כדורים, שיקויים, פירות ו־Rare Candy — אקראי מהמאגר.'),
+  ...pctQty('config.drops.apricornChancePct', 'config.drops.apricornQty',
+    'אפריקורן', 'דרופים — פריטים ואפריקורן'),
+  n('config.drops.pvpSilver', 'פרס ניצחון PvP אסינכרוני', 'דרופים — פרסים קבועים', 'כסף', 0, 1000000),
+];
 const DAILY: PageField[] = [
   n('config.dailyBase', 'פרס יומי — בסיס (יום 1)', 'פרס יומי', 'כסף'),
   n('config.dailyStep', 'פרס יומי — תוספת לכל יום רצף', 'פרס יומי', 'כסף'),
@@ -91,6 +127,7 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
     n('config.fieldLevels.rangeWidth', 'רוחב טווח רמות', 'טווח רמות', 'רמות', 1, 20),
     n('config.fieldLevels.startLevel', 'רמת התחלה', 'טווח רמות', '', 1, 50),
     n('config.fieldLevels.maxLevel', 'רמה מקסימלית', 'טווח רמות', '', 10, 100),
+    ...DROP_FIELDS,
   ],
   gyms: [
     n('config.gymReward', 'פרס ניצחון מכון', 'פרסים', 'כסף'),
@@ -205,6 +242,9 @@ export const pageFields = (view: string): PageField[] =>
 export const pageHasItems = (view: string) =>
   ['shop', 'premium', 'bag'].includes(view);
 export const pageHasWheel = (view: string) => view === 'town';
+// The battle page also edits the custom item-drop list (add/remove
+// item + chance + qty); the server validates ids against the catalog.
+export const pageHasDrops = (view: string) => view === 'battle';
 
 const getPath = (root: any, path: string) =>
   path.split('.').reduce((o, k) => (o == null ? o : o[k]), root);

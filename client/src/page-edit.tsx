@@ -24,6 +24,8 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
   const [fields, setFields] = useState<any>({});
   const [items, setItems] = useState<any[] | null>(null);
   const [wheel, setWheel] = useState<any[] | null>(null);
+  const [customDrops, setCustomDrops] = useState<any[] | null>(null);
+  const [dropQ, setDropQ] = useState('');
   const [q, setQ] = useState('');
   const [onlyActive, setOnlyActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -36,6 +38,7 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
         setFields(Object.fromEntries((r.fields || []).map((f: any) => [f.path, f.value])));
         setItems(r.items ? r.items.map((i: any) => ({ ...i })) : null);
         setWheel(r.wheel ? r.wheel.map((w: any) => ({ ...w })) : null);
+        setCustomDrops(r.customDrops ? r.customDrops.map((d: any) => ({ ...d })) : null);
       })
       .catch((e: any) => setError(e.message || 'טעינה נכשלה'));
   }, [view]);
@@ -70,6 +73,10 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
         active: !!i.active, he: i.he, description: i.description,
       }));
       if (wheel) body.wheel = wheel;
+      if (customDrops) body.customDrops = customDrops.map(d => ({
+        itemId: d.itemId, chancePct: Number(d.chancePct) || 0,
+        qty: Math.max(1, Number(d.qty) || 1),
+      }));
       const r = await api(`/api/admin/page-edit/${encodeURIComponent(view)}`,
         { method: 'PUT', body });
       say(r.changed ? `נשמרו ${r.changed} שינויים בעמוד ${r.label} — נרשם בלוג` : 'אין שינויים לשמור',
@@ -81,6 +88,18 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
       say(e.message || 'השמירה נכשלה', 'error');
     } finally { setBusy(false); }
   };
+
+  const dropCatalog: any[] = data?.dropCatalog || [];
+  const dropItem = (id: string) => dropCatalog.find(i => i.id === id);
+  const dropMatches = useMemo(() => {
+    const needle = dropQ.trim().toLowerCase();
+    if (!needle || !customDrops) return [];
+    const have = new Set(customDrops.map(d => d.itemId));
+    return dropCatalog.filter(i => !have.has(i.id) &&
+      (i.he.includes(needle) || (i.en || '').toLowerCase().includes(needle)
+        || i.id.includes(needle) || (i.machine || '').toLowerCase().includes(needle)))
+      .slice(0, 24);
+  }, [dropQ, dropCatalog, customDrops]);
 
   return (
     <Modal wide className="page-edit-modal"
@@ -146,6 +165,76 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
                 + הוסף פלח
               </button>
             </div>
+          </section>
+        )}
+
+        {customDrops && (
+          <section className="page-edit-group">
+            <h4>דרופי פריט נוספים — הוספה חופשית ({fmt(customDrops.length)})</h4>
+            <p className="muted page-edit-note">
+              כל פריט כאן מגלגל בנפרד בסיום קרב שדה (ניצחון או תפיסה),
+              בנוסף לדרופים הרגילים שלמעלה. 0% = כבוי בלי למחוק.
+            </p>
+            <div className="page-edit-drops">
+              {customDrops.map((d, i) => {
+                const it = dropItem(d.itemId);
+                return (
+                  <div key={d.itemId} className="page-edit-drop-row">
+                    {it?.sprite
+                      ? <img src={it.sprite} alt="" loading="lazy"
+                          onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                      : <span className="page-edit-item-blank" />}
+                    <span className="page-edit-drop-name">
+                      <b>{it?.he || d.itemId}</b>
+                      <small dir="ltr">{it?.machine ? `${it.machine} · ` : ''}{it?.en || d.itemId}</small>
+                    </span>
+                    <label>סיכוי %
+                      <input type="number" dir="ltr" min={0} max={100} step={0.5}
+                        value={d.chancePct}
+                        onChange={e => setCustomDrops(customDrops.map((x, j) =>
+                          j === i ? { ...x, chancePct: e.target.value } : x))} />
+                    </label>
+                    <label>כמות
+                      <input type="number" dir="ltr" min={1} max={99}
+                        value={d.qty}
+                        onChange={e => setCustomDrops(customDrops.map((x, j) =>
+                          j === i ? { ...x, qty: e.target.value } : x))} />
+                    </label>
+                    <button className="btn small ghost"
+                      onClick={() => setCustomDrops(customDrops.filter((_, j) => j !== i))}>
+                      הסר
+                    </button>
+                  </div>
+                );
+              })}
+              {!customDrops.length &&
+                <p className="muted center">אין דרופי פריט נוספים — חפש פריט למטה כדי להוסיף.</p>}
+            </div>
+            <div className="page-edit-item-tools" style={{ marginTop: 10 }}>
+              <input value={dropQ} placeholder="הוסף דרופ: חיפוש פריט בעברית / English / TM…"
+                onChange={e => setDropQ(e.target.value)} />
+            </div>
+            {!!dropMatches.length && (
+              <div className="page-edit-drop-pick">
+                {dropMatches.map(i => (
+                  <button key={i.id} className="page-edit-drop-option"
+                    disabled={customDrops.length >= 50}
+                    onClick={() => {
+                      setCustomDrops([...customDrops,
+                        { itemId: i.id, chancePct: 5, qty: 1 }]);
+                      setDropQ('');
+                    }}>
+                    {i.sprite && <img src={i.sprite} alt="" loading="lazy"
+                      onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />}
+                    <span><b>{i.he}</b><small dir="ltr">
+                      {i.machine ? `${i.machine} · ` : ''}{i.en || i.id}</small></span>
+                    <span className="page-edit-drop-add">+ הוסף</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {dropQ.trim() && !dropMatches.length &&
+              <p className="muted center">אין פריט תואם (או שהוא כבר ברשימה).</p>}
           </section>
         )}
 

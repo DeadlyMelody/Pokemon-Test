@@ -27,7 +27,7 @@ export const freshChain = (zone: string, levelLow: number): ChainState => ({
 // fresh chain is synthesized from the battle's own zone/range in that case.
 export function advanceChain(
   prev: ChainState | null,
-  r: { result: string; rewardSilver?: number; xpGain?: number },
+  r: { result: string; rewardSilver?: number; xpGain?: number; timeoutForfeit?: boolean },
   zone: string, levelLow: number, ballsLeft: number, countedKey = '',
 ): ChainState {
   if (prev && countedKey && prev.lastCountedKey === countedKey) return prev;
@@ -39,7 +39,9 @@ export function advanceChain(
     silver: c.silver + (r.rewardSilver || 0),
     xp: c.xp + (r.xpGain || 0),
     pending: false, stoppedReason: '' };
-  if (r.result === 'lost') next.stoppedReason = 'השרשרת נעצרה: הצוות התעלף';
+  if (r.result === 'lost' && r.timeoutForfeit)
+    next.stoppedReason = 'השרשרת נעצרה: הפסד בגלל חוסר פעולה';
+  else if (r.result === 'lost') next.stoppedReason = 'השרשרת נעצרה: הצוות התעלף';
   else if (r.result === 'fled') next.stoppedReason = 'השרשרת נעצרה: ברחת מהקרב';
   else if (r.result === 'caught' && ballsLeft <= 0) next.stoppedReason = 'השרשרת נעצרה: נגמרו הכדורים';
   else if (r.result === 'won' || r.result === 'caught') next.pending = true;

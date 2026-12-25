@@ -506,9 +506,12 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
   const expGain = Number(result.xpGain ?? result.expGain ?? result.xp ?? result.exp ?? result.experience ?? 0) || 0;
   const logNames = [pname(opp), pname(result.activeAfter), opp?.name, result.activeAfter?.name].filter(Boolean);
   const title = r === 'won' ? 'ניצחת!' : r === 'caught' ? `תפסת את ${pname(caught)}!`
+    : r === 'lost' && result.timeoutForfeit ? 'הפסד בגלל חוסר פעולה'
     : r === 'lost' ? 'הצוות התעלף…' : 'ברחת בשלום';
   const sub = r === 'won' ? `${pname(opp)} התעלף — קרב מצוין, מאמן!`
     : r === 'caught' ? `רמה ${caught.level} · IV ${caught.ivPercent}% (דרגה ${caught.ivGrade})${caught.shiny ? ' · שייני נוצץ!' : ''} · נשלח ל${caught.location === 'team' ? 'שישייה' : 'PC'}`
+    : r === 'lost' && result.timeoutForfeit
+      ? `הזמן לתור נגמר ${result.timeoutStreak || 2} פעמים ברצף בלי פעולה.`
     : r === 'lost' ? 'אל דאגה — פוקי־סנטר מרפא את כולם בחינם.' : 'לפעמים נסיגה חכמה היא הניצחון האמיתי.';
   return (
     <section className={`battle-result ${r}`}>

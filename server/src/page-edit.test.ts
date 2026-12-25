@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pageFields, pageFieldValues, applyPageFields, pageHasItems,
-  pageHasWheel, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
+  pageHasWheel, pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import { canRole } from './roles.js';
 
 const root = () => ({
@@ -11,6 +11,8 @@ const root = () => ({
     round3: { masterTeachPrice: 1000 },
     round4: { marketFeePct: 5 },
     fieldLevels: { multiplier: 2, rangeWidth: 5, startLevel: 2, maxLevel: 100 },
+    drops: { wildSilverPerLevel: 8, goldChancePct: 5, megaStoneDropPct: 2,
+      megaStoneQty: 1, regularItemChancePct: 8, customItems: [] },
     evTrain: { silverPerSession: 160, gainPerSession: 4, resetGold: 15, resetStatGold: 5 },
   },
   turnTimer: { enabled: true, seconds: 20, timeoutsToForfeit: 2 },
@@ -107,4 +109,33 @@ test('wheel edits need 2-12 slices and sanitize kinds', () => {
     { label: '200 כסף', kind: 'silver', amount: 200, itemId: '' },
     { label: '???', kind: 'silver', amount: 0, itemId: 'poke-ball' },
   ]);
+});
+
+test('battle page edits full drops (chances + quantities), battle only', () => {
+  assert.equal(pageHasDrops('battle'), true);
+  assert.equal(pageHasDrops('shop'), false);
+  const r = root();
+  const paths = pageFields('battle').map(f => f.path);
+  for (const p of ['config.drops.wildSilverPerLevel', 'config.drops.goldChancePct',
+    'config.drops.goldMin', 'config.drops.candiesMax',
+    'config.drops.megaStoneDropPct', 'config.drops.megaStoneQty',
+    'config.drops.primalDropPct', 'config.drops.plateQty',
+    'config.drops.formItemDropPct', 'config.drops.evoItemQty',
+    'config.drops.regularItemChancePct', 'config.drops.apricornQty',
+    'config.drops.pvpSilver'])
+    assert.ok(paths.includes(p), p);
+  const changes = applyPageFields('battle', r, {
+    'config.drops.megaStoneDropPct': 250,
+    'config.drops.megaStoneQty': 3,
+    'config.drops.wildSilverPerLevel': 12.5,
+  });
+  assert.equal((r.config as any).drops.megaStoneDropPct, 100);
+  assert.equal((r.config as any).drops.megaStoneQty, 3);
+  assert.equal((r.config as any).drops.wildSilverPerLevel, 12.5);
+  assert.equal(changes.length, 3);
+  // Drops are not reachable from another page's editor.
+  const r2 = root();
+  assert.deepEqual(applyPageFields('shop', r2,
+    { 'config.drops.megaStoneDropPct': 99 }), []);
+  assert.equal((r2.config as any).drops.megaStoneDropPct, 2);
 });
