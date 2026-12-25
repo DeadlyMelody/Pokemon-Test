@@ -203,3 +203,27 @@
   .poke-detail-modal .pd-panel .ev-row, .poke-detail-modal .pd-panel .ev-total-row {
     grid-template-columns: 58px minmax(0, 1fr) 50px; font-size: 11.5px; }
 }
+
+/* Stat names ("התקפה מיוחדת") never wrap in IV/EV panels: the name
+   column is wide enough for the longest label + nature arrow, on one
+   line; the bar and judge text absorb the squeeze instead. */
+.poke-detail-modal .pd-panel .iv-row {
+  grid-template-columns: 104px minmax(0, 1fr) 42px minmax(52px, 84px); }
+.poke-detail-modal .pd-panel .ev-row,
+.poke-detail-modal .pd-panel .ev-total-row {
+  grid-template-columns: 104px minmax(0, 1fr) 54px; }
+.poke-detail-modal .pd-panel .iv-row > span:first-child,
+.poke-detail-modal .pd-panel .ev-row > span:first-child,
+.poke-detail-modal .pd-panel .ev-total-row > span:first-child {
+  white-space: nowrap; overflow-wrap: normal; }
+.poke-detail-modal .nature-note .stat-up,
+.poke-detail-modal .nature-note .stat-down { white-space: nowrap; }
+@media (max-width: 480px) {
+  .poke-detail-modal .pd-panel .iv-row {
+    grid-template-columns: 92px minmax(0, 1fr) 40px; font-size: 11px; }
+  .poke-detail-modal .pd-panel .ev-row,
+  .poke-detail-modal .pd-panel .ev-total-row {
+    grid-template-columns: 92px minmax(0, 1fr) 50px; font-size: 11px; }
+}
+.iv-row > span:first-child, .ev-row > span:first-child,
+.ev-total-row > span:first-child { white-space: nowrap; }
