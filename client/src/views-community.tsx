@@ -1,5 +1,5 @@
 // Market, trade, PvP, leaderboard, forum, messages, profile, chat.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NOTIF_KIND_HE, GuidePager } from './views-round2';
 import { isNearBottom, lastMessageId, unseenMessages, messageIdSet, chatScrollAction } from './chat-scroll';
 import {
@@ -1429,7 +1429,13 @@ export function MessagesView({ ctx }: any) {
   const boxRef = useRef<HTMLDivElement>(null);
   const load = () => api('/api/messages').then(r => { setData(r); refresh(); }).catch(() => {});
   useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, []);
-  useEffect(() => { boxRef.current?.scrollTo(0, 99999); }, [data?.messages?.length, partner]);
+  const lastMsgId = lastMessageId(data?.messages);
+  useLayoutEffect(() => {
+    const el = boxRef.current; if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    const t = setTimeout(() => { if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight; }, 120);
+    return () => clearTimeout(t);
+  }, [lastMsgId, partner]);
   const convos = new Map<string, any>();
   for (const m of data?.messages || []) {
     const otherId = m.from_user === boot.user.id ? m.to_user : m.from_user;
@@ -2319,19 +2325,35 @@ export function ChatPanel({ ctx, close }: any) {
   const forceScrollRef = useRef(true);
   const seenIdsRef = useRef<Set<string> | null>(null);
   const programmaticRef = useRef(0);
+  const pinTokenRef = useRef(0);
   const viewingRef = useRef(true);
   viewingRef.current = tab === 'chat' && !minimized;
   const me = boot.user.trainerName;
+  // Pin to the bottom RIGHT NOW (synchronous scrollTop, no rAF guesswork),
+  // then keep re-pinning for a short window: avatar/tip images, webfonts,
+  // emoji and the row entrance animation can all grow the content AFTER the
+  // first pin, which is exactly how the view used to end up stranded one
+  // message above the bottom. Any deliberate scroll-up cancels the retries
+  // (token bump in onScroll), so reading history is never yanked away.
+  const pinToBottom = () => {
+    const el = boxRef.current; if (!el) return;
+    programmaticRef.current = Date.now() + 250;
+    el.scrollTop = el.scrollHeight;
+  };
   const scrollToBottom = (smooth = false) => {
     const el = boxRef.current; if (!el) return;
-    // A smooth programmatic scroll fires onScroll mid-flight, far from the
-    // bottom; ignore those events briefly so they don't unstick the view.
-    programmaticRef.current = Date.now() + (smooth ? 700 : 120);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const box = boxRef.current; if (!box) return;
-      if (smooth) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
-      else box.scrollTop = box.scrollHeight;
-    }));
+    const token = ++pinTokenRef.current;
+    if (smooth) {
+      programmaticRef.current = Date.now() + 800;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else pinToBottom();
+    for (const delay of [0, 60, 180, 400, 800]) {
+      setTimeout(() => {
+        if (pinTokenRef.current !== token) return;
+        if (!stickRef.current && !forceScrollRef.current) return;
+        pinToBottom();
+      }, delay);
+    }
   };
   const load = () => api('/api/chat').then(r => {
     r.messages = orderedChatMessages(r.messages);
@@ -2352,18 +2374,46 @@ export function ChatPanel({ ctx, close }: any) {
   }).catch(() => {});
   useEffect(() => { load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, []);
   const lastId = lastMessageId(data?.messages);
-  useEffect(() => {
+  // Layout effect: runs after the DOM mutation, before paint, so the new
+  // message is already measured — scrollTop lands on the real bottom in the
+  // same frame the message appears, not two animation frames later.
+  useLayoutEffect(() => {
     if (tab !== 'chat' || minimized) return;
     if (forceScrollRef.current || stickRef.current) {
-      forceScrollRef.current = false;
       setNewBelow(0);
       scrollToBottom();
+      forceScrollRef.current = false;
     }
   }, [lastId, tab, expanded, minimized]);
+  // Belt and braces: ANY content change inside the message list (new row,
+  // reaction chip, edited text, late-loading image changing a row's height)
+  // or container resize (expand, mobile keyboard, dvh shift) re-pins while
+  // the reader is stuck to the bottom. This does not depend on polling,
+  // message ids or render timing at all.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || tab !== 'chat' || minimized) return;
+    const maybePin = () => {
+      if (stickRef.current || forceScrollRef.current) pinToBottom();
+    };
+    const mo = new MutationObserver(maybePin);
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(maybePin) : null;
+    ro?.observe(el);
+    for (const child of Array.from(el.children)) ro?.observe(child as Element);
+    const moKids = new MutationObserver(() => {
+      if (!ro) return;
+      for (const child of Array.from(el.children)) ro.observe(child as Element);
+    });
+    moKids.observe(el, { childList: true });
+    maybePin();
+    return () => { mo.disconnect(); moKids.disconnect(); ro?.disconnect(); };
+  }, [tab, minimized, expanded]);
   const onScroll = () => {
     const el = boxRef.current; if (!el) return;
     const near = isNearBottom(el);
     if (!near && Date.now() < programmaticRef.current) return;
+    if (!near && stickRef.current) pinTokenRef.current++; // user scrolled up: cancel retries
     stickRef.current = near;
     if (near) setNewBelow(0);
   };
@@ -2375,7 +2425,13 @@ export function ChatPanel({ ctx, close }: any) {
     if (!body.trim()) return;
     // Own message always lands at the bottom, even if scrolled up reading.
     stickRef.current = true; forceScrollRef.current = true; setNewBelow(0);
-    try { await api('/api/chat', { body: { body } }); setBody(''); scrollToBottom(); load(); }
+    try {
+      await api('/api/chat', { body: { body } });
+      setBody('');
+      await load(); // renders own message; layout effect + observers pin
+      stickRef.current = true; forceScrollRef.current = true;
+      scrollToBottom();
+    }
     catch (e: any) { say(e.message, 'error'); }
   };
   const react = async (id: string, emoji: string) => {
@@ -2571,7 +2627,9 @@ export function ChatPanel({ ctx, close }: any) {
             ))}
             {online.length > 8 && <span className="online-chip more">+{online.length - 8}</span>}
           </div>
-          <div className="chat-messages" ref={boxRef} onScroll={onScroll}>
+          <div className="chat-messages" ref={boxRef} onScroll={onScroll}
+            onWheel={() => { pinTokenRef.current++; }}
+            onTouchMove={() => { pinTokenRef.current++; }}>
             {messages.map((m: any) => m.kind === 'tip'
               ? <div key={m.id} className="chat-tip r4-chat-tip">
                   <span className="r4-tip-disc"><img src={artwork(151)} alt="" /></span>

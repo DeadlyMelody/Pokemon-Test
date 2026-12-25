@@ -1229,6 +1229,10 @@ input, textarea { unicode-bidi: plaintext; }
 .online-chip.more { color: #ffd75e; }
 /* messages: pokeball-dot pattern over deep navy; rows must never stretch */
 .chat-messages { padding: 14px 14px 18px; gap: 14px; align-content: start; grid-auto-rows: min-content;
+  /* No scroll anchoring / smooth behaviour fighting the pin-to-bottom code:
+     Chrome's anchor adjustment after late image/font growth used to leave
+     the view stranded above the newest message. */
+  overflow-anchor: none; scroll-behavior: auto;
   background-image:
     radial-gradient(circle at 50% 50%, rgba(255,255,255,.055) 0 26px, transparent 27px),
     radial-gradient(circle at 50% 50%, rgba(255,255,255,.035) 0 7px, transparent 8px);
