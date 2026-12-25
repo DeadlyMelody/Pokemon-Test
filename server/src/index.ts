@@ -58,6 +58,7 @@ import { Volatile, Combatant, defaultVolatile, ensureVolatile, tryApplyAilment, 
   accuracyMult, effectiveSpeed as combatantSpeed, ailmentsDetail, statusTagsOf, STATUS_HE,
   PROTECT_MOVES, SCREEN_MOVES, tryProtect, tryScreen, tryWorrySeed, isProtectedFrom,
   isStatusMoveDef, isSelfOrFieldStatusMove, typeImmunityBlocksMove,
+  selectionRestriction, pickTimeoutMove,
   statChangesApplyToSelf } from './ailments.js';
 import { captureBreakdown, captureForBall, statusBonusFor } from './capture.js';
 import { faintOutcome, battleNeedSwitch, actionAllowedWhileNeedSwitch,
@@ -2210,23 +2211,34 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     const vol = ensureVolatile(b.playerVolatile);
     if (vol.encoreTurns > 0 && vol.encoreMove && activeLoaded!.pub.moves.includes(vol.encoreMove))
       move = vol.encoreMove;
-    if (!activeLoaded!.pub.moves.includes(move)) return res.status(400).json({ error: 'מהלך לא ידוע לפוקימון' });
-    const md = await moveDef(move);
+    if (!activeLoaded!.pub.moves.includes(move) && !timedOut)
+      return res.status(400).json({ error: 'מהלך לא ידוע לפוקימון' });
+    let md = await moveDef(move);
     // Restrictions the player cannot select through in the games: reject
     // without consuming the turn instead of giving the foe a free hit.
-    const restriction =
-      vol.disableTurns > 0 && vol.disableMove === move ? `המהלך ${move} מנוטרל` :
-      vol.tauntTurns > 0 && (!md.power || md.cls === 'status') ? 'מושמץ — רק מהלכי תקיפה' :
-      vol.torment && vol.lastMove === move ? 'מיוסר — אי אפשר לחזור על אותו מהלך' :
-      vol.silenceTurns > 0 && ['growl','sing','supersonic','hyper-voice','bug-buzz','snore','perish-song'].includes(move) ? 'מושתק — מהלכי קול חסומים' :
-      vol.healBlockTurns > 0 && md.healing ? 'חסום מריפוי' :
-      (move === 'snore' || move === 'sleep-talk') && playerStateOf(b).status !== 'sleep' ? 'המהלך עובד רק בשינה' :
-      move === 'fake-out' && vol.activeTurns > 0 ? 'fake-out עובד רק בתור הראשון' : '';
-    if (restriction) return res.status(400).json({ error: restriction, battle: await battleView(req.user.id, b) });
-    const maxPp = Math.max(1, Number(md.pp) || 20);
-    const ppNow = (await readMovePp(b.activeId))[move] ?? maxPp;
-    if (ppAppliesToBattle(b.kind) && ppNow <= 0) return res.status(400).json({ error: `אין PP למהלך ${move} — רפא בפוקי־סנטר`, code: 'NO_PP',
-      battle: await battleView(req.user.id, b) });
+    // BUT on turn-timer expiry the server must always advance the
+    // battle: a rejected auto-action leaves the deadline in the past
+    // and the arena frozen at 0 (e.g. auto-picked Vine Whip while
+    // tormented). So a timed-out restricted/unknown/no-PP pick is
+    // swapped server-side for a random usable move (Struggle if none).
+    const ppMapNow = await readMovePp(b.activeId);
+    const ppOkFor = (name: string, def: any) => !ppAppliesToBattle(b.kind)
+      || (ppMapNow[name] ?? Math.max(1, Number(def.pp) || 20)) > 0;
+    const restriction = selectionRestriction(vol, move, md, playerStateOf(b).status);
+    if (restriction || !activeLoaded!.pub.moves.includes(move) || !ppOkFor(move, md)) {
+      if (!timedOut) {
+        if (restriction) return res.status(400).json({ error: restriction, battle: await battleView(req.user.id, b) });
+        return res.status(400).json({ error: `אין PP למהלך ${move} — רפא בפוקי־סנטר`, code: 'NO_PP',
+          battle: await battleView(req.user.id, b) });
+      }
+      const candidates = [];
+      for (const name of activeLoaded!.pub.moves) {
+        const def = await moveDef(name);
+        candidates.push({ name, move: def, ppOk: ppOkFor(name, def) });
+      }
+      move = pickTimeoutMove(candidates, vol, playerStateOf(b).status);
+      md = await moveDef(move);
+    }
     const player = await makePlayerSide();
     const foe = makeOppSide();
     const oppMove = await chooseOpponentMove();

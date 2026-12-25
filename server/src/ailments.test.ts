@@ -8,6 +8,7 @@ import {
   flinchChance, statChance, statusImmune, effectiveSpeed, ailmentsDetail,
   tryProtect, isProtectedFrom, tryScreen, tryWorrySeed, activeAbility,
   typeImmunityBlocksMove, isSelfOrFieldStatusMove, statChangesApplyToSelf,
+  selectionRestriction, pickTimeoutMove,
 } from './ailments.js';
 import { typeEffectiveness } from './data.js';
 
@@ -192,6 +193,38 @@ test('taunt blocks status, encore forces repeat, disable/torment/silence restric
   const s = mk();
   tryApplyAilment(mk(), s, hitMove('throat-chop', 'silence'), seq(0));
   assert.equal(preMoveCheck(s, 'hyper-voice', hitMove('hyper-voice', ''), seq(0.9)).canMove, false);
+});
+test('torment blocks only consecutive repeat; other move or switch frees it', () => {
+  const t = mk(); t.volatile.lastMove = 'vine-whip';
+  tryApplyAilment(mk(), t, statusMove('torment', 'torment'), seq(0));
+  // Repeating the previous move is blocked at selection and pre-move.
+  assert.match(selectionRestriction(t.volatile, 'vine-whip', hitMove('vine-whip', '')), /מיוסר/);
+  assert.equal(preMoveCheck(t, 'vine-whip', hitMove('vine-whip', ''), seq(0.9)).canMove, false);
+  // A different move is fine, and after using it vine-whip is free again.
+  assert.equal(selectionRestriction(t.volatile, 'tackle', hitMove('tackle', '')), '');
+  t.volatile.lastMove = 'tackle';
+  assert.equal(selectionRestriction(t.volatile, 'vine-whip', hitMove('vine-whip', '')), '');
+  assert.equal(preMoveCheck(t, 'vine-whip', hitMove('vine-whip', ''), seq(0.9)).canMove, true);
+  // Switching out resets volatile: torment and lastMove are gone.
+  const fresh = defaultVolatile();
+  assert.equal(selectionRestriction(fresh, 'vine-whip', hitMove('vine-whip', '')), '');
+});
+test('timeout auto-pick never chooses a selection-blocked move', () => {
+  const vol = defaultVolatile();
+  vol.torment = true; vol.lastMove = 'vine-whip';
+  const cands = ['vine-whip', 'tackle', 'growl'].map(name =>
+    ({ name, move: hitMove(name, ''), ppOk: true }));
+  // rng 0 would pick the first candidate if torment were ignored.
+  assert.equal(pickTimeoutMove(cands, vol, '', () => 0), 'tackle');
+  // No PP anywhere usable -> Struggle, so expiry always advances.
+  assert.equal(pickTimeoutMove(cands.map(c => ({ ...c, ppOk: false })), vol, '', () => 0), 'struggle');
+  // Only the tormented move exists -> Struggle, not a rejected repeat.
+  assert.equal(pickTimeoutMove([cands[0]], vol, '', () => 0), 'struggle');
+  // Encore forces its move; encore + torment on it -> Struggle.
+  const enc = defaultVolatile(); enc.encoreTurns = 2; enc.encoreMove = 'growl';
+  assert.equal(pickTimeoutMove(cands, enc, '', () => 0), 'growl');
+  enc.torment = true; enc.lastMove = 'growl';
+  assert.equal(pickTimeoutMove(cands, enc, '', () => 0), 'struggle');
 });
 test('yawn puts to sleep at end of next turn; embargo/heal-block apply', () => {
   const c = mk();

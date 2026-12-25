@@ -613,6 +613,47 @@ export function preMoveCheck(c: Combatant, moveName: string, move: any,
   return { canMove: true, events };
 }
 
+// Selection-time restriction: moves the player cannot even pick in the
+// games (the route rejects them without consuming the turn). Torment
+// only blocks repeating the immediately previous move — once a
+// different move is used (lastMove changes) or the pokemon switches
+// out (volatile resets), the move is selectable again.
+export function selectionRestriction(v: Volatile, moveName: string, move: any,
+  status = ''): string {
+  if (v.disableTurns > 0 && v.disableMove === moveName)
+    return `המהלך ${moveName} מנוטרל`;
+  if (v.tauntTurns > 0 && isStatusMove(move))
+    return 'מושמץ — רק מהלכי תקיפה';
+  if (v.torment && v.lastMove === moveName)
+    return 'מיוסר — אי אפשר לחזור על אותו מהלך פעמיים ברצף';
+  if (v.silenceTurns > 0 && SOUND_MOVES.has(moveName))
+    return 'מושתק — מהלכי קול חסומים';
+  if (v.healBlockTurns > 0 && move?.healing)
+    return 'חסום מריפוי';
+  if ((moveName === 'snore' || moveName === 'sleep-talk') && status !== 'sleep')
+    return 'המהלך עובד רק בשינה';
+  if (moveName === 'fake-out' && v.activeTurns > 0)
+    return 'fake-out עובד רק בתור הראשון';
+  return '';
+}
+
+// Turn-timer auto-play must never pick a move the selection rules
+// reject — a rejected auto-action leaves the deadline in the past and
+// the battle frozen at 0. Picks a random usable move (encore forces
+// its move when usable); when nothing is usable, Struggle.
+export function pickTimeoutMove(
+  candidates: { name: string; move: any; ppOk: boolean }[],
+  v: Volatile, status = '', rng: () => number = Math.random): string {
+  const usable = candidates.filter(c => c.ppOk
+    && !selectionRestriction(v, c.name, c.move, status));
+  if (v.encoreTurns > 0 && v.encoreMove) {
+    const forced = usable.find(c => c.name === v.encoreMove);
+    return forced ? forced.name : 'struggle';
+  }
+  if (!usable.length) return 'struggle';
+  return usable[Math.floor(rng() * usable.length)].name;
+}
+
 export const stageMult = (stage = 0) => {
   const s = Math.max(-6, Math.min(6, stage || 0));
   return s >= 0 ? (2 + s) / 2 : 2 / (2 - s);

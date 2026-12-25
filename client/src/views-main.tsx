@@ -1048,6 +1048,7 @@ export function BattleView({ ctx }: any) {
   const levelHigh = levelLow + fl.rangeWidth - 1;
   const [busy, setBusyState] = useState(false);
   const busyRef = useRef(false);
+  const timerFiredRef = useRef('');
   const setBusy = (v: boolean) => { busyRef.current = v; setBusyState(v); };
   const battleRef = useRef<any>(null);
   useEffect(() => { battleRef.current = battle; }, [battle]);
@@ -1484,7 +1485,13 @@ export function BattleView({ ctx }: any) {
       }
     } catch (e: any) {
       setAnim(''); setThrownBall(null);
-      if (e.code === 'STALE_BATTLE') {
+      if (body.timeout && e.data?.battle) {
+        // Timer auto-action was rejected (e.g. tormented repeat): resync
+        // from the server view and re-arm the expiry effect so it retries
+        // with a usable move instead of freezing at 0.
+        timerFiredRef.current = '';
+        setBattle(e.data.battle);
+      } else if (e.code === 'STALE_BATTLE') {
         // Double-click / chain roll-over: this action belonged to a battle
         // that already ended. Ignore silently — never toast, never touch
         // the battle now on screen.
@@ -1511,7 +1518,6 @@ export function BattleView({ ctx }: any) {
   // automatic action plays (random usable move, or first healthy
   // replacement when a switch is owed). Admin sets seconds / off.
   const [timerNow, setTimerNow] = useState(Date.now());
-  const timerFiredRef = useRef('');
   const turnTimer = battle?.turnTimer;
   useEffect(() => {
     if (!turnTimer?.enabled || !turnTimer?.deadline) return;
@@ -1540,9 +1546,29 @@ export function BattleView({ ctx }: any) {
       const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);
       if (sub) { act({ action: 'switch', switchTo: sub.id, timeout: true }); return; }
     }
-    const usable = (battle.moveDetails || []).filter((m: any) => m.ppInfinite || (m.pp ?? m.currentPp ?? 1) > 0);
-    const pool = usable.length ? usable : (battle.moveDetails || []);
-    if (pool.length) act({ action: 'move', move: pool[Math.floor(Math.random() * pool.length)].name, timeout: true });
+    // Never auto-pick a selection-blocked move (torment repeat, disable,
+    // taunt, silence, heal-block, fake-out, sleep-only): the server
+    // rejects it without consuming the turn and the timer would freeze.
+    const vol = battle.active?.volatile || battle.playerVolatile || {};
+    const SOUND = ['growl', 'sing', 'supersonic', 'screech', 'snore', 'uproar', 'hyper-voice',
+      'bug-buzz', 'perish-song', 'metal-sound', 'grass-whistle', 'round', 'echoed-voice',
+      'disarming-voice', 'boomburst', 'sparkling-aria', 'overdrive', 'clanging-scales'];
+    const blocked = (m: any) =>
+      (vol.disableTurns > 0 && vol.disableMove === m.name) ||
+      (vol.tauntTurns > 0 && (!m.power || m.cls === 'status')) ||
+      (vol.torment && vol.lastMove === m.name) ||
+      (vol.silenceTurns > 0 && SOUND.includes(m.name)) ||
+      (vol.healBlockTurns > 0 && m.healing) ||
+      ((m.name === 'snore' || m.name === 'sleep-talk') && battle.active?.status !== 'sleep') ||
+      (m.name === 'fake-out' && vol.activeTurns > 0);
+    let pool = (battle.moveDetails || []).filter((m: any) =>
+      (m.ppInfinite || (m.pp ?? m.currentPp ?? 1) > 0) && !blocked(m));
+    if (vol.encoreTurns > 0 && vol.encoreMove)
+      pool = pool.filter((m: any) => m.name === vol.encoreMove);
+    // Nothing usable: still send a move — the server substitutes
+    // Struggle on expiry, so the battle always advances.
+    const pickFrom = pool.length ? pool : (battle.moveDetails || []);
+    if (pickFrom.length) act({ action: 'move', move: pickFrom[Math.floor(Math.random() * pickFrom.length)].name, timeout: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerNow, busy, battle?.id, turnTimer?.deadline]);
 
