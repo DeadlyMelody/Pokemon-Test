@@ -402,11 +402,12 @@ button.empty-slot:hover .empty-slot-ball { opacity: .85; filter: none; }
 .pc-card-actions { display: flex; gap: 7px; align-items: stretch; margin-top: auto; }
 .pc-card-actions .poke-move-btn { flex: 1; min-width: 0; }
 .pc-wrap.checked .poke-card { outline: 3.5px solid var(--accent); outline-offset: -3.5px; }
-.pc-check { top: 42px; background: rgba(255,255,255,.94); border-radius: 11px; padding: 4px;
-  display: grid; place-items: center; transition: transform .14s, background .14s; }
-.pc-check:hover { transform: scale(1.12); }
-.pc-check input { position: absolute; opacity: 0; width: 22px; height: 22px; cursor: pointer; }
-.pc-check-box { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px;
+.pc-check { background: rgba(255,255,255,.94);
+  display: grid; place-items: center; transition: transform .14s, background .14s, border-color .14s; }
+.pc-check:hover { transform: translateY(-2px); border-color: var(--accent); }
+.pc-check input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%;
+  margin: 0; cursor: pointer; }
+.pc-check-box { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px;
   border: 2px solid rgba(16,32,74,.35); color: transparent; transition: all .14s; }
 .pc-wrap.checked .pc-check-box { background: linear-gradient(135deg, var(--accent), var(--gold));
   border-color: transparent; color: #fff; box-shadow: 0 6px 14px rgba(242,100,48,.45); }
@@ -1706,7 +1707,10 @@ html { scroll-padding-bottom: 190px; }
   background: linear-gradient(135deg, #10204a, #2f7fe0); color: #ffd166; flex: none; }
 .fancy-select-chev { color: #2f7fe0; transition: transform .18s; }
 .fancy-select.open .fancy-select-chev { transform: rotate(180deg); }
-.fancy-select-menu { position: absolute; top: calc(100% + 8px); inset-inline-start: 0; z-index: 60;
+/* Portalled to <body> (see FancySelect) so filter panels' stacking
+   contexts can't bury it behind the cards below; left/top/width come
+   from the button's rect. Above modals (90) and toasts (160). */
+.fancy-select-menu { position: fixed; z-index: 180; box-sizing: border-box;
   min-width: 210px; max-height: 320px; overflow-y: auto; display: grid; gap: 3px; padding: 7px;
   background: linear-gradient(165deg, rgba(16,32,74,.97), rgba(27,74,138,.97));
   border: 1.5px solid rgba(255,209,102,.55); border-radius: 16px;
@@ -1746,7 +1750,7 @@ select { appearance: none; -webkit-appearance: none; cursor: pointer; font-weigh
 .admin-filter-row .search-box { flex: 1 1 240px; }
 @media (max-width: 640px) {
   .pc-toolbar-top .fancy-select, .pc-toolbar-top .fancy-select-btn { flex: 1 1 auto; }
-  .fancy-select-menu { min-width: min(240px, 86vw); }
+  .fancy-select-menu { min-width: 0; }
 }
 
 /* ---- round 1: regions / clock / services ---- */

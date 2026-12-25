@@ -385,9 +385,13 @@ button.empty-slot:hover { background: rgba(16,32,74,.85); color: #cfe4ff; }
   background: linear-gradient(135deg,#ffd75e,#ffb020); color: #5c3a00; font-size: 11.5px; font-weight: 900;
   border-radius: 999px; padding: 3px 10px; box-shadow: var(--shadow-sm); }
 .pc-wrap { position: relative; }
-.pc-check { position: absolute; top: 40px; inset-inline-end: 9px; z-index: 4; background: #fff;
-  border-radius: 9px; padding: 3px 5px; box-shadow: var(--shadow-sm); cursor: pointer; }
-.pc-check input { width: 17px; height: 17px; accent-color: var(--accent); }
+/* Bottom corner of the card, in the action row beside the move button —
+   it used to float over the art and cover the sprite. */
+.pc-check { position: relative; flex: none; width: var(--card-btn-h, 44px);
+  height: var(--card-btn-h, 44px); box-sizing: border-box; background: #fff;
+  border: 1.5px solid rgba(16,32,74,.16); border-radius: 14px;
+  box-shadow: 0 4px 12px rgba(20,70,140,.10); cursor: pointer; }
+.pc-check input { accent-color: var(--accent); }
 .toolbar { background: rgba(255,255,255,.6); border-radius: 14px; padding: 10px; }
 
 /* ---- battle ---- */

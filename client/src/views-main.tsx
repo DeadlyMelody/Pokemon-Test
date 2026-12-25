@@ -2384,12 +2384,15 @@ export function TeamView({ ctx }: any) {
         <div className="poke-grid pc-grid">
           {pcPageItems.map((p: any) => (
             <div key={p.id} className={`pc-wrap ${checked.has(p.id) ? 'checked' : ''}`}>
-              <label className="pc-check" onClick={e => e.stopPropagation()} title="בחר להעברה מרובה">
-                <input type="checkbox" checked={checked.has(p.id)} onChange={() => toggleCheck(p.id)} />
-                <span className="pc-check-box"><Icon name="check" size={13} /></span>
-              </label>
               <PokeCard p={cappedXp(p)} selected={checked.has(p.id)} onClick={() => setSelected(p.id)}>
                 <div className="pc-card-actions">
+                  {/* Selection lives in the bottom action row, in the corner
+                      beside the move button — floating over the art it
+                      covered the sprite. */}
+                  <label className="pc-check" onClick={e => e.stopPropagation()} title="בחר להעברה מרובה">
+                    <input type="checkbox" checked={checked.has(p.id)} onChange={() => toggleCheck(p.id)} />
+                    <span className="pc-check-box"><Icon name="check" size={16} /></span>
+                  </label>
                   <button className="btn small poke-move-btn" disabled={data.team.length >= 6}
                     onClick={e => { e.stopPropagation(); act(() => api(`/api/pokemon/${p.id}/move`, { body: { to: 'team' } }), 'הצטרף לצוות!'); }}>
                     <Icon name="swap" size={14} /> {data.team.length >= 6 ? 'השישייה מלאה' : 'לצוות'}</button>

@@ -598,27 +598,65 @@ export function SearchBox({ value, onChange, placeholder, className = '' }: any)
 }
 export function FancySelect({ value, onChange, options, label, icon = 'sparkle', className = '' }: any) {
   const [open, setOpen] = React.useState(false);
+  const [pos, setPos] = React.useState<any>(null);
   const ref = React.useRef<any>(null);
+  const btnRef = React.useRef<any>(null);
+  const menuRef = React.useRef<any>(null);
+  // The menu is portalled to <body> with fixed positioning: ancestors like
+  // the pokedex filter panel (.card backdrop-filter + fadeUp animation)
+  // create a stacking context that trapped the absolutely-positioned menu
+  // behind the species cards below it, whatever its z-index was.
+  const place = React.useCallback(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) { setOpen(false); return; }
+    const width = Math.min(Math.max(r.width, 210), window.innerWidth - 16);
+    const rtl = getComputedStyle(btn).direction === 'rtl';
+    const left = Math.max(8, Math.min(rtl ? r.right - width : r.left,
+      window.innerWidth - width - 8));
+    const below = window.innerHeight - r.bottom - 16;
+    const above = r.top - 16;
+    const up = below < 240 && above > below;
+    setPos({
+      left, width,
+      maxHeight: Math.max(120, Math.min(320, up ? above : below)),
+      ...(up ? { bottom: window.innerHeight - r.top + 8 } : { top: r.bottom + 8 }),
+    });
+  }, []);
   React.useEffect(() => {
     if (!open) return;
-    const close = (e: any) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    place();
+    const close = (e: any) => {
+      if (ref.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
     const esc = (e: any) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
-  }, [open]);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place]);
   const current = options.find((o: any) => String(o.value) === String(value)) || options[0];
   return (
     <span className={`fancy-select ${open ? 'open' : ''} ${className}`} ref={ref}>
-      <button type="button" className="fancy-select-btn" aria-haspopup="listbox" aria-expanded={open}
+      <button type="button" ref={btnRef} className="fancy-select-btn" aria-haspopup="listbox" aria-expanded={open}
         aria-label={label || current?.label} onClick={() => setOpen(!open)}>
         <span className="fancy-select-ico"><Icon name={icon} size={15} /></span>
         {label && <small>{label}</small>}
         <b>{current?.label}</b>
         <span className="fancy-select-chev" aria-hidden>▾</span>
       </button>
-      {open && (
-        <span className="fancy-select-menu" role="listbox">
+      {open && pos && createPortal(
+        <span className="fancy-select-menu" role="listbox" ref={menuRef}
+          style={{ left: pos.left, width: pos.width, maxHeight: pos.maxHeight,
+            ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }) }}>
           {options.map((o: any) => (
             <button key={String(o.value)} type="button" role="option"
               aria-selected={String(o.value) === String(value)}
@@ -630,8 +668,7 @@ export function FancySelect({ value, onChange, options, label, icon = 'sparkle',
               {String(o.value) === String(value) && <Icon name="check" size={14} />}
             </button>
           ))}
-        </span>
-      )}
+        </span>, document.body)}
     </span>
   );
 }
