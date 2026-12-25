@@ -61,3 +61,61 @@
 .mm-move { display: flex; flex-direction: column; height: 100%; }
 .mm-move > .btn:last-child, .mm-move > .mm-known-tag:last-child {
   margin-top: auto; }
+
+/* ---- Exactly one button height in every card grid ----
+   Bag/shop/pokemon (and the other card grids above): the action button
+   is always 44px tall with centred text, whatever its variant
+   (.btn / .btn.small / .shop-buy-btn) or label length. In particular
+   .shop-buy-btn's flex:1 must not stretch it vertically in the bag's
+   column layout — that made blue buttons taller than orange ones. */
+:root { --card-btn-h: 44px; }
+
+.shop-card .shop-buy-btn,
+.poke-card .btn,
+.collection-card .btn,
+.quest-trophy .btn,
+.home-quest-grid .btn,
+.news-card2 .btn,
+.ach-card .btn,
+.plot .btn,
+.farm-manage-cell .btn,
+.ev-train-cell .btn,
+.mm-move .btn,
+.service-card .btn,
+.gym-card .btn,
+.region-card .btn,
+.premium-card .btn,
+.wandering-card .btn,
+.r4-listing .btn {
+  height: var(--card-btn-h);
+  min-height: var(--card-btn-h);
+  max-height: var(--card-btn-h);
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding-block: 0;
+  padding-inline: 14px;
+  font-size: 14px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+}
+
+/* In the shop buy row the button still fills the row width,
+   and the quantity stepper matches its height. */
+.shop-buy-row { align-items: center; }
+.shop-buy-row .shop-buy-btn { flex: 1 1 auto; min-width: 0; }
+.shop-buy-row .qty-stepper {
+  height: var(--card-btn-h);
+  box-sizing: border-box;
+  align-items: center;
+}
+
+/* Pokemon card action rows: buttons share the width, same height. */
+.pc-card-actions { align-items: center; }
+.pc-card-actions .btn { flex: 1 1 auto; min-width: 0; }
