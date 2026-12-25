@@ -6,7 +6,7 @@ import { rollGender, genderOf, pickEvolution, evolutionOptions,
   knownMoveTypes, sanitizeGender } from './round3.js';
 import { currentDailyPeriod } from './settings.js';
 import { EVOLUTION_DATA } from './evolution-data.js';
-import { FORM_CHANGES, formChangesForSpecies } from './form-changes.js';
+import { FORM_CHANGES, formChangesForSpecies, formSpriteKey } from './form-changes.js';
 import { EVOLUTION_FORMS } from './evolution-forms.js';
 import { dailyWeather } from './weather.js';
 
@@ -169,13 +169,17 @@ export function formOf(row: any) {
 export function applyForm(species: any, row: any) {
   const fc = formOf(row);
   if (!fc) return species;
-  const spriteId = fc.formIdKind ? species.id : ((fc as any).spriteId || fc.formId);
+  // String key: "493-fire" for Arceus plates etc. (type-coloured wheel),
+  // numeric form id for mega/primal/Rotom/Giratina/… forms.
+  const spriteKey = formSpriteKey(fc as any);
   return { ...species, name: fc.formName, types: fc.types, base: fc.base,
     bst: STAT_KEYS.reduce((sum, k) => sum + (fc.base[k] || 0), 0),
-    sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${spriteId}.png`,
-    spriteShiny: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${spriteId}.png`,
-    artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${spriteId}.png`,
-    formName: fc.formName, formKind: fc.kind, formSpriteId: fc.formIdKind ? 0 : ((fc as any).spriteId || fc.formId) };
+    sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${spriteKey}.png`,
+    spriteShiny: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${spriteKey}.png`,
+    artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${spriteKey}.png`,
+    formName: fc.formName, formKind: fc.kind,
+    formSpriteId: fc.formIdKind ? 0 : ((fc as any).spriteId || fc.formId),
+    formSpriteKey: spriteKey };
 }
 export function serializeInstance(r: any, speciesIn: any) {
   const species = applyForm(speciesIn, r);
@@ -205,9 +209,10 @@ export function serializeInstance(r: any, speciesIn: any) {
     abilities: species.abilities || [], ability: (species.abilities || [])[0] || '',
     evolutions: species.evolutions, caughtAt: r.caught_at,
     formId: Number(r.form_id || 0), formName: species.formName || '', formSpriteId: species.formSpriteId || 0,
+    formSpriteKey: species.formSpriteKey || '',
     formOptions: formChangesForSpecies(Number(r.species_id)).map(f => ({
       itemId: f.itemId, itemHe: f.itemHe, formId: f.formId,
-      formName: f.formName, kind: f.kind })),
+      formName: f.formName, kind: f.kind, formSpriteKey: formSpriteKey(f) })),
     pendingEvo: parse(r.pending_evo, null),
     evoRefused: parse(r.evo_refused, []),
   };

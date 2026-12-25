@@ -218,17 +218,25 @@ export const showdownBackSprite = (name: string, shiny = false, female = false) 
 // PokeAPI other/showdown GIFs by id: front {id}.gif, back back/{id}.gif,
 // shiny shiny/ + back/shiny/, female female/ + back/female/ (+shiny/female).
 const POKEAPI_SHOWDOWN = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown';
-export const pokeapiShowdown = (id: number, opts: { back?: boolean; shiny?: boolean; female?: boolean } = {}) =>
+export const pokeapiShowdown = (id: number | string, opts: { back?: boolean; shiny?: boolean; female?: boolean } = {}) =>
   `${POKEAPI_SHOWDOWN}/${opts.back ? 'back/' : ''}${opts.shiny ? 'shiny/' : ''}${opts.female ? 'female/' : ''}${id}.gif`;
 const isMegaPrimal = (p: any) => /-(mega|primal)(-|$)/.test(String(p?.name || ''));
 export function pokemonSpriteCandidates(p: any, back = false): string[] {
   const id = Number(p?.formSpriteId) > 0 ? Number(p.formSpriteId)
     : Number(p?.speciesId ?? p?.species_id ?? p?.id) || 0;
+  // Type-coloured form key from the server ("493-fire" Arceus plate wheel,
+  // "773-fire" Silvally, "649-burn" Genesect, mega/primal numeric id):
+  // it must win over the base species sprite everywhere.
+  const key = String(p?.formSpriteKey || '');
   const canonical = id >= 1 && id <= 1025;
   const form = id > 1025 && (isMegaPrimal(p) || Number(p?.formSpriteId) > 0);
   const out: string[] = [];
   const push = (src: any) => { if (src && !out.includes(src)) out.push(src); };
-  if (canonical || form) {
+  if (key) {
+    const shiny = !!p.shiny;
+    push(pokeapiShowdown(key, { back, shiny }));
+    if (back) push(pokeapiShowdown(key, { shiny }));
+  } else if (canonical || form) {
     const shiny = !!p.shiny;
     if (p.gender === 'female') push(pokeapiShowdown(id, { back, shiny, female: true }));
     push(pokeapiShowdown(id, { back, shiny }));
@@ -243,8 +251,10 @@ export function pokemonSpriteCandidates(p: any, back = false): string[] {
     if (back && canonical) push(backSprite(id, shiny));
   }
   push(p?.artwork);
+  if (key) push(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${key}.png`);
   if (canonical || form) push(artwork(id));
   push(p?.sprite);
+  if (key) push(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p?.shiny ? 'shiny/' : ''}${key}.png`);
   if (canonical || form) push(sprite(id, !!p?.shiny));
   return out;
 }
@@ -261,7 +271,7 @@ export const battleSpriteFallback = (e: any, p: any) => {
 // battle CSS can scale cropped sprites by one foreground factor.
 export function PokeImg({ p, back = false, className = '', alt = '', loading, style, title, onClick }: any) {
   const candidates = React.useMemo(() => pokemonSpriteCandidates(p, back),
-    [p?.speciesId, p?.species_id, p?.id, p?.name, p?.shiny, p?.gender, p?.artwork, p?.sprite, back]);
+    [p?.speciesId, p?.species_id, p?.id, p?.name, p?.shiny, p?.gender, p?.artwork, p?.sprite, p?.formSpriteKey, p?.formSpriteId, back]);
   const chainKey = candidates.join('|');
   const [index, setIndex] = React.useState(0);
   const [natural, setNatural] = React.useState({ w: 96, h: 96 });
@@ -718,6 +728,7 @@ export const itemImage = (item: any, id?: string): string => {
     || (itemId ? itemSprite(itemId) : '');
 };
 export const pokemonImage = (p: any): string => {
+  if (p?.formSpriteKey) return pokeapiShowdown(String(p.formSpriteKey), { shiny: !!p.shiny });
   const id = Number(p?.formSpriteId) > 0 ? Number(p.formSpriteId)
     : Number(p?.speciesId ?? p?.species_id ?? p?.id);
   if ((id >= 1 && id <= 1025) || id > 1025)

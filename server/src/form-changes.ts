@@ -18,8 +18,11 @@
 // only the type changes — for Genesect not even that, just Techno Blast's
 // type). Their formId is a pokemon-form id (formIdKind: 'pokemon-form'), a
 // separate namespace that COLLIDES with pokemon ids (arceus-fire form 10046
-// == scizor-mega pokemon 10046): never use it as a sprite/pokemon id; use
-// speciesId for the sprite. FORM_CHANGE_BY_FORM_ID excludes them.
+// == scizor-mega pokemon 10046): never use it as a sprite/pokemon id. The
+// type-coloured sprite (Arceus wheel, Silvally crest, Genesect drive) lives
+// under a string key instead: sprites/pokemon/{speciesId}-{suffix}.png and
+// other/showdown/{speciesId}-{suffix}.gif (verified 200 for all 38 forms,
+// front/back/shiny + artwork) — see formSpriteKey().
 // Not item-driven, deliberately absent (see NON_ITEM_FORMS): Terapagos
 // (Terastal), Keldeo Resolute (Secret Sword), Meloetta Pirouette (Relic
 // Song), Kubfu/Urshifu (evolution), and battle-only forms (Cramorant,
@@ -230,6 +233,15 @@ export const formChangesForSpecies = (speciesId: number): FormChange[] =>
   FORM_CHANGES_BY_SPECIES[speciesId] ?? [];
 export const formChangesForItem = (itemId: string): FormChange[] =>
   FORM_CHANGES_BY_ITEM[itemId] ?? [];
+/** Sprite file key for a form: numeric pokemon id for mega/primal/Rotom/
+ *  Giratina/… forms, and "{speciesId}-{suffix}" for pokemon-form-only
+ *  forms (arceus-fire -> "493-fire", silvally-fire -> "773-fire",
+ *  genesect-burn -> "649-burn") so the type-coloured wheel/crest/drive
+ *  actually shows instead of the base sprite. */
+export const formSpriteKey = (f: FormChange): string =>
+  f.formIdKind === 'pokemon-form'
+    ? `${f.speciesId}-${f.formName.split('-').slice(1).join('-')}`
+    : String((f as any).spriteId || f.formId);
 
 /** The one generic mega stone that drops in field battles. Specific mega
  *  stones no longer drop: the player converts a generic stone into the

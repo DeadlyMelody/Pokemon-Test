@@ -29,6 +29,20 @@ test('custom species never gets a stranger showdown sprite', () => {
     'https://play.pokemonshowdown.com/sprites/ani-back/haunter.gif');
 });
 
+test('Arceus plate / Silvally / Genesect form keys win over base sprite', () => {
+  const arceus = { speciesId: 493, name: 'arceus-fire', formSpriteKey: '493-fire' };
+  assert.equal(pokemonSpriteCandidates(arceus)[0],
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/493-fire.gif');
+  assert.equal(pokemonSpriteCandidates(arceus, true)[0],
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/493-fire.gif');
+  assert.ok(pokemonSpriteCandidates(arceus).some((u: string) => u.includes('official-artwork/493-fire.png')));
+  const silvally = { speciesId: 773, name: 'silvally-fire', formSpriteKey: '773-fire', shiny: true };
+  assert.equal(pokemonSpriteCandidates(silvally)[0],
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/shiny/773-fire.gif');
+  const genesect = { speciesId: 649, name: 'genesect-burn', formSpriteKey: '649-burn' };
+  assert.equal(pokemonSpriteCandidates(genesect)[0],
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/649-burn.gif');
+});
 test('mega form ids use PokeAPI showdown GIFs front and back', () => {
   const p = { speciesId: 10034, name: 'charizard-mega-x' };
   assert.equal(pokemonSpriteCandidates(p)[0],
