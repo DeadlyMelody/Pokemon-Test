@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NOTIF_KIND_HE, GuidePager } from './views-round2';
 import {
   api, TYPE_HE, pname, fmt, timeAgo,
-  TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag,
+  TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, RarityTag,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PokeNerdsLogo, CurrencyIcon,
   itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE } from './lib';
 
@@ -634,7 +634,7 @@ function LiveFighterCard({ f, side, active }: any) {
           : <PlayerBattleSprite p={f} className="back-sprite" alt="" loading="lazy" />}
         {f.hp <= 0 && <span className="poke-fainted-tag">מעולף</span>}
       </div>
-      <TypeBadges types={f.types} />
+      <div className="row wrap tight"><TypeBadges types={f.types} /><RarityTag p={f} /></div>
       <HpBar hp={f.hp} max={f.maxHp} big />
       <small className="muted">{f.hp}/{f.maxHp} HP{f.status ? ` · ${STATUS_HE[f.status] || cleanBattleLog(f.status)}` : ''}</small>
       {!!(f.statusTags || []).length && <small className="muted">{f.statusTags.join(' · ')}</small>}

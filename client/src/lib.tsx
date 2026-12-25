@@ -628,6 +628,19 @@ export function LegendTag({ p }: any) {
     </span>
   );
 }
+// Rarity chip (נפוץ / נדיר / נדיר מאוד / כמעט אגדי / אגדי / מיוחד),
+// coloured per tier via the existing .rarity-tag classes.
+export const RARITY_HE: any = {
+  common: 'נפוץ', uncommon: 'נדיר', rare: 'נדיר מאוד',
+  veryRare: 'כמעט אגדי', legendary: 'אגדי', special: 'מיוחד',
+};
+export function RarityTag({ p, hideLegend = false }: any) {
+  const key = p?.rarity || (p?.mythical ? 'special' : p?.legendary ? 'legendary' : '');
+  if (!key) return null;
+  // Cards/detail already carry a legend tag — don't duplicate it there.
+  if (hideLegend && (key === 'legendary' || key === 'special')) return null;
+  return <span className={`rarity-tag rarity-${key}`} title={`נדירות: ${p.rarityHe || RARITY_HE[key]}`}>{p.rarityHe || RARITY_HE[key]}</span>;
+}
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
   const mainType = (p.types || [])[0];
   const secondType = (p.types || [])[1];
@@ -659,6 +672,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
       <div className="poke-card-body">
         <span className="row wrap tight" style={{ margin: 0 }}>
           <TypeBadges types={p.types} />
+          <RarityTag p={p} hideLegend />
           <StatusTags sources={[p]} />
         </span>
         <HpBar hp={p.hp} max={p.maxHp} />

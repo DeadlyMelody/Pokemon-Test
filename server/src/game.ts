@@ -4,7 +4,7 @@ import { parse } from './pokeapi.js';
 import { NATURES, MOVES } from './data.js';
 import { rollGender, genderOf, pickEvolution, evolutionOptions,
   knownMoveTypes, sanitizeGender } from './round3.js';
-import { currentDailyPeriod } from './settings.js';
+import { currentDailyPeriod, rarityTier } from './settings.js';
 import { EVOLUTION_DATA } from './evolution-data.js';
 import { FORM_CHANGES, formChangesForSpecies, formSpriteKey } from './form-changes.js';
 import { EVOLUTION_FORMS } from './evolution-forms.js';
@@ -181,6 +181,18 @@ export function applyForm(species: any, row: any) {
     formSpriteId: fc.formIdKind ? 0 : ((fc as any).spriteId || fc.formId),
     formSpriteKey: spriteKey };
 }
+// Rarity display tier for a species (same wording as the guide: uncommon =
+// נדיר, rare = נדיר מאוד, veryRare = כמעט אגדי; mythical = מיוחד).
+// Mirrors guide.rarityKey without importing guide (it imports this file).
+export const RARITY_HE: any = {
+  common: 'נפוץ', uncommon: 'נדיר', rare: 'נדיר מאוד',
+  veryRare: 'כמעט אגדי', legendary: 'אגדי', special: 'מיוחד',
+};
+export const rarityOf = (sp: any) => {
+  const key = sp?.rarityOverride === 'special' ? 'special'
+    : sp?.rarityOverride ? rarityTier(sp) : sp?.mythical ? 'special' : rarityTier(sp || {});
+  return { rarity: key, rarityHe: RARITY_HE[key] || '' };
+};
 export function serializeInstance(r: any, speciesIn: any) {
   const species = applyForm(speciesIn, r);
   const ivs = parse(r.ivs, {});
@@ -195,6 +207,7 @@ export function serializeInstance(r: any, speciesIn: any) {
   return {
     id: r.id, speciesId: r.species_id, name: species.name, hebrew: species.hebrew, types: species.types,
     legendary: !!species.legendary, mythical: !!species.mythical,
+    ...rarityOf(speciesIn),
     nickname: r.nickname, level, xp: Math.max(0, Math.min(Number(r.xp) || 0, xpNext)), xpNext,
     hp: Math.max(0, Math.min(Number(r.hp) || 0, stats.hp)), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
     nature: r.nature, natureEn: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()),

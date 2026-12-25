@@ -12,7 +12,7 @@ import {
   grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus, evolutionDecision, maybePendingEvolution,
   bumpStat, addCurrency, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
-  loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride,
+  loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride, rarityOf,
 } from './game.js';
 import { ZONES, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion, learnsetFor, spriteUrl, artworkUrl } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
@@ -971,7 +971,7 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 // ---------- battle engine (server-authoritative) ----------
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
   hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number;
-  gender?: string;
+  gender?: string; rarity?: string; rarityHe?: string;
   abilities?: string[]; sleepTurns?: number; toxicCounter?: number; volatile?: Volatile;
   stages?: Record<string, number>; pp?: Record<string, number> }
 interface Battle { id: string; kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
@@ -1094,6 +1094,7 @@ async function makeFighter(speciesId: number, level: number, shiny = false, fall
   const pct = Math.round((STAT_KEYS.reduce((s, k) => s + ivs[k], 0) / 186) * 100);
   return ensureFighter({ speciesId, name: sp.name, hebrew: sp.hebrew, types: sp.types, level, hp: stats.hp, maxHp: stats.hp,
     stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, abilities: sp.abilities || [],
+    ...rarityOf(sp),
     gender: rollGender(speciesId, sp.genderRate ?? null) });
 }
 // The battle's weather snapshot, computed once (zone + daily period +
@@ -1367,7 +1368,8 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(opponent.id, 'team');
   const fighters: Fighter[] = team.map(p => ({ speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, types: p.types,
     level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite, artwork: p.artwork,
-    shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [], gender: p.gender }));
+    shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [], gender: p.gender,
+    rarity: p.rarity, rarityHe: p.rarityHe }));
   await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, (await dropsCfg()).pvpSilver, { opponentUserId: opponent.id });
 }));
 
@@ -1735,6 +1737,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       [uid(), req.user.id, b.kind, b.label, result, now()]);
     const opponent = { speciesId: opp.speciesId, name: opp.name, hebrew: opp.hebrew, types: opp.types,
       level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent,
+      rarity: opp.rarity, rarityHe: opp.rarityHe,
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status || '',
       confusion: ensureVolatile(opp.volatile).confusionTurns > 0,
       cursed: ensureVolatile(opp.volatile).cursed, volatile: ensureVolatile(opp.volatile),
@@ -5134,6 +5137,7 @@ async function pvpTeamSnapshot(userId: string, rules: PvpRules) {
       moves: pub.moves?.length ? pub.moves : ['tackle'], sprite: pub.sprite, artwork: pub.artwork,
       shiny: pub.shiny, gender: pub.gender, abilities: pub.abilities || [],
       ivPercent: pub.ivPercent, legendary: !!(sp.legendary || sp.mythical),
+      rarity: pub.rarity, rarityHe: pub.rarityHe,
       status: '', sleepTurns: 0, toxicCounter: 0,
       volatile: defaultVolatile(), stages: defaultStages(), pp: {},
     });

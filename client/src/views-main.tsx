@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, convertMegaStone, GENERIC_MEGA_STONE_ID } from './lib';
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { visibleAlertBanner } from './alert-banner';
@@ -1672,6 +1672,7 @@ export function BattleView({ ctx }: any) {
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)} <GenderBadge gender={active.gender} />{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={active.types} />
+              <RarityTag p={active} />
               <AilmentChips fighter={active} battle={battle} side="player" />
             </div>
             <HpBar hp={active.hp} max={active.maxHp} big />
@@ -1691,6 +1692,7 @@ export function BattleView({ ctx }: any) {
           <div className="fighter-info">
             <div className="row-between"><b>{pname(opp)} <GenderBadge gender={opp.gender} />{opp.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{opp.level}</span></div>
             <div className="row wrap tight"><TypeBadges types={opp.types} />
+              <RarityTag p={opp} />
               <GradeBadge grade={opp.ivPercent >= 90 ? 'S' : opp.ivPercent >= 75 ? 'A' : opp.ivPercent >= 55 ? 'B' : opp.ivPercent >= 35 ? 'C' : 'D'} pct={opp.ivPercent} />
               <AilmentChips fighter={opp} battle={battle} side="opponent" />
             </div>
@@ -2200,6 +2202,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
           <div className="pd-hero-top">
             <span className="pd-dex" dir="ltr">#{String(p.speciesId).padStart(4, '0')}</span>
             <GradeBadge grade={p.ivGrade} pct={p.ivPercent} />
+            <RarityTag p={p} hideLegend />
             <LegendTag p={p} />
             {p.shiny && <span className="shiny-tag"><Icon name="sparkle" size={13} /> שייני</span>}
           </div>
