@@ -34,6 +34,7 @@ import { getGrantAlertConfig, setGrantAlertConfig, sanitizeGrantAlert,
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
+import { capNonKoDamage } from './false-swipe.js';
 import { MAX_SHOP_BUY_QTY, parseBuyQty, bagFullInfo, bagFullMessage } from './shop-buy.js';
 import { DEFAULT_DROPS, sanitizeDrops, wildSilver, rollAmount, rollChance, REGULAR_DROP_ITEMS } from './drops-config.js';
 import { SPECIAL_FORMS } from './forms.js';
@@ -1440,10 +1441,16 @@ async function damageCalc(attacker: any, defender: any, moveName: string,
   const screened = !crit && ((move.cls === 'special'
     ? (defender.volatile?.lightScreenTurns || 0) > 0
     : (defender.volatile?.reflectTurns || 0) > 0));
-  const dmg = eff === 0 ? 0
+  const rolled = eff === 0 ? 0
     : Math.max(1, Math.floor(base * stab * eff * weatherMult * (crit ? 1.5 : 1)
       * (screened ? 0.5 : 1) * (0.85 + Math.random() * 0.15)));
-  return { dmg, move, missed: false, eff, crit, screened, stab, weatherMult };
+  // False Swipe / Hold Back can never KO: cap the hit so the defender
+  // keeps at least 1 HP. damageCalc is the single damage path for the
+  // regular engine (field/trainer/gym/league/async PvP) and live PvP,
+  // so the rule holds everywhere a move deals damage.
+  const dmg = capNonKoDamage(moveName, defender.hp, rolled);
+  return { dmg, move, missed: false, eff, crit, screened, stab, weatherMult,
+    nonKoCapped: dmg < rolled };
 }
 const displayName = (f: any) => f.name;
 // One side of a battle, abstracting the player's DB-backed pokemon and the
@@ -1659,6 +1666,8 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     } else {
       b.log.push(`${attacker.name} השתמש ב־${moveName}.`);
     }
+    if ((r as any).nonKoCapped)
+      b.log.push(`${defender.name} נשאר עם 1 HP — ${moveName} לא יכול להפיל אותו!`);
     if (md.healing && attacker.hp > 0 && moveName !== 'rest') {
       const healed = Math.min(attacker.maxHp - attacker.hp, Math.floor(attacker.maxHp * md.healing / 100));
       if (healed > 0) { await attacker.setHp(attacker.hp + healed); b.log.push(`${attacker.name} ריפא ${healed} HP.`); }
@@ -5408,6 +5417,8 @@ async function executeLiveMove(state: any, atkSide: any, defSide: any, moveName:
       && !statusImmune(liveCombatant(def), 'flinch', moveName))
       liveCombatant(def).volatile.flinch = true;
   } else log(`${atk.name} השתמש ב־${moveName}.`);
+  if ((r as any).nonKoCapped)
+    log(`${def.name} נשאר עם 1 HP — ${moveName} לא יכול להפיל אותו!`);
   if (md.healing && atk.hp > 0 && moveName !== 'rest') {
     const healed = Math.min(atk.maxHp - atk.hp, Math.floor(atk.maxHp * md.healing / 100));
     if (healed > 0) { atk.hp += healed; log(`${atk.name} ריפא ${healed} HP.`); }
