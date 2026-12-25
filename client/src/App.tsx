@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import { useEffect, useRef, useState } from 'react';
-import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, PokeNerdsLogo } from './lib';
+import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -247,6 +247,7 @@ export default function App() {
               <span className="drawer-chips">
                 <span className="drawer-chip"><Icon name="compass" size={12} /> {u.region}</span>
                 <span className="drawer-chip"><Icon name="badge" size={12} /> תגים <Ltr>{u.badges.length}/72</Ltr></span>
+                {ROLE_HE[roleOfUser(u)] && <span className="drawer-chip gold"><Icon name="shield" size={12} /> {ROLE_HE[roleOfUser(u)]}</span>}
                 {u.isPremium && <span className="drawer-chip gold"><Icon name="star" size={12} /> פרמיום</span>}
                 {u.title && <span className="drawer-chip gold"><Icon name="trophy" size={12} /> {u.title}</span>}
               </span>
@@ -256,7 +257,7 @@ export default function App() {
           </button>
           <button className="icon-btn" onClick={() => setSidebarOpen(false)} aria-label="סגור תפריט">✕</button>
         </div>
-        {(u.isAdmin ? [...NAV, { group: 'ניהול', items: [['admin','shield','אדמין']] }] : NAV).map(g => (
+        {(hasPanelUser(u) ? [...NAV, { group: 'ניהול', items: [['admin','shield', ROLE_HE[roleOfUser(u)] || 'אדמין']] }] : NAV).map(g => (
           <div key={g.group || 'top'} className="nav-group">
             {g.group && <div className="nav-group-title"><i />{g.group}<span className="nav-group-line" aria-hidden /></div>}
             <div className="drawer-grid">
@@ -517,7 +518,7 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
     default:
       if (view.startsWith('legal-')) return <LegalView ctx={ctx} pageId={view.slice(6)} />;
       return <Home ctx={ctx} />;
-    case 'admin': return ctx.boot.user.isAdmin ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;
+    case 'admin': return hasPanelUser(ctx.boot.user) ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;
   }
 }
 

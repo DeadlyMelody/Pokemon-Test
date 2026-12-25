@@ -28,6 +28,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
 import { sanitizeRich, richPlainText } from './richtext.js';
 import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
+import { roleOf, can, canMute, maxMuteMinutes, canManageUser, sanitizeRoleInput, ROLE_HE, type Capability } from './roles.js';
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
@@ -245,10 +246,17 @@ async function serviceState(u: any) {
     market: { used: Number(marketUsed?.c || 0), capacity: cfg.marketBaseSlots + Number(u.market_slots_extra || 0) },
   };
 }
-async function adminOnly(req: any, res: any, next: any) {
-  if (!Number(req.user?.is_admin)) return res.status(403).json({ error: 'אין הרשאת מנהל' });
+// Role guards (see roles.ts): admin = everything; manager = panel minus
+// critical settings; moderator = chat/forum/news moderation only, no panel.
+const requireCap = (cap: Capability) => (req: any, res: any, next: any) => {
+  if (!can(req.user, cap))
+    return res.status(403).json({ error: cap === 'critical'
+      ? 'הגדרה קריטית — רק האדמין יכול לשנות אותה' : 'אין הרשאת מנהל' });
   next();
-}
+};
+const adminOnly = requireCap('critical'); // rates/drops/config/catalog/roles
+const panelOnly = requireCap('panel'); // admin + manager
+const moderationOnly = requireCap('moderation'); // all staff
 async function adminLog(req: any, action: string, target = '', details = '') {
   await run('INSERT INTO admin_log (id,admin_id,admin_name,action,target,details,created_at) VALUES (?,?,?,?,?,?,?)',
     [uid(), req.user.id, req.user.username, action, String(target), String(details).slice(0, 500), now()]);
@@ -267,7 +275,7 @@ const publicUser = (u: any) => ({
   silver: u.silver, gold: u.gold, candies: u.candies,
   region: u.region, badges: parse(u.badges, []), stats: parse(u.stats, {}),
   dailyStreak: u.daily_streak, createdAt: u.created_at,
-  isAdmin: !!Number(u.is_admin), isVip: isVipUser(u), avatar: u.trainer_avatar || '',
+  isAdmin: roleOf(u) === 'admin', role: roleOf(u), isVip: isVipUser(u), avatar: u.trainer_avatar || '',
   premiumUntil: Number(u.premium_until || 0), isPremium: isPremiumUser(u),
   mutedUntil: Number(u.muted_until || 0),
   profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
@@ -397,8 +405,9 @@ app.post('/api/auth/register', wrap(async (req: any, res: any) => {
   const exists = await one('SELECT id FROM users WHERE username=?', [username]);
   if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
   const id = uid();
-  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,daily_last,wheel_last,winter_last) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(), isBootstrapAdmin(username) ? 1 : 0, '', '', '']);
+  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(),
+     isBootstrapAdmin(username) ? 1 : 0, isBootstrapAdmin(username) ? 'admin' : '', '', '', '']);
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
   await systemChat(`🎉 מאמן חדש הצטרף לעולם: ${trainerName || username}!`);
   await touchDevice(req, id);
@@ -411,8 +420,9 @@ app.post('/api/auth/login', wrap(async (req: any, res: any) => {
   if (!user || !(await bcrypt.compare(password || '', user.password_hash)))
     return res.status(401).json({ error: 'שם משתמש או סיסמה שגויים' });
   if (Number(user.banned)) return res.status(403).json({ error: 'החשבון חסום. פנה למנהל המשחק.' });
-  if (isBootstrapAdmin(user.username) && !Number(user.is_admin)) {
-    await run('UPDATE users SET is_admin=1 WHERE id=?', [user.id]); user.is_admin = 1;
+  if (isBootstrapAdmin(user.username) && roleOf(user) !== 'admin') {
+    await run("UPDATE users SET is_admin=1, role='admin' WHERE id=?", [user.id]);
+    user.is_admin = 1; user.role = 'admin';
   }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), user.id]);
   await touchDevice(req, user.id);
@@ -583,7 +593,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
   const baseSp = formDef ? await getSpecies(formDef.baseId)
     : /^\d+$/.test(req.params.id) ? await getSpecies(Number(req.params.id))
     : (await loadAllSpecies(true)).find((s: any) => s.name.toLowerCase() === req.params.id.replace(/\s+/g,'-').toLowerCase()) || null;
-  if (!baseSp || (baseSp.active === false && !Number(req.user.is_admin))) return res.status(404).json({ error: 'לא נמצא' });
+  if (!baseSp || (baseSp.active === false && !can(req.user, 'panel'))) return res.status(404).json({ error: 'לא נמצא' });
   const sp: any = formDef ? { ...baseSp, id: formDef.formId, baseId: formDef.baseId, name: formDef.name,
     form: formDef.kind, types: formDef.types, base: formDef.base,
     bst: Object.values(formDef.base).reduce((a: number, n: any) => a + n, 0),
@@ -2626,7 +2636,7 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
 app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
   await touchDevice(req, req.user.id);
   await maybeProfessorTip().catch(() => {});
-  const rows = await q(`SELECT m.*, u.is_admin, u.level AS user_level, u.trainer_avatar, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
+  const rows = await q(`SELECT m.*, u.is_admin, u.role AS user_role, u.level AS user_level, u.trainer_avatar, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
     FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
     ORDER BY m.created_at DESC LIMIT 80`);
   const messages = rows.reverse();
@@ -2642,7 +2652,8 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
       if (r.user_id === req.user.id) grouped[r.emoji].mine = true;
     }
     m.reactions = grouped;
-    m.isAdmin = Number(m.is_admin) === 1;
+    m.role = roleOf({ role: m.user_role, is_admin: m.is_admin });
+    m.isAdmin = m.role === 'admin';
     m.device = m.user_device || '';
     // Per-message menu rights, computed server-side (same rules the
     // PUT/DELETE endpoints enforce) so the client only shows the menu
@@ -2651,25 +2662,25 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
     m.canEdit = canEditChatMessage(req.user, m, now());
     m.canDelete = canDeleteChatMessage(req.user, m);
   }
-  const onlineRows = await q(`SELECT id, username, trainer_name, level, is_admin, trainer_avatar, profile_pic, profile_frame, title, device, last_seen FROM users
+  const onlineRows = await q(`SELECT id, username, trainer_name, level, is_admin, role, trainer_avatar, profile_pic, profile_frame, title, device, last_seen FROM users
     WHERE last_seen > ? ORDER BY level DESC LIMIT 30`, [now() - 10 * 60 * 1000]);
-  const online = onlineRows.map((o: any) => ({ ...o, isAdmin: Number(o.is_admin) === 1, online: true }));
+  const online = onlineRows.map((o: any) => ({ ...o, role: roleOf(o), isAdmin: roleOf(o) === 'admin', online: true }));
   // Friends tab: who I follow, who follows me (mutual flagged), each with
   // online state + device.
   const friendRows = async (sql: string) => q(sql, [req.user.id]);
   const [followingRows, followerRows] = await Promise.all([
-    friendRows(`SELECT u.id, u.username, u.trainer_name, u.level, u.is_admin, u.trainer_avatar,
+    friendRows(`SELECT u.id, u.username, u.trainer_name, u.level, u.is_admin, u.role, u.trainer_avatar,
         u.profile_pic, u.profile_frame, u.title, u.device, u.last_seen
       FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=?
       ORDER BY u.last_seen DESC LIMIT 100`),
-    friendRows(`SELECT u.id, u.username, u.trainer_name, u.level, u.is_admin, u.trainer_avatar,
+    friendRows(`SELECT u.id, u.username, u.trainer_name, u.level, u.is_admin, u.role, u.trainer_avatar,
         u.profile_pic, u.profile_frame, u.title, u.device, u.last_seen
       FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=?
       ORDER BY u.last_seen DESC LIMIT 100`),
   ]);
   const followingIds = new Set(followingRows.map((r: any) => r.id));
   const followerIds = new Set(followerRows.map((r: any) => r.id));
-  const friendPub = (r: any) => ({ ...r, isAdmin: Number(r.is_admin) === 1,
+  const friendPub = (r: any) => ({ ...r, role: roleOf(r), isAdmin: roleOf(r) === 'admin',
     online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000,
     mutual: followingIds.has(r.id) && followerIds.has(r.id),
     iFollow: followingIds.has(r.id), followsMe: followerIds.has(r.id) });
@@ -2815,6 +2826,25 @@ app.delete('/api/chat/:id', auth, wrap(async (req: any, res: any) => {
     await adminLog(req, 'chat.delete', msg.username, String(msg.body).slice(0, 120));
   res.json({ ok: true });
 }));
+// Staff mute/unmute from the chat itself (moderator's main tool; also
+// manager/admin). Rank rules + duration caps live in roles.ts; every
+// action is logged. minutes=0 lifts the mute.
+app.post('/api/moderation/mute', auth, moderationOnly, wrap(async (req: any, res: any) => {
+  const targetId = String(req.body?.userId || '');
+  const target = targetId ? await one('SELECT * FROM users WHERE id=?', [targetId]) : null;
+  if (!target) return res.status(404).json({ error: 'המשתמש לא נמצא' });
+  if (!canMute(req.user, target))
+    return res.status(403).json({ error: 'אי אפשר להשתיק משתמש בדרגה שלך או מעליה' });
+  const minutes = Math.max(0, Math.min(maxMuteMinutes(roleOf(req.user)),
+    Math.round(Number(req.body?.minutes) || 0)));
+  await run('UPDATE users SET muted_until=? WHERE id=?',
+    [minutes > 0 ? now() + minutes * 60000 : 0, target.id]);
+  await adminLog(req, minutes > 0 ? 'user.mute' : 'user.unmute', target.username,
+    minutes > 0 ? `${minutes} דקות (${ROLE_HE[roleOf(req.user)]})` : `בוטלה השתקה (${ROLE_HE[roleOf(req.user)]})`);
+  if (minutes > 0) await notify(target.id,
+    `🔇 הושתקת מהצ׳אט ל־${minutes >= 1440 ? `${Math.round(minutes / 1440)} ימים` : minutes >= 60 ? `${Math.round(minutes / 60)} שעות` : `${minutes} דקות`} על ידי צוות המשחק.`, 'system');
+  res.json({ ok: true, minutes, mutedUntil: minutes > 0 ? now() + minutes * 60000 : 0 });
+}));
 const threadPub = (t: any, cats: any[] = []) => ({ ...t, body: sanitizeRich(t.body),
   locked: !!Number(t.locked), pinned: !!Number(t.pinned),
   category: t.category || 'general',
@@ -2823,18 +2853,19 @@ const threadPub = (t: any, cats: any[] = []) => ({ ...t, body: sanitizeRich(t.bo
   views: Number(t.views || 0), replies: Number(t.replies || 0),
   unread: !!Number(t.unread || 0),
   lastActivityAt: Math.max(Number(t.created_at || 0), Number(t.last_post_at || 0)),
+  authorRole: t.authorRole || roleOf({ role: t.author_role, is_admin: t.author_is_admin }),
   preview: richPlainText(t.body).slice(0, 220) });
 app.get('/api/forum', auth, wrap(async (req: any, res: any) => {
   const cfg4 = await round4Cfg();
   const cats = cfg4.forumCategories;
   const category = String(req.query.category || '');
   const search = String(req.query.q || '').trim();
-  const rows = await q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar,
+  const rows = await q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar, u.role AS author_role, u.is_admin AS author_is_admin,
       (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies,
       (SELECT last_read_at FROM forum_reads r WHERE r.thread_id=t.id AND r.user_id=?) AS read_at
     FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id
     ORDER BY t.pinned DESC, (CASE WHEN COALESCE(t.last_post_at,0) > t.created_at THEN t.last_post_at ELSE t.created_at END) DESC LIMIT 200`, [req.user.id])
-    .catch(async () => q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar,
+    .catch(async () => q(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar, u.role AS author_role, u.is_admin AS author_is_admin,
       (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id) AS replies
     FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id
     ORDER BY t.pinned DESC, t.created_at DESC LIMIT 200`));
@@ -2866,7 +2897,7 @@ app.post('/api/forum', auth, wrap(async (req: any, res: any) => {
     return res.status(403).json({ error: 'הושתקת מהפורום' });
   const cfg4 = await round4Cfg();
   const cat = forumCategoryOf(cfg4.forumCategories, req.body.category);
-  if (!cat.enabled && !Number(req.user.is_admin))
+  if (!cat.enabled && !can(req.user, 'moderation'))
     return res.status(403).json({ error: `הקטגוריה "${cat.he}" סגורה לפרסום` });
   const titleRaw = String(req.body.title || '').normalize('NFC').slice(0, 120).trim();
   if (!titleRaw || !richPlainText(String(req.body.body || '')).trim() && !/<img/i.test(String(req.body.body || '')))
@@ -2886,18 +2917,20 @@ async function markForumRead(userId: string, threadId: string) {
     [userId, threadId, now()]).catch(() => {});
 }
 app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
-  const thread = await one(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar
+  const thread = await one(`SELECT t.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar, u.role AS author_role, u.is_admin AS author_is_admin, u.role AS author_role, u.is_admin AS author_is_admin
     FROM forum_threads t LEFT JOIN users u ON u.id=t.user_id WHERE t.id=?`, [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'לא נמצא' });
   // View counter + per-user read marker (round 4).
   await run('UPDATE forum_threads SET views=COALESCE(views,0)+1 WHERE id=?', [thread.id]).catch(() => {});
   thread.views = Number(thread.views || 0) + 1;
   await markForumRead(req.user.id, thread.id);
-  const posts = await q(`SELECT p.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar
+  const posts = await q(`SELECT p.*, u.username AS account, u.profile_pic, u.profile_frame, u.trainer_avatar, u.role AS author_role, u.is_admin AS author_is_admin
     FROM forum_posts p LEFT JOIN users u ON u.id=p.user_id WHERE p.thread_id=? ORDER BY p.created_at`, [req.params.id]);
   const cfg4 = await round4Cfg();
-  res.json({ thread: threadPub({ ...thread, replies: posts.length }, cfg4.forumCategories),
-    posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body) })),
+  res.json({ thread: threadPub({ ...thread, replies: posts.length,
+      authorRole: roleOf({ role: thread.author_role, is_admin: thread.author_is_admin }) }, cfg4.forumCategories),
+    posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body),
+      authorRole: roleOf({ role: p.author_role, is_admin: p.author_is_admin }) })),
     categories: cfg4.forumCategories });
 }));
 app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
@@ -2905,7 +2938,7 @@ app.post('/api/forum/:id/posts', auth, wrap(async (req: any, res: any) => {
     return res.status(403).json({ error: 'הושתקת מהפורום' });
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'האשכול לא נמצא' });
-  if (Number(thread.locked) && !Number(req.user.is_admin))
+  if (Number(thread.locked) && !can(req.user, 'moderation'))
     return res.status(403).json({ error: '🔒 האשכול נעול לתגובות על ידי המנהל' });
   const raw = String(req.body.body || '');
   if (!richPlainText(raw).trim() && !/<img/i.test(raw))
@@ -2945,7 +2978,7 @@ app.post('/api/messages', auth, wrap(async (req: any, res: any) => {
     one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [toUser, req.user.id]),
     one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [req.user.id, toUser]),
   ]);
-  if (!canMessage({ privacy, senderIsAdmin: !!Number(req.user.is_admin),
+  if (!canMessage({ privacy, senderIsAdmin: can(req.user, 'moderation'),
       recipientFollowsSender: !!recipientFollows, mutualFollow: !!(recipientFollows && iFollow) }))
     return res.status(403).json({ error: privacy === 'none'
       ? `${target.trainer_name} לא מקבל הודעות פרטיות כרגע`
@@ -3506,19 +3539,20 @@ app.get('/api/news/:id', auth, wrap(async (req: any, res: any) => {
     FROM news n WHERE n.id=?`, [req.params.id]);
   if (!post) return res.status(404).json({ error: 'הפוסט לא נמצא' });
   const comments = await q(`SELECT c.*, u.username AS account, u.profile_pic, u.profile_frame,
-      u.trainer_avatar, u.is_admin, u.level AS user_level
+      u.trainer_avatar, u.is_admin, u.role AS user_role, u.level AS user_level
     FROM news_comments c LEFT JOIN users u ON u.id=c.user_id
     WHERE c.news_id=? ORDER BY c.created_at`, [req.params.id]);
   res.json({ post: newsPub(post),
     comments: comments.map((c: any) => ({ ...c, body: sanitizeRich(c.body),
-      isAdmin: Number(c.is_admin) === 1, mine: c.user_id === req.user.id })) });
+      role: roleOf({ role: c.user_role, is_admin: c.is_admin }),
+      isAdmin: roleOf({ role: c.user_role, is_admin: c.is_admin }) === 'admin', mine: c.user_id === req.user.id })) });
 }));
 app.post('/api/news/:id/comments', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
     return res.status(403).json({ error: 'הושתקת מהתגובות' });
   const post = await one('SELECT * FROM news WHERE id=?', [req.params.id]);
   if (!post) return res.status(404).json({ error: 'הפוסט לא נמצא' });
-  if (Number(post.locked) && !Number(req.user.is_admin))
+  if (Number(post.locked) && !can(req.user, 'moderation'))
     return res.status(403).json({ error: '🔒 הפוסט נעול לתגובות על ידי המנהל' });
   const raw = String(req.body.body || '');
   if (!richPlainText(raw).trim() && !/<img/i.test(raw))
@@ -3532,7 +3566,7 @@ app.post('/api/news/:id/comments', auth, wrap(async (req: any, res: any) => {
 app.delete('/api/news/comments/:id', auth, wrap(async (req: any, res: any) => {
   const comment = await one('SELECT * FROM news_comments WHERE id=?', [req.params.id]);
   if (!comment) return res.status(404).json({ error: 'התגובה לא נמצאה' });
-  const isAdmin = Number(req.user.is_admin) === 1;
+  const isAdmin = can(req.user, 'moderation');
   if (comment.user_id !== req.user.id && !isAdmin)
     return res.status(403).json({ error: 'אפשר למחוק רק תגובה שלך' });
   await run('DELETE FROM news_comments WHERE id=?', [req.params.id]);
@@ -3734,17 +3768,23 @@ app.post('/api/pokemon/bulk-move', auth, wrap(async (req: any, res: any) => {
     ...(pcFull ? { message: 'ה־PC התמלא באמצע ההעברה — חלק מהפוקימונים נשארו בצוות' } : {}) });
 }));
 
-// ---------- admin (owner tools; every route is server-verified) ----------
+// ---------- admin panel + moderation (every route server-verified by role) ----------
+// admin = critical only (owner); panel = admin+manager; moderation = all
+// staff incl. moderator (who never sees the panel itself).
 const admin = [auth, adminOnly];
+const panel = [auth, panelOnly];
+const moderation = [auth, moderationOnly];
 const num = (v: any, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
 const clampInt = (v: any, min: number, max: number, fallback = min) =>
   Math.max(min, Math.min(max, Math.round(num(v, fallback))));
 
-app.get('/api/admin/overview', ...admin, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/overview', ...panel, wrap(async (_req: any, res: any) => {
   const count = async (sql: string, params: any[] = []) => Number((await one(sql, params))?.c || 0);
   res.json({
     users: await count('SELECT COUNT(*) AS c FROM users'),
     admins: await count('SELECT COUNT(*) AS c FROM users WHERE is_admin=1'),
+    managers: await count("SELECT COUNT(*) AS c FROM users WHERE role='manager'"),
+    moderators: await count("SELECT COUNT(*) AS c FROM users WHERE role='moderator'"),
     banned: await count('SELECT COUNT(*) AS c FROM users WHERE banned=1'),
     online: await count('SELECT COUNT(*) AS c FROM users WHERE last_seen > ?', [now() - 10 * 60 * 1000]),
     activeToday: await count('SELECT COUNT(*) AS c FROM users WHERE last_seen > ?', [now() - 24 * 3600 * 1000]),
@@ -3759,13 +3799,13 @@ app.get('/api/admin/overview', ...admin, wrap(async (_req: any, res: any) => {
     itemsActive: await count('SELECT COUNT(*) AS c FROM shop_items WHERE active=1'),
     characters: await count('SELECT COUNT(*) AS c FROM trainer_characters WHERE active=1'),
     speciesSynced: await count('SELECT COUNT(*) AS c FROM species_cache WHERE synced_at>0'),
-    recentUsers: await q('SELECT id, username, trainer_name, level, created_at, last_seen, is_admin FROM users ORDER BY created_at DESC LIMIT 8'),
+    recentUsers: await q('SELECT id, username, trainer_name, level, created_at, last_seen, is_admin, role FROM users ORDER BY created_at DESC LIMIT 8'),
     recentLog: await q('SELECT * FROM admin_log ORDER BY created_at DESC LIMIT 8'),
   });
 }));
 
 // ----- collection book claims -----
-app.get('/api/admin/collections', ...admin, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/collections', ...panel, wrap(async (_req: any, res: any) => {
   const claims = await q(
     `SELECT c.user_id, c.collection_id, c.reward, c.claimed_at, u.username, u.trainer_name
      FROM collection_claims c JOIN users u ON u.id=c.user_id ORDER BY c.claimed_at DESC LIMIT 300`);
@@ -3773,7 +3813,7 @@ app.get('/api/admin/collections', ...admin, wrap(async (_req: any, res: any) => 
   const titles = Object.fromEntries(buildCollections(species).map(c => [c.id, c.title]));
   res.json({ claims: claims.map((c: any) => ({ ...c, title: titles[c.collection_id] || c.collection_id })) });
 }));
-app.post('/api/admin/collections/reset', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/collections/reset', ...panel, wrap(async (req: any, res: any) => {
   const { userId, collectionId } = req.body || {};
   let deleted = 0;
   if (userId && collectionId) {
@@ -3858,7 +3898,7 @@ const speciesAdminMeta = () => ({
   rarities: RARITY_OVERRIDES.map(id => ({ id, he: id ? GUIDE_RARITY_HE[id] : 'אוטומטי (לפי שיעור תפיסה)' })),
   moves: Object.keys(MOVES).sort(),
 });
-app.get('/api/admin/species', ...admin, wrap(async (req: any, res: any) => {
+app.get('/api/admin/species', ...panel, wrap(async (req: any, res: any) => {
   const { search = '', gen = '', type = '', filter = 'all', page = '1', per = '18' } = req.query;
   let list = await loadAllSpecies(true);
   if (search) {
@@ -3887,7 +3927,7 @@ app.get('/api/admin/species', ...admin, wrap(async (req: any, res: any) => {
     meta: speciesAdminMeta(),
   });
 }));
-app.get('/api/admin/species/:id', ...admin, wrap(async (req: any, res: any) => {
+app.get('/api/admin/species/:id', ...panel, wrap(async (req: any, res: any) => {
   const sp = await getSpecies(Number(req.params.id));
   if (!sp) return res.status(404).json({ error: 'המין לא נמצא' });
   res.json({ species: { ...sp, zones: speciesZones(sp), region: REGIONS[sp.generation] || '',
@@ -3989,7 +4029,7 @@ function validateItem(body: any, existingId?: string) {
     },
   };
 }
-app.get('/api/admin/items', ...admin, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/items', ...panel, wrap(async (_req: any, res: any) => {
   res.json({ items: Object.values(await getItems()), kinds: ITEM_KINDS });
 }));
 app.post('/api/admin/items', ...admin, wrap(async (req: any, res: any) => {
@@ -4036,12 +4076,12 @@ app.delete('/api/admin/items/:id', ...admin, wrap(async (req: any, res: any) => 
 }));
 
 // ----- trainer characters -----
-app.get('/api/admin/characters', ...admin, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/characters', ...panel, wrap(async (_req: any, res: any) => {
   const usage = await q('SELECT trainer_avatar, COUNT(*) AS c FROM users GROUP BY trainer_avatar');
   const byId = Object.fromEntries(usage.map((r: any) => [r.trainer_avatar, Number(r.c)]));
   res.json({ characters: (await getCharacters()).map(c => ({ ...c, users: byId[c.id] || 0 })) });
 }));
-app.post('/api/admin/characters', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/characters', ...panel, wrap(async (req: any, res: any) => {
   const id = String(req.body.id || '').trim().toLowerCase();
   const label = String(req.body.label || '').trim().slice(0, 60);
   const imageUrl = String(req.body.imageUrl || '').trim().slice(0, 1000);
@@ -4055,7 +4095,7 @@ app.post('/api/admin/characters', ...admin, wrap(async (req: any, res: any) => {
   await adminLog(req, 'character.create', id, label);
   res.json({ ok: true });
 }));
-app.put('/api/admin/characters/:id', ...admin, wrap(async (req: any, res: any) => {
+app.put('/api/admin/characters/:id', ...panel, wrap(async (req: any, res: any) => {
   const existing = await one('SELECT * FROM trainer_characters WHERE id=?', [req.params.id]);
   if (!existing) return res.status(404).json({ error: 'דמות לא נמצאה' });
   const label = String(req.body.label ?? existing.label).trim().slice(0, 60);
@@ -4068,7 +4108,7 @@ app.put('/api/admin/characters/:id', ...admin, wrap(async (req: any, res: any) =
   await adminLog(req, 'character.update', req.params.id, label);
   res.json({ ok: true });
 }));
-app.delete('/api/admin/characters/:id', ...admin, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/characters/:id', ...panel, wrap(async (req: any, res: any) => {
   const existing = await one('SELECT * FROM trainer_characters WHERE id=?', [req.params.id]);
   if (!existing) return res.status(404).json({ error: 'דמות לא נמצאה' });
   const users = Number((await one('SELECT COUNT(*) AS c FROM users WHERE trainer_avatar=?', [req.params.id]))?.c || 0);
@@ -4093,7 +4133,7 @@ const adminUserView = (u: any) => ({
   xpNext: xpCapForLevel(Math.max(1, Math.min(100, Math.floor(Number(u.level) || 1)))),
   silver: u.silver, gold: u.gold, candies: u.candies, region: u.region,
   badges: parse(u.badges, []), stats: parse(u.stats, {}),
-  isAdmin: !!Number(u.is_admin), banned: !!Number(u.banned),
+  isAdmin: roleOf(u) === 'admin', role: roleOf(u), banned: !!Number(u.banned),
   mutedUntil: Number(u.muted_until || 0), avatar: u.trainer_avatar || '',
   createdAt: u.created_at, lastSeen: u.last_seen,
   online: Number(u.last_seen) > now() - 10 * 60 * 1000,
@@ -4103,7 +4143,7 @@ const adminUserView = (u: any) => ({
   farmHelperUntil: Number(u.farm_helper_until || 0),
   workshopLevel: Number(u.workshop_level || 0),
 });
-app.get('/api/admin/users', ...admin, wrap(async (req: any, res: any) => {
+app.get('/api/admin/users', ...panel, wrap(async (req: any, res: any) => {
   const search = String(req.query.search || '').trim().toLowerCase();
   let rows = await q('SELECT * FROM users ORDER BY last_seen DESC LIMIT 500');
   if (search) rows = rows.filter((u: any) =>
@@ -4115,7 +4155,7 @@ app.get('/api/admin/users', ...admin, wrap(async (req: any, res: any) => {
   }
   res.json({ users });
 }));
-app.get('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => {
+app.get('/api/admin/users/:id', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
   const [team, pc, inv, history, chat] = await Promise.all([
@@ -4125,13 +4165,27 @@ app.get('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => {
   ]);
   res.json({ user: adminUserView(u), team, pc, inventory: inv, history, chat });
 }));
-app.put('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => {
+app.put('/api/admin/users/:id', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
   const b = req.body || {};
   const self = u.id === req.user.id;
-  if (self && (b.banned === true || b.isAdmin === false))
-    return res.status(400).json({ error: 'אי אפשר לחסום או לשלול אדמין מעצמך' });
+  // Role grants are critical: only the admin assigns roles (manager gets
+  // 403 even if the client shows the control). Legacy isAdmin maps to
+  // role admin/player.
+  const wantsRole = b.role !== undefined ? sanitizeRoleInput(b.role)
+    : b.isAdmin != null ? (b.isAdmin ? 'admin' : 'player') : undefined;
+  if (b.role !== undefined && wantsRole === null)
+    return res.status(400).json({ error: 'תפקיד לא מוכר (admin/manager/moderator/player)' });
+  if (wantsRole !== undefined && wantsRole !== roleOf(u) && roleOf(req.user) !== 'admin')
+    return res.status(403).json({ error: 'רק האדמין יכול להעניק או לשלול תפקידים' });
+  if (self && (b.banned === true || (wantsRole !== undefined && wantsRole !== roleOf(u))))
+    return res.status(400).json({ error: 'אי אפשר לחסום את עצמך או לשנות את התפקיד של עצמך' });
+  if (isBootstrapAdmin(u.username) && wantsRole !== undefined && wantsRole !== 'admin')
+    return res.status(400).json({ error: 'אי אפשר לשלול את תפקיד האדמין מבעל האתר' });
+  // A manager may not edit/ban/mute the admin or a peer manager.
+  if (!canManageUser(req.user, u))
+    return res.status(403).json({ error: 'אי אפשר לערוך משתמש בדרגה שלך או מעליה' });
   const fields: string[] = []; const params: any[] = []; const changes: string[] = [];
   const set = (col: string, val: any, label: string) => { fields.push(`${col}=?`); params.push(val); changes.push(`${label}=${val}`); };
   if (b.silver != null) set('silver', clampInt(b.silver, 0, 100000000), 'silver');
@@ -4145,7 +4199,10 @@ app.put('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => {
     set('xp', clampInt(b.xp, 0, xpCapForLevel(lvl)), 'xp');
   }
   if (b.trainerName != null) set('trainer_name', String(b.trainerName).slice(0, 40) || u.trainer_name, 'trainerName');
-  if (b.isAdmin != null) set('is_admin', b.isAdmin ? 1 : 0, 'isAdmin');
+  if (wantsRole !== undefined && wantsRole !== roleOf(u)) {
+    set('role', wantsRole === 'player' ? '' : wantsRole, 'role');
+    set('is_admin', wantsRole === 'admin' ? 1 : 0, 'isAdmin');
+  }
   if (b.banned != null) set('banned', b.banned ? 1 : 0, 'banned');
   if (b.mutedMinutes != null) set('muted_until', b.mutedMinutes > 0 ? now() + clampInt(b.mutedMinutes, 0, 525600) * 60000 : 0, 'mutedMinutes');
   if (b.pcCapacityOverride != null)
@@ -4156,11 +4213,20 @@ app.put('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => {
   if (b.banned === true) { fields.push('token_version = token_version + 1'); }
   await run(`UPDATE users SET ${fields.join(', ')} WHERE id=?`, [...params, u.id]);
   await adminLog(req, 'user.update', u.username, changes.join(', '));
+  if (wantsRole !== undefined && wantsRole !== roleOf(u)) {
+    await adminLog(req, 'user.role', u.username,
+      `${ROLE_HE[roleOf(u)]} ← ${ROLE_HE[wantsRole]}`);
+    await notify(u.id, wantsRole === 'player'
+      ? '🛡️ תפקיד הצוות שלך הוסר על ידי האדמין.'
+      : `🛡️ מונית לתפקיד ${ROLE_HE[wantsRole]} על ידי האדמין!`, 'system');
+  }
   res.json({ ok: true, user: adminUserView(await one('SELECT * FROM users WHERE id=?', [u.id])) });
 }));
-app.post('/api/admin/users/:id/disconnect', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/users/:id/disconnect', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
+  if (!canManageUser(req.user, u) || u.id === req.user.id)
+    return res.status(403).json({ error: 'אי אפשר לנתק משתמש בדרגה שלך או מעליה' });
   await run('UPDATE users SET token_version = token_version + 1 WHERE id=?', [u.id]);
   await adminLog(req, 'user.disconnect', u.username, 'כל החיבורים בוטלו');
   res.json({ ok: true });
@@ -4189,7 +4255,7 @@ app.delete('/api/admin/users/:id', ...admin, wrap(async (req: any, res: any) => 
   await adminLog(req, 'user.delete', u.username, `נמחק לצמיתות (${u.trainer_name})`);
   res.json({ ok: true });
 }));
-app.post('/api/admin/users/:id/grant-pokemon', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/users/:id/grant-pokemon', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
   const speciesId = clampInt(req.body.speciesId, 1, 100000);
@@ -4207,7 +4273,7 @@ app.post('/api/admin/users/:id/grant-pokemon', ...admin, wrap(async (req: any, r
   await adminLog(req, 'pokemon.grant', u.username, `${sp.name} #${speciesId} Lv.${level}${req.body.shiny ? ' shiny' : ''}`);
   res.json({ ok: true, pokemon: created!.pub });
 }));
-app.put('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) => {
+app.put('/api/admin/pokemon/:id', ...panel, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
   if (!loaded) return res.status(404).json({ error: 'פוקימון לא נמצא' });
   const b = req.body || {}; const fields: string[] = []; const params: any[] = []; const changes: string[] = [];
@@ -4241,7 +4307,7 @@ app.put('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) => {
   await adminLog(req, 'pokemon.update', loaded.row.user_id, `${loaded.species.name} ${changes.join(', ')}`);
   res.json({ ok: true, pokemon: (await loadInstance(req.params.id))!.pub });
 }));
-app.delete('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/pokemon/:id', ...panel, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
   if (!loaded) return res.status(404).json({ error: 'פוקימון לא נמצא' });
   await run("UPDATE market_listings SET status='cancelled' WHERE pokemon_id=? AND status='open'", [req.params.id]);
@@ -4249,7 +4315,7 @@ app.delete('/api/admin/pokemon/:id', ...admin, wrap(async (req: any, res: any) =
   await adminLog(req, 'pokemon.delete', loaded.row.user_id, `${loaded.species.name} Lv.${loaded.row.level}`);
   res.json({ ok: true });
 }));
-app.post('/api/admin/users/:id/give-item', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/users/:id/give-item', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
   const item = await getItem(req.body.itemId);
@@ -4264,7 +4330,7 @@ app.post('/api/admin/users/:id/give-item', ...admin, wrap(async (req: any, res: 
 
 
 // ----- encounter rarity rates -----
-app.get('/api/admin/rates', ...admin, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/rates', ...panel, wrap(async (_req: any, res: any) => {
   const rates = await getRates();
   res.json({ rates, effective: effectiveRates(rates), defaults: DEFAULT_RATES, tiers: RATE_TIERS,
     luck: await getLuckConfig(), luckDefaults: DEFAULT_LUCK,
@@ -4323,7 +4389,7 @@ app.post('/api/admin/luck/reset-counter', ...admin, wrap(async (req: any, res: a
 }));
 
 // ----- quick grant (resources / items / pokemon / egg, incl. self) -----
-app.post('/api/admin/grant', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/grant', ...panel, wrap(async (req: any, res: any) => {
   const b = req.body || {};
   const targetId = !b.userId || b.userId === 'self' ? req.user.id : String(b.userId);
   const u = await one('SELECT * FROM users WHERE id=?', [targetId]);
@@ -4387,12 +4453,12 @@ app.post('/api/admin/grant', ...admin, wrap(async (req: any, res: any) => {
 }));
 
 // ----- chat / forum moderation -----
-app.get('/api/admin/chat', ...admin, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/chat', ...panel, wrap(async (_req: any, res: any) => {
   const messages = await q('SELECT * FROM chat_messages ORDER BY created_at DESC LIMIT 150');
   const muted = await q('SELECT id, username, trainer_name, muted_until FROM users WHERE muted_until > ?', [now()]);
   res.json({ messages, muted });
 }));
-app.delete('/api/admin/chat/:id', ...admin, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/chat/:id', ...moderation, wrap(async (req: any, res: any) => {
   const msg = await one('SELECT * FROM chat_messages WHERE id=?', [req.params.id]);
   if (!msg) return res.status(404).json({ error: 'הודעה לא נמצאה' });
   await run('DELETE FROM chat_reactions WHERE message_id=?', [req.params.id]);
@@ -4409,7 +4475,7 @@ app.post('/api/admin/chat/clear', ...admin, wrap(async (req: any, res: any) => {
   await adminLog(req, 'chat.clear', '', `${c} הודעות נמחקו`);
   res.json({ ok: true, deleted: c });
 }));
-app.delete('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/forum/threads/:id', ...moderation, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
   await run('DELETE FROM forum_posts WHERE thread_id=?', [req.params.id]);
@@ -4417,7 +4483,7 @@ app.delete('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: 
   await adminLog(req, 'forum.thread.delete', thread.username, thread.title);
   res.json({ ok: true });
 }));
-app.post('/api/admin/forum/threads/:id/lock', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/forum/threads/:id/lock', ...moderation, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
   const locked = req.body?.locked === undefined ? !Number(thread.locked) : !!req.body.locked;
@@ -4425,7 +4491,7 @@ app.post('/api/admin/forum/threads/:id/lock', ...admin, wrap(async (req: any, re
   await adminLog(req, locked ? 'forum.thread.lock' : 'forum.thread.unlock', thread.username, thread.title);
   res.json({ ok: true, locked });
 }));
-app.post('/api/admin/forum/threads/:id/pin', ...admin, wrap(async (req: any, res: any) => {
+app.post('/api/admin/forum/threads/:id/pin', ...moderation, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
   const pinned = req.body?.pinned === undefined ? !Number(thread.pinned) : !!req.body.pinned;
@@ -4433,7 +4499,7 @@ app.post('/api/admin/forum/threads/:id/pin', ...admin, wrap(async (req: any, res
   await adminLog(req, pinned ? 'forum.thread.pin' : 'forum.thread.unpin', thread.username, thread.title);
   res.json({ ok: true, pinned });
 }));
-app.put('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any) => {
+app.put('/api/admin/forum/threads/:id', ...moderation, wrap(async (req: any, res: any) => {
   const thread = await one('SELECT * FROM forum_threads WHERE id=?', [req.params.id]);
   if (!thread) return res.status(404).json({ error: 'אשכול לא נמצא' });
   const title = (await moderate(req.user, 'forum',
@@ -4451,7 +4517,7 @@ app.put('/api/admin/forum/threads/:id', ...admin, wrap(async (req: any, res: any
   await adminLog(req, 'forum.thread.edit', thread.username, title);
   res.json({ ok: true });
 }));
-app.put('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: any) => {
+app.put('/api/admin/forum/posts/:id', ...moderation, wrap(async (req: any, res: any) => {
   const post = await one('SELECT * FROM forum_posts WHERE id=?', [req.params.id]);
   if (!post) return res.status(404).json({ error: 'תגובה לא נמצאה' });
   const body = (await moderateRich(req.user, 'forum', String(req.body.body ?? post.body))).body;
@@ -4461,7 +4527,7 @@ app.put('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: any) 
   await adminLog(req, 'forum.post.edit', post.username, richPlainText(body).slice(0, 120));
   res.json({ ok: true });
 }));
-app.delete('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/forum/posts/:id', ...moderation, wrap(async (req: any, res: any) => {
   const post = await one('SELECT * FROM forum_posts WHERE id=?', [req.params.id]);
   if (!post) return res.status(404).json({ error: 'תגובה לא נמצאה' });
   await run('DELETE FROM forum_posts WHERE id=?', [req.params.id]);
@@ -4471,12 +4537,12 @@ app.delete('/api/admin/forum/posts/:id', ...admin, wrap(async (req: any, res: an
 
 // ----- logs -----
 
-app.get('/api/admin/config', auth, adminOnly, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/config', ...panel, wrap(async (_req: any, res: any) => {
   res.json({ config: await gameConfig(), quests: QUESTS, bannedWords: await bannedWords(),
     dailyReset: await currentDailyPeriod(), turnTimer: await getTurnTimerConfig(), flee: await getFleeConfig(),
     lossPenalty: await getLossPenaltyConfig() });
 }));
-app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
   const cur = await gameConfig();
   const next: any = { ...cur };
   for (const k of ['dailyBase','dailyStep','gymReward','leagueReward','trainerReward'])
@@ -4541,11 +4607,11 @@ app.put('/api/admin/config', auth, adminOnly, wrap(async (req: any, res: any) =>
   await adminLog(req, 'config', '', 'עדכון הגדרות משחק');
   res.json({ ok: true, config: next, dailyReset, turnTimer, flee, lossPenalty });
 }));
-app.get('/api/admin/moderation', auth, adminOnly, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/moderation', ...panel, wrap(async (_req: any, res: any) => {
   const events = await q('SELECT * FROM moderation_events ORDER BY created_at DESC LIMIT 100');
   res.json({ events, bannedWords: await bannedWords() });
 }));
-app.put('/api/admin/moderation/words', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.put('/api/admin/moderation/words', ...panel, wrap(async (req: any, res: any) => {
   const words = (Array.isArray(req.body.words) ? req.body.words : [])
     .map((w: any) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 300);
   await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('banned_words',?,?)
@@ -4554,10 +4620,15 @@ app.put('/api/admin/moderation/words', auth, adminOnly, wrap(async (req: any, re
   await adminLog(req, 'moderation-words', '', `${words.length} מילים`);
   res.json({ ok: true, bannedWords: words });
 }));
-app.post('/api/admin/moderation/:id/action', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.post('/api/admin/moderation/:id/action', ...panel, wrap(async (req: any, res: any) => {
   const ev = await one('SELECT * FROM moderation_events WHERE id=?', [req.params.id]);
   if (!ev) return res.status(404).json({ error: 'אירוע לא נמצא' });
   const action = String(req.body.action || '');
+  if (action === 'mute' || action === 'ban') {
+    const target = await one('SELECT * FROM users WHERE id=?', [ev.user_id]);
+    if (target && !canManageUser(req.user, target))
+      return res.status(403).json({ error: 'אי אפשר להעניש משתמש בדרגה שלך או מעליה' });
+  }
   if (action === 'restore') {
     if (ev.message_id) await run('UPDATE chat_messages SET body=? WHERE id=?', [ev.body, ev.message_id]);
     await run("UPDATE moderation_events SET status='restored' WHERE id=?", [ev.id]);
@@ -4574,10 +4645,10 @@ app.post('/api/admin/moderation/:id/action', auth, adminOnly, wrap(async (req: a
   res.json({ ok: true });
 }));
 
-app.get('/api/admin/news', auth, adminOnly, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/news', ...panel, wrap(async (_req: any, res: any) => {
   res.json({ news: (await q('SELECT * FROM news ORDER BY created_at DESC LIMIT 50')).map((n: any) => ({ ...n, body: sanitizeRich(n.body) })) });
 }));
-app.post('/api/admin/news', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.post('/api/admin/news', ...panel, wrap(async (req: any, res: any) => {
   const title = String(req.body.title || '').normalize('NFC').slice(0, 160).trim();
   const body = sanitizeRich(String(req.body.body || '').slice(0, RICH_MAX));
   if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
@@ -4588,7 +4659,7 @@ app.post('/api/admin/news', auth, adminOnly, wrap(async (req: any, res: any) => 
   await adminLog(req, 'news.create', title, '');
   res.json({ ok: true, id });
 }));
-app.put('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.put('/api/admin/news/:id', ...panel, wrap(async (req: any, res: any) => {
   const title = String(req.body.title || '').normalize('NFC').slice(0, 160).trim();
   const body = sanitizeRich(String(req.body.body || '').slice(0, RICH_MAX));
   if (!title || (!richPlainText(body).trim() && !/<img/i.test(body)))
@@ -4598,13 +4669,13 @@ app.put('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) 
   await adminLog(req, 'news.update', title, '');
   res.json({ ok: true });
 }));
-app.delete('/api/admin/news/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/news/:id', ...moderation, wrap(async (req: any, res: any) => {
   await run('DELETE FROM news_comments WHERE news_id=?', [req.params.id]);
   await run('DELETE FROM news WHERE id=?', [req.params.id]);
   await adminLog(req, 'news.delete', req.params.id, '');
   res.json({ ok: true });
 }));
-app.get('/api/admin/logs', ...admin, wrap(async (req: any, res: any) => {
+app.get('/api/admin/logs', ...panel, wrap(async (req: any, res: any) => {
   const type = String(req.query.type || 'admin');
   const limit = clampInt(req.query.limit, 10, 300, 100);
   let rows: any[] = [];
@@ -4838,7 +4909,7 @@ app.post('/api/bugs', auth, wrap(async (req: any, res: any) => {
     VALUES (?,?,?,?,?,?,'open',?,?)`,
     [id, req.user.id, req.user.trainer_name, category, body, page, now(), now()]);
   // Alert admins (system kind; preference still applies).
-  const admins = await q('SELECT id FROM users WHERE is_admin=1').catch(() => []);
+  const admins = await q("SELECT id FROM users WHERE is_admin=1 OR role='manager'").catch(() => []);
   for (const a of admins) if (a.id !== req.user.id)
     await notify(a.id, `🐞 דיווח באג חדש מ־${req.user.trainer_name}: ${body.slice(0, 80)}`, 'system');
   res.json({ ok: true, id });
@@ -4847,7 +4918,7 @@ app.get('/api/bugs/mine', auth, wrap(async (req: any, res: any) => {
   const reports = await q('SELECT * FROM bug_reports WHERE user_id=? ORDER BY created_at DESC LIMIT 30', [req.user.id]);
   res.json({ reports, categories: BUG_CATEGORIES, statuses: BUG_STATUSES });
 }));
-app.get('/api/admin/bugs', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.get('/api/admin/bugs', ...panel, wrap(async (req: any, res: any) => {
   const status = String(req.query.status || '');
   const reports = BUG_STATUSES.some(s => s.id === status)
     ? await q('SELECT * FROM bug_reports WHERE status=? ORDER BY created_at DESC LIMIT 100', [status])
@@ -4856,7 +4927,7 @@ app.get('/api/admin/bugs', auth, adminOnly, wrap(async (req: any, res: any) => {
   res.json({ reports, categories: BUG_CATEGORIES, statuses: BUG_STATUSES,
     counts: Object.fromEntries(counts.map((r: any) => [r.status, Number(r.c)])) });
 }));
-app.put('/api/admin/bugs/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.put('/api/admin/bugs/:id', ...panel, wrap(async (req: any, res: any) => {
   const report = await one('SELECT * FROM bug_reports WHERE id=?', [req.params.id]);
   if (!report) return res.status(404).json({ error: 'הדיווח לא נמצא' });
   const status = BUG_STATUSES.some(s => s.id === req.body.status) ? req.body.status : report.status;
@@ -4871,13 +4942,13 @@ app.put('/api/admin/bugs/:id', auth, adminOnly, wrap(async (req: any, res: any) 
   await adminLog(req, 'bug.update', report.username, `${status} · ${String(report.body).slice(0, 80)}`);
   res.json({ ok: true });
 }));
-app.delete('/api/admin/bugs/:id', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.delete('/api/admin/bugs/:id', ...panel, wrap(async (req: any, res: any) => {
   await run('DELETE FROM bug_reports WHERE id=?', [req.params.id]);
   await adminLog(req, 'bug.delete', req.params.id, '');
   res.json({ ok: true });
 }));
 // Admin: grant (unlock) or reset achievements for a user.
-app.get('/api/admin/achievements', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.get('/api/admin/achievements', ...panel, wrap(async (req: any, res: any) => {
   const username = String(req.query.username || '');
   let userState: any = null;
   if (username) {
@@ -4886,7 +4957,7 @@ app.get('/api/admin/achievements', auth, adminOnly, wrap(async (req: any, res: a
   }
   res.json({ achievements: ACHIEVEMENTS, userState });
 }));
-app.post('/api/admin/achievements/action', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.post('/api/admin/achievements/action', ...panel, wrap(async (req: any, res: any) => {
   const target = await one('SELECT * FROM users WHERE lower(username)=lower(?)', [String(req.body.username || '')]);
   if (!target) return res.status(404).json({ error: 'המשתמש לא נמצא' });
   const ach = achievementById(String(req.body.achievementId || ''));
@@ -4942,7 +5013,7 @@ app.post('/api/blocks', auth, wrap(async (req: any, res: any) => {
   const target = await one('SELECT * FROM users WHERE id=?', [String(req.body.userId || '')]);
   if (!target) return res.status(404).json({ error: 'המשתמש לא נמצא' });
   if (target.id === req.user.id) return res.status(400).json({ error: 'אי אפשר לחסום את עצמך' });
-  if (Number(target.is_admin)) return res.status(400).json({ error: 'אי אפשר לחסום אדמין' });
+  if (can(target, 'moderation')) return res.status(400).json({ error: 'אי אפשר לחסום איש צוות' });
   await run(`INSERT INTO user_blocks (blocker_id,blocked_id,created_at) VALUES (?,?,?)
     ON CONFLICT(blocker_id,blocked_id) DO NOTHING`, [req.user.id, target.id, now()]);
   res.json({ ok: true });
@@ -5495,14 +5566,14 @@ async function activeLiveFor(userId: string) {
 app.get('/api/pvp/live', auth, wrap(async (req: any, res: any) => {
   const cfg = await round4Cfg();
   await run("UPDATE pvp_invites SET status='expired' WHERE status='pending' AND expires_at>0 AND expires_at<?", [now()]).catch(() => {});
-  const onlineRows = await q(`SELECT id, username, trainer_name, level, title, device, last_seen, is_admin
+  const onlineRows = await q(`SELECT id, username, trainer_name, level, title, device, last_seen, is_admin, role
     FROM users WHERE id != ? AND last_seen > ? ORDER BY level DESC LIMIT 50`,
     [req.user.id, now() - 10 * 60 * 1000]);
   const players = [];
   for (const u of onlineRows) {
     const teamCount = await one("SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND location='team'", [u.id]);
     players.push({ id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level,
-      title: u.title || '', device: u.device || '', isAdmin: !!Number(u.is_admin),
+      title: u.title || '', device: u.device || '', role: roleOf(u), isAdmin: roleOf(u) === 'admin',
       teamCount: Number(teamCount?.c || 0), inBattle: !!(await activeLiveFor(u.id)) });
   }
   const inviteRows = await q(`SELECT i.*, fu.trainer_name AS from_name, tu.trainer_name AS to_name
@@ -5603,7 +5674,7 @@ app.post('/api/pvp/invites/:id/respond', auth, wrap(async (req: any, res: any) =
 app.get('/api/pvp/live/:id', auth, wrap(async (req: any, res: any) => {
   let row = await one('SELECT * FROM pvp_live WHERE id=?', [req.params.id]).catch(() => null);
   if (!row) return res.status(404).json({ error: 'הקרב לא נמצא' });
-  if (row.p1 !== req.user.id && row.p2 !== req.user.id && !Number(req.user.is_admin))
+  if (row.p1 !== req.user.id && row.p2 !== req.user.id && !can(req.user, 'panel'))
     return res.status(403).json({ error: 'הקרב לא שלך' });
   row = await withLiveLock(row.id, () => processLiveTimeout(row));
   res.json({ battle: await liveView(row, req.user.id) });
@@ -5969,7 +6040,7 @@ app.post('/api/guilds/:id/donate', auth, wrap(async (req: any, res: any) => {
 }));
 app.post('/api/guilds/:id/messages', auth, wrap(async (req: any, res: any) => {
   const ctx = await guildActor(req, res, 1); if (!ctx) return;
-  if (Number(ctx.g.muted) && guildRoleRank(ctx.role) < 2 && !Number(req.user.is_admin))
+  if (Number(ctx.g.muted) && guildRoleRank(ctx.role) < 2 && !can(req.user, 'moderation'))
     return res.status(403).json({ error: 'הקבוצה מושתקת על ידי ההנהלה — רק קצינים יכולים לכתוב' });
   if (Number(req.user.muted_until || 0) > now())
     return res.status(403).json({ error: 'הושתקת מהצ׳אט' });
@@ -5981,11 +6052,11 @@ app.post('/api/guilds/:id/messages', auth, wrap(async (req: any, res: any) => {
   res.json({ ok: true, moderated: mod.flagged });
 }));
 // ---------- admin: guilds + live PvP (round 4) ----------
-app.get('/api/admin/guilds', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.get('/api/admin/guilds', ...panel, wrap(async (req: any, res: any) => {
   const rows = await q('SELECT * FROM guilds ORDER BY created_at DESC LIMIT 100').catch(() => []);
   res.json({ guilds: await Promise.all(rows.map((g: any) => guildPub(g, req.user.id))) });
 }));
-app.post('/api/admin/guilds/:id/action', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.post('/api/admin/guilds/:id/action', ...panel, wrap(async (req: any, res: any) => {
   const g = await one('SELECT * FROM guilds WHERE id=?', [req.params.id]).catch(() => null);
   if (!g) return res.status(404).json({ error: 'הקבוצה לא נמצאה' });
   const action = String(req.body.action || '');
@@ -6007,7 +6078,7 @@ app.post('/api/admin/guilds/:id/action', auth, adminOnly, wrap(async (req: any, 
   await adminLog(req, 'guild.' + action, g.name, '');
   res.json({ ok: true });
 }));
-app.get('/api/admin/pvp', auth, adminOnly, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/pvp', ...panel, wrap(async (_req: any, res: any) => {
   const battles = await q(`SELECT l.*, u1.trainer_name AS p1_name, u2.trainer_name AS p2_name
     FROM pvp_live l JOIN users u1 ON u1.id=l.p1 JOIN users u2 ON u2.id=l.p2
     ORDER BY l.created_at DESC LIMIT 50`).catch(() => []);
@@ -6018,7 +6089,7 @@ app.get('/api/admin/pvp', auth, adminOnly, wrap(async (_req: any, res: any) => {
       status: b.status, turn: b.turn, winner: b.winner, createdAt: Number(b.created_at) })),
     invites });
 }));
-app.post('/api/admin/pvp/:id/cancel', auth, adminOnly, wrap(async (req: any, res: any) => {
+app.post('/api/admin/pvp/:id/cancel', ...panel, wrap(async (req: any, res: any) => {
   const row = await one('SELECT * FROM pvp_live WHERE id=?', [req.params.id]).catch(() => null);
   if (!row || row.status !== 'active') return res.status(404).json({ error: 'אין קרב פעיל כזה' });
   await run("UPDATE pvp_live SET status='cancelled', finished_at=? WHERE id=?", [now(), row.id]);
@@ -6091,7 +6162,7 @@ async function seedNews() {
 async function main() {
   await migrate();
   await seedCatalog();
-  await run('UPDATE users SET is_admin=1 WHERE lower(username)=?', [ADMIN_USERNAME]);
+  await run("UPDATE users SET is_admin=1, role='admin' WHERE lower(username)=?", [ADMIN_USERNAME]);
   const seeded = await seedLocalSpecies();
   await seedNews();
   console.log(`[db] ${usingPostgres ? 'PostgreSQL' : 'SQLite'} ready${seeded ? `, seeded ${seeded} species locally` : ''}`);

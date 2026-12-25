@@ -22,6 +22,16 @@ export async function api(path: string, opts: any = {}) {
 export const TYPE_HE: any = { normal:'רגיל',fire:'אש',water:'מים',electric:'חשמל',grass:'עשב',ice:'קרח',fighting:'לחימה',poison:'רעל',ground:'אדמה',flying:'מעופף',psychic:'על־חושי',bug:'חרק',rock:'סלע',ghost:'רוח',dragon:'דרקון',dark:'אופל',steel:'פלדה',fairy:'פיה' };
 export const TYPE_COLOR: any = { normal:'#a8a77a',fire:'#ee8130',water:'#6390f0',electric:'#f7d02c',grass:'#7ac74c',ice:'#96d9d6',fighting:'#c22e28',poison:'#a33ea1',ground:'#e2bf65',flying:'#a98ff3',psychic:'#f95587',bug:'#a6b91a',rock:'#b6a136',ghost:'#735797',dragon:'#6f35fc',dark:'#705746',steel:'#b7b7ce',fairy:'#d685ad' };
 export const STAT_HE: any = { hp:'HP', atk:'התקפה', def:'הגנה', spa:'התקפה מיוחדת', spd:'הגנה מיוחדת', spe:'מהירות' };
+// Staff roles: admin (אדמין) / manager (מנהל ראשי) / moderator (מפקח).
+export const ROLE_HE: any = { admin: 'אדמין', manager: 'מנהל ראשי', moderator: 'מפקח' };
+export const roleOfUser = (u: any) => u?.role || (u?.isAdmin ? 'admin' : 'player');
+export const isStaffUser = (u: any) => roleOfUser(u) !== 'player';
+export const hasPanelUser = (u: any) => ['admin', 'manager'].includes(roleOfUser(u));
+export function RoleTag({ role, isAdmin }: any) {
+  const r = role || (isAdmin ? 'admin' : 'player');
+  if (!ROLE_HE[r]) return null;
+  return <span className={`role-tag ${r}`}>{ROLE_HE[r]}</span>;
+}
 export const STAT_SHORT: any = { hp:'HP', atk:'ATK', def:'DEF', spa:'SP.ATK', spd:'SP.DEF', spe:'SPD' };
 export const STATUS_HE: any = {
   poison:'מורעל', 'badly-poisoned':'מורעל קשות', burn:'נשרף', paralysis:'משותק', sleep:'ישן', freeze:'קפוא',

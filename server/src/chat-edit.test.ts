@@ -16,6 +16,14 @@ test('admin edits and deletes any message, including system/tip', () => {
     assert.equal(canDeleteChatMessage(admin, m), true);
   }
 });
+test('manager and moderator edit/delete any message like admin', () => {
+  for (const staff of [{ id: 'm1', role: 'manager', is_admin: 0 },
+                       { id: 'mod1', role: 'moderator', is_admin: 0 }])
+    for (const m of [mine, theirs, system, tip]) {
+      assert.equal(canEditChatMessage(staff, m), true);
+      assert.equal(canDeleteChatMessage(staff, m), true);
+    }
+});
 test('regular user edits/deletes only their own chat messages', () => {
   assert.equal(canEditChatMessage(user, mine), true);
   assert.equal(canDeleteChatMessage(user, mine), true);

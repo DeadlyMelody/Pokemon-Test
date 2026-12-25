@@ -352,6 +352,9 @@ CREATE TABLE IF NOT EXISTS guild_donations (
 
 const USER_COLUMNS: [string, string][] = [
   ['is_admin', 'INTEGER DEFAULT 0'],
+  // Staff role: 'admin' | 'manager' | 'moderator' | '' (player).
+  // is_admin stays in sync (1 only for admin) — see roles.ts.
+  ['role', "TEXT DEFAULT ''"],
   ['banned', 'INTEGER DEFAULT 0'],
   ['muted_until', 'BIGINT DEFAULT 0'],
   ['trainer_avatar', "TEXT DEFAULT ''"],
@@ -477,6 +480,11 @@ export async function migrate() {
       if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
     }
   }
+  // Roles backfill: legacy admins become role='admin' (Melody included),
+  // then is_admin is re-synced from the role so the two never disagree.
+  await q("UPDATE users SET role='admin' WHERE is_admin=1 AND (role IS NULL OR role='')");
+  await q("UPDATE users SET is_admin=1 WHERE role='admin'");
+  await q("UPDATE users SET is_admin=0 WHERE role IN ('manager','moderator')");
   await backfillOrigin();
   await backfillGender();
 }

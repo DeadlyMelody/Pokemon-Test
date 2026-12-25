@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser } from './lib';
 
 // Living nav cards + hero per tab (same language as the guide redesign):
 // real artwork/item sprites in discs, a color and a subtitle per tab.
@@ -80,14 +80,24 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
   background: '#f2f8ff', padding: '12px 20px', margin: '18px -20px 0',
   borderTop: '1px solid rgba(16,32,74,.14)', boxShadow: '0 -10px 20px rgba(16,32,74,.10)' };
 
+// Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
+// settings/economy, and the species/item catalogs (appearance + prices).
+// The server enforces the same split on every endpoint (roles.ts).
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
+  const myRole = roleOfUser(ctx.boot.user);
+  const tabs = myRole === 'manager' ? TABS.filter(t => !MANAGER_HIDDEN_TABS.includes(t.id)) : TABS;
+  const activeTab = tabs.some(t => t.id === tab) ? tab : 'overview';
   return (
     <div className="admin-page">
-      <PageHead theme="admin" title="פאנל אדמין" sub="שליטה מלאה באתר ובמשחק — כל פעולה נרשמת בלוג האדמין" />
+      <PageHead theme="admin" title={myRole === 'manager' ? 'פאנל מנהל ראשי' : 'פאנל אדמין'}
+        sub={myRole === 'manager'
+          ? 'ניהול שחקנים, תוכן וקהילה — סיכויים, דרופים והגדרות קריטיות שמורים לאדמין'
+          : 'שליטה מלאה באתר ובמשחק — כל פעולה נרשמת בלוג האדמין'} />
       <nav className="admin-nav" aria-label="מדורי האדמין">
-        {TABS.map((t, i) => (
-          <button key={t.id} className={`guide-nav-card ${tab === t.id ? 'active' : ''}`}
+        {tabs.map((t, i) => (
+          <button key={t.id} className={`guide-nav-card ${activeTab === t.id ? 'active' : ''}`}
             style={{ ['--tab' as any]: t.color, ...stagger(i) }}
             onClick={() => setTab(t.id)}>
             <span className="guide-nav-art">
@@ -97,23 +107,23 @@ export function AdminView({ ctx }: any) {
             <span className="guide-nav-text"><b>{t.he}</b><small>{t.sub}</small></span>
           </button>))}
       </nav>
-      <AdminHero tab={tab} />
-      {tab === 'overview' && <Overview ctx={ctx} go={setTab} />}
-      {tab === 'species' && <SpeciesAdmin ctx={ctx} />}
-      {tab === 'items' && <Items ctx={ctx} />}
-      {tab === 'grant' && <Grant ctx={ctx} />}
-      {tab === 'rates' && <Rates ctx={ctx} />}
-      {tab === 'drops' && <DropsAdmin ctx={ctx} />}
-      {tab === 'characters' && <Characters ctx={ctx} />}
-      {tab === 'users' && <Users ctx={ctx} />}
-      {tab === 'chat' && <ChatModeration ctx={ctx} />}
-      {tab === 'moderation' && <Moderation ctx={ctx} />}
-      {tab === 'settings' && <GameSettings ctx={ctx} />}
-      {tab === 'news' && <NewsAdmin ctx={ctx} />}
-      {tab === 'bugs' && <BugsAdmin ctx={ctx} />}
-      {tab === 'achievements' && <AchievementsAdmin ctx={ctx} />}
-      {tab === 'collections' && <CollectionsAdmin ctx={ctx} />}
-      {tab === 'logs' && <Logs ctx={ctx} />}
+      <AdminHero tab={activeTab} />
+      {activeTab === 'overview' && <Overview ctx={ctx} go={setTab} />}
+      {activeTab === 'species' && <SpeciesAdmin ctx={ctx} />}
+      {activeTab === 'items' && <Items ctx={ctx} />}
+      {activeTab === 'grant' && <Grant ctx={ctx} />}
+      {activeTab === 'rates' && <Rates ctx={ctx} />}
+      {activeTab === 'drops' && <DropsAdmin ctx={ctx} />}
+      {activeTab === 'characters' && <Characters ctx={ctx} />}
+      {activeTab === 'users' && <Users ctx={ctx} />}
+      {activeTab === 'chat' && <ChatModeration ctx={ctx} />}
+      {activeTab === 'moderation' && <Moderation ctx={ctx} />}
+      {activeTab === 'settings' && <GameSettings ctx={ctx} />}
+      {activeTab === 'news' && <NewsAdmin ctx={ctx} />}
+      {activeTab === 'bugs' && <BugsAdmin ctx={ctx} />}
+      {activeTab === 'achievements' && <AchievementsAdmin ctx={ctx} />}
+      {activeTab === 'collections' && <CollectionsAdmin ctx={ctx} />}
+      {activeTab === 'logs' && <Logs ctx={ctx} />}
     </div>
   );
 }
@@ -135,6 +145,8 @@ function Overview({ ctx, go }: any) {
     { label: 'מחוברים עכשיו', value: data.online, tab: 'users', art: 25, color: '#3ddc84', live: true },
     { label: 'פעילים היום', value: data.activeToday, tab: 'users', item: 'lucky-egg', color: '#ffb020' },
     { label: 'אדמינים', value: data.admins, tab: 'users', item: 'master-ball', color: '#7b2ff7' },
+    { label: 'מנהלים ראשיים', value: data.managers || 0, tab: 'users', item: 'kings-rock', color: '#b06ee8' },
+    { label: 'מפקחים', value: data.moderators || 0, tab: 'users', item: 'exp-share', color: '#0e9f8a' },
     { label: 'חסומים', value: data.banned, tab: 'users', item: 'kings-rock', color: '#e64980' },
     { label: 'פוקימונים בעולם', value: data.pokemon, tab: 'species', art: 151, color: '#ff6eb4' },
     { label: 'הודעות צ׳אט', value: data.chatMessages, tab: 'chat', art: 39, color: '#ff9ec7' },
@@ -172,7 +184,7 @@ function Overview({ ctx, go }: any) {
           {data.recentUsers.map((u: any) => (
             <div key={u.id} className="admin-row">
               <span style={ROW_TEXT}><b>{u.trainer_name}</b> <small className="muted">@{u.username} · דרגה {u.level}</small>
-                {u.is_admin ? <> <Chip kind="gold"><Icon name="shield" size={12} /> אדמין</Chip></> : null}</span>
+                <RoleTag role={u.role} isAdmin={!!u.is_admin} /></span>
               <small className="muted" style={TIME_CELL}>{timeAgo(u.created_at)}</small>
             </div>
           ))}
@@ -403,7 +415,7 @@ function Users({ ctx }: any) {
           <tbody>
             {data.users.map((u: any) => (
               <tr key={u.id} className={u.banned ? 'dim-row' : ''}>
-                <td><b>{u.trainerName}</b> {u.isAdmin && <Chip kind="gold"><Icon name="shield" size={12} /> אדמין</Chip>}
+                <td><b>{u.trainerName}</b> <RoleTag role={u.role} isAdmin={u.isAdmin} />
                   <small className="muted block" dir="ltr">@{u.username}</small></td>
                 <td>{u.level}</td>
                 <td><span className="ach-reward" style={{ padding: '2px 10px' }}><CurrencyIcon kind="silver" size={15} />{fmt(u.silver)}</span>{' '}<span className="ach-reward gold" style={{ padding: '2px 10px' }}><CurrencyIcon kind="gold" size={15} />{u.gold}</span></td>
@@ -456,7 +468,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
       <p className="muted">
         נרשם {dt(u.createdAt)} · פעילות אחרונה {dt(u.lastSeen)} · {u.region} ·
         תגים {u.badges.length}/8 · ניצחונות {u.stats.wins || 0} · תפיסות {u.stats.catches || 0}
-        {u.isAdmin && ' · 🛡️ אדמין'}{u.banned && ' · 🚫 חסום'}
+        {ROLE_HE[u.role] && ` · 🛡️ ${ROLE_HE[u.role]}`}{u.banned && ' · 🚫 חסום'}
         {u.mutedUntil > Date.now() && ` · 🔇 מושתק עד ${dt(u.mutedUntil)}`}
       </p>
       <div className="admin-form">
@@ -471,10 +483,20 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
       </div>
       <div className="admin-form-actions" style={STICKY_ACTIONS}>
         <button className="btn primary" onClick={save}>💾 שמור שינויים</button>
-        {!isSelf && <button className="btn" onClick={() => act(() =>
-          api('/api/admin/users/' + u.id, { method: 'PUT', body: { isAdmin: !u.isAdmin } }),
-          u.isAdmin ? 'הרשאת האדמין נשללה' : 'הוענקה הרשאת אדמין 🛡️')}>
-          {u.isAdmin ? 'שלול אדמין' : '🛡️ הענק אדמין'}</button>}
+        {!isSelf && roleOfUser(boot.user) === 'admin' && (
+          <FancySelect label="תפקיד צוות" icon="shield" value={u.role || 'player'}
+            options={[{ value: 'player', label: 'שחקן (בלי תפקיד)' },
+              { value: 'moderator', label: '🛡️ מפקח — צ׳אט ופורום בלבד' },
+              { value: 'manager', label: '👑 מנהל ראשי — פאנל בלי הגדרות קריטיות' },
+              { value: 'admin', label: '⭐ אדמין — הכול' }]}
+            onChange={async (role: string) => {
+              if (role === (u.role || 'player')) return;
+              if (!await confirmDialog(
+                `לשנות את התפקיד של ${u.username} ל־${ROLE_HE[role] || 'שחקן'}?`,
+                { confirmText: 'שנה תפקיד' })) return;
+              act(() => api('/api/admin/users/' + u.id, { method: 'PUT', body: { role } }),
+                `התפקיד עודכן: ${ROLE_HE[role] || 'שחקן'} 🛡️`);
+            }} />)}
         {!isSelf && <button className="btn danger" onClick={async () => {
           if (u.banned || await confirmDialog(`לחסום את ${u.username}? הוא ינותק ולא יוכל להתחבר.`, { confirmText: 'חסום' }))
             act(() => api('/api/admin/users/' + u.id, { method: 'PUT', body: { banned: !u.banned } }),
@@ -487,7 +509,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
         <button className="btn" onClick={() => act(() =>
           api(`/api/admin/users/${u.id}/disconnect`, { body: {} }), 'כל החיבורים בוטלו 🔌')}>
           🔌 נתק חיבורים</button>
-        {!isSelf && <button className="btn danger" onClick={deleteUser}>🗑️ מחק משתמש</button>}
+        {!isSelf && roleOfUser(boot.user) === 'admin' && <button className="btn danger" onClick={deleteUser}>🗑️ מחק משתמש</button>}
       </div>
 
       <h4>הענקת פוקימון / פריט</h4>
@@ -577,7 +599,7 @@ function UserDetail({ ctx, userId, close, reloadList }: any) {
 }
 
 function ChatModeration({ ctx }: any) {
-  const { say } = ctx;
+  const { say, boot } = ctx;
   const { data, error, load } = useLoad('/api/admin/chat');
   if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card">טוען…</section>;
@@ -586,11 +608,11 @@ function ChatModeration({ ctx }: any) {
   };
   return (
     <section className="card">
-      <SectionTitle icon="chat" action={
+      <SectionTitle icon="chat" action={roleOfUser(boot.user) === 'admin' ? (
         <button className="btn small danger" onClick={async () => {
           if (await confirmDialog('לנקות את כל הצ׳אט? כל ההודעות יימחקו.', { confirmText: 'נקה הכול' }))
             act(() => api('/api/admin/chat/clear', { body: { confirm: 'CLEAR' } }), 'הצ׳אט נוקה 🧹');
-        }}>🧹 נקה צ׳אט</button>
+        }}>🧹 נקה צ׳אט</button>) : undefined
       }>ניהול צ׳אט ({data.messages.length} הודעות אחרונות)</SectionTitle>
       {!!data.muted.length && <p className="muted">🔇 מושתקים כרגע: {data.muted.map((m: any) =>
         `${m.trainer_name} (@${m.username}) עד ${dt(m.muted_until)}`).join(' · ')}</p>}

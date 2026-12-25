@@ -1268,6 +1268,8 @@ input, textarea { unicode-bidi: plaintext; }
 .mention-me { color: #10204a; background: linear-gradient(90deg,#ffd75e,#ffb020); font-weight: 900; }
 .role-tag { position: relative; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,.4); }
 .role-tag.admin { background: linear-gradient(120deg,#ff4757,#d63a2a 55%,#8f1220); }
+.role-tag.manager { background: linear-gradient(120deg,#b06ee8,#7b2ff7 55%,#4a148c); }
+.role-tag.moderator { background: linear-gradient(120deg,#2fd4c4,#0e9f8a 55%,#06685a); }
 .role-tag.vip { background: linear-gradient(120deg,#ffe29a,#ffb020 55%,#ff8a3c); }
 .role-tag::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.65) 50%, transparent 70%);

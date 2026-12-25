@@ -5,7 +5,7 @@ import {
   api, TYPE_HE, pname, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, RarityTag,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PokeNerdsLogo, CurrencyIcon,
-  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -1161,7 +1161,7 @@ export function LeaderboardView({ ctx }: any) {
 // ---------------- Forum ----------------
 export function ForumView({ ctx }: any) {
   const { say, boot, openProfile } = ctx;
-  const isAdmin = !!boot?.user?.isAdmin;
+  const isAdmin = isStaffUser(boot?.user); // staff moderation (admin/manager/moderator)
   const [threads, setThreads] = useState<any[]>([]);
   const [openThread, setOpenThread] = useState<any>(null);
   const [form, setForm] = useState({ title: '', body: '', category: 'general' });
@@ -1184,7 +1184,7 @@ export function ForumView({ ctx }: any) {
   };
   const threadAdminBar = (t: any, inList = false) => isAdmin && (
     <div className="row wrap forum-admin-bar" onClick={e => e.stopPropagation()}>
-      <span className="chip admin-chip"><Icon name="shield" size={13} /> אדמין</span>
+      <span className="chip admin-chip"><Icon name="shield" size={13} /> {ROLE_HE[roleOfUser(boot?.user)] || 'צוות'}</span>
       <button className="btn small" onClick={() => adminAct(
         () => api(`/api/admin/forum/threads/${t.id}/pin`, { body: {} }),
         t.pinned ? 'ההצמדה הוסרה' : 'האשכול הוצמד לראש הרשימה')}>
@@ -1290,6 +1290,7 @@ export function ForumView({ ctx }: any) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="r4-post-meta">
                   <button className="profile-link" onClick={() => openProfile(p.account)}><b>{p.username}</b></button>
+                  <RoleTag role={p.authorRole} />
                   <small className="muted">{timeAgo(p.created_at)}
                     {Number(p.edited_at) > 0 && ' · נערך'}</small>
                   <span className="r4-post-num">#{(postsPaged.page - 1) * postsPaged.perPage + i + 1}</span>
@@ -1313,7 +1314,7 @@ export function ForumView({ ctx }: any) {
           {openThread.thread.locked && !isAdmin
             ? <div className="locked-note"><Icon name="lock" size={15} /> האשכול נעול לתגובות על ידי המנהל.</div>
             : <div className="r4-reply-box">
-              {openThread.thread.locked && <div className="locked-note"><Icon name="lock" size={15} /> האשכול נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+              {openThread.thread.locked && <div className="locked-note"><Icon name="lock" size={15} /> האשכול נעול — כאיש צוות אתה עדיין יכול להגיב.</div>}
               <Head icon="chat" color="#ff9ec7">התגובה שלך</Head>
               <RichEditor value={reply} placeholder="כתוב תגובה מעוצבת…"
                 minHeight={90} onChange={setReply} />
@@ -1397,7 +1398,7 @@ export function ForumView({ ctx }: any) {
               <b className="r4-thread-title">{t.title}
                 {t.unread && <span className="chip unread-chip r4-unread-chip">לא נקרא</span>}
                 {t.locked && <span className="chip locked-chip"><Icon name="lock" size={12} /> נעול</span>}</b>
-              <small className="muted">מאת {t.username} · {timeAgo(t.created_at)}</small>
+              <small className="muted">מאת {t.username} <RoleTag role={t.authorRole} /> · {timeAgo(t.created_at)}</small>
               <p className="thread-preview">{t.preview}</p>
               {threadAdminBar(t, true)}
             </div>
@@ -1727,7 +1728,7 @@ function ProfileHero({ ctx, data }: any) {
         </span>
         <div className="profile-hero-text">
           <span className="r3-kicker">{data.self ? 'הפרופיל שלי' : 'פרופיל מאמן'} · דרגה {u.level}</span>
-          <h3>{u.trainerName} {u.isAdmin && <span className="role-tag admin">אדמין</span>}
+          <h3>{u.trainerName} <RoleTag role={u.role} isAdmin={u.isAdmin} />
             {u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}
             <small>@{u.username}</small></h3>
           {u.status && <p className="profile-status">“{u.status}”</p>}
@@ -2358,7 +2359,20 @@ export function ChatPanel({ ctx, close }: any) {
     try { await api(`/api/chat/${m.id}`, { method: 'DELETE' }); load(); }
     catch (e: any) { say(e.message, 'error'); }
   };
-  const msgMenu = (m: any) => (m.canEdit || m.canDelete) ? (
+  const muteMsg = async (m: any, minutes: number) => {
+    setMenuFor(null);
+    const label = minutes === 0 ? 'לבטל את ההשתקה של' : `להשתיק את ${m.username} ל${minutes >= 1440 ? 'יום' : 'שעה'} —`;
+    if (!await confirmDialog(`${label} ${m.username}?`, { confirmText: minutes === 0 ? 'בטל השתקה' : 'השתק' })) return;
+    try {
+      await api('/api/moderation/mute', { body: { userId: m.user_id, minutes } });
+      say(minutes === 0 ? `ההשתקה של ${m.username} בוטלה 🔊` : `${m.username} הושתק 🔇`);
+      load();
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  const canMuteMsg = (m: any) => isStaffUser(boot?.user) && m.user_id && !m.mine
+    && ({ admin: 3, manager: 2, moderator: 1 } as any)[roleOfUser(boot?.user)]
+      > (({ admin: 3, manager: 2, moderator: 1 } as any)[m.role] || 0);
+  const msgMenu = (m: any) => (m.canEdit || m.canDelete || canMuteMsg(m)) ? (
     <span className="chat-msg-menu-wrap">
       <button className="react-btn" title="אפשרויות הודעה" aria-label="אפשרויות הודעה"
         onClick={() => { setMenuFor(menuFor === m.id ? null : m.id); setPickerFor(null); }}>⋯</button>
@@ -2366,6 +2380,9 @@ export function ChatPanel({ ctx, close }: any) {
         <span className="chat-msg-menu">
           {m.canEdit && <button onClick={() => { setMenuFor(null); setEditing({ id: m.id, text: m.body }); }}>✎ ערוך</button>}
           {m.canDelete && <button className="danger" onClick={() => deleteMsg(m)}>🗑 מחק</button>}
+          {canMuteMsg(m) && <button onClick={() => muteMsg(m, 60)}>🔇 השתק שעה</button>}
+          {canMuteMsg(m) && <button onClick={() => muteMsg(m, 1440)}>🔇 השתק יום</button>}
+          {canMuteMsg(m) && <button onClick={() => muteMsg(m, 0)}>🔊 בטל השתקה</button>}
         </span>
       )}
     </span>
@@ -2458,7 +2475,7 @@ export function ChatPanel({ ctx, close }: any) {
                   <div className="friend-meta">
                     <button className="chat-name" style={{ color: nameColor(o.trainer_name) }}
                       onClick={() => openProfile(o.username)}>{o.trainer_name}</button>
-                    {o.isAdmin && <span className="role-tag admin">אדמין</span>}
+                    <RoleTag role={o.role} isAdmin={o.isAdmin} />
                     {o.title && <span className="title-tag"><Icon name="trophy" size={11} /> {o.title}</span>}
                     <small>דרגה {o.level} · {o.online ? 'מחובר עכשיו' : 'לא מחובר'}
                       {o.device === 'mobile' ? ' · טלפון' : o.device === 'desktop' ? ' · מחשב' : ''}
@@ -2490,7 +2507,7 @@ export function ChatPanel({ ctx, close }: any) {
                 <div className="friend-meta">
                   <button className="chat-name" style={{ color: nameColor(o.trainer_name) }}
                     onClick={() => openProfile(o.username)}>{o.trainer_name}</button>
-                  {o.isAdmin && <span className="role-tag admin">אדמין</span>}
+                  <RoleTag role={o.role} isAdmin={o.isAdmin} />
                   <small>דרגה {o.level} · מחובר עכשיו{o.device === 'mobile' ? ' · טלפון' : o.device === 'desktop' ? ' · מחשב' : ''}{o.title ? ` · ${o.title}` : ''}</small>
                 </div>
                 {o.trainer_name !== me && <>
@@ -2538,11 +2555,11 @@ export function ChatPanel({ ctx, close }: any) {
                       <button className="chat-name" style={{ color: nameColor(m.username) }}
                         title="לפרופיל" onClick={() => openProfile(m.account)}>
                         {m.username}</button>
-                      {m.isAdmin && <span className="role-tag admin">אדמין</span>}
+                      <RoleTag role={m.role} isAdmin={m.isAdmin} />
                       {m.user_title && <span className="title-tag"><Icon name="trophy" size={11} /> {m.user_title}</span>}
                       {(m.device === 'mobile' || m.device === 'desktop') &&
                         <span className="device-tag r4-device-chip dark">{m.device === 'mobile' ? 'טלפון' : 'מחשב'}</span>}
-                      {!m.isAdmin && Number(m.user_level) >= 10 &&
+                      {!ROLE_HE[m.role] && Number(m.user_level) >= 10 &&
                         <span className="role-tag vip"><Icon name="star" size={10} /> VIP</span>}
                       <span className="chat-time">{fmtTime(m.created_at)}{editedTag(m)}</span>
                       {msgMenu(m)}

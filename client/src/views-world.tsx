@@ -2,7 +2,7 @@
 // move master, power calc, workshop screens.
 import { useEffect, useState } from 'react';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID } from './lib';
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID, RoleTag, isStaffUser } from './lib';
 import { ASSETS } from './assets';
 import { Pager } from './views-admin';
 import { NEWS_CAT_HE, GuidePager } from './views-round2';
@@ -1789,7 +1789,7 @@ const COMMENTS_PER_PAGE = 10;
 
 export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
   const { boot, say, openProfile } = ctx;
-  const isAdmin = !!boot?.user?.isAdmin;
+  const isAdmin = isStaffUser(boot?.user); // staff moderation
   const [news, setNews] = useState<any[] | null>(null);
   const [newsError, setNewsError] = useState('');
   const [openPost, setOpenPost] = useState<any>(null);
@@ -1910,7 +1910,7 @@ export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
                   <div className="news-comment-top">
                     <button className="profile-link" onClick={() => c.account && openProfile(c.account)}>
                       <b>{c.username}</b></button>
-                    {c.isAdmin && <span className="role-tag admin">אדמין</span>}
+                    <RoleTag role={c.role} isAdmin={c.isAdmin} />
                     <small className="muted">{timeAgo(c.created_at)}</small>
                     {(c.mine || isAdmin) && (
                       <button className="btn small danger news-comment-del" onClick={() => deleteComment(c)}>
@@ -1929,7 +1929,7 @@ export function NewsView({ ctx, initialPostId, onInitialConsumed }: any) {
                 הפוסט נעול לתגובות על ידי המנהל.</div>
             : <div className="news-composer">
               {n.locked && <div className="locked-note2"><Icon name="lock" size={18} />
-                הפוסט נעול — כאדמין אתה עדיין יכול להגיב.</div>}
+                הפוסט נעול — כאיש צוות אתה עדיין יכול להגיב.</div>}
               <div className="news-composer-head">
                 <Icon name="chat" size={17} /><b>כתוב תגובה</b>
                 <small>אפשר לעצב, להדגיש ולהוסיף תמונה</small>
