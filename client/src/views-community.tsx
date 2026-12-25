@@ -701,6 +701,9 @@ function LiveBattle({ ctx, battle, onUpdate, onExit }: any) {
         <span className="chip">תור {battle.turn}</span>
         {!finished && battle.deadline > 0 && <span className={`chip timer-chip ${remain <= 10 ? 'urgent' : ''}`}>
           <Icon name="bolt" size={13} /> {remain} שנ׳ לבחירה</span>}
+        {!finished && (battle.timeoutsToForfeit ?? 2) > 0 && (me?.timeoutStreak || 0) > 0 &&
+          <span className="chip timer-chip urgent">
+            ⏰ אזהרת תפוגה {me.timeoutStreak}/{battle.timeoutsToForfeit ?? 2} — תפוגה נוספת ברצף תפסיד את הקרב</span>}
       </div>
       <div className="live-arena r4-live-arena" dir="ltr">
         <LiveFighterCard f={myActive} side="me" />

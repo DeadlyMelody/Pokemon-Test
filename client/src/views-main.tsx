@@ -1272,7 +1272,12 @@ export function BattleView({ ctx }: any) {
           say(`מצאת ${d.he}${d.qty > 1 ? ` ×${d.qty}` : ''}! נוסף לתיק`, 'success',
             { key: `drop-${d.itemId}`, duration: 7000,
               image: d.sprite || itemImage(null, d.itemId), imageAlt: d.en || d.he });
-        if (r.result === 'lost' && r.lossPenalty > 0)
+        if (r.result === 'lost' && r.timeoutForfeit)
+          say(r.lossPenalty > 0
+            ? `⏰ הפסדת בקרב בגלל חוסר פעולה — שילמת ${fmt(r.lossPenalty)} כסף`
+            : '⏰ הפסדת בקרב בגלל חוסר פעולה', 'error',
+            { key: 'loss-penalty', image: itemSprite('poke-ball') });
+        else if (r.result === 'lost' && r.lossPenalty > 0)
           say(`הפסדת בקרב — שילמת ${fmt(r.lossPenalty)} כסף`, 'error',
             { key: 'loss-penalty', image: itemSprite('poke-ball') });
         // מהיר chain: advance even if no chain was armed (fast toggled
@@ -1356,7 +1361,14 @@ export function BattleView({ ctx }: any) {
     const key = `${battle.id}|${turnTimer.deadline}`;
     if (timerFiredRef.current === key) return;
     timerFiredRef.current = key;
-    say('⏰ הזמן נגמר — פעולה אוטומטית', 'warn', { key: 'turn-timer' });
+    const streak = (turnTimer.timeoutStreak || 0) + 1;
+    const limit = turnTimer.timeoutsToForfeit ?? 2;
+    say(limit > 0 && streak >= limit
+      ? '⏰ הזמן נגמר שוב ברצף — הקרב אבוד!'
+      : limit > 0
+        ? `⏰ הזמן נגמר — פעולה אוטומטית (אזהרה ${streak}/${limit})`
+        : '⏰ הזמן נגמר — פעולה אוטומטית',
+      'warn', { key: 'turn-timer' });
     if (battleNeedsSwitch(battle)) {
       const teamNow = battle.team?.length ? battle.team : boot.team;
       const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);

@@ -343,16 +343,33 @@ export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfi
 // ---------- Battle turn timer (admin-tunable) ----------
 // Visible countdown per turn in every battle. On expiry: regular battles
 // auto-play a safe random move (or auto-switch when a replacement is
-// owed); live PvP loses the turn. Admin sets seconds or switches it off.
-export interface TurnTimerConfig { enabled: boolean; seconds: number }
-export const DEFAULT_TURN_TIMER: TurnTimerConfig = { enabled: true, seconds: 60 };
+// owed); live PvP loses the turn. Consecutive expiries by the same
+// player forfeit the battle once they reach `timeoutsToForfeit`
+// (default 2: first expiry warns + auto-plays, second in a row loses
+// with the regular loss penalty; 0 disables the forfeit). Any manual
+// action resets the streak. Admin sets seconds / the streak limit,
+// or switches the timer off.
+export interface TurnTimerConfig { enabled: boolean; seconds: number; timeoutsToForfeit: number }
+export const DEFAULT_TURN_TIMER: TurnTimerConfig =
+  { enabled: true, seconds: 60, timeoutsToForfeit: 2 };
 export function sanitizeTurnTimer(input: any): TurnTimerConfig {
   const n = Number(input?.seconds);
+  const t = Number(input?.timeoutsToForfeit);
   return {
     enabled: input?.enabled !== false,
     seconds: Number.isFinite(n) ? Math.max(5, Math.min(600, Math.round(n))) : DEFAULT_TURN_TIMER.seconds,
+    timeoutsToForfeit: input?.timeoutsToForfeit === undefined || !Number.isFinite(t)
+      ? DEFAULT_TURN_TIMER.timeoutsToForfeit
+      : Math.max(0, Math.min(10, Math.round(t))),
   };
 }
+// Consecutive-timeout streak after one decision: an expired deadline
+// extends it, a manual (in-time) action resets it to zero.
+export const nextTimeoutStreak = (streak: number, timedOut: boolean) =>
+  timedOut ? Math.max(0, Math.floor(streak) || 0) + 1 : 0;
+// Does this streak forfeit the battle under the admin config?
+export const timeoutForfeits = (streak: number, cfg: TurnTimerConfig) =>
+  cfg.enabled && cfg.timeoutsToForfeit > 0 && streak >= cfg.timeoutsToForfeit;
 let turnTimerCache: TurnTimerConfig | null = null;
 export async function getTurnTimerConfig(): Promise<TurnTimerConfig> {
   if (turnTimerCache) return turnTimerCache;

@@ -23,6 +23,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   currentDailyPeriod, previousDailyDay,
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert,
   getTurnTimerConfig, setTurnTimerConfig, sanitizeTurnTimer, turnDeadline,
+  nextTimeoutStreak, timeoutForfeits,
   getFleeConfig, setFleeConfig, sanitizeFlee, fleeChance, fleeCost,
   getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge, dailyClaimAvailable } from './settings.js';
 import { sanitizeRich, richPlainText } from './richtext.js';
@@ -1080,6 +1081,9 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   // for (turn|opponent|active|needSwitch), so re-views keep the same
   // countdown and every new decision re-arms it.
   turnDeadlineAt?: number; timerKey?: string; fleeAttempts?: number;
+  // Consecutive turn-timer expiries by the player; a manual action
+  // resets it, reaching the admin limit forfeits the battle.
+  timeoutStreak?: number;
   lastCaptureAttempt?: any;
   field?: FieldState; voluntarySwitch?: boolean; batonPass?: boolean;
   playerTransform?: { types: string[]; stats: any; moves: string[] } | null;
@@ -1266,6 +1270,8 @@ async function battleView(userId: string, b: Battle) {
     weather: await battleWeather(b), rewardSilver: b.rewardSilver, field: ensureField(b.field),
     turn: b.turn || 0, clock: await clockNow(),
     turnTimer: { enabled: timerCfg.enabled, seconds: timerCfg.seconds,
+      timeoutsToForfeit: timerCfg.timeoutsToForfeit,
+      timeoutStreak: b.timeoutStreak || 0,
       deadline: b.turnDeadlineAt || 0, serverTime: now() },
     flee: b.kind === 'wild' && opp && oppCombatant ? await (async () => {
       const cfg = await getFleeConfig();
@@ -1475,8 +1481,22 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   if ((forcedSwitch || b.voluntarySwitch) && !actionAllowedWhileNeedSwitch(action))
     return res.status(409).json({ error: 'הפוקימון שלך מעולף — בחר מחליף', code: 'NEED_SWITCH',
       battle: await battleView(req.user.id, b) });
-  if (req.body?.timeout && b.turnDeadlineAt && now() >= b.turnDeadlineAt - 1000)
-    b.log.push('⏰ הזמן נגמר — פעולה אוטומטית.');
+  // Turn-timer expiry is judged by the server deadline, not the
+  // client's flag (the flag only marks the auto-action it picked).
+  // First expiry auto-plays as before; consecutive expiries reaching
+  // the admin limit forfeit the battle (see below, after finish()).
+  // The streak only commits on a successful action, so an invalid
+  // manual click cannot reset it.
+  const timerCfg = await getTurnTimerConfig();
+  const timedOut = timerCfg.enabled && !!b.turnDeadlineAt
+    && now() >= b.turnDeadlineAt - 1000;
+  const prevTimeoutStreak = b.timeoutStreak || 0;
+  const timeoutStreak = nextTimeoutStreak(prevTimeoutStreak, timedOut);
+  const commitTimeoutStreak = () => { b.timeoutStreak = timeoutStreak; };
+  if (timedOut && !timeoutForfeits(timeoutStreak, timerCfg))
+    b.log.push(timerCfg.timeoutsToForfeit > 0
+      ? `⏰ הזמן נגמר — פעולה אוטומטית. (אזהרה ${timeoutStreak}/${timerCfg.timeoutsToForfeit} — תפוגה נוספת ברצף תפסיד את הקרב)`
+      : '⏰ הזמן נגמר — פעולה אוטומטית.');
   const turnIndex = b.turn || 0; // 0 = first turn (Quick Ball)
   if (!forcedSwitch && startOutcome !== 'lost') b.turn = turnIndex + 1;
   let move = req.body?.move;
@@ -1818,6 +1838,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
   };
 
   const finish = async (result: string, extra: any = {}) => {
+    commitTimeoutStreak();
     battles.delete(req.user.id);
     // Loss penalty: whole team fainted -> flat Silver charge (admin-set,
     // default 100), capped at the balance so it never goes negative.
@@ -1943,6 +1964,14 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     itemId, itemQty: itemId ? await itemQty(req.user.id, itemId) : 0,
     inventory: await inventory(req.user.id), battle: await battleView(req.user.id, b) });
 
+  // Consecutive turn-timer expiries reached the admin limit: the
+  // battle is forfeited and charged exactly like a team wipe
+  // (finish('lost') applies the loss penalty centrally).
+  if (timedOut && timeoutForfeits(timeoutStreak, timerCfg)) {
+    b.log.push(`⏰ הזמן נגמר ${timeoutStreak} פעמים ברצף — הקרב אבוד בגלל חוסר פעולה!`);
+    return finish('lost', { timeoutForfeit: true, timeoutStreak,
+      timeoutsToForfeit: timerCfg.timeoutsToForfeit });
+  }
   // Active already fainted with nobody healthy left (however it got
   // there): the battle is lost, whatever action was attempted.
   if (startOutcome === 'lost') { b.log.push('כל הצוות התעלף…'); return finish('lost'); }
@@ -2251,6 +2280,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
       b.needSwitch = true;
       b.log.push('בחר מחליף כדי להמשיך בקרב!');
     }
+    commitTimeoutStreak();
     return res.json({ battle: await battleView(req.user.id, b),
       ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
   }
@@ -2270,6 +2300,7 @@ app.post('/api/battle/action', auth, wrap(async (req: any, res: any) => {
     b.needSwitch = true;
     b.log.push('בחר מחליף כדי להמשיך בקרב!');
   }
+  commitTimeoutStreak();
   res.json({ battle: await battleView(req.user.id, b),
     ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
 }));
@@ -4718,7 +4749,7 @@ app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
   if (req.body.turnTimer && typeof req.body.turnTimer === 'object') {
     turnTimer = await setTurnTimerConfig(sanitizeTurnTimer(req.body.turnTimer));
     await adminLog(req, 'turn_timer.update', 'turn_timer',
-      `enabled=${turnTimer.enabled} seconds=${turnTimer.seconds}`);
+      `enabled=${turnTimer.enabled} seconds=${turnTimer.seconds} timeoutsToForfeit=${turnTimer.timeoutsToForfeit}`);
   }
   let flee = await getFleeConfig();
   if (req.body.flee && typeof req.body.flee === 'object') {
@@ -5389,7 +5420,9 @@ async function finishLive(row: any, state: any, winnerId: string, reason: string
   const loserName = liveSide(state, loserId)?.name || '';
   state.log.push(reason === 'surrender'
     ? `🏳️ ${loserName} נכנע! ${winnerName} מנצח בקרב ה־PvP החי!`
-    : `🏆 ${winnerName} מנצח בקרב ה־PvP החי מול ${loserName}!`);
+    : reason === 'timeout-forfeit'
+      ? `⏰ ${loserName} לא פעל בזמן שוב ושוב — הקרב אבוד! ${winnerName} מנצח בקרב ה־PvP החי!`
+      : `🏆 ${winnerName} מנצח בקרב ה־PvP החי מול ${loserName}!`);
   await saveLive(row, state);
   if (cfg.pvpWinSilver) await addCurrency(winnerId, 'silver', cfg.pvpWinSilver);
   if (cfg.pvpWinGold) await addCurrency(winnerId, 'gold', cfg.pvpWinGold);
@@ -5681,22 +5714,47 @@ function autoLiveChoice(side: any, phase: string) {
   return { type: 'pass', auto: true };
 }
 // Deadline passed with a missing choice -> auto-action and resolve.
+// Each missing choice extends that side's consecutive-timeout streak
+// (a manual choice resets it in the action endpoint); reaching the
+// admin limit forfeits the live battle to the opponent.
 async function processLiveTimeout(row: any) {
   if (row.status !== 'active') return row;
   const state = parse(row.state, null);
   const dl = Number(state?.deadline || row.deadline || 0);
   if (!state || !dl || now() < dl) return row;
+  const timerCfg = await getTurnTimerConfig();
   const sides = [liveSide(state, row.p1), liveSide(state, row.p2)];
   const needsChoice = (s: any) => state.phase !== 'switch' || liveActive(s).hp <= 0;
   let filled = false;
+  const forfeiters: any[] = [];
   for (const side of sides)
     if (needsChoice(side) && !side.choice) {
+      side.timeoutStreak = nextTimeoutStreak(side.timeoutStreak || 0, true);
+      if (timeoutForfeits(side.timeoutStreak, timerCfg)) { forfeiters.push(side); continue; }
       side.choice = autoLiveChoice(side, state.phase);
-      state.log.push(side.choice.type === 'pass'
+      state.log.push((side.choice.type === 'pass'
         ? `⏰ הזמן של ${side.name} נגמר — התור אבד.`
-        : `⏰ הזמן של ${side.name} נגמר — החלפה אוטומטית.`);
+        : `⏰ הזמן של ${side.name} נגמר — החלפה אוטומטית.`)
+        + (timerCfg.timeoutsToForfeit > 0
+          ? ` (אזהרה ${side.timeoutStreak}/${timerCfg.timeoutsToForfeit})` : ''));
       filled = true;
     }
+  if (forfeiters.length) {
+    for (const side of forfeiters)
+      state.log.push(`⏰ הזמן של ${side.name} נגמר ${side.timeoutStreak} פעמים ברצף — הקרב אבוד בגלל חוסר פעולה!`);
+    // Both sides forfeiting on the same deadline: remaining-HP
+    // fraction decides, exact tie goes to p2 (defender), as in a
+    // double KO.
+    const winner = forfeiters.length === 1
+      ? sides.find(s => s !== forfeiters[0])!
+      : (() => {
+          const frac = (s: any) => s.team.reduce(
+            (sum: number, f: any) => sum + f.hp / f.maxHp, 0);
+          return frac(sides[0]) > frac(sides[1]) ? sides[0] : sides[1];
+        })();
+    await finishLive(row, state, winner.userId, 'timeout-forfeit');
+    return await one('SELECT * FROM pvp_live WHERE id=?', [row.id]) || row;
+  }
   if (filled) await resolveLiveTurn(row, state);
   return await one('SELECT * FROM pvp_live WHERE id=?', [row.id]) || row;
 }
@@ -5714,6 +5772,7 @@ async function liveView(row: any, viewerId: string) {
     userId: side.userId, name: side.name, username: side.username, active: side.active,
     team: side.team.map(fighterPub),
     aliveCount: liveAlive(side).length,
+    timeoutStreak: side.timeoutStreak || 0,
     chosen: !!side.choice,
     choice: isMe ? side.choice : null, // never leak the opponent's pick
     needsSwitch: state.phase === 'switch' && liveActive(side).hp <= 0,
@@ -5740,6 +5799,7 @@ async function liveView(row: any, viewerId: string) {
     rules, rulesHe: pvpRulesHe(rules), phase: state.phase, turn: state.turn,
     deadline: Number(state.deadline || row.deadline || 0), serverTime: now(),
     turnTimeoutSec: (await getTurnTimerConfig()).enabled ? (await getTurnTimerConfig()).seconds : 0,
+    timeoutsToForfeit: (await getTurnTimerConfig()).timeoutsToForfeit,
     rewards: { winSilver: cfg.pvpWinSilver, winGold: cfg.pvpWinGold, loseSilver: cfg.pvpLoseSilver },
     me: sidePub(me, true), opponent: sidePub(foe, false),
     moveDetails, inventory: rules.noItems ? [] : await inventory(viewerId),
@@ -5841,7 +5901,8 @@ app.post('/api/pvp/invites/:id/respond', auth, wrap(async (req: any, res: any) =
     one('SELECT * FROM users WHERE id=?', [invite.from_user]),
     one('SELECT * FROM users WHERE id=?', [invite.to_user])]);
   const sideOf = (u: any, snap: any) => ({ userId: u.id, name: u.trainer_name,
-    username: u.username, team: snap.fighters, active: 0, choice: null });
+    username: u.username, team: snap.fighters, active: 0, choice: null,
+    timeoutStreak: 0 });
   const state: any = {
     sides: { [u1.id]: sideOf(u1, snap1), [u2.id]: sideOf(u2, snap2) },
     phase: 'choose', turn: 1, winner: null,
@@ -5934,6 +5995,7 @@ app.post('/api/pvp/live/:id/action', auth, wrap(async (req: any, res: any) => {
       choice = { type: 'item', itemId: item.id, targetIndex };
     } else return { status: 400, error: 'פעולה לא מוכרת' };
     me.choice = choice;
+    me.timeoutStreak = 0; // a manual in-time choice resets the streak
     const bothChosen = [me, foe].every((s: any) =>
       state.phase !== 'switch' ? !!s.choice
         : liveActive(s).hp > 0 || !!s.choice);

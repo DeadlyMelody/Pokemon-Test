@@ -1459,7 +1459,9 @@ function GameSettings({ ctx }: any) {
         <SectionTitle icon="bolt">טיימר תור בקרב</SectionTitle>
         <p className="muted" style={EXPLAIN}>
           ספירה לאחור נראית בזירה בכל קרב. כשהזמן נגמר: בקרב רגיל משוחק מהלך אקראי בטוח
-          (או החלפה אוטומטית אם הלוחם התעלף), וב־PvP חי התור אבד. נכנס לתוקף מהתור הבא.
+          (או החלפה אוטומטית אם הלוחם התעלף), וב־PvP חי התור אבד. תפוגות רצופות של אותו
+          שחקן מצטברות: בהגעה למספר התפוגות להפסד הקרב אבוד (בקרב רגיל גם עם קנס ההפסד),
+          ופעולה ידנית מאפסת את המונה. נכנס לתוקף מהתור הבא.
         </p>
         <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
           <label><input type="checkbox" checked={turnTimer.enabled !== false}
@@ -1471,6 +1473,12 @@ function GameSettings({ ctx }: any) {
               onChange={e => setTurnTimer({ ...turnTimer, seconds: Number(e.target.value) })} />
           </label>
           <span className="muted">בין 5 ל־600 שניות. נשמר עם כפתור השמירה למטה.</span>
+          <label>⏰ תפוגות רצופות להפסד קרב{' '}
+            <input type="number" min={0} max={10} dir="ltr" style={{ width: 90 }}
+              value={turnTimer.timeoutsToForfeit ?? 2} disabled={turnTimer.enabled === false}
+              onChange={e => setTurnTimer({ ...turnTimer, timeoutsToForfeit: Number(e.target.value) })} />
+          </label>
+          <span className="muted">ברירת מחדל 2: תפוגה ראשונה אזהרה + פעולה אוטומטית, שנייה ברצף הפסד. 0 מבטל הפסד מתפוגות.</span>
         </div>
         <div className="row wrap" style={{ gap: 18, alignItems: 'center', marginTop: 12 }}>
           <label>🏃 עלות בריחה מקרב שדה — אחוז מהכסף (Silver){' '}
@@ -1486,7 +1494,7 @@ function GameSettings({ ctx }: any) {
               value={lossPenalty.silver ?? 100}
               onChange={e => setLossPenalty({ silver: Number(e.target.value) })} />
           </label>
-          <span className="muted">נגבה כשהצוות כולו מתעלף והקרב אבוד. לא יורד מתחת לאפס; 0 מבטל את הקנס.</span>
+          <span className="muted">נגבה כשהצוות כולו מתעלף והקרב אבוד, וגם בהפסד מתפוגות טיימר רצופות. לא יורד מתחת לאפס; 0 מבטל את הקנס.</span>
         </div>
       </section>
 
