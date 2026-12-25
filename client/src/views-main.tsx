@@ -863,22 +863,54 @@ const restoreScroll = (y: number) => {
 
 // Mid-battle evolution consent: approve evolves now; refusing blocks
 // that evolution forever (server-enforced).
+const CELEB_SPARKS = [
+  [8, 18], [16, 62], [26, 30], [72, 22], [84, 55], [92, 30], [60, 12], [38, 10],
+] as const;
+function CelebSparks() {
+  return <>{CELEB_SPARKS.map(([x, y], i) => (
+    <span key={i} className="celeb-spark"
+      style={{ left: x + '%', top: y + '%', animationDelay: (i * 0.23) + 's' }} />))}</>;
+}
+
 export function EvolutionPrompt({ pokemon, onDecide, busy }: any) {
   const pending = pokemon?.pendingEvo;
   if (!pending?.to) return null;
+  const color = TYPE_COLOR[(pokemon?.types || [])[0]] || '#8b5cf6';
   return (
-    <Modal title="✨ התפתחות!" onClose={() => {}}>
-      <div style={{ textAlign: 'center', display: 'grid', gap: 10, justifyItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <img src={artwork(pending.from)} alt={pending.fromName} width={96} height={96} />
-          <span style={{ fontSize: 28 }}>←</span>
-          <img src={artwork(pending.to)} alt={pending.toName} width={110} height={110} />
+    <Modal title="✨ התפתחות!" onClose={() => {}} wide className="celeb-modal">
+      <div className="celeb" style={{ ['--celeb' as any]: color }}>
+        <div className="celeb-hero">
+          <CelebSparks />
+          <span className="celeb-kicker">✨ רגע של התפתחות ✨</span>
+          <h3 className="celeb-title">{pname(pokemon)} רוצה להתפתח!</h3>
+          <p className="celeb-sub">האור כבר עוטף אותו… לאשר את ההתפתחות
+            ל־<b dir="ltr">{capName(pending.toName || '')}</b>?</p>
+          <div className="celeb-stage">
+            <div className="celeb-fig small">
+              <img src={artwork(pending.from)} alt={pending.fromName} />
+              <span className="celeb-name" dir="ltr">{capName(pending.fromName || pname(pokemon))}</span>
+              <span className="celeb-lv">Lv.{pokemon.level}</span>
+            </div>
+            <span className="celeb-arrow">⬅</span>
+            <div className="celeb-fig">
+              <span className="celeb-ring" />
+              <img src={artwork(pending.to)} alt={pending.toName} />
+              <span className="celeb-name" dir="ltr">{capName(pending.toName || '')}</span>
+              <span className="celeb-lv">הצורה החדשה ✨</span>
+            </div>
+          </div>
         </div>
-        <b>{pname(pokemon)} רוצה להתפתח ל־{capName(pending.toName || '')}!</b>
-        <small className="muted">אם תסרב, ההתפתחות הזו לא תוצע שוב לעולם — והמהלכים של הצורה המפותחת לא יהיו זמינים גם ברמה 100.</small>
-        <div className="row" style={{ gap: 10 }}>
-          <button className="btn primary" disabled={busy} onClick={() => onDecide(true)}>פתח עכשיו ✨</button>
-          <button className="btn ghost danger" disabled={busy} onClick={() => onDecide(false)}>לא, לעולם לא</button>
+        <div className="celeb-body">
+          <div className="celeb-warn"><span>⚠️</span><span>
+            אם תסרב, ההתפתחות הזו <b>לא תוצע שוב לעולם</b> — והמהלכים של
+            הצורה המפותחת לא יהיו זמינים גם ברמה 100.
+          </span></div>
+          <div className="celeb-actions">
+            <button className="celeb-btn gold" disabled={busy} onClick={() => onDecide(true)}>
+              ✨ להתפתח עכשיו!</button>
+            <button className="celeb-btn ghost" disabled={busy} onClick={() => onDecide(false)}>
+              לא, לעולם לא</button>
+          </div>
         </div>
       </div>
     </Modal>
@@ -895,28 +927,37 @@ function MoveInfoCard({ d, pokemon, action }: any) {
   const stab = d.type && d.power > 0 && (pokemon?.types || []).includes(d.type);
   const ailmentHe: any = { burn: 'כוויה', poison: 'הרעלה', paralysis: 'שיתוק', sleep: 'שינה',
     freeze: 'הקפאה', confusion: 'בלבול', 'bad-poison': 'הרעלה חמורה' };
+  const tags: any[] = [];
+  if (stab) tags.push(<span key="stab" className="celeb-tag hot">STAB ×1.5 ⭐</span>);
+  if (d.ailment && ailmentHe[d.ailment])
+    tags.push(<span key="ail" className="celeb-tag">{ailmentHe[d.ailment]}{d.ailmentChance ? ` ${d.ailmentChance}%` : ''}</span>);
+  if (d.drain > 0) tags.push(<span key="dr" className="celeb-tag">שואב {d.drain}% מהנזק</span>);
+  if (d.drain < 0) tags.push(<span key="rc" className="celeb-tag">נזק חוזר {Math.abs(d.drain)}%</span>);
+  if (d.healing > 0) tags.push(<span key="he" className="celeb-tag">מרפא {d.healing}%</span>);
+  if (d.minHits) tags.push(<span key="mh" className="celeb-tag">{d.minHits}–{d.maxHits} פגיעות</span>);
+  (d.statChanges || []).forEach((c: any, i: number) => tags.push(
+    <span key={'st' + i} className="celeb-tag">{STAT_HE[c.stat] || c.stat} {c.change > 0 ? '+' : ''}{c.change}</span>));
   return (
-    <div className="pd-move pending-move-card" style={{ ['--move' as any]: mc }}>
-      <div className="pd-move-top">
+    <div className="celeb-move" style={{ ['--move' as any]: mc }}>
+      <div className="celeb-move-top">
         <b dir="ltr">{moveHe(d.move || d.name)}</b>
         {d.type && <span className="type" style={{ background: mc }}>{TYPE_HE[d.type]}</span>}
+        {(d.cls || d.damage_class) &&
+          <span className="celeb-cls">{MOVE_CLS_HE[d.cls || d.damage_class] || ''}</span>}
       </div>
-      <div className="pd-move-meta">
-        <span>{d.power ? <>עוצמה <b dir="ltr">{d.power}</b></> : 'בלי נזק ישיר'}</span>
-        <span>דיוק <b dir="ltr">{d.accuracy ? d.accuracy + '%' : '—'}</b></span>
-        <span>PP <b dir="ltr">{d.pp || '—'}</b></span>
-        {(d.cls || d.damage_class) && <span>{MOVE_CLS_HE[d.cls || d.damage_class] || ''}</span>}
-        {d.priority ? <span>עדיפות <b dir="ltr">{d.priority > 0 ? '+' + d.priority : d.priority}</b></span> : null}
-        {stab && <span className="pd-stab">STAB ×1.5</span>}
-        {d.ailment && ailmentHe[d.ailment] && <span>{ailmentHe[d.ailment]}{d.ailmentChance ? ` ${d.ailmentChance}%` : ''}</span>}
-        {d.drain > 0 && <span>שואב {d.drain}% מהנזק</span>}
-        {d.drain < 0 && <span>נזק חוזר {Math.abs(d.drain)}%</span>}
-        {d.healing > 0 && <span>מרפא {d.healing}%</span>}
-        {d.minHits && <span>{d.minHits}–{d.maxHits} פגיעות</span>}
-        {(d.statChanges || []).map((c: any, i: number) => (
-          <span key={i}>{STAT_HE[c.stat] || c.stat} {c.change > 0 ? '+' : ''}{c.change}</span>))}
+      <div className="celeb-stats">
+        <div className="celeb-stat"><small>עוצמה</small>
+          <b dir="ltr">{d.power || '—'}</b></div>
+        <div className="celeb-stat"><small>דיוק</small>
+          <b dir="ltr">{d.accuracy ? d.accuracy + '%' : '—'}</b></div>
+        <div className="celeb-stat"><small>PP</small><b dir="ltr">{d.pp || '—'}</b></div>
+        <div className="celeb-stat"><small>עדיפות</small>
+          <b dir="ltr">{d.priority ? (d.priority > 0 ? '+' + d.priority : d.priority) : '0'}</b></div>
       </div>
-      {d.power > 0 && <div className="pd-move-power"><i style={{ width: Math.min(100, d.power / 1.5) + '%' }} /></div>}
+      {d.power > 0
+        ? <div className="celeb-power"><i style={{ width: Math.min(100, d.power / 1.5) + '%' }} /></div>
+        : <div className="celeb-tags"><span className="celeb-tag">בלי נזק ישיר</span></div>}
+      {tags.length > 0 && <div className="celeb-tags">{tags}</div>}
       {action}
     </div>
   );
@@ -936,40 +977,55 @@ export function PendingMovePrompt({ pokemon, onDecide, busy }: any) {
   if (!queue.length) return null;
   const full = (pokemon.moves || []).length >= 4;
   const pending = data?.pending;
+  const color = TYPE_COLOR[pending?.type] || TYPE_COLOR[(pokemon?.types || [])[0]] || '#f97316';
   return (
-    <Modal title="⚔️ מהלך חדש!" onClose={() => {}} wide>
-      <div style={{ display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <PokeImg p={pokemon} alt={pname(pokemon)} style={{ width: 72, height: 72 }} />
-          <div>
-            <b>{pname(pokemon)} עלה לרמה {pokemon.level} ויכול ללמוד מהלך חדש!</b>
-            <div><small className="muted">
-              {queue.length > 1 ? `ממתינים עוד ${queue.length - 1} מהלכים אחריו. ` : ''}
-              {full ? 'כל 4 המשבצות תפוסות — בחר מהלך להקריב, או סרב.' : 'יש משבצת פנויה — ללמוד אותו?'}
-              {' '}סירוב לא מוחק: המהלך יישאר זמין במאסטר המהלכים.
-            </small></div>
-          </div>
-        </div>
-        {pending
-          ? <MoveInfoCard d={pending} pokemon={pokemon} />
-          : <small className="muted">טוען פרטי מהלך…</small>}
-        {full && data?.current?.length > 0 && (
-          <>
-            <b>המהלכים הנוכחיים — לחץ על זה שתקריב:</b>
-            <div className="pd-moves">
-              {data.current.map((d: any) => (
-                <MoveInfoCard key={d.move} d={d} pokemon={pokemon}
-                  action={<button className="btn small danger" disabled={busy || !pending}
-                    onClick={() => onDecide(true, d.move)}>הקרב את {moveHe(d.move)}</button>} />
-              ))}
+    <Modal title="⚔️ מהלך חדש!" onClose={() => {}} wide className="celeb-modal">
+      <div className="celeb" style={{ ['--celeb' as any]: color }}>
+        <div className="celeb-hero">
+          <CelebSparks />
+          <span className="celeb-kicker">⚔️ מהלך חדש נפתח ⚔️</span>
+          <h3 className="celeb-title">{pname(pokemon)} עלה לרמה {pokemon.level}!</h3>
+          <p className="celeb-sub">
+            {full ? 'כל 4 המשבצות תפוסות — בחר איזה מהלך להקריב בשביל החדש, או סרב.'
+              : 'יש משבצת פנויה — ללמוד את המהלך החדש?'}
+          </p>
+          <div className="celeb-stage">
+            <div className="celeb-fig">
+              <span className="celeb-ring" />
+              {pokemon.speciesId
+                ? <img src={artwork(pokemon.speciesId)} alt={pname(pokemon)} />
+                : <PokeImg p={pokemon} alt={pname(pokemon)} style={{ width: 150, height: 150 }} />}
+              <span className="celeb-name" dir="ltr">{pname(pokemon)}</span>
+              <span className="celeb-lv">Lv.{pokemon.level} ⬆</span>
             </div>
-          </>
-        )}
-        <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
-          {!full && <button className="btn primary" disabled={busy || !pending}
-            onClick={() => onDecide(true)}>למד את המהלך ⚔️</button>}
-          <button className="btn ghost danger" disabled={busy}
-            onClick={() => onDecide(false)}>לא עכשיו — ישאר במאסטר המהלכים</button>
+          </div>
+          {queue.length > 1 &&
+            <span className="celeb-queue">ממתינים עוד {queue.length - 1} מהלכים אחריו</span>}
+        </div>
+        <div className="celeb-body">
+          {pending
+            ? <MoveInfoCard d={pending} pokemon={pokemon} />
+            : <div className="celeb-note">טוען פרטי מהלך…</div>}
+          {full && data?.current?.length > 0 && (
+            <>
+              <div className="celeb-section">המהלכים הנוכחיים — מי יוקרב?</div>
+              <div className="celeb-grid">
+                {data.current.map((d: any) => (
+                  <MoveInfoCard key={d.move} d={d} pokemon={pokemon}
+                    action={<button className="celeb-sacrifice" disabled={busy || !pending}
+                      onClick={() => onDecide(true, d.move)}>
+                      להקריב את <span dir="ltr">{moveHe(d.move)}</span></button>} />
+                ))}
+              </div>
+            </>
+          )}
+          <div className="celeb-actions">
+            {!full && <button className="celeb-btn" disabled={busy || !pending}
+              onClick={() => onDecide(true)}>⚔️ למד את המהלך!</button>}
+            <button className="celeb-btn ghost" disabled={busy}
+              onClick={() => onDecide(false)}>לא עכשיו — יישאר במאסטר המהלכים</button>
+          </div>
+          <div className="celeb-note">סירוב לא מוחק כלום: המהלך יישאר זמין במאסטר המהלכים מתי שתרצה.</div>
         </div>
       </div>
     </Modal>
