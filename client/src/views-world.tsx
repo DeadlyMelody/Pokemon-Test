@@ -1579,9 +1579,6 @@ export function TownView({ ctx }: any) {
   const prizeIcon = (pr: any, size = 40) => pr.kind === 'item'
     ? <ItemIcon item={boot.items?.[pr.itemId]} id={pr.itemId} size={size} />
     : <CurrencyIcon kind={pr.kind === 'gold' ? 'gold' : pr.kind === 'candies' ? 'candy' : 'silver'} size={size} />;
-  const prizeAmount = (pr: any) => pr.kind === 'item'
-    ? (Number(pr.amount) > 1 ? `×${fmt(pr.amount)}` : '')
-    : fmt(pr.amount || 0);
   const seg = 360 / prizes.length;
   const spin = async () => {
     if (spinning) return;
@@ -1659,8 +1656,7 @@ export function TownView({ ctx }: any) {
               {prizes.map((p, i) => (
                 <span key={i} className="wheel-seg" title={p.label} aria-label={p.label}
                   style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-118px) rotate(90deg)` }}>
-                  <span className="wheel-seg-disc">{prizeIcon(p, 38)}</span>
-                  {!!prizeAmount(p) && <b dir="ltr">{prizeAmount(p)}</b>}
+                  <span className="wheel-seg-disc">{prizeIcon(p, 42)}</span>
                 </span>
               ))}
             </div>
