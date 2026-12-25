@@ -144,9 +144,11 @@ export function Home({ ctx }: any) {
               <span><b>{fmt(boot.online || 0)} מחוברים</b><small>אתגר שחקן לקרב</small></span>
             </button>
           </div>
+          <div className="stage-cta">
+            {boot.dailyAvailable && <button className="cta-daily" onClick={() => go('town')}><Icon name="gift" size={17} /> פרס יומי מחכה</button>}
+            <button className="cta-arena" onClick={() => go('battle')}>אתגר לקרב זירה</button>
+          </div>
         </div>
-        <button className="cta-arena" onClick={() => go('battle')}>אתגר לקרב זירה</button>
-        {boot.dailyAvailable && <button className="cta-daily" onClick={() => go('town')}><Icon name="gift" size={17} /> פרס יומי מחכה</button>}
       </section>
 
       <div className="home-kpi-grid">
