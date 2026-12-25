@@ -146,7 +146,7 @@ export function Home({ ctx }: any) {
           </div>
           <div className="stage-cta">
             {boot.dailyAvailable && <button className="cta-daily" onClick={() => go('town')}><Icon name="gift" size={17} /> פרס יומי מחכה</button>}
-            <button className="cta-arena" onClick={() => go('battle')}>אתגר לקרב זירה</button>
+            <button className="cta-arena" onClick={() => go('battle')}>היכנס לקרב</button>
           </div>
         </div>
       </section>
