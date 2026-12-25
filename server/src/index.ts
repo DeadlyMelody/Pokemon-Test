@@ -34,6 +34,7 @@ import { getGrantAlertConfig, setGrantAlertConfig, sanitizeGrantAlert,
 import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
+import { MAX_SHOP_BUY_QTY, parseBuyQty, bagFullInfo, bagFullMessage } from './shop-buy.js';
 import { DEFAULT_DROPS, sanitizeDrops, wildSilver, rollAmount, rollChance, REGULAR_DROP_ITEMS } from './drops-config.js';
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
@@ -2204,11 +2205,14 @@ app.get('/api/shop', auth, wrap(async (req: any, res: any) => {
 }));
 app.post('/api/shop/buy', auth, wrap(async (req: any, res: any) => {
   const item = await getItem(req.body.itemId);
-  const qty = Math.max(1, Math.min(99, Number(req.body.qty || 1)));
+  const qty = parseBuyQty(req.body.qty);
+  if (qty === null)
+    return res.status(400).json({ error: `כמות לא תקינה — אפשר לקנות בין 1 ל־${MAX_SHOP_BUY_QTY} בכל רכישה`, code: 'BAD_QTY' });
   if (!item || !item.active || item.hidden) return res.status(400).json({ error: 'פריט לא מוכר' });
   const svc = await serviceState(req.user);
-  if (svc.bag.used + qty > svc.bag.capacity)
-    return res.status(400).json({ error: `התיק מלא (${svc.bag.used}/${svc.bag.capacity}) — הרחב אותו בלשונית שדרוגים` });
+  const bagFull = bagFullInfo(svc.bag.used, svc.bag.capacity, qty);
+  if (bagFull)
+    return res.status(400).json({ error: bagFullMessage(bagFull), code: 'BAG_FULL', bag: bagFull });
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   if (item.gold) {
     if (u.gold < item.gold * qty) return res.status(400).json({ error: 'אין מספיק זהב' });
@@ -2220,7 +2224,7 @@ app.post('/api/shop/buy', auth, wrap(async (req: any, res: any) => {
   await giveItem(req.user.id, req.body.itemId, qty);
   await bumpStat(req.user.id, 'trades', 1);
   await bumpStat(req.user.id, 'purchases', 1);
-  res.json({ ok: true });
+  res.json({ ok: true, qty, bag: { used: svc.bag.used + qty, capacity: svc.bag.capacity } });
 }));
 app.post('/api/shop/sell', auth, wrap(async (req: any, res: any) => {
   const item = await getItem(req.body.itemId);

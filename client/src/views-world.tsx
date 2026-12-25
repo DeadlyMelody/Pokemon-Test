@@ -55,7 +55,7 @@ export function ShopView({ ctx, tab }: any) {
   const sellPage = Math.min(page, sellPages);
   const sellPageItems = sellable.slice((sellPage - 1) * PER_PAGE, sellPage * PER_PAGE);
   const doBuy = async (i: any) => {
-    const q = qty[i.id] || 1;
+    const q = Math.max(1, Math.min(100, Math.floor(Number(qty[i.id]) || 1)));
     const unit = premium ? i.gold : i.price;
     try {
       await api('/api/shop/buy', { body: { itemId: i.id, qty: q } });
@@ -64,10 +64,23 @@ export function ShopView({ ctx, tab }: any) {
       say(`נקנה בהצלחה! ${i.he} ×${q} · שולם ${fmt(unit * q)} ${premium ? 'זהב' : 'כסף'}`
         + (balance != null ? ` · יתרה ${fmt(balance)}` : ''),
         'success', { key: 'purchase', image: itemImage(i), imageAlt: i.en || i.he });
-    } catch (e: any) { say(e.message, 'error'); }
+    } catch (e: any) {
+      if (e.code === 'BAG_FULL') {
+        const bag = e.data?.bag;
+        const expand = await confirmDialog(
+          bag
+            ? `התיק שלך בתפוסה ${bag.used}/${bag.capacity} — ניסית לקנות ${bag.requested} × ${i.he}, `
+              + `אבל יש מקום לעוד ${bag.free} בלבד. הקנייה לא בוצעה.`
+            : e.message,
+          { title: 'אין מקום בתיק', confirmText: 'להרחבת התיק', image: itemImage(i) });
+        if (expand) setMode('services');
+        return;
+      }
+      say(e.message, 'error');
+    }
   };
   const doSell = async (i: any) => {
-    const q = Math.min(qty[i.id] || 1, owned(i.id));
+    const q = Math.max(1, Math.min(Math.floor(Number(qty[i.id]) || 1), owned(i.id)));
     const unit = Math.max(1, Math.floor((i.price || 100) / 2));
     try {
       await api('/api/shop/sell', { body: { itemId: i.id, qty: q } });
@@ -119,12 +132,15 @@ export function ShopView({ ctx, tab }: any) {
   const usable = (i: any) => ['heal', 'revive', 'candy', 'food', 'cure', 'tm'].includes(i.kind);
   const totalQty = boot.inventory.reduce((s: number, i: any) => s + i.qty, 0);
   const card = (i: any, sell = false) => {
-    const q = qty[i.id] || 1;
+    const maxQty = sell ? Math.max(1, owned(i.id)) : 100;
+    const rawQty = qty[i.id];
+    const q = Math.max(1, Math.min(maxQty, Math.floor(Number(rawQty) || 1)));
+    const setQ = (v: any) => setQty((prev: any) => ({ ...prev, [i.id]: v }));
+    const sliderMax = Math.floor(maxQty / 10) * 10;
     const price = premium ? i.gold : i.price;
     const sellPrice = Math.max(1, Math.floor((i.price || 100) / 2));
     const afford = premium ? boot.user.gold >= price * q : boot.user.silver >= price * q;
     const color = premium ? SHOP_CAT_COLOR.premium : (SHOP_CAT_COLOR[catOf(i)] || '#2f7fe0');
-    const maxQty = sell ? Math.max(1, owned(i.id)) : 99;
     return (
       <div key={i.id} className={`shop-card ${premium ? 'premium' : ''} ${!sell && !afford ? 'cant-afford' : ''}`}
         style={{ ['--cat' as any]: color }}>
@@ -147,13 +163,33 @@ export function ShopView({ ctx, tab }: any) {
               <small>{sell ? 'כסף יתקבל' : premium ? 'זהב' : 'כסף'}{q > 1 ? ` · ${fmt(sell ? sellPrice : price)} ליחידה` : ''}</small>
             </span>
           </div>
+          {sliderMax >= 10 && (
+            <div className="shop-qty-slider" dir="ltr">
+              <span>10</span>
+              <input type="range" min={10} max={sliderMax} step={10}
+                value={Math.max(10, Math.min(sliderMax, Math.round(q / 10) * 10))}
+                aria-label={`כמות בקפיצות של 10 — ${i.he}`}
+                onChange={e => setQ(Number(e.target.value))} />
+              <span>{sliderMax}</span>
+            </div>
+          )}
           <div className="shop-buy-row">
             <div className="qty-stepper" dir="ltr">
               <button aria-label="פחות" disabled={q <= 1}
-                onClick={() => setQty({ ...qty, [i.id]: Math.max(1, q - 1) })}>−</button>
-              <span>{q}</span>
+                onClick={() => setQ(Math.max(1, q - 1))}>−</button>
+              <input className="qty-input" type="number" inputMode="numeric"
+                min={1} max={maxQty} step={1}
+                value={rawQty === '' ? '' : q}
+                aria-label={`כמות — ${i.he} (עד ${maxQty})`}
+                onChange={e => {
+                  const v = e.target.value;
+                  if (v === '') { setQ(''); return; }
+                  const n = Math.floor(Number(v));
+                  if (Number.isFinite(n)) setQ(Math.max(1, Math.min(maxQty, n)));
+                }}
+                onBlur={() => setQ(q)} />
               <button aria-label="עוד" disabled={q >= maxQty}
-                onClick={() => setQty({ ...qty, [i.id]: Math.min(maxQty, q + 1) })}>+</button>
+                onClick={() => setQ(Math.min(maxQty, q + 1))}>+</button>
             </div>
             <button className={`shop-buy-btn ${sell ? 'sell' : ''}`} disabled={!sell && !afford}
               onClick={() => sell ? doSell(i) : doBuy(i)}>
@@ -180,6 +216,11 @@ export function ShopView({ ctx, tab }: any) {
             <span className="shop-balance"><CurrencyIcon kind="silver" size={24} /><span><b dir="ltr">{fmt(boot.user.silver)}</b><small>כסף</small></span></span>
             <span className="shop-balance gold"><CurrencyIcon kind="gold" size={24} /><span><b dir="ltr">{fmt(boot.user.gold)}</b><small>זהב</small></span></span>
             <span className="shop-balance candy"><CurrencyIcon kind="candy" size={24} /><span><b dir="ltr">{fmt(boot.user.candies)}</b><small>ממתקי אירוע</small></span></span>
+            {boot.services?.bag && (
+              <span className="shop-balance bag-cap"><ItemIcon id="great-ball" size={24} /><span>
+                <b dir="ltr">{fmt(boot.services.bag.used)}/{fmt(boot.services.bag.capacity)}</b>
+                <small>תפוסת תיק</small></span></span>
+            )}
           </div>
         </div>
         <div className="shop-hero-art" aria-hidden>

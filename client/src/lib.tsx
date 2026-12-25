@@ -13,7 +13,7 @@ export async function api(path: string, opts: any = {}) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const err: any = new Error(data.error || 'שגיאה');
-    err.code = data.code || ''; err.status = r.status;
+    err.code = data.code || ''; err.status = r.status; err.data = data;
     throw err;
   }
   return data;

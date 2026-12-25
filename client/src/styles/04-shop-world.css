@@ -1168,3 +1168,17 @@
 
 .r4-guild-card { padding-top: 24px; }
 
+
+/* Shop quantity: slider in jumps of 10 + numeric input (max 100 per buy) */
+.shop-qty-slider { display: flex; align-items: center; gap: 8px; margin-top: 2px;
+  color: var(--muted); font-weight: 900; font-size: 11.5px; }
+.shop-qty-slider input[type="range"] { flex: 1; min-width: 0; height: 22px;
+  accent-color: var(--cat); cursor: pointer; }
+.qty-stepper .qty-input { width: 44px; border: none; background: transparent;
+  text-align: center; font: inherit; font-weight: 900; font-size: 14px;
+  color: var(--ink); padding: 0; -moz-appearance: textfield; appearance: textfield; }
+.qty-stepper .qty-input:focus { outline: 2px solid var(--cat); outline-offset: 1px;
+  border-radius: 8px; }
+.qty-stepper .qty-input::-webkit-outer-spin-button,
+.qty-stepper .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.shop-balance.bag-cap { border-color: rgba(242,100,48,.55); }
