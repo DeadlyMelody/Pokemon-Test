@@ -227,3 +227,26 @@
 }
 .iv-row > span:first-child, .ev-row > span:first-child,
 .ev-total-row > span:first-child { white-space: nowrap; }
+
+/* Shop quantity + buy row: centred and a touch smaller, still one plane
+   across every card in the row. */
+.shop-card-body > .shop-buy-row {
+  width: min(92%, 216px);
+  margin: 7px auto 0;
+  justify-content: center;
+  gap: 6px;
+}
+.shop-buy-row .shop-buy-btn,
+.shop-buy-row .qty-stepper {
+  height: 38px; min-height: 38px; max-height: 38px;
+}
+.shop-buy-row .shop-buy-btn {
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.shop-buy-row .qty-stepper { padding: 2px; }
+.shop-buy-row .qty-stepper button { width: 22px; height: 22px; font-size: 13px; }
+.shop-buy-row .qty-stepper .qty-input { width: 36px; font-size: 13px; }
+@media (max-width: 640px) {
+  .shop-card-body > .shop-buy-row { width: min(100%, 216px); }
+}
