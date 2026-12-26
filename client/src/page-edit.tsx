@@ -290,10 +290,12 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
         )}
 
         <div className="page-edit-actions">
-          <button className="btn primary" disabled={busy} onClick={save}>
-            {busy ? 'שומר…' : 'שמור שינויים'}
-          </button>
-          <button className="btn ghost" disabled={busy} onClick={close}>ביטול</button>
+          {view !== 'wardrobe' && (
+            <button className="btn primary" disabled={busy} onClick={save}>
+              {busy ? 'שומר…' : 'שמור שינויים'}
+            </button>
+          )}
+          <button className="btn ghost" disabled={busy} onClick={close}>סגירה</button>
         </div>
       </>}
     </Modal>
