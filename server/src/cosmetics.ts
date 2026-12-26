@@ -32,6 +32,7 @@ export interface CosmeticItem {
   // disabled flag (not buyable/equippable; existing owners keep the item).
   art?: string;
   disabled?: boolean;
+  deleted?: boolean; // fully removed, including from owners
 }
 
 export const COSMETIC_SLOTS: { id: CosmeticSlot; he: string }[] = [
@@ -166,6 +167,7 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
     item.fit = 'zone'; item.x = zone.x; item.y = zone.y; item.w = zone.w; item.h = zone.h;
   }
   if (input?.disabled) item.disabled = true;
+  if (input?.deleted) item.deleted = true;
   if (input?.art) {
     if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
     item.art = input.art;
@@ -198,7 +200,7 @@ export function setCosmeticOverrides(raw: any) {
 
 // Effective catalog: static items with overrides applied, then new items.
 export function cosmeticCatalog(): CosmeticItem[] {
-  const merged = COSMETICS.map(c => overrides.items[c.id] || c);
+  const merged = COSMETICS.map(c => overrides.items[c.id] || c).filter(c => !c.deleted);
   const known = new Set(COSMETICS.map(c => c.id));
   for (const item of Object.values(overrides.items))
     if (!known.has(item.id)) merged.push(item);

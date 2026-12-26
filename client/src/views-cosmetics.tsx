@@ -389,11 +389,9 @@ export function WardrobeEditor({ say, onSaved }: any) {
                     onClick={() => call('/api/admin/cosmetics/item/reset', { itemId: c.id }, 'אופס לברירת מחדל')}>איפוס</button>
                 )}
                 <button className="ghost" disabled={busy} onClick={async () => {
-                  if (await confirmDialog(c.isStatic
-                    ? `להשבית את ${c.he}? בעלים ישמרו אותו, אבל אי אפשר יהיה לקנות או ללבוש.`
-                    : `למחוק את ${c.he} לצמיתות?`))
-                    call('/api/admin/cosmetics/item/delete', { itemId: c.id }, c.isStatic ? 'הפריט הושבת' : 'הפריט נמחק');
-                }}>{c.isStatic ? 'השבתה' : 'מחיקה'}</button>
+                  if (await confirmDialog(`למחוק את ${c.he} לצמיתות? יוסר גם מהבעלות של שחקנים.`))
+                    call('/api/admin/cosmetics/item/delete', { itemId: c.id }, 'הפריט נמחק');
+                }}>מחיקה</button>
               </div>
             ))}
           </div>

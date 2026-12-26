@@ -4793,15 +4793,22 @@ app.post('/api/admin/cosmetics/item/delete', ...panel, wrap(async (req: any, res
   const item = cosmeticById(id);
   if (!item) return res.status(404).json({ error: 'פריט לבוש לא מוכר' });
   if (isStaticCosmetic(id)) {
-    // Static items cannot vanish (owners keep them): disable instead.
-    getCosmeticOverrides().items[id] = { ...item, disabled: true };
-    await saveCosmeticOverrides();
-    await adminLog(req, 'cosmetic.item.disable', id, item.he);
+    getCosmeticOverrides().items[id] = { ...item, deleted: true };
   } else {
     delete getCosmeticOverrides().items[id];
-    await saveCosmeticOverrides();
-    await adminLog(req, 'cosmetic.item.delete', id, item.he);
   }
+  await saveCosmeticOverrides();
+  // Strip ownership/equipped from every user.
+  const rows = await q(`SELECT id, owned_cosmetics, equipped_cosmetics FROM users
+    WHERE owned_cosmetics LIKE ? OR equipped_cosmetics LIKE ?`, [`%${id}%`, `%${id}%`]);
+  for (const u of rows) {
+    const owned = JSON.parse(u.owned_cosmetics || '[]').filter((x: string) => x !== id);
+    const eq = JSON.parse(u.equipped_cosmetics || '{}');
+    for (const k of Object.keys(eq)) if (eq[k] === id) delete eq[k];
+    await run('UPDATE users SET owned_cosmetics = ?, equipped_cosmetics = ? WHERE id = ?',
+      [JSON.stringify(owned), JSON.stringify(eq), u.id]);
+  }
+  await adminLog(req, 'cosmetic.item.delete', id, item.he);
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
 app.post('/api/admin/cosmetics/item/reset', ...panel, wrap(async (req: any, res: any) => {
