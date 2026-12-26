@@ -252,6 +252,12 @@ export function WardrobeEditor({ say, onSaved }: any) {
     <div className="wardrobe-editor-embed">
       {!admin ? <p>טוען…</p> : form ? (
         <div className="wardrobe-editor-form">
+          <div className="wardrobe-editor-actions">
+            <button disabled={busy} onClick={async () => {
+              await call('/api/admin/cosmetics/item', form, 'הפריט נשמר'); setForm(null);
+            }}>שמירה</button>
+            <button className="ghost" onClick={() => setForm(null)}>חזרה לרשימה</button>
+          </div>
           <div className="wardrobe-editor-preview">
             <div className="wardrobe-joystick" title="גרור את הפריט על הדמות"
               onPointerDown={e => {
@@ -313,12 +319,6 @@ export function WardrobeEditor({ say, onSaved }: any) {
               <input type="checkbox" checked={!!form.disabled} onChange={e => set('disabled', e.target.checked)} />
               מושבת (לא למכירה/לבישה, בעלים שומרים)
             </label>
-          </div>
-          <div className="wardrobe-editor-actions">
-            <button disabled={busy} onClick={async () => {
-              await call('/api/admin/cosmetics/item', form, 'הפריט נשמר'); setForm(null);
-            }}>שמירה</button>
-            <button className="ghost" onClick={() => setForm(null)}>חזרה לרשימה</button>
           </div>
         </div>
       ) : (
