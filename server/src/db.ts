@@ -409,6 +409,7 @@ const USER_COLUMNS: [string, string][] = [
   ['gender', "TEXT DEFAULT ''"],
   ['owned_cosmetics', "TEXT DEFAULT '[]'"],
   ['equipped_cosmetics', "TEXT DEFAULT '{}'"],
+  ['cosmetic_snapshot', "TEXT DEFAULT ''"],
 ];
 
 export async function migrate() {

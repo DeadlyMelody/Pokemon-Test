@@ -6,7 +6,7 @@ import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, fmt, timeAgo, capName, moveHe,
   SectionTitle, Empty, Modal, ItemIcon, Icon, CurrencyIcon, PageHead,
   SearchBox, TypeBadges, confirmDialog, itemSprite, sprite, artwork,
-  trainerSprite, BadgeIcon, ThemeIcon,
+  trainerSprite, BadgeIcon, ThemeIcon, saveCosmeticSnapshot,
 } from './lib';
 import { PokedexView } from './views-world';
 
@@ -1026,7 +1026,7 @@ export function SettingsView({ ctx }: any) {
               const next = boot.user.gender === 'female' ? 'male' : 'female';
               if (!await confirmDialog(`לשנות מגדר ל${next === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'} תמורת ${data.genderChangeGold ?? 100} זהב?`,
                 { confirmText: 'שנה מגדר' })) return;
-              await api('/api/settings/gender', { body: { gender: next } });
+              const gr: any = await api('/api/settings/gender', { body: { gender: next } }); if (gr.cosmetics) await saveCosmeticSnapshot(gr.cosmetics);
               say('המגדר שונה'); refresh(); load();
             })}>שנה ל{boot.user.gender === 'female' ? 'גבר' : 'אישה'} ב־{data.genderChangeGold ?? 100} זהב</button>
           </div>

@@ -6,7 +6,7 @@ import {
   api, TYPE_HE, pname, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, RarityTag,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PokeNerdsLogo, CurrencyIcon,
-  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, DressedTrainer, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, DressedTrainer, saveCosmeticSnapshot, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -2253,7 +2253,7 @@ export function ProfileView({ ctx }: any) {
                 const next = boot.user.gender === 'female' ? 'male' : 'female';
                 const price = boot.genderChangeGold ?? 100;
                 if (!await confirmDialog(`לשנות מין ל${next === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'} תמורת ${price} זהב?`, { confirmText: 'שנה מין' })) return;
-                try { await api('/api/settings/gender', { body: { gender: next } }); say('המין שונה'); await refresh(); await load(); }
+                try { const gr: any = await api('/api/settings/gender', { body: { gender: next } }); if (gr.cosmetics) await saveCosmeticSnapshot(gr.cosmetics); say('המין שונה'); await refresh(); await load(); }
                 catch (e: any) { say(e.message, 'error'); }
               }}>שנה ל{boot.user.gender === 'female' ? 'גבר' : 'אישה'} ב־{boot.genderChangeGold ?? 100} זהב</button>
             </div>

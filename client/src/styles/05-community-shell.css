@@ -1735,3 +1735,4 @@ body { overflow-x: clip; }
 .pe2-preview{min-height:230px}
 .pe2-dressed{width:170px;height:230px;background:none;border:none;box-shadow:none;border-radius:0;overflow:visible}
 .pe2-dressed-inner .dressed-base{object-fit:contain;object-position:bottom center;filter:drop-shadow(0 16px 22px rgba(0,0,0,.5))}
+.dressed-trainer .dressed-snapshot{display:block;width:100%;height:100%;object-fit:contain;object-position:bottom center}

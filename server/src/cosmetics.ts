@@ -290,6 +290,7 @@ export function cosmeticsPayload(u: any) {
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
     owned: ownedCosmeticIds(u),
     equipped: equippedCosmetics(u),
+    snapshot: typeof u?.cosmetic_snapshot === 'string' ? u.cosmetic_snapshot : '',
     bonuses: cosmeticBonuses(u),
     capPct: COSMETIC_BONUS_CAP_PCT,
   };

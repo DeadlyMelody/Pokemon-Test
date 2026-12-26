@@ -1454,7 +1454,56 @@ export const cosmeticLayerSrc = (id: string, item?: any) => item?.art || COSMETI
 export const cosmeticThumbSrc = (id: string, item?: any) => item?.thumb || cosmeticLayerSrc(id, item);
 export const cosmeticBaseSrc = (base: string, bases?: any) =>
   (Array.isArray(bases) ? bases.find((b: any) => b.id === base)?.art : bases?.[base]) || COSMETIC_ART[`base-${base}`] || '';
-export function DressedTrainer({ boot, user, base, equipped, className = '' }: any) {
+const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => {
+  const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src;
+});
+// Composite the dressed character (base + equipped layers, exactly as the
+// wardrobe stage positions them) into ONE image. Profile places render
+// this single snapshot instead of live layers, so manual item positioning
+// stays stable everywhere.
+export async function makeCosmeticSnapshot(cos: any): Promise<string> {
+  const W = 480, H = 1200;
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d'); if (!ctx) return '';
+  const base = cos?.base === 'female' ? 'female' : 'male';
+  const eq = cos?.equipped || {};
+  const layers = (cos?.catalog || [])
+    .filter((c: any) => eq[c.slot] === c.id && (!c.gender || c.gender === 'both' || c.gender === base))
+    .sort((a: any, c: any) => a.z - c.z);
+  const baseImg = await loadImg(cosmeticBaseSrc(base, cos?.bases));
+  const off = (Array.isArray(cos?.bases) ? cos.bases.find((x: any) => x.id === base)?.offset : null) || { x: 0, y: 0 };
+  ctx.save();
+  if (layers.some((c: any) => c.replaceHead)) { ctx.beginPath(); ctx.rect(0, H * 0.185, W, H * 0.815); ctx.clip(); }
+  const scale = Math.min(W / baseImg.naturalWidth, H / baseImg.naturalHeight);
+  const bw = baseImg.naturalWidth * scale, bh = baseImg.naturalHeight * scale;
+  ctx.drawImage(baseImg, (W - bw) / 2 + (off.x / 100) * W, (H - bh) / 2 + (off.y / 100) * H, bw, bh);
+  ctx.restore();
+  for (const c of layers) {
+    const src = cosmeticLayerSrc(c.id, c); if (!src) continue;
+    const img = await loadImg(src);
+    const w = (c.w / 100) * W;
+    const h = c.fit === 'zone' && c.h ? (c.h / 100) * H : w * (img.naturalHeight / img.naturalWidth);
+    ctx.drawImage(img, (c.x / 100) * W, (c.y / 100) * H, w, h);
+  }
+  return canvas.toDataURL('image/webp', 0.9);
+}
+export async function saveCosmeticSnapshot(cos: any) {
+  try {
+    const image = await makeCosmeticSnapshot(cos);
+    if (image) await api('/api/cosmetics/snapshot', { body: { image } });
+    return image;
+  } catch { return ''; }
+}
+export function DressedTrainer({ boot, user, base, equipped, className = '', live = false }: any) {
+  const isSelf = !user || !boot?.user || user.id === boot.user.id;
+  const snapshot = !live && !base && !equipped
+    ? (user?.cosmeticSnapshot || user?.cosmetic_snapshot || (isSelf ? (boot?.user?.cosmeticSnapshot || boot?.cosmetics?.snapshot || '') : ''))
+    : '';
+  if (snapshot) return (
+    <span className={`dressed-trainer ${className}`} aria-hidden>
+      <img className="dressed-snapshot" src={snapshot} alt="" />
+    </span>
+  );
   const b = base || user?.cosmeticBase || user?.cosmetic_base || boot?.cosmetics?.base || 'male';
   const eq = equipped || user?.equippedCosmetics || (typeof user?.equipped_cosmetics==='string'?JSON.parse(user.equipped_cosmetics||'{}'):user?.equipped_cosmetics) || boot?.cosmetics?.equipped || {};
   const catalog: any[] = boot?.cosmetics?.catalog || [];

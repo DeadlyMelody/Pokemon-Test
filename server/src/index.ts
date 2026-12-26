@@ -352,7 +352,7 @@ const publicUser = (u: any) => ({
   profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
   gender: u.gender === 'female' || u.gender === 'male' ? u.gender : (isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : 'male'),
   cosmeticBase: isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : (u.gender === 'female' ? 'female' : 'male'),
-  equippedCosmetics: equippedCosmetics(u),
+  equippedCosmetics: equippedCosmetics(u), cosmeticSnapshot: u.cosmetic_snapshot || '',
   status: u.profile_status || '', bio: u.bio || '',
   privacyTeam: !!Number(u.privacy_team), privacyStats: !!Number(u.privacy_stats),
   featuredSpecies: Number(u.featured_species || 0), lastSeen: Number(u.last_seen || 0),
@@ -387,9 +387,9 @@ async function profilePayload(target: any, viewer: any) {
   const hideStats = !self && Number(target.privacy_stats) === 1;
   const [team, followers, following, isFollowing, caught, total, shiny] = await Promise.all([
     hideTeam ? Promise.resolve([]) : userPokemon(target.id, 'team'),
-    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.profile_pic, u.profile_frame, u.last_seen
+    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.cosmetic_snapshot, u.profile_pic, u.profile_frame, u.last_seen
        FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? ORDER BY f.created_at DESC LIMIT 100`, [target.id]),
-    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.profile_pic, u.profile_frame, u.last_seen
+    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.cosmetic_snapshot, u.profile_pic, u.profile_frame, u.last_seen
        FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=? ORDER BY f.created_at DESC LIMIT 100`, [target.id]),
     one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [viewer.id, target.id]),
     one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [target.id]),
@@ -397,7 +397,7 @@ async function profilePayload(target: any, viewer: any) {
     one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [target.id]),
   ]);
   const mini = (r: any) => ({ id: r.id, username: r.username, trainerName: r.trainer_name, level: r.level,
-    avatar: r.trainer_avatar || '', cosmeticBase: r.cosmetic_base || 'male', equippedCosmetics: parse(r.equipped_cosmetics, {}), profilePic: r.profile_pic || '', profileFrame: r.profile_frame || 'classic',
+    avatar: r.trainer_avatar || '', cosmeticBase: r.cosmetic_base || 'male', equippedCosmetics: parse(r.equipped_cosmetics, {}), cosmeticSnapshot: r.cosmetic_snapshot || '', profilePic: r.profile_pic || '', profileFrame: r.profile_frame || 'classic',
     online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000 });
   const pub = publicUser(target);
   return {
@@ -3012,7 +3012,7 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
 app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
   await touchDevice(req, req.user.id);
   await maybeProfessorTip().catch(() => {});
-  const rows = await q(`SELECT m.*, u.is_admin, u.role AS user_role, u.level AS user_level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
+  const rows = await q(`SELECT m.*, u.is_admin, u.role AS user_role, u.level AS user_level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.cosmetic_snapshot, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
     FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
     ORDER BY m.created_at DESC LIMIT 80`);
   const messages = rows.reverse();
@@ -5504,6 +5504,13 @@ app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET equipped_cosmetics=? WHERE id=?', [JSON.stringify(equipped), req.user.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, ...cosmeticsPayload(fresh), user: publicUser(fresh) });
+}));
+app.post('/api/cosmetics/snapshot', auth, wrap(async (req: any, res: any) => {
+  const img = String(req.body?.image || '');
+  if (!/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 1500000)
+    return res.status(400).json({ error: 'תמונת דמות לא תקינה' });
+  await run('UPDATE users SET cosmetic_snapshot=? WHERE id=?', [img, req.user.id]);
+  res.json({ ok: true });
 }));
 app.post('/api/profile/:id/gift', auth, wrap(async (req: any, res: any) => {
   // Round 4: profile gifts go through the taxed transfer path.

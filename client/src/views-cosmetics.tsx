@@ -2,7 +2,7 @@
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, Modal, confirmDialog } from './lib';
+import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, saveCosmeticSnapshot, Modal, confirmDialog } from './lib';
 
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
@@ -16,7 +16,10 @@ export function WardrobeView({ ctx }: any) {
   const [tryOn, setTryOn] = useState<any>(null); // item previewed on the doll
   const [stageEdit, setStageEdit] = useState<any>(null); // {item,x,y,w} admin drag on stage
   useEffect(() => {
-    api('/api/cosmetics').then(setData).catch((e: any) => say(e.message, 'error'));
+    api('/api/cosmetics').then(async (d: any) => {
+      setData(d);
+      if (!d.snapshot) { const snap = await saveCosmeticSnapshot(d); if (snap) { setData((x: any) => ({ ...x, snapshot: snap })); refresh(); } }
+    }).catch((e: any) => say(e.message, 'error'));
   }, []);
   const owned = useMemo(() => new Set<string>(data?.owned || []), [data]);
   if (!data) return <div className="card">טוען ארון בגדים…</div>;
@@ -32,6 +35,7 @@ export function WardrobeView({ ctx }: any) {
     try {
       const r = await api('/api/admin/cosmetics/item', { body: { ...stageEdit.item, x: stageEdit.x, y: stageEdit.y, w: stageEdit.w, fit: '', h: undefined } });
       const fresh = await api('/api/cosmetics'); setData(fresh); setStageEdit(null);
+      await saveCosmeticSnapshot(fresh);
       say('המיקום נשמר', 'success'); refresh();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
@@ -41,6 +45,10 @@ export function WardrobeView({ ctx }: any) {
     try {
       const r = await api(path, { body });
       setData((d: any) => ({ ...d, ...r }));
+      if (/cosmetics\/(equip|buy|base)/.test(path)) {
+        const snap = await saveCosmeticSnapshot({ ...data, ...r });
+        if (snap) setData((d: any) => ({ ...d, snapshot: snap }));
+      }
       setTryOn(null);
       if (okMsg) say(okMsg, 'success');
       refresh();
@@ -78,7 +86,7 @@ export function WardrobeView({ ctx }: any) {
                 </div>
                 <span className="wardrobe-pedestal" aria-hidden />
                 <DressedTrainer boot={{ cosmetics: { ...data, catalog: stageCatalog } }} base={data.base} equipped={previewEquipped}
-                  className={`wardrobe-dressed ${tryOn ? 'trying' : ''}`} />
+                  live className={`wardrobe-dressed ${tryOn ? 'trying' : ''}`} />
                 {isAdminUser(boot.user) && stageEdit && (
                   <div className="wardrobe-stage-drag" title="גרור למיקום מדויק"
                     onPointerDown={e => {
