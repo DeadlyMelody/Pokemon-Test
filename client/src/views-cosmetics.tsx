@@ -210,7 +210,7 @@ function fileToDataUri(file: File): Promise<string> {
       const data = pctx.getImageData(0, 0, img.width, img.height).data;
       let minX = img.width, minY = img.height, maxX = -1, maxY = -1;
       for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
-        if (data[(y * img.width + x) * 4 + 3] > 8) {
+        if (data[(y * img.width + x) * 4 + 3] > 128) {
           if (x < minX) minX = x; if (x > maxX) maxX = x;
           if (y < minY) minY = y; if (y > maxY) maxY = y;
         }
