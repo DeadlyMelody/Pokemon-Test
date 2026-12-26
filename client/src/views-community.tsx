@@ -2144,17 +2144,42 @@ export function ProfileView({ ctx }: any) {
         <section className="card profile-editor pe2">
           <div className="pe2-preview" style={profileBgStyle(form.bg)}>
             <div className="pe2-preview-shade" />
+            <span className="pe2-rings" aria-hidden><i /><i /><i /></span>
+            <span className="guide-hero-sparkles pe2-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /><i /></span>
             <div className="pe2-preview-char">
               {form.picture ? <ProfileAvatar boot={boot} user={{ ...u, profilePic: form.picture }} size={120} frame={form.frame} />
                 : <span className={`pe2-dressed frame-${form.frame}`}><DressedTrainer boot={boot} user={boot.user} className="pe2-dressed-inner" /></span>}
+              <span className="pe2-level-ring" title={`דרגה ${u.level}`}>{u.level}</span>
             </div>
             <div className="pe2-preview-text">
-              <small>תצוגה חיה</small>
+              <small>תצוגה חיה{u.title ? ` · ${u.title}` : ''}</small>
               <h3>{form.displayName || u.trainerName}</h3>
               <p>{form.status || 'אין סטטוס עדיין'}</p>
-              <span className="pe2-chip">דרגה {u.level}</span>
-              <span className="pe2-chip">{boot.user.gender === 'female' ? 'מאמנת' : 'מאמן'}</span>
+              {form.bio && <p className="pe2-preview-bio">{form.bio}</p>}
+              {boot.user.xpNext > 0 && (
+                <div className="pe2-xp">
+                  <span>XP {boot.user.xp >= boot.user.xpNext ? `${fmt(boot.user.xpNext)} · MAX` : `${fmt(boot.user.xp)}/${fmt(boot.user.xpNext)}`}</span>
+                  <div className="pe2-xp-bar"><i style={{ width: Math.min(100, boot.user.xp / boot.user.xpNext * 100) + '%' }} /></div>
+                </div>)}
+              <div className="pe2-chips">
+                <span className="pe2-chip">דרגה {u.level}</span>
+                <span className="pe2-chip">{boot.user.gender === 'female' ? 'מאמנת' : 'מאמן'}</span>
+                <span className="pe2-chip"><Icon name="badge" size={13} /> {(boot.user.badges || []).length} תגים</span>
+                {data.followers && <span className="pe2-chip"><Icon name="team" size={13} /> {data.followers.length} עוקבים</span>}
+              </div>
             </div>
+            {(form.featuredSpecies > 0 || boot.team?.length > 0) && (
+              <div className="pe2-partner">
+                <img className="pe2-partner-art"
+                  src={artwork(form.featuredSpecies > 0 ? form.featuredSpecies : boot.team[0].speciesId)} alt=""
+                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+                <span className="pe2-partner-platform" aria-hidden />
+                {boot.team?.length > 0 && (
+                  <div className="pe2-team-row">
+                    {boot.team.slice(0, 6).map((p: any) => (
+                      <span key={p.id} title={`${pname(p)} · רמה ${p.level}`}><PokeImg p={p} alt="" /></span>))}
+                  </div>)}
+              </div>)}
           </div>
 
           <div className="pe2-section">
