@@ -202,11 +202,27 @@ function fileToDataUri(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      const scale = Math.min(1, 640 / img.width);
+      // Auto-trim transparent borders so zone-fit fills the slot exactly.
+      const probe = document.createElement('canvas');
+      probe.width = img.width; probe.height = img.height;
+      const pctx = probe.getContext('2d')!;
+      pctx.drawImage(img, 0, 0);
+      const data = pctx.getImageData(0, 0, img.width, img.height).data;
+      let minX = img.width, minY = img.height, maxX = -1, maxY = -1;
+      for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+        if (data[(y * img.width + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+      const sx = maxX >= 0 ? minX : 0, sy = maxY >= 0 ? minY : 0;
+      const sw = maxX >= 0 ? maxX - minX + 1 : img.width;
+      const sh = maxY >= 0 ? maxY - minY + 1 : img.height;
+      const scale = Math.min(1, 640 / sw);
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.round(sw * scale);
+      canvas.height = Math.round(sh * scale);
+      canvas.getContext('2d')!.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(img.src);
       resolve(canvas.toDataURL('image/webp', 0.9));
     };
