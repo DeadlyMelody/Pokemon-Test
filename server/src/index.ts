@@ -555,7 +555,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: ALL_GYMS, league: LEAGUE, leagues: LEAGUES,
     regions: REGION_DEFS.map(r => ({ ...r, badges: badgesOfRegion(parse(u.badges, []), r.id),
       current: (u.region || 'Kanto') === r.id })),
-    clock, services: await serviceState(u), cosmetics: cosmeticsPayload(u),
+    clock, services: await serviceState(u), cosmetics: cosmeticsPayload(u), genderChangeGold: (await gameConfig()).profile.genderChangeGold,
     round2: sanitizeRound2((await gameConfig()).round2),
     round3: await round3Cfg(), evTrain: (await gameConfig()).evTrain,
     round4: await round4Cfg(),

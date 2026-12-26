@@ -2157,18 +2157,7 @@ export function ProfileView({ ctx }: any) {
 
           <h4 className="r4-edit-h"><Icon name="profile" size={16} /> תמונת פרופיל</h4>
           <div className="picker-row">
-            {bootCharacters(boot).map((c: any) => (
-              <button key={c.id} title={c.label}
-                className={`picker-item ${!form.picture && boot.user.avatar === c.id ? 'selected' : ''}`}
-                onClick={async () => {
-                  try { await api('/api/profile/avatar', { body: { characterId: c.id } });
-                    setForm({ ...form, picture: '' }); await load(); await refresh(); say('הדמות עודכנה'); }
-                  catch (e: any) { say(e.message, 'error'); }
-                }}>
-                <img src={characterSrc(c)} alt={c.label} /><small>{c.label}</small>
-              </button>
-            ))}
-            {boot.team.map((p: any) => (
+                        {boot.team.map((p: any) => (
               <button key={p.id} title={pname(p)}
                 className={`picker-item ${form.picture === `pokemon:${p.speciesId}` ? 'selected' : ''}`}
                 onClick={() => setForm({ ...form, picture: `pokemon:${p.speciesId}` })}>
@@ -2232,6 +2221,17 @@ export function ProfileView({ ctx }: any) {
                 onChange={e => setForm({ ...form, privacyStats: e.target.checked })} />
                 הסתר סטטיסטיקות והישגים מאחרים</label>
             </div>
+          </div>
+          <h4 className="r4-edit-h"><Icon name="heart" size={16} /> מין הדמות</h4>
+          <div className="row wrap" style={{ alignItems: 'center', gap: 12 }}>
+            <span>נוכחי: <b>{boot.user.gender === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'}</b></span>
+            <button className="btn" onClick={async () => {
+              const next = boot.user.gender === 'female' ? 'male' : 'female';
+              const price = boot.genderChangeGold ?? 100;
+              if (!await confirmDialog(`לשנות מין ל${next === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'} תמורת ${price} זהב? בגדים שלא מתאימים יוסרו מהלבוש.`, { confirmText: 'שנה מין' })) return;
+              try { await api('/api/settings/gender', { body: { gender: next } }); say('המין שונה'); await refresh(); await load(); }
+              catch (e: any) { say(e.message, 'error'); }
+            }}>שנה ל{boot.user.gender === 'female' ? 'גבר' : 'אישה'} ב־{boot.genderChangeGold ?? 100} זהב</button>
           </div>
           <div className="row wrap r4-edit-actions">
             <button className="btn primary" onClick={save}><Icon name="check" size={15} /> שמור פרופיל</button>
