@@ -2,7 +2,7 @@
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc } from './lib';
+import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, hasPanelUser, Modal, confirmDialog } from './lib';
 
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
@@ -14,6 +14,7 @@ export function WardrobeView({ ctx }: any) {
   const [slotFilter, setSlotFilter] = useState('');
   const [busy, setBusy] = useState('');
   const [tryOn, setTryOn] = useState<any>(null); // item previewed on the doll
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     api('/api/cosmetics').then(setData).catch((e: any) => say(e.message, 'error'));
   }, []);
@@ -21,7 +22,7 @@ export function WardrobeView({ ctx }: any) {
   if (!data) return <div className="card">טוען ארון בגדים…</div>;
   const equipped = data.equipped || {};
   const catalog: any[] = data.catalog || [];
-  const items = catalog.filter((c: any) => (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
+  const items = catalog.filter((c: any) => (!c.disabled || owned.has(c.id)) && (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
   const previewEquipped = tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
   const act = async (key: string, path: string, body: any, okMsg?: string) => {
     setBusy(key);
@@ -40,6 +41,13 @@ export function WardrobeView({ ctx }: any) {
   return (
     <div className="wardrobe-wrap">
       <PageHead theme="profile" title="בוטיק המאמנים" sub="חדר המדידה שלכם — מודדים על הדמות, לובשים, ומקבלים בונוס בכל בגד" />
+      {hasPanelUser(boot.user) && (
+        <div className="wardrobe-edit-bar">
+          <button onClick={() => setEditing(true)}><Icon name="sparkle" size={15} /> עריכת ארון (אדמין)</button>
+        </div>
+      )}
+      {editing && <WardrobeEditor say={say} onClose={() => setEditing(false)}
+        onSaved={() => { api('/api/cosmetics').then(setData).catch(() => {}); refresh(); }} />}
       <div className="wardrobe-grid">
         <section className="wardrobe-stage">
           <span className="wardrobe-spotlight" aria-hidden />
@@ -56,7 +64,7 @@ export function WardrobeView({ ctx }: any) {
                         title={on ? `${s.he}: ${on.he}` : `${s.he}: ריק`}
                         onClick={() => { setSlotFilter(slotFilter === s.id ? '' : s.id); setTryOn(null); }}>
                         {on
-                          ? <img src={cosmeticLayerSrc(on.id)} alt={on.he} />
+                          ? <img src={cosmeticLayerSrc(on.id, on)} alt={on.he} />
                           : <Icon name={SLOT_ICON[s.id] || 'sparkle'} size={20} />}
                         <small>{s.he}</small>
                       </button>
@@ -101,7 +109,7 @@ export function WardrobeView({ ctx }: any) {
                 {(data.bases || []).map((b: any) => (
                   <button key={b.id} disabled={!!busy}
                     onClick={() => act('base-' + b.id, '/api/cosmetics/base', { base: b.id }, 'גוף הבסיס נבחר!')}>
-                    <span className="wardrobe-base-art"><img src={cosmeticBaseSrc(b.id)} alt={b.he} /></span>
+                    <span className="wardrobe-base-art"><img src={cosmeticBaseSrc(b.id, data.bases)} alt={b.he} /></span>
                     <b>{b.he}</b>
                   </button>
                 ))}
@@ -146,10 +154,11 @@ export function WardrobeView({ ctx }: any) {
               return (
                 <article key={c.id}
                   className={`wardrobe-item rarity-${c.rarity} ${isOn ? 'equipped' : ''} ${isTrying ? 'trying' : ''}`}
-                  onClick={() => !isOn && setTryOn(isTrying ? null : c)}>
+                  onClick={() => !isOn && !c.disabled && setTryOn(isTrying ? null : c)}>
                   <span className="wardrobe-rarity-tag">{RARITY_HE[c.rarity] || c.rarity}</span>
                   {isOn && <span className="wardrobe-on-tag">לבוש עכשיו</span>}
-                  <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id)} alt={c.he} loading="lazy" /></span>
+                  {c.disabled && <span className="wardrobe-on-tag">מושבת</span>}
+                  <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id, c)} alt={c.he} loading="lazy" /></span>
                   <b>{c.he}</b>
                   <small>{c.desc}</small>
                   <span className="wardrobe-item-bonus">+{c.bonusPct}% {c.bonusHe}</span>
@@ -179,5 +188,150 @@ export function WardrobeView({ ctx }: any) {
         </section>
       </div>
     </div>
+  );
+}
+
+// ---------- admin wardrobe editor ----------
+const BONUS_HE: any = { trainer_xp: 'EXP למאמן', pokemon_xp: 'EXP לפוקימון', money: 'כסף מקרבות', luck: 'מזל למפגשים נדירים', friendship: 'חברות' };
+const SLOT_HE: any = { hat: 'כובע', top: 'עליון', bottom: 'תחתון', shoes: 'נעליים', accessory: 'אביזר' };
+const blankItem = () => ({ id: '', slot: 'hat', he: '', en: '', desc: '', rarity: 'common',
+  silver: 3000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 5, x: 25, y: 5, w: 50, z: 30, disabled: false, art: '' });
+
+// Downscale an uploaded image to max 640px wide, keep transparency.
+function fileToDataUri(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 640 / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(img.src);
+      resolve(canvas.toDataURL('image/webp', 0.9));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function WardrobeEditor({ say, onClose, onSaved }: any) {
+  const [admin, setAdmin] = useState<any>(null);
+  const [form, setForm] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api('/api/admin/cosmetics').then(setAdmin).catch((e: any) => say(e.message, 'error'));
+  useEffect(() => { load(); }, []);
+  const call = async (path: string, body: any, msg: string) => {
+    setBusy(true);
+    try {
+      const r = await api(path, { body });
+      setAdmin((a: any) => ({ ...a, ...r }));
+      say(msg, 'success'); onSaved();
+    } catch (e: any) { say(e.message, 'error'); }
+    setBusy(false);
+  };
+  const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
+  const num = (k: string, label: string, step = 'any') => (
+    <label>{label}<input type="number" step={step} value={form[k]}
+      onChange={e => set(k, e.target.value === '' ? '' : Number(e.target.value))} /></label>
+  );
+  const upload = async (file: File | undefined, apply: (uri: string) => void) => {
+    if (!file) return;
+    try { apply(await fileToDataUri(file)); } catch { say('לא הצלחתי לקרוא את התמונה', 'error'); }
+  };
+  return (
+    <Modal title="עריכת ארון הבגדים" onClose={onClose} wide>
+      {!admin ? <p>טוען…</p> : form ? (
+        <div className="wardrobe-editor-form">
+          <div className="wardrobe-editor-preview">
+            {form.art || cosmeticLayerSrc(form.id)
+              ? <img src={form.art || cosmeticLayerSrc(form.id)} alt="" />
+              : <span>אין תמונה</span>}
+            <label className="wardrobe-upload">העלאת תמונת פריט
+              <input type="file" accept="image/*" hidden
+                onChange={e => upload(e.target.files?.[0], uri => set('art', uri))} />
+            </label>
+            {form.art && <button className="ghost" onClick={() => set('art', '')}>הסר תמונה מותאמת</button>}
+          </div>
+          <div className="wardrobe-editor-fields">
+            <label>מזהה (אנגלית, מקפים)<input value={form.id} disabled={!!form.isExisting}
+              onChange={e => set('id', e.target.value)} dir="ltr" /></label>
+            <label>שם בעברית<input value={form.he} onChange={e => set('he', e.target.value)} /></label>
+            <label>שם באנגלית<input value={form.en} onChange={e => set('en', e.target.value)} dir="ltr" /></label>
+            <label>תיאור<input value={form.desc} onChange={e => set('desc', e.target.value)} /></label>
+            <label>משבצת<select value={form.slot} onChange={e => set('slot', e.target.value)}>
+              {Object.entries(SLOT_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
+            </select></label>
+            <label>נדירות<select value={form.rarity} onChange={e => set('rarity', e.target.value)}>
+              {Object.entries(RARITY_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
+            </select></label>
+            {num('silver', 'מחיר Silver', '1')}
+            {num('gold', 'מחיר זהב', '1')}
+            <label>סוג בונוס<select value={form.bonusKind} onChange={e => set('bonusKind', e.target.value)}>
+              {Object.entries(BONUS_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
+            </select></label>
+            {num('bonusPct', 'אחוז בונוס (0–50)')}
+            {num('x', 'מיקום X %')}{num('y', 'מיקום Y %')}{num('w', 'רוחב %')}{num('z', 'שכבה Z', '1')}
+            <label className="wardrobe-check">
+              <input type="checkbox" checked={!!form.disabled} onChange={e => set('disabled', e.target.checked)} />
+              מושבת (לא למכירה/לבישה, בעלים שומרים)
+            </label>
+          </div>
+          <div className="wardrobe-editor-actions">
+            <button disabled={busy} onClick={async () => {
+              await call('/api/admin/cosmetics/item', form, 'הפריט נשמר'); setForm(null);
+            }}>שמירה</button>
+            <button className="ghost" onClick={() => setForm(null)}>חזרה לרשימה</button>
+          </div>
+        </div>
+      ) : (
+        <div className="wardrobe-editor">
+          <div className="wardrobe-editor-actions">
+            <button onClick={() => setForm(blankItem())}>+ פריט חדש</button>
+          </div>
+          <div className="wardrobe-editor-list">
+            {admin.catalog.map((c: any) => (
+              <div key={c.id} className="wardrobe-editor-row">
+                <img src={cosmeticLayerSrc(c.id, c)} alt="" />
+                <div>
+                  <b>{c.he}</b>{c.disabled && <em> מושבת</em>}{c.hasOverride && <em> נערך</em>}
+                  <small>{SLOT_HE[c.slot]} · {RARITY_HE[c.rarity]} · +{c.bonusPct}% {BONUS_HE[c.bonusKind]} ·
+                    {' '}{c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} Silver`} · בבעלות {admin.owners?.[c.id] || 0}</small>
+                </div>
+                <button disabled={busy} onClick={() => setForm({ ...blankItem(), ...c, isExisting: true })}>עריכה</button>
+                {c.hasOverride && c.isStatic && (
+                  <button className="ghost" disabled={busy}
+                    onClick={() => call('/api/admin/cosmetics/item/reset', { itemId: c.id }, 'אופס לברירת מחדל')}>איפוס</button>
+                )}
+                <button className="ghost" disabled={busy} onClick={async () => {
+                  if (await confirmDialog(c.isStatic
+                    ? `להשבית את ${c.he}? בעלים ישמרו אותו, אבל אי אפשר יהיה לקנות או ללבוש.`
+                    : `למחוק את ${c.he} לצמיתות?`))
+                    call('/api/admin/cosmetics/item/delete', { itemId: c.id }, c.isStatic ? 'הפריט הושבת' : 'הפריט נמחק');
+                }}>{c.isStatic ? 'השבתה' : 'מחיקה'}</button>
+              </div>
+            ))}
+          </div>
+          <h4>גוף המאמן</h4>
+          <div className="wardrobe-editor-bases">
+            {[['male', 'מאמן'], ['female', 'מאמנת']].map(([id, he]: any) => (
+              <div key={id} className="wardrobe-editor-base">
+                <img src={admin.bases?.[id] || cosmeticBaseSrc(id)} alt={he} />
+                <b>{he}</b>
+                <label className="wardrobe-upload">החלפת תמונה
+                  <input type="file" accept="image/*" hidden
+                    onChange={e => upload(e.target.files?.[0], uri =>
+                      call('/api/admin/cosmetics/base', { base: id, art: uri }, `גוף ה${he} עודכן`))} />
+                </label>
+                {admin.bases?.[id] && (
+                  <button className="ghost" disabled={busy}
+                    onClick={() => call('/api/admin/cosmetics/base', { base: id }, 'אופס לברירת מחדל')}>איפוס</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }

@@ -351,7 +351,7 @@ function CosmeticsAdmin({ ctx }: any) {
       <div className="wardrobe-items">
         {data.catalog.map((c: any) => (
           <article key={c.id} className="wardrobe-item">
-            <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id)} alt={c.he} loading="lazy" /></span>
+            <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id, c)} alt={c.he} loading="lazy" /></span>
             <b>{c.he}</b>
             <small className="muted">{c.slot} · +{c.bonusPct}% {c.bonusKind} · {c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} Silver`}</small>
             <span>בבעלות {data.owners[c.id] || 0} שחקנים</span>
@@ -359,7 +359,7 @@ function CosmeticsAdmin({ ctx }: any) {
           </article>
         ))}
       </div>
-      <p className="muted" style={EXPLAIN}>הענקה לשחקן אחר: דרך endpoint האדמין של המשתמש, או שיוסיף בעתיד למסך המשתמשים. הקטלוג עצמו מוגדר בקוד (server/src/cosmetics.ts) יחד עם שכבות התמונה.</p>
+      <p className="muted" style={EXPLAIN}>הענקה לשחקן אחר: דרך endpoint האדמין של המשתמש, או שיוסיף בעתיד למסך המשתמשים. עריכת פריטים, בוסטים וגוף מאמן: בכפתור «עריכת ארון (אדמין)» בעמוד בוטיק המאמנים.</p>
     </section>
   );
 }

@@ -64,3 +64,53 @@ test('payload exposes catalog, ownership and active bonuses', () => {
   assert.deepEqual(p.bonuses, [{ kind: 'trainer_xp', he: 'EXP למאמן', pct: 8 }]);
   assert.ok(cosmeticById('hat-christmas'));
 });
+
+import {
+  setCosmeticOverrides, cosmeticCatalog, validateCosmeticItem,
+} from './cosmetics.js';
+
+test('admin override merges over static catalog and adds new items', () => {
+  setCosmeticOverrides({
+    items: {
+      'hat-christmas': { id: 'hat-christmas', slot: 'hat', he: 'כובע חג', en: 'Holiday Hat',
+        desc: '', rarity: 'epic', silver: 9000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 12,
+        x: 40, y: 1, w: 45, z: 40 },
+      'hat-new': { id: 'hat-new', slot: 'hat', he: 'כובע חדש', en: 'New Hat',
+        desc: '', rarity: 'common', silver: 100, gold: 0, bonusKind: 'luck', bonusPct: 3,
+        x: 30, y: 2, w: 40, z: 40, art: 'data:image/png;base64,iVBORw0KGgo=' },
+      'bad item!': { id: 'bad item!', slot: 'hat', he: 'x', rarity: 'common', silver: 1, gold: 0,
+        bonusKind: 'luck', bonusPct: 1, x: 0, y: 0, w: 10, z: 1 },
+    },
+    bases: { male: 'data:image/webp;base64,UklGRg==' },
+  });
+  const catalog = cosmeticCatalog();
+  assert.equal(catalog.find(c => c.id === 'hat-christmas')?.bonusPct, 12);
+  assert.equal(catalog.find(c => c.id === 'hat-christmas')?.he, 'כובע חג');
+  assert.ok(catalog.some(c => c.id === 'hat-new' && c.art?.startsWith('data:image/')));
+  assert.ok(!catalog.some(c => c.id === 'bad item!'));
+  const p = cosmeticsPayload(user([], {}));
+  assert.equal(p.bases.find(b => b.id === 'male')?.art, 'data:image/webp;base64,UklGRg==');
+  // bonus reflects the override
+  const u = user(['hat-christmas'], { hat: 'hat-christmas' });
+  assert.equal(cosmeticBonusPct(u, 'trainer_xp'), 12);
+  setCosmeticOverrides({});
+  assert.equal(cosmeticBonusPct(u, 'trainer_xp'), 8);
+});
+
+test('disabled item stays owned and equipped, validation rejects bad input', () => {
+  setCosmeticOverrides({ items: {
+    'bottom-jeans': { id: 'bottom-jeans', slot: 'bottom', he: 'ג׳ינס כהה', en: 'Dark Jeans',
+      desc: '', rarity: 'common', silver: 3500, gold: 0, bonusKind: 'luck', bonusPct: 4,
+      x: 25, y: 47, w: 63, z: 20, disabled: true },
+  } });
+  const u = user(['bottom-jeans'], { bottom: 'bottom-jeans' });
+  assert.deepEqual(ownedCosmeticIds(u), ['bottom-jeans']);
+  assert.deepEqual(equippedCosmetics(u), { bottom: 'bottom-jeans' });
+  assert.equal(cosmeticById('bottom-jeans')?.disabled, true);
+  setCosmeticOverrides({});
+  assert.ok(validateCosmeticItem({ id: 'x', slot: 'hat', he: 'a', rarity: 'common',
+    silver: 1, gold: 0, bonusKind: 'luck', bonusPct: 99, x: 0, y: 0, w: 10, z: 1 }).error);
+  assert.ok(validateCosmeticItem({ id: 'ok-id', slot: 'hat', he: 'a', rarity: 'common',
+    silver: 1, gold: 0, bonusKind: 'luck', bonusPct: 5, x: 0, y: 0, w: 10, z: 1,
+    art: 'https://evil.example/x.png' }).error);
+});

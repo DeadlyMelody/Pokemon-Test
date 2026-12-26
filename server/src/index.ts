@@ -46,8 +46,10 @@ import { DEFAULT_DROPS, sanitizeDrops, sanitizeCustomDrops, wildSilver, rollAmou
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
-import { COSMETICS, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equippedCosmetics,
-  cosmeticBonusMult, isCosmeticBase, type CosmeticBonusKind } from './cosmetics.js';
+import { cosmeticCatalog, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equippedCosmetics,
+  cosmeticBonusMult, isCosmeticBase, getCosmeticOverrides, setCosmeticOverrides,
+  validateCosmeticItem, isValidCosmeticArt, isStaticCosmetic,
+  type CosmeticBonusKind } from './cosmetics.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
@@ -4741,7 +4743,7 @@ app.get('/api/admin/cosmetics', ...panel, wrap(async (_req: any, res: any) => {
   const rows = await q('SELECT owned_cosmetics, equipped_cosmetics, cosmetic_base FROM users');
   const owners: Record<string, number> = {};
   for (const r of rows) for (const id of ownedCosmeticIds(r)) owners[id] = (owners[id] || 0) + 1;
-  res.json({ catalog: COSMETICS, owners,
+  res.json({ ...cosmeticsAdminPayload(), owners,
     withBase: rows.filter((r: any) => isCosmeticBase(r.cosmetic_base)).length, users: rows.length });
 }));
 app.post('/api/admin/users/:id/cosmetic', ...panel, wrap(async (req: any, res: any) => {
@@ -4758,6 +4760,71 @@ app.post('/api/admin/users/:id/cosmetic', ...panel, wrap(async (req: any, res: a
     [JSON.stringify([...owned]), JSON.stringify(equipped), u.id]);
   await adminLog(req, grant ? 'cosmetic.grant' : 'cosmetic.revoke', u.username, item.id);
   res.json({ ok: true, owned: [...owned], equipped });
+}));
+
+// Wardrobe editor: admin edits persist as one JSON blob in game_settings
+// and merge over the static catalog (see cosmetics.ts).
+async function loadCosmeticOverrides() {
+  const row = await one("SELECT value FROM game_settings WHERE key='cosmetic_overrides'").catch(() => null);
+  setCosmeticOverrides(parse(row?.value, {}));
+}
+async function saveCosmeticOverrides() {
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('cosmetic_overrides',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(getCosmeticOverrides()), now()]);
+}
+const cosmeticsAdminPayload = () => ({
+  catalog: cosmeticCatalog().map(c => ({ ...c, isStatic: isStaticCosmetic(c.id),
+    hasOverride: !!getCosmeticOverrides().items[c.id] })),
+  bases: getCosmeticOverrides().bases,
+});
+app.post('/api/admin/cosmetics/item', ...panel, wrap(async (req: any, res: any) => {
+  const { item, error } = validateCosmeticItem(req.body);
+  if (!item) return res.status(400).json({ error });
+  const isNew = !cosmeticById(item.id);
+  getCosmeticOverrides().items[item.id] = item;
+  await saveCosmeticOverrides();
+  await adminLog(req, isNew ? 'cosmetic.item.create' : 'cosmetic.item.update', item.id,
+    `${item.he} · ${item.slot} · +${item.bonusPct}% ${item.bonusKind}${item.disabled ? ' · מושבת' : ''}`);
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
+app.post('/api/admin/cosmetics/item/delete', ...panel, wrap(async (req: any, res: any) => {
+  const id = String(req.body.itemId || '');
+  const item = cosmeticById(id);
+  if (!item) return res.status(404).json({ error: 'פריט לבוש לא מוכר' });
+  if (isStaticCosmetic(id)) {
+    // Static items cannot vanish (owners keep them): disable instead.
+    getCosmeticOverrides().items[id] = { ...item, disabled: true };
+    await saveCosmeticOverrides();
+    await adminLog(req, 'cosmetic.item.disable', id, item.he);
+  } else {
+    delete getCosmeticOverrides().items[id];
+    await saveCosmeticOverrides();
+    await adminLog(req, 'cosmetic.item.delete', id, item.he);
+  }
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
+app.post('/api/admin/cosmetics/item/reset', ...panel, wrap(async (req: any, res: any) => {
+  const id = String(req.body.itemId || '');
+  if (!isStaticCosmetic(id)) return res.status(400).json({ error: 'אפשר לאפס רק פריט מובנה' });
+  delete getCosmeticOverrides().items[id];
+  await saveCosmeticOverrides();
+  await adminLog(req, 'cosmetic.item.reset', id, '');
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
+app.post('/api/admin/cosmetics/base', ...panel, wrap(async (req: any, res: any) => {
+  const base = req.body.base;
+  if (!isCosmeticBase(base)) return res.status(400).json({ error: 'גוף בסיס לא תקין' });
+  if (req.body.art) {
+    if (!isValidCosmeticArt(req.body.art))
+      return res.status(400).json({ error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' });
+    getCosmeticOverrides().bases[base] = req.body.art;
+  } else {
+    delete getCosmeticOverrides().bases[base];
+  }
+  await saveCosmeticOverrides();
+  await adminLog(req, 'cosmetic.base.update', base, req.body.art ? 'תמונה חדשה' : 'אופס לברירת מחדל');
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
 
 // ----- encounter rarity rates -----
@@ -5360,7 +5427,7 @@ app.post('/api/cosmetics/base', auth, wrap(async (req: any, res: any) => {
 }));
 app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
   const item = cosmeticById(String(req.body.itemId || ''));
-  if (!item) return res.status(400).json({ error: 'פריט לבוש לא קיים' });
+  if (!item || item.disabled) return res.status(400).json({ error: 'פריט לבוש לא קיים' });
   if (ownedCosmeticIds(req.user).includes(item.id))
     return res.status(409).json({ error: 'הפריט כבר בארון שלך' });
   if (item.silver <= 0 && item.gold <= 0)
@@ -5390,7 +5457,7 @@ app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
     delete equipped[slot];
   } else {
     const item = cosmeticById(itemId);
-    if (!item || item.slot !== slot)
+    if (!item || item.disabled || item.slot !== slot)
       return res.status(400).json({ error: 'פריט לא מתאים למשבצת' });
     if (!ownedCosmeticIds(req.user).includes(item.id))
       return res.status(403).json({ error: 'הפריט עדיין לא בארון שלך' });
@@ -6901,6 +6968,7 @@ async function seedNews() {
 }
 async function main() {
   await migrate();
+  await loadCosmeticOverrides();
   await seedCatalog();
   await run("UPDATE users SET is_admin=1, role='admin' WHERE lower(username)=?", [ADMIN_USERNAME]);
   const seeded = await seedLocalSpecies();

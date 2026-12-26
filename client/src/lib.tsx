@@ -1449,8 +1449,9 @@ export const profilePicSrc = (boot: any, user: any) => {
 // ---------- trainer cosmetics (layered dress-up) ----------
 // Base body + transparent clothing layers anchored in percent of the
 // canvas, exactly as the server catalog describes them.
-export const cosmeticLayerSrc = (id: string) => COSMETIC_ART[id] || '';
-export const cosmeticBaseSrc = (base: string) => COSMETIC_ART[`base-${base}`] || '';
+export const cosmeticLayerSrc = (id: string, item?: any) => item?.art || COSMETIC_ART[id] || '';
+export const cosmeticBaseSrc = (base: string, bases?: any[]) =>
+  bases?.find((b: any) => b.id === base)?.art || COSMETIC_ART[`base-${base}`] || '';
 export function DressedTrainer({ boot, user, base, equipped, className = '' }: any) {
   const b = base || user?.cosmeticBase || boot?.cosmetics?.base || '';
   const eq = equipped || user?.equippedCosmetics || boot?.cosmetics?.equipped || {};
@@ -1461,9 +1462,9 @@ export function DressedTrainer({ boot, user, base, equipped, className = '' }: a
     .sort((a: any, c: any) => a.z - c.z);
   return (
     <span className={`dressed-trainer ${className}`} aria-hidden>
-      <img className="dressed-base" src={cosmeticBaseSrc(b)} alt="" />
+      <img className="dressed-base" src={cosmeticBaseSrc(b, boot?.cosmetics?.bases)} alt="" />
       {layers.map((c: any) => (
-        <img key={c.id} className="dressed-layer" src={cosmeticLayerSrc(c.id)} alt=""
+        <img key={c.id} className="dressed-layer" src={cosmeticLayerSrc(c.id, c)} alt=""
           style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, zIndex: c.z }} />
       ))}
     </span>

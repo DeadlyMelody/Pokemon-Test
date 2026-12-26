@@ -26,6 +26,10 @@ export interface CosmeticItem {
   // Layer placement on the base canvas, in percent of canvas width/height.
   x: number; y: number; w: number;
   z: number;
+  // Admin editor (DB overrides): custom layer art as a data URI, and a
+  // disabled flag (not buyable/equippable; existing owners keep the item).
+  art?: string;
+  disabled?: boolean;
 }
 
 export const COSMETIC_SLOTS: { id: CosmeticSlot; he: string }[] = [
@@ -82,11 +86,115 @@ export const COSMETICS: CosmeticItem[] = [
     desc: 'מכנסי ג׳וגר כהים ונוחים עם גומי בקרסול. למסעות ארוכים בלי לחשוב פעמיים.',
     rarity: 'common', silver: 3200, gold: 0,
     bonusKind: 'luck', bonusPct: 5,
-    x: 13.59, y: 43.75, w: 73.20, z: 20,
+    x: 14.37, y: 43.72, w: 72.42, z: 20,
+  },
+  {
+    id: 'hat-trainer-cap', slot: 'hat', he: 'כובע מאמן', en: 'Trainer Cap',
+    desc: 'כובע אדום־לבן קלאסי של מאמנים. כל מסע מתחיל בכובע טוב.',
+    rarity: 'rare', silver: 5000, gold: 0,
+    bonusKind: 'trainer_xp', bonusPct: 6,
+    x: 30.47, y: 2.97, w: 41.48, z: 40,
+  },
+  {
+    id: 'top-hoodie-royal', slot: 'top', he: 'קפוצ׳ון מלכותי', en: 'Royal Hoodie',
+    desc: 'קפוצ׳ון רוכסן כחול מלכותי מעל חולצה לבנה. מראה של אלוף.',
+    rarity: 'rare', silver: 6500, gold: 0,
+    bonusKind: 'friendship', bonusPct: 8,
+    x: 15.0, y: 15.59, w: 71.72, z: 30,
   },
 ];
 
-export const cosmeticById = (id: string) => COSMETICS.find(c => c.id === id) || null;
+// ---------- admin editor overrides (persisted in game_settings) ----------
+// The static catalog above is the default. Admin edits live in one JSON
+// blob: { items: { [id]: full item }, bases: { male?: art, female?: art } }.
+// An override item replaces the static one with the same id; unknown ids
+// are brand-new items. Loaded into memory at startup, refreshed on save.
+export interface CosmeticOverrides {
+  items: Record<string, CosmeticItem>;
+  bases: Partial<Record<'male' | 'female', string>>;
+}
+export const COSMETIC_RARITIES = ['common', 'rare', 'epic', 'event'] as const;
+export const COSMETIC_ART_MAX = 1_500_000; // data-uri chars (~1.1MB binary)
+const SLOT_IDS = COSMETIC_SLOTS.map(s => s.id) as string[];
+const BONUS_KINDS = Object.keys(COSMETIC_BONUS_HE);
+
+export const isValidCosmeticArt = (v: any) =>
+  typeof v === 'string' && v.length <= COSMETIC_ART_MAX &&
+  /^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(v);
+
+const numIn = (v: any, lo: number, hi: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
+};
+
+// Validate + normalize one editor item. Returns { item } or { error }.
+export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?: string } {
+  const id = String(input?.id || '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{1,47}$/.test(id)) return { error: 'מזהה פריט לא תקין (אותיות קטנות, ספרות ומקפים)' };
+  if (!SLOT_IDS.includes(input?.slot)) return { error: 'משבצת לא תקינה' };
+  if (!COSMETIC_RARITIES.includes(input?.rarity)) return { error: 'דרגת נדירות לא תקינה' };
+  if (!BONUS_KINDS.includes(input?.bonusKind)) return { error: 'סוג בונוס לא תקין' };
+  const he = String(input?.he || '').trim().slice(0, 60);
+  if (!he) return { error: 'חסר שם בעברית' };
+  const silver = numIn(input?.silver, 0, 10_000_000);
+  const gold = numIn(input?.gold, 0, 1_000_000);
+  const bonusPct = numIn(input?.bonusPct, 0, 50);
+  const x = numIn(input?.x, -50, 100);
+  const y = numIn(input?.y, -50, 100);
+  const w = numIn(input?.w, 1, 150);
+  const z = numIn(input?.z, 0, 100);
+  if ([silver, gold, bonusPct, x, y, w, z].some(v => v === null))
+    return { error: 'ערך מספרי מחוץ לטווח המותר' };
+  const item: CosmeticItem = {
+    id, slot: input.slot, he,
+    en: String(input?.en || '').trim().slice(0, 60) || he,
+    desc: String(input?.desc || '').trim().slice(0, 240),
+    rarity: input.rarity, silver: Math.round(silver!), gold: Math.round(gold!),
+    bonusKind: input.bonusKind, bonusPct: bonusPct!,
+    x: x!, y: y!, w: w!, z: Math.round(z!),
+  };
+  if (input?.disabled) item.disabled = true;
+  if (input?.art) {
+    if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
+    item.art = input.art;
+  }
+  return { item };
+}
+
+export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
+  const out: CosmeticOverrides = { items: {}, bases: {} };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  if (src.items && typeof src.items === 'object') {
+    for (const [id, v] of Object.entries(src.items)) {
+      const { item } = validateCosmeticItem({ ...(v as any), id });
+      if (item) out.items[item.id] = item;
+    }
+  }
+  if (src.bases && typeof src.bases === 'object') {
+    for (const b of ['male', 'female'] as const)
+      if (isValidCosmeticArt(src.bases[b])) out.bases[b] = src.bases[b];
+  }
+  return out;
+}
+
+let overrides: CosmeticOverrides = { items: {}, bases: {} };
+export const getCosmeticOverrides = () => overrides;
+export function setCosmeticOverrides(raw: any) {
+  overrides = sanitizeCosmeticOverrides(raw);
+  return overrides;
+}
+
+// Effective catalog: static items with overrides applied, then new items.
+export function cosmeticCatalog(): CosmeticItem[] {
+  const merged = COSMETICS.map(c => overrides.items[c.id] || c);
+  const known = new Set(COSMETICS.map(c => c.id));
+  for (const item of Object.values(overrides.items))
+    if (!known.has(item.id)) merged.push(item);
+  return merged;
+}
+export const isStaticCosmetic = (id: string) => COSMETICS.some(c => c.id === id);
+export const cosmeticById = (id: string) =>
+  cosmeticCatalog().find(c => c.id === id) || null;
 
 export const COSMETIC_BASES = [
   { id: 'male', he: 'מאמן' },
@@ -144,9 +252,9 @@ export function cosmeticBonuses(u: any) {
 export function cosmeticsPayload(u: any) {
   return {
     base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : '',
-    bases: COSMETIC_BASES,
+    bases: COSMETIC_BASES.map(b => ({ ...b, ...(overrides.bases[b.id] ? { art: overrides.bases[b.id] } : {}) })),
     slots: COSMETIC_SLOTS,
-    catalog: COSMETICS.map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
+    catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
     owned: ownedCosmeticIds(u),
     equipped: equippedCosmetics(u),
     bonuses: cosmeticBonuses(u),
