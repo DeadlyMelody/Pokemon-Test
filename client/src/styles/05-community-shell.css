@@ -1733,3 +1733,5 @@ body { overflow-x: clip; }
 .drawer-avatar .drawer-trainer{top:2px;bottom:auto;width:34px;height:85px}
 .pe2-dressed{width:132px;height:190px}
 .pe2-preview{min-height:230px}
+.pe2-dressed{width:170px;height:230px;background:none;border:none;box-shadow:none;border-radius:0;overflow:visible}
+.pe2-dressed-inner .dressed-base{object-fit:contain;object-position:bottom center;filter:drop-shadow(0 16px 22px rgba(0,0,0,.5))}
