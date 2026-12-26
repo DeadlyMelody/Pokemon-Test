@@ -1646,3 +1646,25 @@ body { overflow-x: clip; }
   .wardrobe-editor-preview { position: static; }
   .wardrobe-editor-fields { grid-template-columns: 1fr; }
 }
+
+/* wardrobe editor in game theme: boutique navy + gold */
+.wardrobe-editor-embed { padding: 18px; border-radius: 22px; color: #eaf4ff;
+  background: linear-gradient(160deg, #16265c 0%, #0d173f 55%, #0a1230 100%);
+  border: 2px solid rgba(255,176,32,.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 14px 36px rgba(5,10,35,.45); }
+.wardrobe-editor-embed .wardrobe-editor-row {
+  background: linear-gradient(150deg, rgba(47,127,224,.22), rgba(13,23,63,.85));
+  border: 1px solid rgba(160,195,255,.45); color: #eaf4ff; }
+.wardrobe-editor-embed .wardrobe-editor-row:hover { border-color: #ffb020; }
+.wardrobe-editor-embed .wardrobe-editor-row small { color: #a9c3ea; opacity: 1; }
+.wardrobe-editor-embed button {
+  background: linear-gradient(140deg, #f26430, #ffb020); color: #fff; border: none;
+  font-weight: 800; border-radius: 12px; padding: 10px 18px; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(242,100,48,.4); }
+.wardrobe-editor-embed button.ghost {
+  background: rgba(47,127,224,.18); color: #dbe9ff;
+  border: 1px solid rgba(160,195,255,.55); box-shadow: none; }
+.wardrobe-editor-embed button:hover { filter: brightness(1.08); }
+.wardrobe-editor-embed .wardrobe-upload {
+  border: 2px dashed rgba(255,176,32,.7); color: #ffd250; background: rgba(255,176,32,.08); }
+.wardrobe-editor-embed h3, .wardrobe-editor-embed h4 { color: #ffd250; }
