@@ -62,7 +62,7 @@ export const COSMETIC_BONUS_CAP_PCT = 25;
 export const COSMETIC_ZONES: Record<CosmeticSlot, { x: number; y: number; w: number; h: number }> = {
   hat: { x: 30, y: 1, w: 42, h: 15 },
   top: { x: 24, y: 23, w: 54, h: 26 },
-  bottom: { x: 26, y: 46, w: 50, h: 43 },
+  bottom: { x: 31, y: 46, w: 52, h: 44.4 }, // calibrated by Yahav on the jeans via the editor joystick
   shoes: { x: 20, y: 86, w: 62, h: 12 },
   accessory: { x: 32, y: 10, w: 38, h: 14 },
 };
@@ -84,7 +84,7 @@ export const COSMETICS: CosmeticItem[] = [
     id: 'bottom-jeans', slot: 'bottom', he: 'ג׳ינס כהה', en: 'Dark Jeans',
     desc: 'ג׳ינס סלים כהה עם תפרים מודגשים. קלאסיקה של מאמנים.',
     rarity: 'common', silver: 3500, gold: 0,
-    bonusKind: 'luck', bonusPct: 4,x: 26, y: 46, w: 50, h: 43, fit: 'zone', z: 20,
+    bonusKind: 'luck', bonusPct: 4,x: 31, y: 46, w: 52, h: 44.4, fit: 'zone', z: 20,
   },
   {
     id: 'shoes-sneakers-red', slot: 'shoes', he: 'נעלי ריצה אדומות', en: 'Red Sneakers',
@@ -96,7 +96,7 @@ export const COSMETICS: CosmeticItem[] = [
     id: 'bottom-joggers', slot: 'bottom', he: 'מכנסי ג׳וגר כהים', en: 'Dark Joggers',
     desc: 'מכנסי ג׳וגר כהים ונוחים עם גומי בקרסול. למסעות ארוכים בלי לחשוב פעמיים.',
     rarity: 'common', silver: 3200, gold: 0,
-    bonusKind: 'luck', bonusPct: 5,x: 26, y: 46, w: 50, h: 43, fit: 'zone', z: 20,
+    bonusKind: 'luck', bonusPct: 5,x: 31, y: 46, w: 52, h: 44.4, fit: 'zone', z: 20,
   },
   {
     id: 'hat-trainer-cap', slot: 'hat', he: 'כובע מאמן', en: 'Trainer Cap',
