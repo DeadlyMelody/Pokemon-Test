@@ -10,7 +10,7 @@ const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star
 export function WardrobeView({ ctx }: any) {
   const { boot, refresh, say } = ctx;
   const [data, setData] = useState<any>(boot.cosmetics || null);
-  const [slot, setSlot] = useState('hat');
+  const [slot, setSlot] = useState('all');
   const [busy, setBusy] = useState('');
   const [tryOn, setTryOn] = useState<any>(null); // item previewed on the doll
   useEffect(() => {
@@ -20,7 +20,7 @@ export function WardrobeView({ ctx }: any) {
   if (!data) return <div className="card">טוען ארון בגדים…</div>;
   const equipped = data.equipped || {};
   const catalog: any[] = data.catalog || [];
-  const items = catalog.filter((c: any) => c.slot === slot);
+  const items = slot === 'all' ? catalog : catalog.filter((c: any) => c.slot === slot);
   const previewEquipped = tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
   const act = async (key: string, path: string, body: any, okMsg?: string) => {
     setBusy(key);
@@ -120,6 +120,10 @@ export function WardrobeView({ ctx }: any) {
             </div>
           </header>
           <div className="wardrobe-slots" role="tablist">
+            <button role="tab" aria-selected={slot === 'all'}
+              className={slot === 'all' ? 'active' : ''} onClick={() => { setSlot('all'); setTryOn(null); }}>
+              <Icon name="sparkle" size={15} /> כל הקולקציה
+            </button>
             {(data.slots || []).map((s: any) => (
               <button key={s.id} role="tab" aria-selected={slot === s.id}
                 className={slot === s.id ? 'active' : ''} onClick={() => { setSlot(s.id); setTryOn(null); }}>
