@@ -1730,3 +1730,6 @@ body { overflow-x: clip; }
 .pe2-toggles input::after{content:'';position:absolute;top:2px;inset-inline-start:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.18s}
 .pe2-toggles input:checked{background:linear-gradient(135deg,#f26430,#ffb020);border-color:#ffb020}
 .pe2-toggles input:checked::after{transform:translateX(-21px)}
+.drawer-avatar .drawer-trainer{top:2px;bottom:auto;width:34px;height:85px}
+.pe2-dressed{width:132px;height:190px}
+.pe2-preview{min-height:230px}
