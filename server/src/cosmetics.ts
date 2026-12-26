@@ -124,6 +124,7 @@ export const COSMETICS: CosmeticItem[] = [
 export interface CosmeticOverrides {
   items: Record<string, CosmeticItem>;
   bases: Partial<Record<'male' | 'female', string>>;
+  baseOffsets?: Partial<Record<'male' | 'female', { x: number; y: number }>>;
 }
 export const COSMETIC_RARITIES = ['common', 'rare', 'epic', 'event'] as const;
 export const COSMETIC_ART_MAX = 1_500_000; // data-uri chars (~1.1MB binary)
@@ -185,7 +186,7 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
 }
 
 export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
-  const out: CosmeticOverrides = { items: {}, bases: {} };
+  const out: CosmeticOverrides = { items: {}, bases: {}, baseOffsets: {} };
   const src = raw && typeof raw === 'object' ? raw : {};
   if (src.items && typeof src.items === 'object') {
     for (const [id, v] of Object.entries(src.items)) {
@@ -197,10 +198,17 @@ export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
     for (const b of ['male', 'female'] as const)
       if (isValidCosmeticArt(src.bases[b])) out.bases[b] = src.bases[b];
   }
+  if (src.baseOffsets && typeof src.baseOffsets === 'object') {
+    for (const b of ['male', 'female'] as const) {
+      const o = src.baseOffsets[b];
+      const x = numIn(o?.x, -30, 30), y = numIn(o?.y, -30, 30);
+      if (x !== null && y !== null) out.baseOffsets![b] = { x, y };
+    }
+  }
   return out;
 }
 
-let overrides: CosmeticOverrides = { items: {}, bases: {} };
+let overrides: CosmeticOverrides = { items: {}, bases: {}, baseOffsets: {} };
 export const getCosmeticOverrides = () => overrides;
 export function setCosmeticOverrides(raw: any) {
   overrides = sanitizeCosmeticOverrides(raw);
@@ -275,7 +283,7 @@ export function cosmeticBonuses(u: any) {
 export function cosmeticsPayload(u: any) {
   return {
     base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : '',
-    bases: COSMETIC_BASES.map(b => ({ ...b, ...(overrides.bases[b.id] ? { art: overrides.bases[b.id] } : {}) })),
+    bases: COSMETIC_BASES.map(b => ({ ...b, ...(overrides.bases[b.id] ? { art: overrides.bases[b.id] } : {}), offset: overrides.baseOffsets?.[b.id] || { x: 0, y: 0 } })),
     slots: COSMETIC_SLOTS,
     zones: COSMETIC_ZONES,
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),

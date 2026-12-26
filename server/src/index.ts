@@ -4777,6 +4777,7 @@ const cosmeticsAdminPayload = () => ({
   catalog: cosmeticCatalog().map(c => ({ ...c, isStatic: isStaticCosmetic(c.id),
     hasOverride: !!getCosmeticOverrides().items[c.id] })),
   bases: getCosmeticOverrides().bases,
+  baseOffsets: getCosmeticOverrides().baseOffsets || {},
 });
 app.post('/api/admin/cosmetics/item', ...panel, wrap(async (req: any, res: any) => {
   const { item, error } = validateCosmeticItem(req.body);
@@ -4831,6 +4832,19 @@ app.post('/api/admin/cosmetics/base', ...panel, wrap(async (req: any, res: any) 
   }
   await saveCosmeticOverrides();
   await adminLog(req, 'cosmetic.base.update', base, req.body.art ? 'תמונה חדשה' : 'אופס לברירת מחדל');
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
+
+app.post('/api/admin/cosmetics/base-offset', ...panel, wrap(async (req: any, res: any) => {
+  const base = req.body.base;
+  if (!isCosmeticBase(base)) return res.status(400).json({ error: 'גוף בסיס לא תקין' });
+  const x = Math.max(-30, Math.min(30, Number(req.body.x) || 0));
+  const y = Math.max(-30, Math.min(30, Number(req.body.y) || 0));
+  const ov = getCosmeticOverrides();
+  ov.baseOffsets = ov.baseOffsets || {};
+  ov.baseOffsets[base] = { x, y };
+  await saveCosmeticOverrides();
+  await adminLog(req, 'cosmetic.base.offset', base, `${x},${y}`);
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
 

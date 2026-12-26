@@ -311,6 +311,7 @@ function baseFileToDataUri(file: File): Promise<string> {
 
 export function WardrobeEditor({ say, onSaved }: any) {
   const [admin, setAdmin] = useState<any>(null);
+  const [offsets, setOffsets] = useState<any>({});
   const [form, setForm] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const load = () => api('/api/admin/cosmetics').then(setAdmin).catch((e: any) => say(e.message, 'error'));
@@ -454,8 +455,20 @@ export function WardrobeEditor({ say, onSaved }: any) {
           <div className="wardrobe-editor-bases">
             {[['male', 'מאמן'], ['female', 'מאמנת']].map(([id, he]: any) => (
               <div key={id} className="wardrobe-editor-base">
-                <img src={admin.bases?.[id] || cosmeticBaseSrc(id)} alt={he} />
+                <img src={admin.bases?.[id] || cosmeticBaseSrc(id)} alt={he}
+                  style={{ transform: `translate(${(offsets[id] ?? admin.baseOffsets?.[id])?.x || 0}%, ${(offsets[id] ?? admin.baseOffsets?.[id])?.y || 0}%)` }} />
                 <b>{he}</b>
+                <label>הזזה לצדדים {(offsets[id] ?? admin.baseOffsets?.[id])?.x || 0}%
+                  <input type="range" min="-30" max="30" step="0.5"
+                    value={(offsets[id] ?? admin.baseOffsets?.[id])?.x || 0}
+                    onChange={e => setOffsets((o: any) => ({ ...o, [id]: { x: Number(e.target.value), y: (o[id] ?? admin.baseOffsets?.[id])?.y || 0 } }))} /></label>
+                <label>הזזה למעלה/למטה {(offsets[id] ?? admin.baseOffsets?.[id])?.y || 0}%
+                  <input type="range" min="-30" max="30" step="0.5"
+                    value={(offsets[id] ?? admin.baseOffsets?.[id])?.y || 0}
+                    onChange={e => setOffsets((o: any) => ({ ...o, [id]: { y: Number(e.target.value), x: (o[id] ?? admin.baseOffsets?.[id])?.x || 0 } }))} /></label>
+                <button disabled={busy} onClick={() => call('/api/admin/cosmetics/base-offset',
+                  { base: id, x: (offsets[id] ?? admin.baseOffsets?.[id])?.x || 0, y: (offsets[id] ?? admin.baseOffsets?.[id])?.y || 0 },
+                  'מיקום הגוף נשמר')}>שמור מיקום גוף</button>
                 <label className="wardrobe-upload">החלפת תמונה
                   <input type="file" accept="image/*" hidden
                     onChange={e => uploadBase(e.target.files?.[0], uri =>
