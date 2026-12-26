@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import { useEffect, useRef, useState } from 'react';
-import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
+import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, ProfileAvatar, DressedTrainer, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -221,7 +221,7 @@ export default function App() {
           <Icon name="bell" size={19} />{unread > 0 && <em className="count-tag badge-tag">{unread > 99 ? '99+' : unread}</em>}
         </button>
         <button className="pill profile-pill" title="הפרופיל שלי" onClick={() => go('profile')}>
-          <span className="profile-pill-avatar"><img src={profilePicSrc(boot, u)} alt="" /></span>
+          <ProfileAvatar boot={boot} user={u} size={33} />
           <span className="profile-pill-text"><b>{u.trainerName}</b><small>דרגה {u.level}</small></span>
         </button>
         <button className="burger" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="כל המדורים"
@@ -243,7 +243,7 @@ export default function App() {
         <span className="drawer-sparkles" aria-hidden><i /><i /><i /><i /><i /></span>
         <div className="drawer-head">
           <button className="drawer-profile" title="הפרופיל שלי" onClick={() => go('profile')}>
-            <span className="drawer-avatar"><img className="drawer-trainer" src={profilePicSrc(boot, u)} alt="" />
+            <span className="drawer-avatar"><DressedTrainer boot={boot} user={u} className="drawer-trainer" />
               <em className="drawer-level">Lv.{u.level}</em></span>
             <span className="drawer-profile-text">
               <b>{u.trainerName}</b>

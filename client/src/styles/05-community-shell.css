@@ -1679,5 +1679,8 @@ body { overflow-x: clip; }
   background: rgba(13,23,63,.85); border: 1px solid rgba(255,176,32,.55); }
 .wardrobe-stage-edit-bar button { padding: 8px 16px; border-radius: 12px; font-weight: 800; }
 .wardrobe-stage-edit-bar input[type=range] { accent-color: #ffb020; }
-.profile-avatar .profile-dressed{width:100%;height:100%;aspect-ratio:auto}
-.profile-avatar .profile-dressed .dressed-base{object-fit:cover;object-position:top center}
+.profile-avatar{overflow:hidden}
+.profile-avatar .profile-dressed{position:absolute;left:50%;top:-6%;width:150%;height:375%;aspect-ratio:640/1600;transform:translateX(-50%)}
+.drawer-avatar{overflow:hidden}
+.drawer-avatar .drawer-trainer{position:absolute;left:50%;bottom:0;width:92px;height:230px;transform:translateX(-50%)}
+.drawer-profile:hover .drawer-trainer{transform:translateX(-50%) translateY(-3px) scale(1.03)}
