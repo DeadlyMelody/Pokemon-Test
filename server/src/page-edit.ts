@@ -104,7 +104,7 @@ const DAILY: PageField[] = [
 ];
 
 export const PAGE_LABELS: Record<string, string> = {
-  home: 'עמוד ראשי', profile: 'הפרופיל שלי', news: 'חדשות', wiki: 'מדריך ופוקיפדיה',
+  home: 'עמוד ראשי', profile: 'הפרופיל שלי', wardrobe: 'ארון הבגדים', news: 'חדשות', wiki: 'מדריך ופוקיפדיה',
   achievements: 'הישגים ותארים', town: 'עירייה', winter: 'אירוע החורף',
   battle: 'קרבות שדה', regions: 'מסוף טיסות', gyms: 'מכונים וליגה',
   trainers: 'זירת מאמנים', team: 'צוות ו-PC', bag: 'תיק', shop: 'פוקי־מארט',

@@ -4,6 +4,7 @@
 // Opens the prices / availability / content knobs of the current page.
 import { useEffect, useMemo, useState } from 'react';
 import { api, Icon, Modal, fmt } from './lib';
+import { WardrobeEditor } from './views-cosmetics';
 
 export function PageEditFab({ view, say, refresh, onSaved }: any) {
   const [open, setOpen] = useState(false);
@@ -278,6 +279,13 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
                 <p className="muted center">מוצגים 120 ראשונים — חפש כדי לצמצם. השמירה כוללת את כל הפריטים.</p>}
               {!shownItems.length && <p className="muted center">אין פריטים תואמים.</p>}
             </div>
+          </section>
+        )}
+
+        {view === 'wardrobe' && (
+          <section className="page-edit-group">
+            <h4>ארון הבגדים — פריטים, בונוסים וגופי מאמן</h4>
+            <WardrobeEditor say={say} onSaved={() => { refresh(); onSaved?.(); }} />
           </section>
         )}
 

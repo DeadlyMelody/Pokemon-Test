@@ -41,13 +41,6 @@ export function WardrobeView({ ctx }: any) {
   return (
     <div className="wardrobe-wrap">
       <PageHead theme="profile" title="בוטיק המאמנים" sub="חדר המדידה שלכם — מודדים על הדמות, לובשים, ומקבלים בונוס בכל בגד" />
-      {hasPanelUser(boot.user) && (
-        <div className="wardrobe-edit-bar">
-          <button onClick={() => setEditing(true)}><Icon name="sparkle" size={15} /> עריכת ארון (אדמין)</button>
-        </div>
-      )}
-      {editing && <WardrobeEditor say={say} onClose={() => setEditing(false)}
-        onSaved={() => { api('/api/cosmetics').then(setData).catch(() => {}); refresh(); }} />}
       <div className="wardrobe-grid">
         <section className="wardrobe-stage">
           <span className="wardrobe-spotlight" aria-hidden />
@@ -231,7 +224,7 @@ function fileToDataUri(file: File): Promise<string> {
   });
 }
 
-function WardrobeEditor({ say, onClose, onSaved }: any) {
+export function WardrobeEditor({ say, onSaved }: any) {
   const [admin, setAdmin] = useState<any>(null);
   const [form, setForm] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -256,7 +249,7 @@ function WardrobeEditor({ say, onClose, onSaved }: any) {
     try { apply(await fileToDataUri(file)); } catch { say('לא הצלחתי לקרוא את התמונה', 'error'); }
   };
   return (
-    <Modal title="עריכת ארון הבגדים" onClose={onClose} wide>
+    <div className="wardrobe-editor-embed">
       {!admin ? <p>טוען…</p> : form ? (
         <div className="wardrobe-editor-form">
           <div className="wardrobe-editor-preview">
@@ -376,6 +369,6 @@ function WardrobeEditor({ say, onClose, onSaved }: any) {
           </div>
         </div>
       )}
-    </Modal>
+    </div>
   );
 }
