@@ -1668,3 +1668,7 @@ body { overflow-x: clip; }
 .wardrobe-editor-embed .wardrobe-upload {
   border: 2px dashed rgba(255,176,32,.7); color: #ffd250; background: rgba(255,176,32,.08); }
 .wardrobe-editor-embed h3, .wardrobe-editor-embed h4 { color: #ffd250; }
+
+.wardrobe-editor-form .wardrobe-editor-actions {
+  position: sticky; bottom: 0; z-index: 5; padding: 12px 0 4px;
+  background: linear-gradient(transparent, #0d173f 35%); }
