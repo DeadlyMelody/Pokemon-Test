@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID } from './lib';
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID, DressedTrainer } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { timerShouldFire } from './turn-timer-client';
@@ -73,8 +73,15 @@ export function Home({ ctx }: any) {
         <div className="stage-glass" aria-hidden />
         <span className="stage-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /></span>
         <span className="stage-clouds" aria-hidden><i /><i /><i /></span>
-        <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך"
-          style={{ height: 'min(364px, calc(100% - 40px))', bottom: 20, maxWidth: '40%', objectFit: 'contain', objectPosition: 'bottom center' }} />
+        {boot.cosmetics?.base ? (
+          <span className="stage-trainer stage-dressed" title="המאמן הלבוש שלך — לחץ לארון הבגדים"
+            onClick={() => go('wardrobe')} style={{ cursor: 'pointer' }}>
+            <DressedTrainer boot={boot} user={u} className="stage-dressed-inner" />
+          </span>
+        ) : (
+          <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך"
+            style={{ height: 'min(364px, calc(100% - 40px))', bottom: 20, maxWidth: '40%', objectFit: 'contain', objectPosition: 'bottom center' }} />
+        )}
         {ace && <PokeImg p={ace} className="stage-buddy" alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">

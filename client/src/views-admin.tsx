@@ -1,7 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
-import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser } from './lib';
+import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser, cosmeticLayerSrc } from './lib';
 
 // Living nav cards + hero per tab (same language as the guide redesign):
 // real artwork/item sprites in discs, a color and a subtitle per tab.
@@ -20,6 +20,8 @@ const TABS: any[] = [
     note: 'כסף, זהב, ממתקים, אבני מגה, לוחות, חפצי צורה והתפתחות, אפריקורן ופריטים — סיכויים וכמויות.' },
   { id: 'characters', he: 'דמויות', sub: 'מאמנים לבחירה', art: 133, color: '#b06ee8',
     note: 'דמויות המאמן שהשחקנים בוחרים בפרופיל שלהם.' },
+  { id: 'cosmetics', he: 'קוסמטיקס', sub: 'בגדי מאמן ובונוסים', item: 'lucky-egg', color: '#e64980',
+    note: 'קטלוג הבגדים, כמה שחקנים מחזיקים כל פריט, והענקה ידנית.' },
   { id: 'users', he: 'משתמשים', sub: 'חשבונות וצוותים', art: 448, color: '#4da3ff',
     note: 'חיפוש, עריכת מטבעות ודרגה, הענקות, חסימה, השתקה ומחיקה.' },
   { id: 'chat', he: 'צ׳אט', sub: 'הודעות חיות', art: 39, color: '#ff9ec7',
@@ -117,6 +119,7 @@ export function AdminView({ ctx }: any) {
       {activeTab === 'rates' && <Rates ctx={ctx} />}
       {activeTab === 'drops' && <DropsAdmin ctx={ctx} />}
       {activeTab === 'characters' && <Characters ctx={ctx} />}
+      {activeTab === 'cosmetics' && <CosmeticsAdmin ctx={ctx} />}
       {activeTab === 'users' && <Users ctx={ctx} />}
       {activeTab === 'chat' && <ChatModeration ctx={ctx} />}
       {activeTab === 'moderation' && <Moderation ctx={ctx} />}
@@ -327,6 +330,36 @@ function Items({ ctx }: any) {
           </div>
         </Modal>
       )}
+    </section>
+  );
+}
+
+function CosmeticsAdmin({ ctx }: any) {
+  const { say } = ctx;
+  const { data, error, load } = useLoad('/api/admin/cosmetics');
+  if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
+  if (!data) return <section className="card">טוען…</section>;
+  const grantSelf = async (item: any) => {
+    try {
+      await api(`/api/admin/users/${ctx.boot.user.id}/cosmetic`, { body: { itemId: item.id, grant: true } });
+      say(`${item.he} הוענק לך`, 'success'); load();
+    } catch (e: any) { say(e.message, 'error'); }
+  };
+  return (
+    <section className="card">
+      <SectionTitle icon="sparkle">בגדי מאמן — {data.withBase} מתוך {data.users} שחקנים בחרו גוף בסיס</SectionTitle>
+      <div className="wardrobe-items">
+        {data.catalog.map((c: any) => (
+          <article key={c.id} className="wardrobe-item">
+            <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id)} alt={c.he} loading="lazy" /></span>
+            <b>{c.he}</b>
+            <small className="muted">{c.slot} · +{c.bonusPct}% {c.bonusKind} · {c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} Silver`}</small>
+            <span>בבעלות {data.owners[c.id] || 0} שחקנים</span>
+            <button onClick={() => grantSelf(c)}>הענק לי</button>
+          </article>
+        ))}
+      </div>
+      <p className="muted" style={EXPLAIN}>הענקה לשחקן אחר: דרך endpoint האדמין של המשתמש, או שיוסיף בעתיד למסך המשתמשים. הקטלוג עצמו מוגדר בקוד (server/src/cosmetics.ts) יחד עם שכבות התמונה.</p>
     </section>
   );
 }

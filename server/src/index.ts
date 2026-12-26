@@ -46,6 +46,8 @@ import { DEFAULT_DROPS, sanitizeDrops, sanitizeCustomDrops, wildSilver, rollAmou
 import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
+import { COSMETICS, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equippedCosmetics,
+  cosmeticBonusMult, isCosmeticBase, type CosmeticBonusKind } from './cosmetics.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
   perfectStats } from './guide.js';
@@ -236,8 +238,14 @@ async function activeBoosts(userId: string) {
 }
 async function boostMult(userId: string, kind: string): Promise<number> {
   const row = await one('SELECT expires_at FROM user_boosts WHERE user_id=? AND kind=?', [userId, kind]).catch(() => null);
-  if (!row || Number(row.expires_at) <= now()) return 1;
-  return (await expansionCfg()).boostMultiplier;
+  const timed = row && Number(row.expires_at) > now() ? (await expansionCfg()).boostMultiplier : 1;
+  // Equipped clothing adds its own small multiplier on top of timed boosts.
+  const bonusKind: CosmeticBonusKind | null =
+    kind === 'xp' ? 'pokemon_xp' : kind === 'money' ? 'money'
+    : kind === 'luck' ? 'luck' : kind === 'friendship' ? 'friendship' : null;
+  if (!bonusKind) return timed;
+  const u = await one('SELECT owned_cosmetics, equipped_cosmetics FROM users WHERE id=?', [userId]).catch(() => null);
+  return timed * (u ? cosmeticBonusMult(u, bonusKind) : 1);
 }
 async function serviceState(u: any) {
   const cfg = await expansionCfg();
@@ -340,6 +348,8 @@ const publicUser = (u: any) => ({
   mutedUntil: Number(u.muted_until || 0),
   profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
   profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
+  cosmeticBase: isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : '',
+  equippedCosmetics: equippedCosmetics(u),
   status: u.profile_status || '', bio: u.bio || '',
   privacyTeam: !!Number(u.privacy_team), privacyStats: !!Number(u.privacy_stats),
   featuredSpecies: Number(u.featured_species || 0), lastSeen: Number(u.last_seen || 0),
@@ -540,7 +550,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: ALL_GYMS, league: LEAGUE, leagues: LEAGUES,
     regions: REGION_DEFS.map(r => ({ ...r, badges: badgesOfRegion(parse(u.badges, []), r.id),
       current: (u.region || 'Kanto') === r.id })),
-    clock, services: await serviceState(u),
+    clock, services: await serviceState(u), cosmetics: cosmeticsPayload(u),
     round2: sanitizeRound2((await gameConfig()).round2),
     round3: await round3Cfg(), evTrain: (await gameConfig()).evTrain,
     round4: await round4Cfg(),
@@ -2360,7 +2370,8 @@ async function battleActionInner(req: any, res: any) {
       }
       // trainer XP / level (capped like pokemon EXP)
       const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-      let xp = Math.max(0, Number(u.xp) || 0) + 30, level = Math.max(1, Math.min(100, Number(u.level) || 1));
+      const trainerXpGain = Math.round(30 * cosmeticBonusMult(u, 'trainer_xp'));
+      let xp = Math.max(0, Number(u.xp) || 0) + trainerXpGain, level = Math.max(1, Math.min(100, Number(u.level) || 1));
       while (level < 100 && xp >= xpForLevel(level + 1)) level++;
       xp = Math.min(xp, xpCapForLevel(level));
       await run('UPDATE users SET xp=?, level=? WHERE id=?', [xp, level, req.user.id]);
@@ -4725,6 +4736,30 @@ app.post('/api/admin/users/:id/give-item', ...panel, wrap(async (req: any, res: 
 }));
 
 
+// Trainer cosmetics admin: catalog view + grant/revoke a clothing item.
+app.get('/api/admin/cosmetics', ...panel, wrap(async (_req: any, res: any) => {
+  const rows = await q('SELECT owned_cosmetics, equipped_cosmetics, cosmetic_base FROM users');
+  const owners: Record<string, number> = {};
+  for (const r of rows) for (const id of ownedCosmeticIds(r)) owners[id] = (owners[id] || 0) + 1;
+  res.json({ catalog: COSMETICS, owners,
+    withBase: rows.filter((r: any) => isCosmeticBase(r.cosmetic_base)).length, users: rows.length });
+}));
+app.post('/api/admin/users/:id/cosmetic', ...panel, wrap(async (req: any, res: any) => {
+  const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
+  if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
+  const item = cosmeticById(String(req.body.itemId || ''));
+  if (!item) return res.status(400).json({ error: 'פריט לבוש לא מוכר' });
+  const grant = req.body.grant !== false;
+  const owned = new Set(ownedCosmeticIds(u));
+  if (grant) owned.add(item.id); else owned.delete(item.id);
+  const equipped: any = { ...equippedCosmetics(u) };
+  if (!grant && equipped[item.slot] === item.id) delete equipped[item.slot];
+  await run('UPDATE users SET owned_cosmetics=?, equipped_cosmetics=? WHERE id=?',
+    [JSON.stringify([...owned]), JSON.stringify(equipped), u.id]);
+  await adminLog(req, grant ? 'cosmetic.grant' : 'cosmetic.revoke', u.username, item.id);
+  res.json({ ok: true, owned: [...owned], equipped });
+}));
+
 // ----- encounter rarity rates -----
 app.get('/api/admin/rates', ...panel, wrap(async (_req: any, res: any) => {
   const rates = await getRates();
@@ -5311,6 +5346,59 @@ app.post('/api/profile/frame/buy', auth, wrap(async (req: any, res: any) => {
   });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, gold: fresh.gold, ownedFrames: ownedFrameIds(fresh), profileFrame: fresh.profile_frame });
+}));
+// ---------- trainer cosmetics (layered dress-up) ----------
+app.get('/api/cosmetics', auth, wrap(async (req: any, res: any) => {
+  res.json({ ...cosmeticsPayload(req.user), silver: req.user.silver, gold: req.user.gold });
+}));
+app.post('/api/cosmetics/base', auth, wrap(async (req: any, res: any) => {
+  if (!isCosmeticBase(req.body.base))
+    return res.status(400).json({ error: 'גוף בסיס לא תקין' });
+  await run('UPDATE users SET cosmetic_base=? WHERE id=?', [req.body.base, req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, ...cosmeticsPayload(fresh), user: publicUser(fresh) });
+}));
+app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
+  const item = cosmeticById(String(req.body.itemId || ''));
+  if (!item) return res.status(400).json({ error: 'פריט לבוש לא קיים' });
+  if (ownedCosmeticIds(req.user).includes(item.id))
+    return res.status(409).json({ error: 'הפריט כבר בארון שלך' });
+  if (item.silver <= 0 && item.gold <= 0)
+    return res.status(400).json({ error: 'הפריט לא למכירה' });
+  if (Number(req.user.silver) < item.silver)
+    return res.status(400).json({ error: `אין מספיק Silver (צריך ${item.silver})` });
+  if (Number(req.user.gold) < item.gold)
+    return res.status(400).json({ error: `אין מספיק זהב (צריך ${item.gold})` });
+  const owned = [...ownedCosmeticIds(req.user), item.id];
+  const equipped = { ...equippedCosmetics(req.user), [item.slot]: item.id };
+  await tx(async () => {
+    await run('UPDATE users SET silver=silver-?, gold=gold-? WHERE id=? AND silver>=? AND gold>=?',
+      [item.silver, item.gold, req.user.id, item.silver, item.gold]);
+    const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+    if (Number(fresh.silver) < 0 || Number(fresh.gold) < 0) throw new Error('אין מספיק מטבעות');
+    await run('UPDATE users SET owned_cosmetics=?, equipped_cosmetics=? WHERE id=?',
+      [JSON.stringify(owned), JSON.stringify(equipped), req.user.id]);
+  });
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, ...cosmeticsPayload(fresh), silver: fresh.silver, gold: fresh.gold, user: publicUser(fresh) });
+}));
+app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
+  const slot = String(req.body.slot || '');
+  const itemId = req.body.itemId ? String(req.body.itemId) : '';
+  const equipped: any = { ...equippedCosmetics(req.user) };
+  if (!itemId) {
+    delete equipped[slot];
+  } else {
+    const item = cosmeticById(itemId);
+    if (!item || item.slot !== slot)
+      return res.status(400).json({ error: 'פריט לא מתאים למשבצת' });
+    if (!ownedCosmeticIds(req.user).includes(item.id))
+      return res.status(403).json({ error: 'הפריט עדיין לא בארון שלך' });
+    equipped[slot] = item.id;
+  }
+  await run('UPDATE users SET equipped_cosmetics=? WHERE id=?', [JSON.stringify(equipped), req.user.id]);
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, ...cosmeticsPayload(fresh), user: publicUser(fresh) });
 }));
 app.post('/api/profile/:id/gift', auth, wrap(async (req: any, res: any) => {
   // Round 4: profile gifts go through the taxed transfer path.

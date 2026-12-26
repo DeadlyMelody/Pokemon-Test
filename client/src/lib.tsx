@@ -2,6 +2,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ASSETS } from './assets';
+import { COSMETIC_ART } from './cosmetics-assets';
 import { preloadSprite, rememberSpriteDims, resolveSpriteDims } from './sprite-size';
 
 // Silent client-error reporter for the admin debugger (no popup, deduped).
@@ -1445,6 +1446,29 @@ export const profilePicSrc = (boot: any, user: any) => {
   if (pic.startsWith('pokemon:')) return artwork(Number(pic.split(':')[1]) || 25);
   return avatarSrc(boot, user?.avatar || user?.trainer_avatar);
 };
+// ---------- trainer cosmetics (layered dress-up) ----------
+// Base body + transparent clothing layers anchored in percent of the
+// canvas, exactly as the server catalog describes them.
+export const cosmeticLayerSrc = (id: string) => COSMETIC_ART[id] || '';
+export const cosmeticBaseSrc = (base: string) => COSMETIC_ART[`base-${base}`] || '';
+export function DressedTrainer({ boot, user, base, equipped, className = '' }: any) {
+  const b = base || user?.cosmeticBase || boot?.cosmetics?.base || '';
+  const eq = equipped || user?.equippedCosmetics || boot?.cosmetics?.equipped || {};
+  const catalog: any[] = boot?.cosmetics?.catalog || [];
+  if (b !== 'male' && b !== 'female') return null;
+  const layers = catalog
+    .filter((c: any) => eq[c.slot] === c.id)
+    .sort((a: any, c: any) => a.z - c.z);
+  return (
+    <span className={`dressed-trainer ${className}`} aria-hidden>
+      <img className="dressed-base" src={cosmeticBaseSrc(b)} alt="" />
+      {layers.map((c: any) => (
+        <img key={c.id} className="dressed-layer" src={cosmeticLayerSrc(c.id)} alt=""
+          style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, zIndex: c.z }} />
+      ))}
+    </span>
+  );
+}
 export function ProfileAvatar({ boot, user, size = 84, frame }: any) {
   return (
     <span className={`profile-avatar frame-${frame || user?.profileFrame || user?.profile_frame || 'classic'}`}

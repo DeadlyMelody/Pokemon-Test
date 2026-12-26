@@ -403,6 +403,11 @@ const USER_COLUMNS: [string, string][] = [
   ['stall_name', "TEXT DEFAULT ''"],
   ['stall_desc', "TEXT DEFAULT ''"],
   ['stall_banner', "TEXT DEFAULT 'gold'"],
+  // Trainer cosmetics (layered dress-up): chosen base body, owned item
+  // ids and equipped slot map, both JSON like owned_frames.
+  ['cosmetic_base', "TEXT DEFAULT ''"],
+  ['owned_cosmetics', "TEXT DEFAULT '[]'"],
+  ['equipped_cosmetics', "TEXT DEFAULT '{}'"],
 ];
 
 export async function migrate() {

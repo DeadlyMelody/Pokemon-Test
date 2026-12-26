@@ -12,10 +12,11 @@ import {
 import { AdminView } from './views-admin';
 import { GuideView, SettingsView, AchievementsView, LegalView, BugReportFab, MusicEngine, SnowOverlay } from './views-round2';
 import { GuildsView } from './views-round4';
+import { WardrobeView } from './views-cosmetics';
 import { PageEditFab } from './page-edit';
 
 const NAV: any[] = [
-  { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['news','news','חדשות'],['wiki','book','מדריך ופוקיפדיה'],['achievements','trophy','הישגים ותארים'],['town','town','עירייה']] },
+  { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['wardrobe','sparkle','ארון הבגדים'],['news','news','חדשות'],['wiki','book','מדריך ופוקיפדיה'],['achievements','trophy','הישגים ותארים'],['town','town','עירייה']] },
   { group: 'אירוע חורף 2026', items: [['winter','snow','אירוע החורף']] },
   { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['regions','regions','מסוף טיסות'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
   { group: 'הפוקימונים שלי', items: [
@@ -517,6 +518,7 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
     case 'guilds': return <GuildsView ctx={ctx} />;
     case 'messages': return <MessagesView ctx={ctx} />;
     case 'profile': return <ProfileView ctx={ctx} />;
+    case 'wardrobe': return <WardrobeView ctx={ctx} />;
     case 'public-profile': return <PublicProfileView ctx={ctx} username={profileTarget} />;
     case 'notifications': return <NotificationsView ctx={ctx} />;
     case 'credits': return <CreditsView />;
