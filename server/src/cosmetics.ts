@@ -25,6 +25,8 @@ export interface CosmeticItem {
   bonusPct: number;
   // Layer placement on the base canvas, in percent of canvas width/height.
   x: number; y: number; w: number;
+  h?: number; // zone-fit height % (only when fit === 'zone')
+  fit?: 'zone'; // stretch art exactly into the slot zone box
   z: number;
   // Admin editor (DB overrides): custom layer art as a data URI, and a
   // disabled flag (not buyable/equippable; existing owners keep the item).
@@ -51,6 +53,19 @@ export const COSMETIC_BONUS_HE: Record<CosmeticBonusKind, string> = {
 // Per-kind stacking cap so a full outfit stays a nudge, not a rewrite of
 // the economy next to the x2 timed boosts.
 export const COSMETIC_BONUS_CAP_PCT = 25;
+
+// Fixed slot zones on the base canvas (% of width/height). An item with
+// fit:'zone' is stretched exactly into its slot zone, so any uploaded
+// pants/top/hat image lands in the same place at the same size.
+// Measured on the live base sprites (male 400x1000, female 520x1300):
+// head top ~3%, shirt 25-48%, waist ~46-48%, ankles ~88%, feet to ~97%.
+export const COSMETIC_ZONES: Record<CosmeticSlot, { x: number; y: number; w: number; h: number }> = {
+  hat: { x: 30, y: 1, w: 42, h: 15 },
+  top: { x: 24, y: 23, w: 54, h: 26 },
+  bottom: { x: 26, y: 46, w: 50, h: 43 },
+  shoes: { x: 20, y: 86, w: 62, h: 12 },
+  accessory: { x: 32, y: 10, w: 38, h: 14 },
+};
 
 export const COSMETICS: CosmeticItem[] = [
   {
@@ -153,6 +168,10 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
     bonusKind: input.bonusKind, bonusPct: bonusPct!,
     x: x!, y: y!, w: w!, z: Math.round(z!),
   };
+  if (input?.fit === 'zone') {
+    const zone = COSMETIC_ZONES[input.slot as CosmeticSlot];
+    item.fit = 'zone'; item.x = zone.x; item.y = zone.y; item.w = zone.w; item.h = zone.h;
+  }
   if (input?.disabled) item.disabled = true;
   if (input?.art) {
     if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
@@ -254,6 +273,7 @@ export function cosmeticsPayload(u: any) {
     base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : '',
     bases: COSMETIC_BASES.map(b => ({ ...b, ...(overrides.bases[b.id] ? { art: overrides.bases[b.id] } : {}) })),
     slots: COSMETIC_SLOTS,
+    zones: COSMETIC_ZONES,
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
     owned: ownedCosmeticIds(u),
     equipped: equippedCosmetics(u),

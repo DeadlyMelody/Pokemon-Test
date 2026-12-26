@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COSMETICS, cosmeticById, ownedCosmeticIds, equippedCosmetics,
-  cosmeticBonusPct, cosmeticBonusMult, cosmeticsPayload,
+  cosmeticBonusPct, cosmeticBonusMult, cosmeticsPayload, validateCosmeticItem, COSMETIC_ZONES,
 } from './cosmetics.js';
 
 const user = (owned: string[], equipped: any) => ({
@@ -113,4 +113,11 @@ test('disabled item stays owned and equipped, validation rejects bad input', () 
   assert.ok(validateCosmeticItem({ id: 'ok-id', slot: 'hat', he: 'a', rarity: 'common',
     silver: 1, gold: 0, bonusKind: 'luck', bonusPct: 5, x: 0, y: 0, w: 10, z: 1,
     art: 'https://evil.example/x.png' }).error);
+});
+
+test('zone fit snaps item into slot zone', () => {
+  const { item, error } = validateCosmeticItem({ id: 'zone-pants', slot: 'bottom', he: 'מכנס', rarity: 'common', silver: 100, gold: 0, bonusKind: 'luck', bonusPct: 1, x: 0, y: 0, w: 10, z: 20, fit: 'zone' });
+  assert.equal(error, undefined);
+  assert.equal(item?.fit, 'zone');
+  assert.deepEqual([item?.x, item?.y, item?.w, item?.h], [COSMETIC_ZONES.bottom.x, COSMETIC_ZONES.bottom.y, COSMETIC_ZONES.bottom.w, COSMETIC_ZONES.bottom.h]);
 });

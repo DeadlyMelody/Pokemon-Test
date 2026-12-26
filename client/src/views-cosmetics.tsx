@@ -195,7 +195,7 @@ export function WardrobeView({ ctx }: any) {
 const BONUS_HE: any = { trainer_xp: 'EXP למאמן', pokemon_xp: 'EXP לפוקימון', money: 'כסף מקרבות', luck: 'מזל למפגשים נדירים', friendship: 'חברות' };
 const SLOT_HE: any = { hat: 'כובע', top: 'עליון', bottom: 'תחתון', shoes: 'נעליים', accessory: 'אביזר' };
 const blankItem = () => ({ id: '', slot: 'hat', he: '', en: '', desc: '', rarity: 'common',
-  silver: 3000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 5, x: 25, y: 5, w: 50, z: 30, disabled: false, art: '' });
+  silver: 3000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 5, x: 25, y: 5, w: 50, z: 30, disabled: false, art: '', fit: 'zone' });
 
 // Downscale an uploaded image to max 640px wide, keep transparency.
 function fileToDataUri(file: File): Promise<string> {
@@ -271,7 +271,13 @@ function WardrobeEditor({ say, onClose, onSaved }: any) {
               {Object.entries(BONUS_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
             </select></label>
             {num('bonusPct', 'אחוז בונוס (0–50)')}
-            {num('x', 'מיקום X %')}{num('y', 'מיקום Y %')}{num('w', 'רוחב %')}{num('z', 'שכבה Z', '1')}
+            <label className="wardrobe-check">
+              <input type="checkbox" checked={form.fit === 'zone'}
+                onChange={e => set('fit', e.target.checked ? 'zone' : '')} />
+              התאם לאזור המשבצת (התמונה תשב בדיוק באזור הקבוע של המשבצת)
+            </label>
+            {form.fit !== 'zone' && <>{num('x', 'מיקום X %')}{num('y', 'מיקום Y %')}{num('w', 'רוחב %')}</>}
+            {num('z', 'שכבה Z', '1')}
             <label className="wardrobe-check">
               <input type="checkbox" checked={!!form.disabled} onChange={e => set('disabled', e.target.checked)} />
               מושבת (לא למכירה/לבישה, בעלים שומרים)

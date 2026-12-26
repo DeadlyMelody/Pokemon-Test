@@ -1465,7 +1465,7 @@ export function DressedTrainer({ boot, user, base, equipped, className = '' }: a
       <img className="dressed-base" src={cosmeticBaseSrc(b, boot?.cosmetics?.bases)} alt="" />
       {layers.map((c: any) => (
         <img key={c.id} className="dressed-layer" src={cosmeticLayerSrc(c.id, c)} alt=""
-          style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, zIndex: c.z }} />
+          style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, ...(c.fit === 'zone' && c.h ? { height: `${c.h}%`, objectFit: 'fill' as const } : {}), zIndex: c.z }} />
       ))}
     </span>
   );
