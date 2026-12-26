@@ -33,6 +33,7 @@ export interface CosmeticItem {
   art?: string;
   disabled?: boolean;
   deleted?: boolean; // fully removed, including from owners
+  replaceHead?: boolean; // hide base head while equipped (item includes a head)
 }
 
 export const COSMETIC_SLOTS: { id: CosmeticSlot; he: string }[] = [
@@ -168,6 +169,7 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
   }
   if (input?.disabled) item.disabled = true;
   if (input?.deleted) item.deleted = true;
+  if (input?.replaceHead) item.replaceHead = true;
   if (input?.art) {
     if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
     item.art = input.art;

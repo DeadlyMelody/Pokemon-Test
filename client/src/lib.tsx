@@ -1462,7 +1462,8 @@ export function DressedTrainer({ boot, user, base, equipped, className = '' }: a
     .sort((a: any, c: any) => a.z - c.z);
   return (
     <span className={`dressed-trainer ${className}`} aria-hidden>
-      <img className="dressed-base" src={cosmeticBaseSrc(b, boot?.cosmetics?.bases)} alt="" />
+      <img className="dressed-base" src={cosmeticBaseSrc(b, boot?.cosmetics?.bases)} alt=""
+        style={layers.some((c: any) => c.replaceHead) ? { clipPath: 'inset(18.5% 0 0 0)' } : undefined} />
       {layers.map((c: any) => (
         <img key={c.id} className="dressed-layer" src={cosmeticLayerSrc(c.id, c)} alt=""
           style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, ...(c.fit === 'zone' && c.h ? { height: `${c.h}%`, objectFit: 'fill' as const } : {}), zIndex: c.z }} />

@@ -320,7 +320,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 window.addEventListener('pointermove', move);
                 window.addEventListener('pointerup', up);
               }}>
-              <img className="wardrobe-joystick-base" src={cosmeticBaseSrc('male', admin.bases)} alt="" draggable={false} />
+              <img className="wardrobe-joystick-base" src={cosmeticBaseSrc('male', admin.bases)} alt="" draggable={false}
+                style={form.replaceHead ? { clipPath: 'inset(18.5% 0 0 0)' } : undefined} />
               {(form.art || cosmeticLayerSrc(form.id)) && (
                 <img className="wardrobe-joystick-item" src={form.art || cosmeticLayerSrc(form.id)} alt="" draggable={false}
                   style={{ left: `${form.x}%`, top: `${form.y}%`, width: `${form.w}%`,
@@ -363,6 +364,10 @@ export function WardrobeEditor({ say, onSaved }: any) {
             </label>
             {form.fit !== 'zone' && <>{num('x', 'מיקום X %')}{num('y', 'מיקום Y %')}{num('w', 'רוחב %')}</>}
             {num('z', 'שכבה Z', '1')}
+            <label className="wardrobe-check">
+              <input type="checkbox" checked={!!form.replaceHead} onChange={e => set('replaceHead', e.target.checked)} />
+              מחליף ראש (מסתיר את ראש הדמות כשהפריט לבוש, חוזר כשמסירים)
+            </label>
             <label className="wardrobe-check">
               <input type="checkbox" checked={!!form.disabled} onChange={e => set('disabled', e.target.checked)} />
               מושבת (לא למכירה/לבישה, בעלים שומרים)
