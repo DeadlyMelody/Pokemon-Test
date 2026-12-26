@@ -22,7 +22,7 @@ export function WardrobeView({ ctx }: any) {
   if (!data) return <div className="card">טוען ארון בגדים…</div>;
   const equipped = data.equipped || {};
   const catalog: any[] = data.catalog || [];
-  const items = catalog.filter((c: any) => (!c.disabled || owned.has(c.id)) && (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
+  const items = catalog.filter((c: any) => (!c.gender || c.gender === 'both' || !data.base || c.gender === data.base) && (!c.disabled || owned.has(c.id)) && (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
   const previewEquipped = tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
   const stageCatalog = stageEdit ? catalog.map((c: any) => c.id === stageEdit.item.id
     ? { ...c, x: stageEdit.x, y: stageEdit.y, w: stageEdit.w, fit: '', h: undefined } : c) : catalog;
@@ -351,6 +351,9 @@ export function WardrobeEditor({ say, onSaved }: any) {
             <label>נדירות<select value={form.rarity} onChange={e => set('rarity', e.target.value)}>
               {Object.entries(RARITY_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
             </select></label>
+            <label>מתאים ל<select value={form.gender || 'both'} onChange={e => set('gender', e.target.value)}>
+              <option value="both">מאמן ומאמנת</option><option value="male">מאמן בלבד</option><option value="female">מאמנת בלבד</option>
+            </select></label>
             {num('silver', 'מחיר Silver', '1')}
             {num('gold', 'מחיר זהב', '1')}
             <label>סוג בונוס<select value={form.bonusKind} onChange={e => set('bonusKind', e.target.value)}>
@@ -384,7 +387,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
               <div key={c.id} className="wardrobe-editor-row">
                 <img src={cosmeticLayerSrc(c.id, c)} alt="" />
                 <div>
-                  <b>{c.he}</b>{c.disabled && <em> מושבת</em>}{c.hasOverride && <em> נערך</em>}
+                  <b>{c.he}</b>{c.disabled && <em> מושבת</em>}{c.gender === 'male' && <em> מאמן</em>}{c.gender === 'female' && <em> מאמנת</em>}{c.hasOverride && <em> נערך</em>}
                   <small>{SLOT_HE[c.slot]} · {RARITY_HE[c.rarity]} · +{c.bonusPct}% {BONUS_HE[c.bonusKind]} ·
                     {' '}{c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} Silver`} · בבעלות {admin.owners?.[c.id] || 0}</small>
                 </div>

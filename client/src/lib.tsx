@@ -1458,7 +1458,7 @@ export function DressedTrainer({ boot, user, base, equipped, className = '' }: a
   const catalog: any[] = boot?.cosmetics?.catalog || [];
   if (b !== 'male' && b !== 'female') return null;
   const layers = catalog
-    .filter((c: any) => eq[c.slot] === c.id)
+    .filter((c: any) => eq[c.slot] === c.id && (!c.gender || c.gender === 'both' || c.gender === b))
     .sort((a: any, c: any) => a.z - c.z);
   return (
     <span className={`dressed-trainer ${className}`} aria-hidden>
