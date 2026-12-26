@@ -6,7 +6,7 @@ import {
   api, TYPE_HE, pname, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, RarityTag,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PokeNerdsLogo, CurrencyIcon,
-  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, DressedTrainer, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -2141,100 +2141,126 @@ export function ProfileView({ ctx }: any) {
           <Icon name="bell" size={15} /> כל ההתראות</button>
       </div>
       {editing && form && (
-        <section className="card profile-editor r4-panel">
-          <Head icon="gear" color="#54709e" sub="כינוי, סטטוס, תמונה, רקע ומסגרת">עריכת פרופיל</Head>
-          <div className="profile-edit-grid">
-            <label>כינוי תצוגה
-              <input dir="auto" lang="he" maxLength={30} value={form.displayName}
-                onChange={e => setForm({ ...form, displayName: e.target.value })} /></label>
-            <label>סטטוס קצר
-              <input dir="auto" lang="he" maxLength={80} placeholder="למשל: צד שייני בדשא"
-                value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} /></label>
-          </div>
-          <label className="profile-bio-label">ביו
-            <textarea dir="auto" lang="he" maxLength={400} rows={3} placeholder="ספר קצת על עצמך כמאמן…"
-              value={form.bio} onChange={e => setForm({ ...form, bio: e.target.value })} /></label>
-
-          <h4 className="r4-edit-h"><Icon name="profile" size={16} /> תמונת פרופיל</h4>
-          <div className="picker-row">
-                        {boot.team.map((p: any) => (
-              <button key={p.id} title={pname(p)}
-                className={`picker-item ${form.picture === `pokemon:${p.speciesId}` ? 'selected' : ''}`}
-                onClick={() => setForm({ ...form, picture: `pokemon:${p.speciesId}` })}>
-                <PokeImg p={p} alt="" /><small>{pname(p)}</small>
-              </button>
-            ))}
-            <button className={`picker-item upload ${form.picture.startsWith('data:') ? 'selected' : ''}`}
-              onClick={() => fileRef.current?.click()}>
-              {form.picture.startsWith('data:')
-                ? <img src={form.picture} alt="" />
-                : <img src={itemSprite('town-map')} alt="" />}
-              <small>העלה תמונה</small>
-            </button>
-            <input ref={fileRef} type="file" accept="image/*" hidden
-              onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
-          </div>
-
-          <h4 className="r4-edit-h"><Icon name="sun" size={16} /> רקע לקונטיינר</h4>
-          <div className="picker-row">
-            {Object.entries(PROFILE_BGS).map(([id, [label]]: any) => (
-              <button key={id} title={label}
-                className={`picker-item bg-picker ${form.bg === id ? 'selected' : ''}`}
-                style={profileBgStyle(id)} onClick={() => setForm({ ...form, bg: id })}>
-                <small>{label}</small>
-              </button>
-            ))}
-          </div>
-
-          <h4 className="r4-edit-h"><Icon name="sparkle" size={16} /> מסגרת לקונטיינר</h4>
-          <div className="picker-row">
-            {(data.frames || []).map((f: any) => {
-              const has = owned.includes(f.id);
-              return (
-                <button key={f.id} title={f.label}
-                  className={`picker-item frame-picker frame-${f.id} ${form.frame === f.id ? 'selected' : ''}`}
-                  onClick={() => has ? setForm({ ...form, frame: f.id }) : buyFrame(f)}>
-                  <ProfileAvatar boot={boot} user={{ ...u, profilePic: form.picture }} size={54} frame={f.id} />
-                  <small>{f.label}</small>
-                  <small className="frame-price">{has
-                    ? (form.frame === f.id ? 'נבחרה' : 'בבעלותך')
-                    : <><CurrencyIcon kind="gold" size={14} /> {f.gold}</>}</small>
-                </button>
-              );
-            })}
-          </div>
-          <small className="muted">מסגרות זהב הן התחלה — בעתיד תהיה חנות מסגרות מלאה.</small>
-
-          <div className="profile-edit-grid">
-            <label>פוקימון מוביל
-              <select value={form.featuredSpecies}
-                onChange={e => setForm({ ...form, featuredSpecies: Number(e.target.value) })}>
-                <option value={0}>ללא</option>
-                {boot.team.map((p: any) => (
-                  <option key={p.id} value={p.speciesId}>{pname(p)} · Lv.{p.level}</option>))}
-              </select></label>
-            <div className="privacy-toggles">
-              <label><input type="checkbox" checked={form.privacyTeam}
-                onChange={e => setForm({ ...form, privacyTeam: e.target.checked })} />
-                הסתר את השישייה שלי מאחרים</label>
-              <label><input type="checkbox" checked={form.privacyStats}
-                onChange={e => setForm({ ...form, privacyStats: e.target.checked })} />
-                הסתר סטטיסטיקות והישגים מאחרים</label>
+        <section className="card profile-editor pe2">
+          <div className="pe2-preview" style={profileBgStyle(form.bg)}>
+            <div className="pe2-preview-shade" />
+            <div className="pe2-preview-char">
+              {form.picture ? <ProfileAvatar boot={boot} user={{ ...u, profilePic: form.picture }} size={120} frame={form.frame} />
+                : <span className={`pe2-dressed frame-${form.frame}`}><DressedTrainer boot={boot} user={boot.user} className="pe2-dressed-inner" /></span>}
+            </div>
+            <div className="pe2-preview-text">
+              <small>תצוגה חיה</small>
+              <h3>{form.displayName || u.trainerName}</h3>
+              <p>{form.status || 'אין סטטוס עדיין'}</p>
+              <span className="pe2-chip">דרגה {u.level}</span>
+              <span className="pe2-chip">{boot.user.gender === 'female' ? 'מאמנת' : 'מאמן'}</span>
             </div>
           </div>
-          <h4 className="r4-edit-h"><Icon name="heart" size={16} /> מין הדמות</h4>
-          <div className="row wrap" style={{ alignItems: 'center', gap: 12 }}>
-            <span>נוכחי: <b>{boot.user.gender === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'}</b></span>
-            <button className="btn" onClick={async () => {
-              const next = boot.user.gender === 'female' ? 'male' : 'female';
-              const price = boot.genderChangeGold ?? 100;
-              if (!await confirmDialog(`לשנות מין ל${next === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'} תמורת ${price} זהב? בגדים שלא מתאימים יוסרו מהלבוש.`, { confirmText: 'שנה מין' })) return;
-              try { await api('/api/settings/gender', { body: { gender: next } }); say('המין שונה'); await refresh(); await load(); }
-              catch (e: any) { say(e.message, 'error'); }
-            }}>שנה ל{boot.user.gender === 'female' ? 'גבר' : 'אישה'} ב־{boot.genderChangeGold ?? 100} זהב</button>
+
+          <div className="pe2-section">
+            <h4><Icon name="profile" size={17} /> פרטים אישיים</h4>
+            <div className="pe2-grid">
+              <label>כינוי תצוגה<input dir="auto" lang="he" maxLength={30} value={form.displayName}
+                onChange={e => setForm({ ...form, displayName: e.target.value })} /></label>
+              <label>סטטוס קצר<input dir="auto" lang="he" maxLength={80} placeholder="למשל: צד שייני בדשא" value={form.status}
+                onChange={e => setForm({ ...form, status: e.target.value })} /></label>
+            </div>
+            <label className="pe2-bio">ביו<textarea dir="auto" lang="he" maxLength={400} rows={3}
+              placeholder="ספר קצת על עצמך כמאמן…" value={form.bio}
+              onChange={e => setForm({ ...form, bio: e.target.value })} /></label>
           </div>
-          <div className="row wrap r4-edit-actions">
-            <button className="btn primary" onClick={save}><Icon name="check" size={15} /> שמור פרופיל</button>
+
+          <div className="pe2-section">
+            <h4><Icon name="sparkle" size={17} /> תמונת פרופיל</h4>
+            <div className="pe2-picker">
+              <button className={`pe2-item ${!form.picture ? 'selected' : ''}`}
+                onClick={() => setForm({ ...form, picture: '' })}>
+                <DressedTrainer boot={boot} user={boot.user} className="pe2-item-dressed" />
+                <small>הדמות שלי</small>{!form.picture && <em>✓</em>}
+              </button>
+              {boot.team.map((p: any) => (
+                <button key={p.id} title={pname(p)}
+                  className={`pe2-item ${form.picture === `pokemon:${p.speciesId}` ? 'selected' : ''}`}
+                  onClick={() => setForm({ ...form, picture: `pokemon:${p.speciesId}` })}>
+                  <PokeImg p={p} alt="" /><small>{pname(p)}</small>
+                  {form.picture === `pokemon:${p.speciesId}` && <em>✓</em>}
+                </button>
+              ))}
+              <button className={`pe2-item ${form.picture.startsWith('data:') ? 'selected' : ''}`}
+                onClick={() => fileRef.current?.click()}>
+                {form.picture.startsWith('data:') ? <img src={form.picture} alt="" /> : <img src={itemSprite('town-map')} alt="" />}
+                <small>העלה תמונה</small>{form.picture.startsWith('data:') && <em>✓</em>}
+              </button>
+              <input ref={fileRef} type="file" accept="image/*" hidden
+                onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
+            </div>
+          </div>
+
+          <div className="pe2-section">
+            <h4><Icon name="sun" size={17} /> רקע</h4>
+            <div className="pe2-picker pe2-bgs">
+              {Object.entries(PROFILE_BGS).map(([id, [label]]: any) => (
+                <button key={id} title={label} style={profileBgStyle(id)}
+                  className={`pe2-item pe2-bg ${form.bg === id ? 'selected' : ''}`}
+                  onClick={() => setForm({ ...form, bg: id })}>
+                  <small>{label}</small>{form.bg === id && <em>✓</em>}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="pe2-section">
+            <h4><Icon name="badge" size={17} /> מסגרת</h4>
+            <div className="pe2-picker">
+              {(data.frames || []).map((f: any) => {
+                const has = owned.includes(f.id);
+                return (
+                  <button key={f.id} title={f.label}
+                    className={`pe2-item ${form.frame === f.id ? 'selected' : ''}`}
+                    onClick={() => has ? setForm({ ...form, frame: f.id }) : buyFrame(f)}>
+                    <ProfileAvatar boot={boot} user={{ ...u, profilePic: form.picture }} size={56} frame={f.id} />
+                    <small>{f.label}</small>
+                    <small className="pe2-price">{has ? (form.frame === f.id ? 'נבחרה' : 'בבעלותך')
+                      : <><CurrencyIcon kind="gold" size={14} /> {f.gold}</>}</small>
+                    {form.frame === f.id && <em>✓</em>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pe2-section">
+            <h4><Icon name="gear" size={17} /> העדפות ופרטיות</h4>
+            <div className="pe2-grid">
+              <label>פוקימון מוביל
+                <select value={form.featuredSpecies}
+                  onChange={e => setForm({ ...form, featuredSpecies: Number(e.target.value) })}>
+                  <option value={0}>ללא</option>
+                  {boot.team.map((p: any) => (
+                    <option key={p.id} value={p.speciesId}>{pname(p)} · Lv.{p.level}</option>))}
+                </select></label>
+              <div className="pe2-toggles">
+                <label><input type="checkbox" checked={form.privacyTeam}
+                  onChange={e => setForm({ ...form, privacyTeam: e.target.checked })} /> הסתר את השישייה שלי מאחרים</label>
+                <label><input type="checkbox" checked={form.privacyStats}
+                  onChange={e => setForm({ ...form, privacyStats: e.target.checked })} /> הסתר סטטיסטיקות והישגים מאחרים</label>
+              </div>
+            </div>
+            <div className="pe2-gender">
+              <span><b>מין הדמות:</b> {boot.user.gender === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'}
+                <small>בגדים שלא מתאימים למין החדש יוסרו מהלבוש.</small></span>
+              <button className="btn" onClick={async () => {
+                const next = boot.user.gender === 'female' ? 'male' : 'female';
+                const price = boot.genderChangeGold ?? 100;
+                if (!await confirmDialog(`לשנות מין ל${next === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'} תמורת ${price} זהב?`, { confirmText: 'שנה מין' })) return;
+                try { await api('/api/settings/gender', { body: { gender: next } }); say('המין שונה'); await refresh(); await load(); }
+                catch (e: any) { say(e.message, 'error'); }
+              }}>שנה ל{boot.user.gender === 'female' ? 'גבר' : 'אישה'} ב־{boot.genderChangeGold ?? 100} זהב</button>
+            </div>
+          </div>
+
+          <div className="pe2-savebar">
+            <button className="btn primary big-btn" onClick={save}><Icon name="check" size={16} /> שמור פרופיל</button>
             <button className="btn ghost" onClick={() => setEditing(false)}>ביטול</button>
           </div>
         </section>

@@ -1684,3 +1684,40 @@ body { overflow-x: clip; }
 .drawer-avatar{overflow:hidden}
 .drawer-avatar .drawer-trainer{position:absolute;left:50%;bottom:0;width:92px;height:230px;transform:translateX(-50%)}
 .drawer-profile:hover .drawer-trainer{transform:translateX(-50%) translateY(-3px) scale(1.03)}
+
+/* profile editor redesign */
+.pe2{padding:0;overflow:hidden;border:1.5px solid rgba(255,176,32,.55);background:linear-gradient(180deg,#16265c,#0a1230);color:#eaf4ff}
+.pe2-preview{position:relative;display:flex;gap:20px;align-items:center;padding:26px 28px;min-height:190px;background-size:cover;background-position:center}
+.pe2-preview-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(16,32,74,.88),rgba(16,32,74,.35))}
+.pe2-preview-char,.pe2-preview-text{position:relative;z-index:1}
+.pe2-dressed{display:block;width:104px;height:150px;border-radius:22px;overflow:hidden;background:radial-gradient(circle at 50% 25%,#fff,#ffe3a3 75%);border:3px solid #ffb020;box-shadow:0 14px 30px rgba(0,0,0,.45)}
+.pe2-dressed-inner{width:100%;height:100%;aspect-ratio:auto}.pe2-dressed-inner .dressed-base{object-fit:contain;object-position:top center}
+.pe2-preview-text small{color:#ffd97a;font-weight:900;letter-spacing:.06em}
+.pe2-preview-text h3{margin:4px 0;font-size:30px;color:#fff}
+.pe2-preview-text p{margin:0 0 10px;color:#dbeafe}
+.pe2-chip{display:inline-block;margin-inline-end:6px;padding:4px 12px;border-radius:999px;background:rgba(255,176,32,.92);color:#10204a;font-weight:900;font-size:13px}
+.pe2-section{margin:16px;padding:18px;border-radius:20px;background:rgba(255,255,255,.06);border:1px solid rgba(255,217,122,.28)}
+.pe2-section h4{display:flex;align-items:center;gap:8px;margin:0 0 14px;color:#ffd97a;font-size:18px}
+.pe2-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pe2 label{display:grid;gap:7px;font-weight:800;color:#eaf4ff}
+.pe2 input,.pe2 textarea,.pe2 select{padding:13px 15px;border-radius:14px;border:1.5px solid rgba(147,197,253,.45);background:#0d1b45;color:#fff;font:inherit;min-height:48px}
+.pe2 input:focus,.pe2 textarea:focus,.pe2 select:focus{outline:2px solid #ffb020;border-color:#ffb020}
+.pe2-bio{margin-top:14px}
+.pe2-picker{display:flex;gap:12px;flex-wrap:wrap}
+.pe2-item{position:relative;display:grid;justify-items:center;gap:6px;min-width:92px;min-height:104px;padding:12px 10px;border-radius:18px;border:2px solid rgba(147,197,253,.35);background:linear-gradient(180deg,#1d3575,#10204a);color:#eaf4ff;cursor:pointer;font:inherit}
+.pe2-item img{width:58px;height:58px;object-fit:contain}
+.pe2-item-dressed{width:52px;height:72px}
+.pe2-item small{font-weight:800}
+.pe2-item.selected{border-color:#ffb020;box-shadow:0 0 0 3px rgba(255,176,32,.35),0 10px 22px rgba(0,0,0,.35)}
+.pe2-item em{position:absolute;top:-9px;inset-inline-end:-9px;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(135deg,#f26430,#ffb020);color:#fff;font-style:normal;font-weight:900}
+.pe2-bg{min-width:104px;min-height:76px;align-content:end;background-size:cover}
+.pe2-bg small{background:rgba(16,32,74,.85);padding:3px 10px;border-radius:999px}
+.pe2-price{display:flex;align-items:center;gap:4px;color:#ffd97a}
+.pe2-toggles{display:grid;gap:12px;align-content:center}
+.pe2-toggles label{display:flex;align-items:center;gap:10px;min-height:44px}
+.pe2-toggles input{width:22px;height:22px;min-height:22px;accent-color:#ffb020}
+.pe2-gender{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:16px;padding:15px;border-radius:16px;background:rgba(242,100,48,.14);border:1px solid rgba(242,100,48,.5)}
+.pe2-gender small{display:block;color:#bfdbfe;margin-top:4px}
+.pe2-savebar{position:sticky;bottom:0;display:flex;gap:12px;padding:16px;background:rgba(10,18,48,.94);border-top:1px solid rgba(255,176,32,.5);backdrop-filter:blur(8px)}
+.pe2-savebar .primary{flex:1}
+@media(max-width:640px){.pe2-grid{grid-template-columns:1fr}.pe2-preview{flex-direction:column;text-align:center;padding:22px 16px}.pe2-section{margin:12px;padding:15px}.pe2-item{min-width:82px}}
