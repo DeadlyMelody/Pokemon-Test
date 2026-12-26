@@ -1696,7 +1696,7 @@ export function TownView({ ctx }: any) {
               style={{ background: wheelBg, transform: `rotate(${spinDeg}deg)` }}>
               {prizes.map((p, i) => (
                 <span key={i} className="wheel-seg" title={p.label} aria-label={p.label}
-                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-118px) rotate(${-(i * seg + seg / 2)}deg)` }}>
+                  style={{ transform: `rotate(${i * seg + seg / 2}deg) translateY(-118px) rotate(${-(i * seg + seg / 2) - spinDeg}deg)` }}>
                   <span className="wheel-seg-disc">{prizeIcon(p, 42)}</span>
                 </span>
               ))}
