@@ -10,7 +10,8 @@ const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star
 export function WardrobeView({ ctx }: any) {
   const { boot, refresh, say } = ctx;
   const [data, setData] = useState<any>(boot.cosmetics || null);
-  const [slot, setSlot] = useState('all');
+  const [rarity, setRarity] = useState('all');
+  const [slotFilter, setSlotFilter] = useState('');
   const [busy, setBusy] = useState('');
   const [tryOn, setTryOn] = useState<any>(null); // item previewed on the doll
   useEffect(() => {
@@ -20,7 +21,7 @@ export function WardrobeView({ ctx }: any) {
   if (!data) return <div className="card">טוען ארון בגדים…</div>;
   const equipped = data.equipped || {};
   const catalog: any[] = data.catalog || [];
-  const items = slot === 'all' ? catalog : catalog.filter((c: any) => c.slot === slot);
+  const items = catalog.filter((c: any) => (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
   const previewEquipped = tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
   const act = async (key: string, path: string, body: any, okMsg?: string) => {
     setBusy(key);
@@ -51,9 +52,9 @@ export function WardrobeView({ ctx }: any) {
                   {(data.slots || []).map((s: any) => {
                     const on = catalog.find((c: any) => c.id === equipped[s.id]);
                     return (
-                      <button key={s.id} className={`wardrobe-rail-slot ${slot === s.id ? 'active' : ''} ${on ? 'filled' : ''}`}
+                      <button key={s.id} className={`wardrobe-rail-slot ${slotFilter === s.id ? 'active' : ''} ${on ? 'filled' : ''}`}
                         title={on ? `${s.he}: ${on.he}` : `${s.he}: ריק`}
-                        onClick={() => { setSlot(s.id); setTryOn(null); }}>
+                        onClick={() => { setSlotFilter(slotFilter === s.id ? '' : s.id); setTryOn(null); }}>
                         {on
                           ? <img src={cosmeticLayerSrc(on.id)} alt={on.he} />
                           : <Icon name={SLOT_ICON[s.id] || 'sparkle'} size={20} />}
@@ -119,18 +120,23 @@ export function WardrobeView({ ctx }: any) {
               <span><CurrencyIcon kind="gold" size={16} /> {fmt(data.gold ?? boot.user.gold)}</span>
             </div>
           </header>
-          <div className="wardrobe-slots" role="tablist">
-            <button role="tab" aria-selected={slot === 'all'}
-              className={slot === 'all' ? 'active' : ''} onClick={() => { setSlot('all'); setTryOn(null); }}>
-              <Icon name="sparkle" size={15} /> כל הקולקציה
+          <div className="wardrobe-slots wardrobe-rarities" role="tablist">
+            <button role="tab" aria-selected={rarity === 'all'}
+              className={rarity === 'all' ? 'active' : ''} onClick={() => { setRarity('all'); setTryOn(null); }}>
+              <Icon name="sparkle" size={15} /> הכול
             </button>
-            {(data.slots || []).map((s: any) => (
-              <button key={s.id} role="tab" aria-selected={slot === s.id}
-                className={slot === s.id ? 'active' : ''} onClick={() => { setSlot(s.id); setTryOn(null); }}>
-                <Icon name={SLOT_ICON[s.id] || 'sparkle'} size={15} /> {s.he}
-                {equipped[s.id] && <em>לבוש</em>}
+            {['common','rare','epic','event'].map(r => (
+              <button key={r} role="tab" aria-selected={rarity === r}
+                className={`rarity-tab-${r} ${rarity === r ? 'active' : ''}`}
+                onClick={() => { setRarity(r); setTryOn(null); }}>
+                {RARITY_HE[r]}<em>{catalog.filter((c: any) => c.rarity === r).length}</em>
               </button>
             ))}
+            {slotFilter && (
+              <button className="wardrobe-slot-clear" onClick={() => setSlotFilter('')}>
+                {(data.slots || []).find((x: any) => x.id === slotFilter)?.he} ✕
+              </button>
+            )}
           </div>
           <div className="wardrobe-items">
             {items.length ? items.map((c: any) => {
