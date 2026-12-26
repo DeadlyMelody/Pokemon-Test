@@ -1450,8 +1450,8 @@ export const profilePicSrc = (boot: any, user: any) => {
 // Base body + transparent clothing layers anchored in percent of the
 // canvas, exactly as the server catalog describes them.
 export const cosmeticLayerSrc = (id: string, item?: any) => item?.art || COSMETIC_ART[id] || '';
-export const cosmeticBaseSrc = (base: string, bases?: any[]) =>
-  bases?.find((b: any) => b.id === base)?.art || COSMETIC_ART[`base-${base}`] || '';
+export const cosmeticBaseSrc = (base: string, bases?: any) =>
+  (Array.isArray(bases) ? bases.find((b: any) => b.id === base)?.art : bases?.[base]) || COSMETIC_ART[`base-${base}`] || '';
 export function DressedTrainer({ boot, user, base, equipped, className = '' }: any) {
   const b = base || user?.cosmeticBase || boot?.cosmetics?.base || '';
   const eq = equipped || user?.equippedCosmetics || boot?.cosmetics?.equipped || {};
