@@ -1721,6 +1721,10 @@ function GameSettings({ ctx }: any) {
       <section className="card">
         <SectionTitle icon="alert">סבב 2: שמות, שלג ומוזיקה</SectionTitle>
         <div className="row wrap" style={{ gap: 18 }}>
+          <label>מחיר שינוי מגדר (זהב){' '}
+            <input type="number" min={0} style={{ width: 110 }}
+              value={cfg.profile?.genderChangeGold ?? 100}
+              onChange={e => setCfg({ ...cfg, profile: { ...cfg.profile, genderChangeGold: Number(e.target.value) } })} /></label>
           <label>מחיר שינוי שם משתמש (זהב){' '}
             <input type="number" min={0} style={{ width: 110 }}
               value={cfg.round2?.usernameChangeGold ?? 50}

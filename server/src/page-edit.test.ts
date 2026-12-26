@@ -139,3 +139,12 @@ test('battle page edits full drops (chances + quantities), battle only', () => {
     { 'config.drops.megaStoneDropPct': 99 }), []);
   assert.equal((r2.config as any).drops.megaStoneDropPct, 2);
 });
+
+test('profile page edits gender change price', () => {
+  const r: any = root();
+  r.config.profile = { genderChangeGold: 100 };
+  assert.equal(pageFieldValues('profile', r)
+    .find(f => f.path === 'config.profile.genderChangeGold')?.value, 100);
+  applyPageFields('profile', r, { 'config.profile.genderChangeGold': 250 });
+  assert.equal(r.config.profile.genderChangeGold, 250);
+});

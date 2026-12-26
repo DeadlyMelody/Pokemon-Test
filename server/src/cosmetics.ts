@@ -282,7 +282,8 @@ export function cosmeticBonuses(u: any) {
 
 export function cosmeticsPayload(u: any) {
   return {
-    base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : '',
+    base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : (u?.gender === 'female' ? 'female' : 'male'),
+    gender: u?.gender === 'female' ? 'female' : 'male',
     bases: COSMETIC_BASES.map(b => ({ ...b, ...(overrides.bases[b.id] ? { art: overrides.bases[b.id] } : {}), offset: overrides.baseOffsets?.[b.id] || { x: 0, y: 0 } })),
     slots: COSMETIC_SLOTS,
     zones: COSMETIC_ZONES,

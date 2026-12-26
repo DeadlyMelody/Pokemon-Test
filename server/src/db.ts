@@ -406,6 +406,7 @@ const USER_COLUMNS: [string, string][] = [
   // Trainer cosmetics (layered dress-up): chosen base body, owned item
   // ids and equipped slot map, both JSON like owned_frames.
   ['cosmetic_base', "TEXT DEFAULT ''"],
+  ['gender', "TEXT DEFAULT ''"],
   ['owned_cosmetics', "TEXT DEFAULT '[]'"],
   ['equipped_cosmetics', "TEXT DEFAULT '{}'"],
 ];

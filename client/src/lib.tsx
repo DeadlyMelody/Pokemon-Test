@@ -1455,8 +1455,8 @@ export const cosmeticThumbSrc = (id: string, item?: any) => item?.thumb || cosme
 export const cosmeticBaseSrc = (base: string, bases?: any) =>
   (Array.isArray(bases) ? bases.find((b: any) => b.id === base)?.art : bases?.[base]) || COSMETIC_ART[`base-${base}`] || '';
 export function DressedTrainer({ boot, user, base, equipped, className = '' }: any) {
-  const b = base || user?.cosmeticBase || boot?.cosmetics?.base || '';
-  const eq = equipped || user?.equippedCosmetics || boot?.cosmetics?.equipped || {};
+  const b = base || user?.cosmeticBase || user?.cosmetic_base || boot?.cosmetics?.base || 'male';
+  const eq = equipped || user?.equippedCosmetics || (typeof user?.equipped_cosmetics==='string'?JSON.parse(user.equipped_cosmetics||'{}'):user?.equipped_cosmetics) || boot?.cosmetics?.equipped || {};
   const catalog: any[] = boot?.cosmetics?.catalog || [];
   if (b !== 'male' && b !== 'female') return null;
   const layers = catalog
@@ -1475,10 +1475,13 @@ export function DressedTrainer({ boot, user, base, equipped, className = '' }: a
   );
 }
 export function ProfileAvatar({ boot, user, size = 84, frame }: any) {
+  const pic = user?.profilePic || user?.profile_pic || '';
+  const custom = pic.startsWith('data:') || pic.startsWith('pokemon:');
   return (
     <span className={`profile-avatar frame-${frame || user?.profileFrame || user?.profile_frame || 'classic'}`}
-      style={{ width: size, height: size }}>
-      <img src={profilePicSrc(boot, user)} alt="" />
+      style={{ width: size, height: size, overflow: 'hidden' }}>
+      {custom ? <img src={profilePicSrc(boot, user)} alt="" />
+        : <DressedTrainer boot={boot} user={user} className="profile-dressed" />}
     </span>
   );
 }

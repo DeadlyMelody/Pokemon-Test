@@ -222,7 +222,11 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
     b('config.round4.professorTipsEnabled', 'טיפי פרופסור בצ׳אט', 'קהילה'),
     n('config.round4.professorTipMinutes', 'מרווח טיפי פרופסור', 'קהילה', 'דקות', 1, 1440),
   ],
+  profile: [
+    n('config.profile.genderChangeGold', 'שינוי מגדר', 'פרופיל', 'זהב', 0, 100000),
+  ],
   settings: [
+    n('config.profile.genderChangeGold', 'שינוי מגדר', 'חשבון', 'זהב', 0, 100000),
     n('config.round2.usernameChangeGold', 'שינוי שם משתמש', 'חשבון', 'זהב', 0, 100000),
     b('config.round2.snowEnabled', 'שלג באתר', 'מראה'),
     b('config.round2.musicEnabled', 'מוזיקת רקע', 'מראה'),

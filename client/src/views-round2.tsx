@@ -1019,6 +1019,17 @@ export function SettingsView({ ctx }: any) {
               })}>שנה ב־{data.usernameChangeGold} זהב</button>
           </div>
           <small className="muted">יש לך {fmt(boot.user.gold)} זהב. שם המאמן חינם; שם המשתמש בתשלום זהב (מחיר ההנהלה).</small>
+          <div className="settings-row">
+            <span>מגדר נוכחי: <b>{boot.user.gender === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'}</b>
+              <small className="muted" style={{ display: 'block' }}>שינוי מגדר עולה {data.genderChangeGold ?? 100} זהב. בגדים שלא מתאימים למגדר החדש יוסרו מהלבוש.</small></span>
+            <button className="btn" disabled={busy === 'gender'} onClick={() => act('gender', async () => {
+              const next = boot.user.gender === 'female' ? 'male' : 'female';
+              if (!await confirmDialog(`לשנות מגדר ל${next === 'female' ? 'אישה · מאמנת' : 'גבר · מאמן'} תמורת ${data.genderChangeGold ?? 100} זהב?`,
+                { confirmText: 'שנה מגדר' })) return;
+              await api('/api/settings/gender', { body: { gender: next } });
+              say('המגדר שונה'); refresh(); load();
+            })}>שנה ל{boot.user.gender === 'female' ? 'גבר' : 'אישה'} ב־{data.genderChangeGold ?? 100} זהב</button>
+          </div>
         </section>
 
         <section className="card" style={{ ['--set' as any]: '#7b2ff7', ...stagger(1) }}>

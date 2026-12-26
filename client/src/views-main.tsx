@@ -73,20 +73,15 @@ export function Home({ ctx }: any) {
         <div className="stage-glass" aria-hidden />
         <span className="stage-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /></span>
         <span className="stage-clouds" aria-hidden><i /><i /><i /></span>
-        {boot.cosmetics?.base ? (
-          <span className="stage-trainer stage-dressed" title="המאמן הלבוש שלך — לחץ לארון הבגדים"
+        <span className="stage-trainer stage-dressed" title="המאמן הלבוש שלך — לחץ לארון הבגדים"
             onClick={() => go('wardrobe')} style={{ cursor: 'pointer' }}>
             <DressedTrainer boot={boot} user={u} className="stage-dressed-inner" />
           </span>
-        ) : (
-          <img className="stage-trainer" src={trainer} alt="דמות המאמן שלך"
-            style={{ height: 'min(364px, calc(100% - 40px))', bottom: 20, maxWidth: '40%', objectFit: 'contain', objectPosition: 'bottom center' }} />
-        )}
         {ace && <PokeImg p={ace} className="stage-buddy" alt={pname(ace)}
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
           <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}</h3>
-          <div className="home-greet">{greet}, מאמן</div>
+          <div className="home-greet">{greet}, {u.gender === 'female' ? 'מאמנת' : 'מאמן'}</div>
           <div className="home-meta-chips">
             <span className="home-meta-chip"><Icon name="compass" size={13} /> <bdi dir="ltr">{u.region}</bdi></span>
             <span className="home-meta-chip"><Icon name="star" size={13} /> דרגה {u.level}</span>
@@ -113,19 +108,6 @@ export function Home({ ctx }: any) {
             <span className="muted">רמה {ace.level} · מצב <bdi dir="ltr">{ace.natureEn || ace.natureHe}</bdi> · מצב רוח {moodOf(ace).label}</span>
             <HpBar hp={ace.hp} max={ace.maxHp} />
           </div>}
-          <div className="trainer-picker" title="בחר דמות מאמן">
-            {bootCharacters(boot).map((t: any) => (
-              <button key={t.id} className={trainer === characterSrc(t) ? 'active' : ''} aria-label={t.label} title={t.label}
-                onClick={async () => {
-                  setTrainer(characterSrc(t));
-                  const m = /^trainer-(\d)$/.exec(t.id); if (m) localStorage.setItem('trainerIdx', m[1]);
-                  try { await api('/api/profile/avatar', { body: { characterId: t.id } }); refresh(); }
-                  catch (e: any) { say(e.message, 'error'); }
-                }}>
-                <img src={characterSrc(t)} alt={t.label} loading="lazy" onError={(e: any) => { e.currentTarget.parentElement.style.display = 'none'; }} />
-              </button>
-            ))}
-          </div>
         </div>
         <div className="stage-pills">
           <span className="pill money"><CurrencyIcon kind="silver" size={19} /> {fmt(u.silver)}</span>

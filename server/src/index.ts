@@ -350,7 +350,8 @@ const publicUser = (u: any) => ({
   mutedUntil: Number(u.muted_until || 0),
   profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
   profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
-  cosmeticBase: isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : '',
+  gender: u.gender === 'female' || u.gender === 'male' ? u.gender : (isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : 'male'),
+  cosmeticBase: isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : (u.gender === 'female' ? 'female' : 'male'),
   equippedCosmetics: equippedCosmetics(u),
   status: u.profile_status || '', bio: u.bio || '',
   privacyTeam: !!Number(u.privacy_team), privacyStats: !!Number(u.privacy_stats),
@@ -386,9 +387,9 @@ async function profilePayload(target: any, viewer: any) {
   const hideStats = !self && Number(target.privacy_stats) === 1;
   const [team, followers, following, isFollowing, caught, total, shiny] = await Promise.all([
     hideTeam ? Promise.resolve([]) : userPokemon(target.id, 'team'),
-    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.profile_pic, u.profile_frame, u.last_seen
+    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.profile_pic, u.profile_frame, u.last_seen
        FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? ORDER BY f.created_at DESC LIMIT 100`, [target.id]),
-    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.profile_pic, u.profile_frame, u.last_seen
+    q(`SELECT u.id, u.username, u.trainer_name, u.level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.profile_pic, u.profile_frame, u.last_seen
        FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=? ORDER BY f.created_at DESC LIMIT 100`, [target.id]),
     one('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?', [viewer.id, target.id]),
     one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [target.id]),
@@ -396,7 +397,7 @@ async function profilePayload(target: any, viewer: any) {
     one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [target.id]),
   ]);
   const mini = (r: any) => ({ id: r.id, username: r.username, trainerName: r.trainer_name, level: r.level,
-    avatar: r.trainer_avatar || '', profilePic: r.profile_pic || '', profileFrame: r.profile_frame || 'classic',
+    avatar: r.trainer_avatar || '', cosmeticBase: r.cosmetic_base || 'male', equippedCosmetics: parse(r.equipped_cosmetics, {}), profilePic: r.profile_pic || '', profileFrame: r.profile_frame || 'classic',
     online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000 });
   const pub = publicUser(target);
   return {
@@ -473,16 +474,18 @@ const healWouldWaste = (hp: number, maxHp: number) =>
 
 app.post('/api/auth/register', wrap(async (req: any, res: any) => {
   const { username, password, trainerName } = req.body || {};
+  const gender = req.body?.gender === 'female' ? 'female' : req.body?.gender === 'male' ? 'male' : '';
+  if (!gender) return res.status(400).json({ error: 'בחרו גבר או אישה' });
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username || '')) return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות אנגליות/מספרים' });
   if (!password || password.length < 6) return res.status(400).json({ error: 'סיסמה קצרה מדי (לפחות 6 תווים)' });
   const exists = await one('SELECT id FROM users WHERE username=?', [username]);
   if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
   const id = uid();
-  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last,gender,cosmetic_base) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(),
-     isBootstrapAdmin(username) ? 1 : 0, isBootstrapAdmin(username) ? 'admin' : '', '', '', '']);
+     isBootstrapAdmin(username) ? 1 : 0, isBootstrapAdmin(username) ? 'admin' : '', '', '', '', gender, gender]);
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
-  await systemChat(`🎉 מאמן חדש הצטרף לעולם: ${trainerName || username}!`);
+  await systemChat(`🎉 ${gender === 'female' ? 'מאמנת חדשה הצטרפה' : 'מאמן חדש הצטרף'} לעולם: ${trainerName || username}!`);
   await touchDevice(req, id);
   res.cookie('session', signToken(id, 0), { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
   res.json({ user: publicUser(await one('SELECT * FROM users WHERE id=?', [id])), needsStarter: true });
@@ -3009,7 +3012,7 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
 app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
   await touchDevice(req, req.user.id);
   await maybeProfessorTip().catch(() => {});
-  const rows = await q(`SELECT m.*, u.is_admin, u.role AS user_role, u.level AS user_level, u.trainer_avatar, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
+  const rows = await q(`SELECT m.*, u.is_admin, u.role AS user_role, u.level AS user_level, u.trainer_avatar, u.cosmetic_base, u.equipped_cosmetics, u.username AS account, u.profile_pic, u.profile_frame, u.title AS user_title, u.device AS user_device
     FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id
     ORDER BY m.created_at DESC LIMIT 80`);
   const messages = rows.reverse();
@@ -3116,6 +3119,7 @@ const DEFAULT_CONFIG: any = {
   round4: { ...DEFAULT_ROUND4 },
   drops: { ...DEFAULT_DROPS },
   evTrain: { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 },
+  profile: { genderChangeGold: 100 },
 };
 function sanitizeFieldLevels(v: any) {
   const d = DEFAULT_CONFIG.fieldLevels;
@@ -3164,7 +3168,8 @@ async function gameConfig() {
     questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels),
     expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
     round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4),
-    drops: sanitizeDrops(saved.drops, saved.round3), evTrain: sanitizeEvTrain(saved.evTrain) };
+    drops: sanitizeDrops(saved.drops, saved.round3), evTrain: sanitizeEvTrain(saved.evTrain),
+    profile: { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(saved.profile?.genderChangeGold) || 100))) } };
 }
 app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
@@ -5095,6 +5100,8 @@ app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
       recipeEnabled: { ...cur.round3.recipeEnabled, ...(req.body.round3.recipeEnabled || {}) } });
   if (req.body.round4 && typeof req.body.round4 === 'object')
     next.round4 = sanitizeRound4({ ...cur.round4, ...req.body.round4 });
+  if (req.body.profile && typeof req.body.profile === 'object')
+    next.profile = { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(req.body.profile.genderChangeGold) || 0))) };
   if (req.body.drops && typeof req.body.drops === 'object')
     next.drops = sanitizeDrops({ ...cur.drops, ...req.body.drops }, cur.round3);
   if (req.body.questRewards && typeof req.body.questRewards === 'object') {
@@ -5442,13 +5449,20 @@ app.get('/api/cosmetics', auth, wrap(async (req: any, res: any) => {
 app.post('/api/cosmetics/base', auth, wrap(async (req: any, res: any) => {
   if (!isCosmeticBase(req.body.base))
     return res.status(400).json({ error: 'גוף בסיס לא תקין' });
-  await run('UPDATE users SET cosmetic_base=? WHERE id=?', [req.body.base, req.user.id]);
+  const gender = req.user.gender === 'female' || req.user.gender === 'male' ? req.user.gender
+    : (isCosmeticBase(req.user.cosmetic_base) ? req.user.cosmetic_base : 'male');
+  if (req.body.base !== gender)
+    return res.status(403).json({ error: 'שינוי מגדר נעשה בהגדרות הפרופיל בתמורת זהב' });
+  await run('UPDATE users SET cosmetic_base=?, gender=? WHERE id=?', [gender, gender, req.user.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, ...cosmeticsPayload(fresh), user: publicUser(fresh) });
 }));
 app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
   const item = cosmeticById(String(req.body.itemId || ''));
   if (!item || item.disabled) return res.status(400).json({ error: 'פריט לבוש לא קיים' });
+  const buyGender = req.user.gender === 'female' ? 'female' : 'male';
+  if (item.gender && item.gender !== 'both' && item.gender !== buyGender)
+    return res.status(403).json({ error: 'הפריט לא מתאים למגדר שלך' });
   if (ownedCosmeticIds(req.user).includes(item.id))
     return res.status(409).json({ error: 'הפריט כבר בארון שלך' });
   if (item.silver <= 0 && item.gold <= 0)
@@ -5482,6 +5496,9 @@ app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
       return res.status(400).json({ error: 'פריט לא מתאים למשבצת' });
     if (!ownedCosmeticIds(req.user).includes(item.id))
       return res.status(403).json({ error: 'הפריט עדיין לא בארון שלך' });
+    const eqGender = req.user.gender === 'female' ? 'female' : 'male';
+    if (item.gender && item.gender !== 'both' && item.gender !== eqGender)
+      return res.status(403).json({ error: 'הפריט לא מתאים למגדר שלך' });
     equipped[slot] = item.id;
   }
   await run('UPDATE users SET equipped_cosmetics=? WHERE id=?', [JSON.stringify(equipped), req.user.id]);
@@ -5771,7 +5788,7 @@ app.get('/api/settings', auth, wrap(async (req: any, res: any) => {
   res.json({ user: publicUser(req.user), settings: sanitizeSettings(parse(req.user.settings, {})),
     privacyTeam: !!Number(req.user.privacy_team), privacyStats: !!Number(req.user.privacy_stats),
     privacyOnline: !!Number(req.user.privacy_online),
-    usernameChangeGold: cfg.usernameChangeGold, notifKinds: NOTIF_KINDS });
+    usernameChangeGold: cfg.usernameChangeGold, genderChangeGold: (await gameConfig()).profile.genderChangeGold, notifKinds: NOTIF_KINDS });
 }));
 app.put('/api/settings', auth, wrap(async (req: any, res: any) => {
   const b = req.body || {};
@@ -5810,6 +5827,29 @@ app.post('/api/settings/username', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET username=? WHERE id=?', [username, req.user.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, price, user: publicUser(fresh) });
+}));
+app.post('/api/settings/gender', auth, wrap(async (req: any, res: any) => {
+  const gender = req.body?.gender === 'female' ? 'female' : req.body?.gender === 'male' ? 'male' : '';
+  if (!gender) return res.status(400).json({ error: 'מגדר לא תקין' });
+  const current = req.user.gender === 'female' || req.user.gender === 'male' ? req.user.gender
+    : (isCosmeticBase(req.user.cosmetic_base) ? req.user.cosmetic_base : 'male');
+  if (gender === current) return res.status(400).json({ error: 'זה כבר המגדר שלך' });
+  const price = (await gameConfig()).profile.genderChangeGold;
+  const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
+  if (Number(u.gold) < price)
+    return res.status(400).json({ error: `שינוי מגדר עולה ${price} זהב — אין לך מספיק` });
+  const equipped: any = { ...equippedCosmetics(req.user) };
+  for (const [slot, id] of Object.entries(equipped)) {
+    const item = id ? cosmeticById(String(id)) : null;
+    if (item && item.gender && item.gender !== 'both' && item.gender !== gender) delete equipped[slot];
+  }
+  await tx(async () => {
+    if (price) await addCurrency(req.user.id, 'gold', -price);
+    await run('UPDATE users SET gender=?, cosmetic_base=?, equipped_cosmetics=? WHERE id=?',
+      [gender, gender, JSON.stringify(equipped), req.user.id]);
+  });
+  const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, price, user: publicUser(fresh), cosmetics: cosmeticsPayload(fresh) });
 }));
 app.post('/api/settings/password', auth, wrap(async (req: any, res: any) => {
   const { currentPassword, newPassword } = req.body || {};

@@ -531,13 +531,13 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
 
 function AuthScreen({ onDone, say }: any) {
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ username: '', password: '', trainerName: '' });
+  const [form, setForm] = useState({ username: '', password: '', trainerName: '', gender: '' });
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     try {
       await api(`/api/auth/${mode}`, { body: form });
-      say(mode === 'login' ? 'ברוך שובך, מאמן!' : 'ברוך הבא לעולם!');
+      say(mode === 'login' ? 'ברוך שובך!' : (form.gender === 'female' ? 'ברוכה הבאה לעולם, מאמנת!' : 'ברוך הבא לעולם, מאמן!'));
       onDone();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
@@ -569,7 +569,7 @@ function AuthScreen({ onDone, say }: any) {
         </div>
         <div className="auth-card">
           <span className="auth-card-ball" aria-hidden><Pokeball size={54} /></span>
-          <h2>{mode === 'login' ? 'התחברות מאמן' : 'הרשמת מאמן חדש'}</h2>
+          <h2>{mode === 'login' ? 'התחברות' : 'הרשמה'}</h2>
           <p className="auth-card-sub">{mode === 'login' ? 'הצוות שלך מחכה לך בדיוק איפה שעזבת אותו.' : 'דקה אחת — ואתה בוחר את הפוקימון הראשון שלך.'}</p>
           <div className="auth-tabs" role="tablist" aria-label="התחברות או הרשמה">
             <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''}
@@ -577,11 +577,21 @@ function AuthScreen({ onDone, say }: any) {
             <button role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''}
               onClick={() => setMode('register')}><Icon name="sparkle" size={16} /> הרשמה</button>
           </div>
-          {mode === 'register' && (
-            <label className="auth-field"><span><Icon name="trainer" size={15} /> שם מאמן</span>
+          {mode === 'register' && (<>
+            <label className="auth-field"><span><Icon name="trainer" size={15} /> שם מאמן/מאמנת</span>
               <input placeholder="שם לתצוגה (עברית/אנגלית)" value={form.trainerName}
                 onChange={e => setForm({ ...form, trainerName: e.target.value })} /></label>
-          )}
+            <div className="auth-field"><span>אתה גבר או אישה?</span>
+              <div className="row" role="radiogroup" aria-label="מגדר" style={{ gap: 10 }}>
+                <button type="button" role="radio" aria-checked={form.gender === 'male'}
+                  className={`btn ${form.gender === 'male' ? 'primary' : ''}`}
+                  onClick={() => setForm({ ...form, gender: 'male' })}>גבר · מאמן</button>
+                <button type="button" role="radio" aria-checked={form.gender === 'female'}
+                  className={`btn ${form.gender === 'female' ? 'primary' : ''}`}
+                  onClick={() => setForm({ ...form, gender: 'female' })}>אישה · מאמנת</button>
+              </div>
+            </div>
+          </>)}
           <label className="auth-field"><span><Icon name="profile" size={15} /> שם משתמש</span>
             <input placeholder="אנגלית, 3 עד 20 תווים" value={form.username} autoComplete="username"
               onChange={e => setForm({ ...form, username: e.target.value })} /></label>
@@ -590,7 +600,7 @@ function AuthScreen({ onDone, say }: any) {
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               onChange={e => setForm({ ...form, password: e.target.value })}
               onKeyDown={e => e.key === 'Enter' && submit()} /></label>
-          <button className="btn primary big-btn auth-submit" disabled={busy} onClick={submit}>
+          <button className="btn primary big-btn auth-submit" disabled={busy || (mode === 'register' && !form.gender)} onClick={submit}>
             {busy ? 'רגע…' : <><Pokeball size={22} /> {mode === 'login' ? 'היכנס לעולם' : 'צור חשבון והתחל'}</>}
           </button>
           <button className="link-btn" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>

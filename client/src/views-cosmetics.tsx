@@ -58,7 +58,7 @@ export function WardrobeView({ ctx }: any) {
           <span className="wardrobe-spotlight" aria-hidden />
           <span className="wardrobe-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /><i /><i /></span>
           <span className="wardrobe-arch" aria-hidden />
-          {data.base ? (
+          {true ? (
             <>
               <div className="wardrobe-doll">
                 <div className="wardrobe-rail">
@@ -127,14 +127,7 @@ export function WardrobeView({ ctx }: any) {
                   <button className="ghost" onClick={() => setTryOn(null)}>ביטול</button>
                 </div>
               )}
-              <div className="wardrobe-base-switch">
-                {(data.bases || []).map((b: any) => (
-                  <button key={b.id} className={data.base === b.id ? 'active' : ''} disabled={!!busy || data.base === b.id}
-                    onClick={() => act('base-' + b.id, '/api/cosmetics/base', { base: b.id })}>
-                    {b.he}
-                  </button>
-                ))}
-              </div>
+              <p className="muted">{data.base === 'female' ? 'מאמנת' : 'מאמן'} · שינוי מגדר בהגדרות הפרופיל</p>
               <div className="wardrobe-bonuses">
                 <h4><Icon name="sparkle" size={15} /> כוח הלבוש שלכם</h4>
                 {(data.bonuses || []).length ? data.bonuses.map((b: any) => (
