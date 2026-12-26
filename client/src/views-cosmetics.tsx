@@ -260,9 +260,31 @@ function WardrobeEditor({ say, onClose, onSaved }: any) {
       {!admin ? <p>טוען…</p> : form ? (
         <div className="wardrobe-editor-form">
           <div className="wardrobe-editor-preview">
-            {form.art || cosmeticLayerSrc(form.id)
-              ? <img src={form.art || cosmeticLayerSrc(form.id)} alt="" />
-              : <span>אין תמונה</span>}
+            <div className="wardrobe-joystick" title="גרור את הפריט על הדמות"
+              onPointerDown={e => {
+                const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+                const move = (ev: PointerEvent) => {
+                  const x = ((ev.clientX - box.left) / box.width) * 100 - (Number(form.w) || 50) / 2;
+                  const y = ((ev.clientY - box.top) / box.height) * 100 - 5;
+                  setForm((f: any) => ({ ...f, fit: '', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }));
+                };
+                move(e.nativeEvent);
+                const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+                window.addEventListener('pointermove', move);
+                window.addEventListener('pointerup', up);
+              }}>
+              <img className="wardrobe-joystick-base" src={cosmeticBaseSrc('male', admin.bases)} alt="" draggable={false} />
+              {(form.art || cosmeticLayerSrc(form.id)) && (
+                <img className="wardrobe-joystick-item" src={form.art || cosmeticLayerSrc(form.id)} alt="" draggable={false}
+                  style={{ left: `${form.x}%`, top: `${form.y}%`, width: `${form.w}%`,
+                    ...(form.fit === 'zone' && form.h ? { height: `${form.h}%`, objectFit: 'fill' as const } : {}) }} />
+              )}
+            </div>
+            <small>🕹️ גרור על הדמות למיקום מדויק</small>
+            <label>גודל הפריט {form.w}%
+              <input type="range" min="5" max="120" step="0.5" value={form.w}
+                onChange={e => setForm((f: any) => ({ ...f, fit: '', w: Number(e.target.value) }))} />
+            </label>
             <label className="wardrobe-upload">העלאת תמונת פריט
               <input type="file" accept="image/*" hidden
                 onChange={e => upload(e.target.files?.[0], uri => set('art', uri))} />

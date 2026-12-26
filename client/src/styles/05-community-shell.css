@@ -1612,3 +1612,8 @@ body { overflow-x: clip; }
 .wardrobe-editor-bases { display: flex; gap: 14px; flex-wrap: wrap; }
 .wardrobe-editor-base { display: grid; gap: 6px; text-align: center; justify-items: center; }
 .wardrobe-editor-base img { height: 180px; object-fit: contain; }
+
+.wardrobe-joystick { position: relative; width: 180px; aspect-ratio: 640 / 1600; margin: auto; cursor: grab; touch-action: none; user-select: none; }
+.wardrobe-joystick:active { cursor: grabbing; }
+.wardrobe-joystick-base { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.wardrobe-joystick-item { position: absolute; pointer-events: none; filter: drop-shadow(0 0 4px rgba(255,210,80,.9)); }
