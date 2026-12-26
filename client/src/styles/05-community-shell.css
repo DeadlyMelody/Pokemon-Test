@@ -1670,3 +1670,12 @@ body { overflow-x: clip; }
 .wardrobe-editor-embed h3, .wardrobe-editor-embed h4 { color: #ffd250; }
 
 .wardrobe-editor-form .wardrobe-editor-actions { order: -1; }
+
+.wardrobe-doll { position: relative; }
+.wardrobe-stage-drag { position: absolute; inset: 0; z-index: 6; cursor: grab; touch-action: none; }
+.wardrobe-stage-drag:active { cursor: grabbing; }
+.wardrobe-stage-edit-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center;
+  margin: 10px auto; padding: 10px 14px; border-radius: 16px; color: #eaf4ff;
+  background: rgba(13,23,63,.85); border: 1px solid rgba(255,176,32,.55); }
+.wardrobe-stage-edit-bar button { padding: 8px 16px; border-radius: 12px; font-weight: 800; }
+.wardrobe-stage-edit-bar input[type=range] { accent-color: #ffb020; }

@@ -14,7 +14,7 @@ export function WardrobeView({ ctx }: any) {
   const [slotFilter, setSlotFilter] = useState('');
   const [busy, setBusy] = useState('');
   const [tryOn, setTryOn] = useState<any>(null); // item previewed on the doll
-  const [editing, setEditing] = useState(false);
+  const [stageEdit, setStageEdit] = useState<any>(null); // {item,x,y,w} admin drag on stage
   useEffect(() => {
     api('/api/cosmetics').then(setData).catch((e: any) => say(e.message, 'error'));
   }, []);
@@ -24,6 +24,18 @@ export function WardrobeView({ ctx }: any) {
   const catalog: any[] = data.catalog || [];
   const items = catalog.filter((c: any) => (!c.disabled || owned.has(c.id)) && (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
   const previewEquipped = tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
+  const stageCatalog = stageEdit ? catalog.map((c: any) => c.id === stageEdit.item.id
+    ? { ...c, x: stageEdit.x, y: stageEdit.y, w: stageEdit.w, fit: '', h: undefined } : c) : catalog;
+  const saveStage = async () => {
+    if (!stageEdit) return;
+    setBusy('stage');
+    try {
+      const r = await api('/api/admin/cosmetics/item', { body: { ...stageEdit.item, x: stageEdit.x, y: stageEdit.y, w: stageEdit.w, fit: '', h: undefined } });
+      const fresh = await api('/api/cosmetics'); setData(fresh); setStageEdit(null);
+      say('המיקום נשמר', 'success'); refresh();
+    } catch (e: any) { say(e.message, 'error'); }
+    setBusy('');
+  };
   const act = async (key: string, path: string, body: any, okMsg?: string) => {
     setBusy(key);
     try {
@@ -65,9 +77,45 @@ export function WardrobeView({ ctx }: any) {
                   })}
                 </div>
                 <span className="wardrobe-pedestal" aria-hidden />
-                <DressedTrainer boot={{ cosmetics: data }} base={data.base} equipped={previewEquipped}
+                <DressedTrainer boot={{ cosmetics: { ...data, catalog: stageCatalog } }} base={data.base} equipped={previewEquipped}
                   className={`wardrobe-dressed ${tryOn ? 'trying' : ''}`} />
+                {hasPanelUser(boot.user) && stageEdit && (
+                  <div className="wardrobe-stage-drag" title="גרור למיקום מדויק"
+                    onPointerDown={e => {
+                      const box = (e.currentTarget.parentElement as HTMLDivElement).getBoundingClientRect();
+                      const move = (ev: PointerEvent) => {
+                        const x = ((ev.clientX - box.left) / box.width) * 100 - stageEdit.w / 2;
+                        const y = ((ev.clientY - box.top) / box.height) * 100 - 5;
+                        setStageEdit((d: any) => ({ ...d, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }));
+                      };
+                      move(e.nativeEvent);
+                      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+                      window.addEventListener('pointermove', move);
+                      window.addEventListener('pointerup', up);
+                    }} />
+                )}
               </div>
+              {hasPanelUser(boot.user) && !stageEdit && (
+                <div className="wardrobe-stage-edit-bar">
+                  {(data.slots || []).filter((sl: any) => equipped[sl.id]).map((sl: any) => {
+                    const it = catalog.find((c: any) => c.id === equipped[sl.id]);
+                    return it ? <button key={sl.id} className="ghost"
+                      onClick={() => setStageEdit({ item: it, x: it.x, y: it.y, w: it.w })}>
+                      כוונון {sl.he}</button> : null;
+                  })}
+                </div>
+              )}
+              {stageEdit && (
+                <div className="wardrobe-stage-edit-bar">
+                  <span>מכווננים: <b>{stageEdit.item.he}</b> · גרור על הדמות</span>
+                  <label>גודל {stageEdit.w}%
+                    <input type="range" min="5" max="120" step="0.5" value={stageEdit.w}
+                      onChange={e => setStageEdit((d: any) => ({ ...d, w: Number(e.target.value) }))} />
+                  </label>
+                  <button disabled={!!busy} onClick={saveStage}>שמור מיקום</button>
+                  <button className="ghost" onClick={() => setStageEdit(null)}>ביטול</button>
+                </div>
+              )}
               {tryOn && (
                 <div className="wardrobe-tryon-bar">
                   <span>מודדים: <b>{tryOn.he}</b> · +{tryOn.bonusPct}% {tryOn.bonusHe}</span>
