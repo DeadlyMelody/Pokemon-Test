@@ -1561,7 +1561,7 @@
 
 
 /* Wheel segments: sprite only; prize amounts live in the legend below */
-.wheel-stage-wrap .wheel-seg { display: flex; flex-direction: column; align-items: center; }
+.wheel-stage-wrap .wheel-seg { display: flex; flex-direction: column; align-items: center; width: 58px; height: 58px; margin-left: -29px; margin-top: -29px; }
 .wheel-seg-disc { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%;
   background: radial-gradient(circle at 35% 28%, rgba(255,255,255,.95), rgba(255,255,255,.72));
   border: 2.5px solid rgba(16,32,74,.35); box-shadow: 0 4px 10px rgba(16,32,74,.35); }
