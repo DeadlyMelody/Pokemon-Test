@@ -77,6 +77,13 @@ export const COSMETICS: CosmeticItem[] = [
     bonusKind: 'money', bonusPct: 6,
     x: 14.37, y: 81.81, w: 76.72, z: 10,
   },
+  {
+    id: 'bottom-joggers', slot: 'bottom', he: 'מכנסי ג׳וגר כהים', en: 'Dark Joggers',
+    desc: 'מכנסי ג׳וגר כהים ונוחים עם גומי בקרסול. למסעות ארוכים בלי לחשוב פעמיים.',
+    rarity: 'common', silver: 3200, gold: 0,
+    bonusKind: 'luck', bonusPct: 5,
+    x: 13.59, y: 43.75, w: 73.20, z: 20,
+  },
 ];
 
 export const cosmeticById = (id: string) => COSMETICS.find(c => c.id === id) || null;
