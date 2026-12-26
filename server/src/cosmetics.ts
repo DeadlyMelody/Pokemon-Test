@@ -61,14 +61,14 @@ export const COSMETICS: CosmeticItem[] = [
     desc: 'קפוצ׳ון רוכסן כחול מלכותי, נוח למסעות ארוכים.',
     rarity: 'common', silver: 4000, gold: 0,
     bonusKind: 'friendship', bonusPct: 6,
-    x: 17.69, y: 21.62, w: 75.56, z: 30,
+    x: 18.28, y: 21.81, w: 74.69, z: 30,
   },
   {
     id: 'bottom-jeans', slot: 'bottom', he: 'ג׳ינס כהה', en: 'Dark Jeans',
     desc: 'ג׳ינס סלים כהה עם תפרים מודגשים. קלאסיקה של מאמנים.',
     rarity: 'common', silver: 3500, gold: 0,
     bonusKind: 'luck', bonusPct: 4,
-    x: 27.5, y: 47.69, w: 60.78, z: 20,
+    x: 25.73, y: 47.62, w: 63.38, z: 20,
   },
   {
     id: 'shoes-sneakers-red', slot: 'shoes', he: 'נעלי ריצה אדומות', en: 'Red Sneakers',
