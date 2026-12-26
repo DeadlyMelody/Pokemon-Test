@@ -1617,3 +1617,32 @@ body { overflow-x: clip; }
 .wardrobe-joystick:active { cursor: grabbing; }
 .wardrobe-joystick-base { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .wardrobe-joystick-item { position: absolute; pointer-events: none; filter: drop-shadow(0 0 4px rgba(255,210,80,.9)); }
+
+/* wardrobe editor redesign */
+.wardrobe-editor-form { grid-template-columns: 280px 1fr; gap: 20px; align-items: start; }
+.wardrobe-editor-preview { position: sticky; top: 0; padding: 16px; border-radius: 20px;
+  background: radial-gradient(ellipse at 50% 30%, rgba(90,140,255,.35), rgba(10,16,44,.92) 70%);
+  border: 1px solid rgba(160,195,255,.45); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+.wardrobe-joystick { width: 230px; }
+.wardrobe-editor-preview label { font-weight: 700; font-size: 14px; }
+.wardrobe-editor-preview input[type=range] { width: 100%; height: 28px; accent-color: #ffd250; }
+.wardrobe-editor-fields { grid-template-columns: repeat(2, minmax(170px, 1fr)); gap: 14px; }
+.wardrobe-editor-fields label { font-size: 14px; color: #dbe9ff; }
+.wardrobe-editor-fields input, .wardrobe-editor-fields select {
+  padding: 12px; font-size: 15px; border-radius: 12px; color: #fff;
+  background: rgba(10,16,44,.85); border: 1px solid rgba(160,195,255,.5); }
+.wardrobe-editor-fields input:focus, .wardrobe-editor-fields select:focus {
+  outline: 2px solid #ffd250; border-color: #ffd250; }
+.wardrobe-check { padding: 12px; border-radius: 12px; background: rgba(16,23,54,.6);
+  border: 1px solid rgba(160,195,255,.35); font-size: 14px; }
+.wardrobe-check input { width: 20px; height: 20px; accent-color: #ffd250; }
+.wardrobe-editor-actions { grid-column: 1 / -1; justify-content: flex-start; }
+.wardrobe-editor-actions button { padding: 12px 28px; font-size: 16px; font-weight: 800; border-radius: 14px; }
+.wardrobe-editor-row { padding: 12px 14px; }
+.wardrobe-editor-row img { width: 56px; height: 56px; }
+.wardrobe-editor-row button { padding: 10px 18px; font-size: 14px; font-weight: 700; border-radius: 12px; }
+@media (max-width: 720px) {
+  .wardrobe-editor-form { grid-template-columns: 1fr; }
+  .wardrobe-editor-preview { position: static; }
+  .wardrobe-editor-fields { grid-template-columns: 1fr; }
+}
