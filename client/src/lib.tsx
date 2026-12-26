@@ -1457,6 +1457,12 @@ export const cosmeticBaseSrc = (base: string, bases?: any) =>
 const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => {
   const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src;
 });
+
+// Female head+hair overlay (supplied artwork, same 640x1600 frame as the
+// base): when a top is equipped on the female trainer, the head and hair
+// are drawn again at Z 100, above the shirt, so the long hair falls over
+// the shoulders instead of being cut off under the top.
+const FEMALE_HEAD_SRC = COSMETIC_ART['head-female'] || '';
 // Composite the dressed character (base + equipped layers, exactly as the
 // wardrobe stage positions them) into ONE image. Profile places render
 // this single snapshot instead of live layers, so manual item positioning
@@ -1484,6 +1490,12 @@ export async function makeCosmeticSnapshot(cos: any): Promise<string> {
     const w = (c.w / 100) * W;
     const h = c.fit === 'zone' && c.h ? (c.h / 100) * H : w * (img.naturalHeight / img.naturalWidth);
     ctx.drawImage(img, (c.x / 100) * W, (c.y / 100) * H, w, h);
+  }
+  // Head+hair at Z 100: topmost, above every layer including the hat.
+  if (base === 'female' && layers.some((c: any) => c.slot === 'top')
+      && !layers.some((c: any) => c.replaceHead) && FEMALE_HEAD_SRC) {
+    const head = await loadImg(FEMALE_HEAD_SRC);
+    ctx.drawImage(head, (W - bw) / 2 + (off.x / 100) * W, (H - bh) / 2 + (off.y / 100) * H, bw, bh);
   }
   return canvas.toDataURL('image/webp', 0.9);
 }
@@ -1520,6 +1532,11 @@ export function DressedTrainer({ boot, user, base, equipped, className = '', liv
         <img key={c.id} className="dressed-layer" src={cosmeticLayerSrc(c.id, c)} alt=""
           style={{ left: `${c.x}%`, top: `${c.y}%`, width: `${c.w}%`, ...(c.fit === 'zone' && c.h ? { height: `${c.h}%`, objectFit: 'fill' as const } : {}), zIndex: c.z }} />
       ))}
+      {b === 'female' && layers.some((c: any) => c.slot === 'top') && !layers.some((c: any) => c.replaceHead) && FEMALE_HEAD_SRC && (
+        <img className="dressed-base dressed-head" src={FEMALE_HEAD_SRC} alt=""
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 100,
+            transform: `translate(${(Array.isArray(boot?.cosmetics?.bases) ? boot.cosmetics.bases.find((x: any) => x.id === b)?.offset?.x : 0) || 0}%, ${(Array.isArray(boot?.cosmetics?.bases) ? boot.cosmetics.bases.find((x: any) => x.id === b)?.offset?.y : 0) || 0}%)` }} />
+      )}
     </span>
   );
 }
