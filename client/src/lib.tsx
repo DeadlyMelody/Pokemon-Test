@@ -1450,6 +1450,7 @@ export const profilePicSrc = (boot: any, user: any) => {
 // Base body + transparent clothing layers anchored in percent of the
 // canvas, exactly as the server catalog describes them.
 export const cosmeticLayerSrc = (id: string, item?: any) => item?.art || COSMETIC_ART[id] || '';
+export const cosmeticThumbSrc = (id: string, item?: any) => item?.thumb || cosmeticLayerSrc(id, item);
 export const cosmeticBaseSrc = (base: string, bases?: any) =>
   (Array.isArray(bases) ? bases.find((b: any) => b.id === base)?.art : bases?.[base]) || COSMETIC_ART[`base-${base}`] || '';
 export function DressedTrainer({ boot, user, base, equipped, className = '' }: any) {

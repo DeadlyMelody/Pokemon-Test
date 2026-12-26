@@ -35,6 +35,7 @@ export interface CosmeticItem {
   deleted?: boolean; // fully removed, including from owners
   replaceHead?: boolean; // hide base head while equipped (item includes a head)
   gender?: 'male' | 'female' | 'both'; // which base it fits (default both)
+  thumb?: string; // optional collection display image (data URI)
 }
 
 export const COSMETIC_SLOTS: { id: CosmeticSlot; he: string }[] = [
@@ -175,6 +176,10 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
   if (input?.art) {
     if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
     item.art = input.art;
+  }
+  if (input?.thumb) {
+    if (!isValidCosmeticArt(input.thumb)) return { error: 'תמונת תצוגה לא תקינה או גדולה מדי (עד ~1.5MB)' };
+    item.thumb = input.thumb;
   }
   return { item };
 }

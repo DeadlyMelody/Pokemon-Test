@@ -2,7 +2,7 @@
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, hasPanelUser, Modal, confirmDialog } from './lib';
+import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, hasPanelUser, Modal, confirmDialog } from './lib';
 
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
@@ -199,7 +199,7 @@ export function WardrobeView({ ctx }: any) {
                   <span className="wardrobe-rarity-tag">{RARITY_HE[c.rarity] || c.rarity}</span>
                   {isOn && <span className="wardrobe-on-tag">לבוש עכשיו</span>}
                   {c.disabled && <span className="wardrobe-on-tag">מושבת</span>}
-                  <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id, c)} alt={c.he} loading="lazy" /></span>
+                  <span className="wardrobe-item-art"><img src={cosmeticThumbSrc(c.id, c)} alt={c.he} loading="lazy" /></span>
                   <b>{c.he}</b>
                   <small>{c.desc}</small>
                   <span className="wardrobe-item-bonus">+{c.bonusPct}% {c.bonusHe}</span>
@@ -338,6 +338,12 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 onChange={e => upload(e.target.files?.[0], uri => set('art', uri))} />
             </label>
             {form.art && <button className="ghost" onClick={() => set('art', '')}>הסר תמונה מותאמת</button>}
+            <label className="wardrobe-upload">העלאת תמונת תצוגה (לקולקציה)
+              <input type="file" accept="image/*" hidden
+                onChange={e => upload(e.target.files?.[0], uri => set('thumb', uri))} />
+            </label>
+            {form.thumb && <img src={form.thumb} alt="" style={{ maxWidth: 120 }} />}
+            {form.thumb && <button className="ghost" onClick={() => set('thumb', '')}>הסר תמונת תצוגה</button>}
           </div>
           <div className="wardrobe-editor-fields">
             <label>מזהה (אנגלית, מקפים)<input value={form.id} disabled={!!form.isExisting}
@@ -385,7 +391,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
           <div className="wardrobe-editor-list">
             {admin.catalog.map((c: any) => (
               <div key={c.id} className="wardrobe-editor-row">
-                <img src={cosmeticLayerSrc(c.id, c)} alt="" />
+                <img src={cosmeticThumbSrc(c.id, c)} alt="" />
                 <div>
                   <b>{c.he}</b>{c.disabled && <em> מושבת</em>}{c.gender === 'male' && <em> מאמן</em>}{c.gender === 'female' && <em> מאמנת</em>}{c.hasOverride && <em> נערך</em>}
                   <small>{SLOT_HE[c.slot]} · {RARITY_HE[c.rarity]} · +{c.bonusPct}% {BONUS_HE[c.bonusKind]} ·
