@@ -54,28 +54,28 @@ export const COSMETICS: CosmeticItem[] = [
     desc: 'כובע חג אדום עם פונפון. מריח כמו חורף ומתנות.',
     rarity: 'event', silver: 0, gold: 60,
     bonusKind: 'trainer_xp', bonusPct: 8,
-    x: 30.16, y: 1.81, w: 52.34, z: 40,
+    x: 41.88, y: 1.06, w: 46.56, z: 40,
   },
   {
     id: 'top-hoodie-blue', slot: 'top', he: 'קפוצ׳ון כחול', en: 'Blue Hoodie',
     desc: 'קפוצ׳ון רוכסן כחול מלכותי, נוח למסעות ארוכים.',
     rarity: 'common', silver: 4000, gold: 0,
     bonusKind: 'friendship', bonusPct: 6,
-    x: 15.47, y: 19.31, w: 71.41, z: 30,
+    x: 17.69, y: 21.62, w: 75.56, z: 30,
   },
   {
     id: 'bottom-jeans', slot: 'bottom', he: 'ג׳ינס כהה', en: 'Dark Jeans',
     desc: 'ג׳ינס סלים כהה עם תפרים מודגשים. קלאסיקה של מאמנים.',
     rarity: 'common', silver: 3500, gold: 0,
     bonusKind: 'luck', bonusPct: 4,
-    x: 14.06, y: 47.44, w: 72.03, z: 20,
+    x: 27.5, y: 47.69, w: 60.78, z: 20,
   },
   {
     id: 'shoes-sneakers-red', slot: 'shoes', he: 'נעלי ריצה אדומות', en: 'Red Sneakers',
     desc: 'נעלי ריצה קלות עם סוליה לבנה. רצים מהר, מרוויחים יותר.',
     rarity: 'rare', silver: 6000, gold: 0,
     bonusKind: 'money', bonusPct: 6,
-    x: 13.28, y: 87.62, w: 72.97, z: 10,
+    x: 14.37, y: 81.81, w: 76.72, z: 10,
   },
 ];
 
