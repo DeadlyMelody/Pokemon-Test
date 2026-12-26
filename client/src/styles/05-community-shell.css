@@ -1736,3 +1736,5 @@ body { overflow-x: clip; }
 .pe2-dressed{width:170px;height:230px;background:none;border:none;box-shadow:none;border-radius:0;overflow:visible}
 .pe2-dressed-inner .dressed-base{object-fit:contain;object-position:bottom center;filter:drop-shadow(0 16px 22px rgba(0,0,0,.5))}
 .dressed-trainer .dressed-snapshot{display:block;width:100%;height:100%;object-fit:contain;object-position:bottom center}
+.pe2-dressed{width:132px;height:190px;background:radial-gradient(circle at 50% 25%,#fff,#ffe3a3 75%);border:3px solid #ffb020;box-shadow:0 14px 30px rgba(0,0,0,.45);border-radius:22px;overflow:hidden}
+.pe2-dressed-inner .dressed-base{object-fit:contain;object-position:top center;filter:none}
