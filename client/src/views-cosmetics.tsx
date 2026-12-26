@@ -272,6 +272,43 @@ function fileToDataUri(file: File): Promise<string> {
   });
 }
 
+// Standard trainer frame: every base body is fitted into the same
+// 640x1600 frame, character height 93%, same head/feet lines and center,
+// so male and female always render at the same size.
+export const BASE_FRAME = { w: 640, h: 1600, charH: 1489, top: 61, centerX: 347 };
+function baseFileToDataUri(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const probe = document.createElement('canvas');
+      probe.width = img.width; probe.height = img.height;
+      const pctx = probe.getContext('2d')!;
+      pctx.drawImage(img, 0, 0);
+      const data = pctx.getImageData(0, 0, img.width, img.height).data;
+      let minX = img.width, minY = img.height, maxX = -1, maxY = -1;
+      for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+        if (data[(y * img.width + x) * 4 + 3] > 128) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+      const sx = maxX >= 0 ? minX : 0, sy = maxY >= 0 ? minY : 0;
+      const sw = maxX >= 0 ? maxX - minX + 1 : img.width;
+      const sh = maxY >= 0 ? maxY - minY + 1 : img.height;
+      const scale = BASE_FRAME.charH / sh;
+      const dw = Math.round(sw * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = BASE_FRAME.w; canvas.height = BASE_FRAME.h;
+      canvas.getContext('2d')!.drawImage(img, sx, sy, sw, sh,
+        Math.round(BASE_FRAME.centerX - dw / 2), BASE_FRAME.top, dw, BASE_FRAME.charH);
+      URL.revokeObjectURL(img.src);
+      resolve(canvas.toDataURL('image/webp', 0.9));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 export function WardrobeEditor({ say, onSaved }: any) {
   const [admin, setAdmin] = useState<any>(null);
   const [form, setForm] = useState<any>(null);
@@ -295,6 +332,10 @@ export function WardrobeEditor({ say, onSaved }: any) {
   const upload = async (file: File | undefined, apply: (uri: string) => void) => {
     if (!file) return;
     try { apply(await fileToDataUri(file)); } catch { say('לא הצלחתי לקרוא את התמונה', 'error'); }
+  };
+  const uploadBase = async (file: File | undefined, apply: (uri: string) => void) => {
+    if (!file) return;
+    try { apply(await baseFileToDataUri(file)); } catch { say('לא הצלחתי לקרוא את התמונה', 'error'); }
   };
   return (
     <div className="wardrobe-editor-embed">
@@ -417,7 +458,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 <b>{he}</b>
                 <label className="wardrobe-upload">החלפת תמונה
                   <input type="file" accept="image/*" hidden
-                    onChange={e => upload(e.target.files?.[0], uri =>
+                    onChange={e => uploadBase(e.target.files?.[0], uri =>
                       call('/api/admin/cosmetics/base', { base: id, art: uri }, `גוף ה${he} עודכן`))} />
                 </label>
                 {admin.bases?.[id] && (
