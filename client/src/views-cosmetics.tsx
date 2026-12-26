@@ -2,7 +2,7 @@
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, hasPanelUser, Modal, confirmDialog } from './lib';
+import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, Modal, confirmDialog } from './lib';
 
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
@@ -79,7 +79,7 @@ export function WardrobeView({ ctx }: any) {
                 <span className="wardrobe-pedestal" aria-hidden />
                 <DressedTrainer boot={{ cosmetics: { ...data, catalog: stageCatalog } }} base={data.base} equipped={previewEquipped}
                   className={`wardrobe-dressed ${tryOn ? 'trying' : ''}`} />
-                {hasPanelUser(boot.user) && stageEdit && (
+                {isAdminUser(boot.user) && stageEdit && (
                   <div className="wardrobe-stage-drag" title="גרור למיקום מדויק"
                     onPointerDown={e => {
                       const box = (e.currentTarget.parentElement as HTMLDivElement).getBoundingClientRect();
@@ -95,7 +95,7 @@ export function WardrobeView({ ctx }: any) {
                     }} />
                 )}
               </div>
-              {hasPanelUser(boot.user) && !stageEdit && (
+              {isAdminUser(boot.user) && !stageEdit && (
                 <div className="wardrobe-stage-edit-bar">
                   {(data.slots || []).filter((sl: any) => equipped[sl.id]).map((sl: any) => {
                     const it = catalog.find((c: any) => c.id === equipped[sl.id]);

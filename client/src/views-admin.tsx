@@ -87,7 +87,7 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 // Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
 // settings/economy, and the species/item catalogs (appearance + prices).
 // The server enforces the same split on every endpoint (roles.ts).
-const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug'];
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   const myRole = roleOfUser(ctx.boot.user);

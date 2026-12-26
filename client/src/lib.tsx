@@ -70,6 +70,7 @@ export const ROLE_HE: any = { admin: 'אדמין', manager: 'מנהל ראשי',
 export const roleOfUser = (u: any) => u?.role || (u?.isAdmin ? 'admin' : 'player');
 export const isStaffUser = (u: any) => roleOfUser(u) !== 'player';
 export const hasPanelUser = (u: any) => ['admin', 'manager'].includes(roleOfUser(u));
+export const isAdminUser = (u: any) => roleOfUser(u) === 'admin';
 export function RoleTag({ role, isAdmin }: any) {
   const r = role || (isAdmin ? 'admin' : 'player');
   if (!ROLE_HE[r]) return null;

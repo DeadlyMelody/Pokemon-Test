@@ -4739,14 +4739,14 @@ app.post('/api/admin/users/:id/give-item', ...panel, wrap(async (req: any, res: 
 
 
 // Trainer cosmetics admin: catalog view + grant/revoke a clothing item.
-app.get('/api/admin/cosmetics', ...panel, wrap(async (_req: any, res: any) => {
+app.get('/api/admin/cosmetics', ...admin, wrap(async (_req: any, res: any) => {
   const rows = await q('SELECT owned_cosmetics, equipped_cosmetics, cosmetic_base FROM users');
   const owners: Record<string, number> = {};
   for (const r of rows) for (const id of ownedCosmeticIds(r)) owners[id] = (owners[id] || 0) + 1;
   res.json({ ...cosmeticsAdminPayload(), owners,
     withBase: rows.filter((r: any) => isCosmeticBase(r.cosmetic_base)).length, users: rows.length });
 }));
-app.post('/api/admin/users/:id/cosmetic', ...panel, wrap(async (req: any, res: any) => {
+app.post('/api/admin/users/:id/cosmetic', ...admin, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
   if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
   const item = cosmeticById(String(req.body.itemId || ''));
@@ -4779,7 +4779,7 @@ const cosmeticsAdminPayload = () => ({
   bases: getCosmeticOverrides().bases,
   baseOffsets: getCosmeticOverrides().baseOffsets || {},
 });
-app.post('/api/admin/cosmetics/item', ...panel, wrap(async (req: any, res: any) => {
+app.post('/api/admin/cosmetics/item', ...admin, wrap(async (req: any, res: any) => {
   const { item, error } = validateCosmeticItem(req.body);
   if (!item) return res.status(400).json({ error });
   const isNew = !cosmeticById(item.id);
@@ -4789,7 +4789,7 @@ app.post('/api/admin/cosmetics/item', ...panel, wrap(async (req: any, res: any) 
     `${item.he} · ${item.slot} · +${item.bonusPct}% ${item.bonusKind}${item.disabled ? ' · מושבת' : ''}`);
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
-app.post('/api/admin/cosmetics/item/delete', ...panel, wrap(async (req: any, res: any) => {
+app.post('/api/admin/cosmetics/item/delete', ...admin, wrap(async (req: any, res: any) => {
   const id = String(req.body.itemId || '');
   const item = cosmeticById(id);
   if (!item) return res.status(404).json({ error: 'פריט לבוש לא מוכר' });
@@ -4812,7 +4812,7 @@ app.post('/api/admin/cosmetics/item/delete', ...panel, wrap(async (req: any, res
   await adminLog(req, 'cosmetic.item.delete', id, item.he);
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
-app.post('/api/admin/cosmetics/item/reset', ...panel, wrap(async (req: any, res: any) => {
+app.post('/api/admin/cosmetics/item/reset', ...admin, wrap(async (req: any, res: any) => {
   const id = String(req.body.itemId || '');
   if (!isStaticCosmetic(id)) return res.status(400).json({ error: 'אפשר לאפס רק פריט מובנה' });
   delete getCosmeticOverrides().items[id];
@@ -4820,7 +4820,7 @@ app.post('/api/admin/cosmetics/item/reset', ...panel, wrap(async (req: any, res:
   await adminLog(req, 'cosmetic.item.reset', id, '');
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
-app.post('/api/admin/cosmetics/base', ...panel, wrap(async (req: any, res: any) => {
+app.post('/api/admin/cosmetics/base', ...admin, wrap(async (req: any, res: any) => {
   const base = req.body.base;
   if (!isCosmeticBase(base)) return res.status(400).json({ error: 'גוף בסיס לא תקין' });
   if (req.body.art) {
@@ -4835,7 +4835,7 @@ app.post('/api/admin/cosmetics/base', ...panel, wrap(async (req: any, res: any) 
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
 
-app.post('/api/admin/cosmetics/base-offset', ...panel, wrap(async (req: any, res: any) => {
+app.post('/api/admin/cosmetics/base-offset', ...admin, wrap(async (req: any, res: any) => {
   const base = req.body.base;
   if (!isCosmeticBase(base)) return res.status(400).json({ error: 'גוף בסיס לא תקין' });
   const x = Math.max(-30, Math.min(30, Number(req.body.x) || 0));
