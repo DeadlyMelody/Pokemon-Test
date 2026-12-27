@@ -250,3 +250,8 @@
 @media (max-width: 640px) {
   .shop-card-body > .shop-buy-row { width: min(100%, 216px); }
 }
+
+/* profile mini-card: level badge straddles the avatar card's bottom border */
+.drawer-avatar { overflow: visible; }
+.drawer-avatar .drawer-trainer { clip-path: inset(0 0 8px 0 round 0 0 17px 17px); }
+.drawer-level { bottom: -2px; transform: translate(50%, 50%); z-index: 3; }
