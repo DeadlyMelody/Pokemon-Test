@@ -2,7 +2,7 @@
 // page, rendered ONLY for the admin (role 'admin' — managers and
 // moderators never see it, and the server rejects them with 403 anyway).
 // Opens the prices / availability / content knobs of the current page.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, Icon, Modal, fmt, EditorSelect } from './lib';
 import { WardrobeEditor } from './views-cosmetics';
 
@@ -43,6 +43,9 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
   const [onlyActive, setOnlyActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [saveReport, setSaveReport] = useState<any[] | null>(null);
+  const [wardrobeDirty, setWardrobeDirty] = useState<string[]>([]);
+  const wardrobeSaveRef = useRef<any>(null);
 
   useEffect(() => {
     api(`/api/admin/page-edit/${encodeURIComponent(view)}`)
@@ -79,28 +82,68 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
   const setItem = (id: string, patch: any) =>
     setItems(list => (list || []).map(i => i.id === id ? { ...i, ...patch } : i));
 
+  // Pending edits on this page itself (fields/items/wheel/drops).
+  const pageDirtyLabels: string[] = [];
+  if (data) {
+    const initFields = Object.fromEntries((data.fields || []).map((f: any) => [f.path, f.value]));
+    if ((data.fields || []).some((f: any) => String(fields[f.path] ?? '') !== String(initFields[f.path] ?? '')))
+      pageDirtyLabels.push('הגדרות עמוד');
+    if (items && data.items && JSON.stringify(items.map(i => [i.id, i.price, i.gold, i.active, i.he, i.description]))
+      !== JSON.stringify(data.items.map((i: any) => [i.id, i.price, i.gold, i.active, i.he, i.description])))
+      pageDirtyLabels.push('פריטי עמוד');
+    if (wheel && data.wheel && JSON.stringify(wheel) !== JSON.stringify(data.wheel))
+      pageDirtyLabels.push('גלגל המזל');
+    if (customDrops && data.customDrops && JSON.stringify(customDrops) !== JSON.stringify(data.customDrops))
+      pageDirtyLabels.push('דרופים');
+  }
+  const allDirtyLabels = [...wardrobeDirty, ...pageDirtyLabels];
+
+  // Main save = EVERYTHING pending: wardrobe editor (items, sets,
+  // collections, magazine settings, trainer bodies) + this page's own
+  // fields/items/wheel/drops, across all tabs/stages. Reports per part;
+  // the modal stays open when any part failed so nothing is lost.
   const save = async () => {
-    setBusy(true);
+    setBusy(true); setSaveReport(null);
+    const results: { label: string; ok: boolean; error?: string }[] = [];
     try {
-      const body: any = { fields };
-      if (items) body.items = items.map(i => ({
-        id: i.id, price: Number(i.price) || 0, gold: Number(i.gold) || 0,
-        active: !!i.active, he: i.he, description: i.description,
-      }));
-      if (wheel) body.wheel = wheel;
-      if (customDrops) body.customDrops = customDrops.map(d => ({
-        itemId: d.itemId, chancePct: Number(d.chancePct) || 0,
-        qty: Math.max(1, Number(d.qty) || 1),
-      }));
-      const r = await api(`/api/admin/page-edit/${encodeURIComponent(view)}`,
-        { method: 'PUT', body });
-      say(r.changed ? `נשמרו ${r.changed} שינויים בעמוד ${r.label} — נרשם בלוג` : 'אין שינויים לשמור',
-        'success');
+      if (wardrobeSaveRef.current)
+        results.push(...await wardrobeSaveRef.current());
+      if (pageDirtyLabels.length) {
+        try {
+          const body: any = { fields };
+          if (items) body.items = items.map(i => ({
+            id: i.id, price: Number(i.price) || 0, gold: Number(i.gold) || 0,
+            active: !!i.active, he: i.he, description: i.description,
+          }));
+          if (wheel) body.wheel = wheel;
+          if (customDrops) body.customDrops = customDrops.map(d => ({
+            itemId: d.itemId, chancePct: Number(d.chancePct) || 0,
+            qty: Math.max(1, Number(d.qty) || 1),
+          }));
+          const r = await api(`/api/admin/page-edit/${encodeURIComponent(view)}`,
+            { method: 'PUT', body });
+          results.push({ label: `הגדרות עמוד ${r.label}${r.changed ? ` (${r.changed} שינויים)` : ''}`, ok: true });
+          setData((d: any) => d ? { ...d, fields: (d.fields || []).map((f: any) =>
+            ({ ...f, value: fields[f.path] })), items: items || d.items,
+            wheel: wheel || d.wheel, customDrops: customDrops || d.customDrops } : d);
+        } catch (e: any) {
+          results.push({ label: 'הגדרות עמוד', ok: false, error: e.message || 'השמירה נכשלה' });
+        }
+      }
+      if (!results.length) {
+        say('אין שינויים לשמור', 'success');
+        setSaveReport([]);
+        return;
+      }
+      setSaveReport(results);
+      const failed = results.filter(r => !r.ok);
+      say(failed.length
+        ? `נשמרו ${results.length - failed.length} מתוך ${results.length}; נכשל: ${failed.map(r => r.label).join(', ')}`
+        : `נשמר הכול: ${results.map(r => r.label).join(' · ')}`,
+        failed.length ? 'error' : 'success');
       await refresh();
       onSaved?.();
-      close();
-    } catch (e: any) {
-      say(e.message || 'השמירה נכשלה', 'error');
+      if (!failed.length) close();
     } finally { setBusy(false); }
   };
 
@@ -130,7 +173,12 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
         {view === 'wardrobe' && (
           <section className="page-edit-group">
             <h4>ארון הבגדים — פריטים, בונוסים וגופי מאמן</h4>
-            <WardrobeEditor say={say} onSaved={() => { refresh(); onSaved?.(); }} />
+            <WardrobeEditor say={say} onSaved={() => { refresh(); onSaved?.(); }}
+              registerSaveAll={(fn: any, labels: string[]) => {
+                wardrobeSaveRef.current = fn;
+                setWardrobeDirty(prev =>
+                  JSON.stringify(prev) === JSON.stringify(labels) ? prev : labels);
+              }} />
           </section>
         )}
         {(data.fields || []).length > 12 && (
@@ -309,10 +357,23 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
         )}
 
         <div className="page-edit-actions">
-          <button className="btn primary" disabled={busy} onClick={save}>
-            {busy ? 'שומר…' : 'שמור שינויים'}
-          </button>
-          <button className="btn ghost" disabled={busy} onClick={close}>סגירה</button>
+          <div className="page-edit-save-all">
+            {!!allDirtyLabels.length && (
+              <p className="page-edit-dirty">ממתין לשמירה ({allDirtyLabels.length}): {allDirtyLabels.join(' · ')}</p>)}
+            {saveReport && !!saveReport.length && (
+              <ul className="page-edit-report">
+                {saveReport.map((r, i) => (
+                  <li key={i} className={r.ok ? 'ok' : 'fail'}>
+                    {r.ok ? '✓ נשמר' : '✕ נכשל'} — {r.label}{r.error ? `: ${r.error}` : ''}
+                  </li>))}
+              </ul>)}
+            <div className="page-edit-actions-row">
+              <button className="btn primary" disabled={busy} onClick={save}>
+                {busy ? 'שומר הכול…' : `שמור את כל השינויים${allDirtyLabels.length ? ` (${allDirtyLabels.length})` : ''}`}
+              </button>
+              <button className="btn ghost" disabled={busy} onClick={close}>סגירה</button>
+            </div>
+          </div>
         </div>
       </>}
     </Modal>

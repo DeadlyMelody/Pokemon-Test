@@ -1,7 +1,7 @@
 // Trainer wardrobe: a Pokemon-boutique fitting room. Spotlit stage with a
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, saveCosmeticSnapshot, Modal, confirmDialog, EditorSelect } from './lib';
 
@@ -206,13 +206,19 @@ export function WardrobeView({ ctx }: any) {
                   <button className="ghost" onClick={() => setStageEdit(null)}>ביטול</button>
                 </div>
               )}
-              {tryOn && (
+              {/* Magazine: no try-on bar (item click still previews on
+                  the doll; buying/wearing happens in the info panel). */}
+              {tryOn && mode !== 'magazine' && (
                 <div className="wardrobe-tryon-bar">
                   <span>מודדים: <b>{tryOn.he}</b> · +{tryOn.bonusPct}% {tryOn.bonusHe}</span>
                   {owned.has(tryOn.id)
                     ? <button disabled={!!busy} onClick={() => act(tryOn.id, '/api/cosmetics/equip',
                         { slot: tryOn.slot, itemId: tryOn.id }, `${tryOn.he} נלבש!`)}>לבש את זה</button>
-                    : <button disabled={!!busy} onClick={() => act(tryOn.id, '/api/cosmetics/buy',
+                    : tryOn.obtain && !tryOn.obtain.wardrobeBuyable
+                      ? <button disabled title={tryOn.obtain.lockedReason}>נעול · {tryOn.obtain.criterionTarget > 0
+                          ? `[${fmt(Math.min(tryOn.obtain.progress, tryOn.obtain.criterionTarget))}/${fmt(tryOn.obtain.criterionTarget)}] ${tryOn.obtain.criterionStatHe}`
+                          : tryOn.obtain.obtainTypeHe}</button>
+                      : <button disabled={!!busy} onClick={() => act(tryOn.id, '/api/cosmetics/buy',
                         { itemId: tryOn.id }, `${tryOn.he} נוסף לארון ונלבש!`)}>קנה ולבש {price(tryOn)}</button>}
                   <button className="ghost" onClick={() => setTryOn(null)}>ביטול</button>
                 </div>
@@ -296,6 +302,10 @@ export function WardrobeView({ ctx }: any) {
                         { slot: c.slot, itemId: isOn ? '' : c.id }, isOn ? 'הבגד הוסר' : `${c.he} נלבש!`); }}>
                       {isOn ? 'הסר' : 'לבש'}
                     </button>
+                  ) : c.obtain && !c.obtain.wardrobeBuyable ? (
+                    <button disabled title={c.obtain.lockedReason}>נעול · {c.obtain.criterionTarget > 0
+                      ? `[${fmt(Math.min(c.obtain.progress, c.obtain.criterionTarget))}/${fmt(c.obtain.criterionTarget)}]`
+                      : c.obtain.obtainTypeHe}</button>
                   ) : (
                     <button disabled={!!busy}
                       onClick={(e) => { e.stopPropagation(); act(c.id, '/api/cosmetics/buy',
@@ -447,7 +457,7 @@ function MagazineView({ nav, data, catalog, owned, equipped, busy, act, tryOn, s
             <p>{sel.obtain?.obtainType === 'unavailable'
               ? 'הפריט כבר לא זמין להשגה. מי שהשיג אותו בעבר שומר אותו בארון.'
               : (sel.obtainText || sel.source || set.source || 'פרטי ההשגה יפורסמו בקרוב.')}</p>
-            {sel.obtain?.obtainType === 'mission' && !sel.owned && (
+            {sel.obtain?.criterionTarget > 0 && !sel.owned && (
               <div className="magazine-unlock">
                 <div className="magazine-unlock-row"><span>{sel.obtain.criterionStatHe}</span>
                   <b dir="ltr">[{fmt(Math.min(sel.obtain.progress, sel.obtain.criterionTarget))}/{fmt(sel.obtain.criterionTarget)}]</b></div>
@@ -462,9 +472,14 @@ function MagazineView({ nav, data, catalog, owned, equipped, busy, act, tryOn, s
                 {sel.obtain.silver > 0 || sel.obtain.gold > 0
                   ? `לקנייה${sel.obtain.silver ? ` · ${fmt(sel.obtain.silver)} Silver` : ''}${sel.obtain.gold ? ` · ${sel.obtain.gold} זהב` : ''}`
                   : 'קבל את הפריט'}</button>
-            ) : (
+            ) : (<>
+              {sel.obtain?.obtainType === 'mission' && !sel.obtain?.criterionMet && (
+                <button className="magazine-buy" disabled>
+                  {sel.obtain.silver > 0 || sel.obtain.gold > 0
+                    ? `לקנייה${sel.obtain.silver ? ` · ${fmt(sel.obtain.silver)} Silver` : ''}${sel.obtain.gold ? ` · ${sel.obtain.gold} זהב` : ''}`
+                    : 'קבל את הפריט'}</button>)}
               <span className="magazine-locked-note">{sel.obtain?.lockedReason || 'הפריט נעול'}</span>
-            ))}
+            </>))}
             {!sel.owned && sel.obtain?.link && (
               <button className="magazine-buy" onClick={() => nav && nav(sel.obtain.link.route)}>
                 {sel.obtain.link.label}{sel.obtain.link.eventId ? ` · ${sel.obtain.link.eventId}` : ''} ←</button>
@@ -537,8 +552,38 @@ const AVAILABILITY_OPTS = Object.entries(AVAILABILITY_HE).map(([k,v]:any)=>({val
 const OBTAIN_HE: any = { direct: 'רכישה ישירה בארון', mission: 'משימה (קריטריון)', event: 'חנות אירוע בלבד', premium: 'חנות פרימיום בלבד', unavailable: 'לא זמין יותר' };
 const OBTAIN_OPTS = Object.entries(OBTAIN_HE).map(([k,v]:any)=>({value:k,label:v}));
 const CRITERION_OPTS = [{value:'field_battles',label:'קרבות שדה (סה״כ)'},{value:'field_wins',label:'ניצחונות קרבות שדה'},{value:'catches',label:'תפיסות'}];
+// Mirror of the server parser: "השלם 10,000 קרבות שדה" in the free
+// obtain text is a mission criterion, enforced even on direct type.
+function parseCriterionText(text: string): { stat: string; target: number } | null {
+  const NUM = String.raw`(\d{1,3}(?:[,.]\d{3})+|\d+)\s*(אלף|[kK])?`;
+  const patterns: [string, RegExp][] = [
+    ['field_wins', new RegExp(String.raw`(?:ניצחונות|נצחונות)\s+ב?קרבות\s+שדה\s*[:\-]?\s*` + NUM)],
+    ['field_wins', new RegExp(NUM + String.raw`\s+(?:ניצחונות|נצחונות)\s+ב?קרבות\s+שדה`)],
+    ['field_wins', new RegExp(String.raw`(?:נצח|לנצח|ניצח)\s+ב?-?\s*` + NUM + String.raw`\s+קרבות\s+שדה`)],
+    ['field_battles', new RegExp(NUM + String.raw`\s+קרבות\s+שדה`)],
+    ['field_battles', new RegExp(String.raw`קרבות\s+שדה\s*[:\-]\s*` + NUM)],
+    ['catches', new RegExp(NUM + String.raw`\s+תפיסות`)],
+    ['catches', new RegExp(String.raw`תפיסות\s*[:\-]\s*` + NUM)],
+    ['catches', new RegExp(String.raw`(?:תפוס|לתפוס)\s+` + NUM + String.raw`\s+פוקימונים`)],
+  ];
+  for (const [stat, re] of patterns) {
+    const m = String(text || '').match(re);
+    if (!m) continue;
+    let target = Number(m[1].replace(/[,.]/g, ''));
+    if (m[2] && target < 1000) target *= 1000;
+    if (target > 0) return { stat, target: Math.round(target) };
+  }
+  return null;
+}
 function ObtainFields({ value, onChange, allowInherit }: any) {
   const set = (k: string, v: any) => onChange({ ...value, [k]: v });
+  const parsed = parseCriterionText(value.obtainText || value.source || '');
+  // Typing a criterion into the text flips the type to mission for you.
+  useEffect(() => {
+    if (parsed && (!value.obtainType || value.obtainType === 'direct'))
+      onChange({ ...value, obtainType: 'mission', criterionStat: parsed.stat, criterionTarget: parsed.target });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value.obtainText, value.source]);
   return (<>
     <label>סוג השגה<EditorSelect value={value.obtainType || (allowInherit ? '' : 'direct')}
       onChange={(v: string) => set('obtainType', v)}
@@ -562,6 +607,8 @@ function ObtainFields({ value, onChange, allowInherit }: any) {
       <label>יעד (למשל 5000)<input type="number" step="1" value={value.criterionTarget ?? ''}
         onChange={e => set('criterionTarget', e.target.value === '' ? '' : Number(e.target.value))} /></label>
     </>}
+    {parsed && value.obtainType !== 'event' && value.obtainType !== 'premium' && value.obtainType !== 'unavailable' &&
+      <small className="editor-hint">זוהה קריטריון מהטקסט: {fmt(parsed.target)} {CRITERION_OPTS.find((o: any) => o.value === parsed.stat)?.label} — ייאכף כמשימה עם התקדמות, גם אם נבחרה רכישה ישירה.</small>}
   </>);
 }
 const SLOT_HE: any = { hat: 'כובע', top: 'עליון', bottom: 'תחתון', shoes: 'נעליים', accessory: 'אביזר' };
@@ -641,7 +688,11 @@ function baseFileToDataUri(file: File): Promise<string> {
   });
 }
 
-export function WardrobeEditor({ say, onSaved }: any) {
+const stableJson = (v: any): string => JSON.stringify(v, (_k, val) =>
+  val && typeof val === 'object' && !Array.isArray(val)
+    ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => a.localeCompare(b))) : val);
+
+export function WardrobeEditor({ say, onSaved, registerSaveAll }: any) {
   const [admin, setAdmin] = useState<any>(null);
   const [offsets, setOffsets] = useState<any>({});
   const [form, setForm] = useState<any>(null);
@@ -669,7 +720,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
   };
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
   const setSet = (k: string, v: any) => setMagSet((f: any) => ({ ...f, [k]: v }));
-  const setPiece = (slot: string, k: string, v: string) => setMagSet((f: any) => ({
+  const setPiece = (slot: string, k: string, v: any) => setMagSet((f: any) => ({
     ...f, pieces: { ...(f.pieces || {}), [slot]: { ...(f.pieces?.[slot] || {}), [k]: v } } }));
   const moveInList = (list: string[], i: number, dir: number) => {
     const next = [...list]; const j = i + dir;
@@ -709,6 +760,87 @@ export function WardrobeEditor({ say, onSaved }: any) {
       { title: 'המזהה כבר תפוס', confirmText: 'כן, להחליף', danger: true }))) return;
     await call('/api/admin/cosmetics/item', form, 'הפריט נשמר'); setForm(null);
   };
+  // ---- global save-all: every pending edit in every tab ----
+  // Snapshots of each edit form as opened; dirty = differs from snapshot.
+  const snaps = useRef<any>({});
+  const trackSnap = (key: string, val: any, idOf: (v: any) => string) => {
+    if (!val) { snaps.current[key] = null; return; }
+    if (!snaps.current[key] || idOf(snaps.current[key]) !== idOf(val))
+      snaps.current[key] = JSON.parse(JSON.stringify(val));
+  };
+  useEffect(() => { trackSnap('form', form, v => `${v.id}|${!!v.isExisting}`); }, [form]);
+  useEffect(() => { trackSnap('magSet', magSet, v => `${v.id}|${!!v.isExisting}`); }, [magSet]);
+  useEffect(() => { trackSnap('quickItem', quickItem, v => String(v.id)); }, [quickItem]);
+  useEffect(() => { trackSnap('collectionEdit', collectionEdit, v => String(v.from)); }, [collectionEdit]);
+  const dirtyOf = (key: string, val: any) =>
+    !!val && !!snaps.current[key] && stableJson(val) !== stableJson(snaps.current[key]);
+  const dirtyOffsets = Object.keys(offsets).filter(id =>
+    stableJson(offsets[id]) !== stableJson(admin?.baseOffsets?.[id] || { x: 0, y: 0 }));
+  const dirtyLabels: string[] = [
+    ...(newCollection.trim() ? [`קולקציה חדשה "${newCollection.trim()}"`] : []),
+    ...(dirtyOf('collectionEdit', collectionEdit) ? [`קולקציה "${collectionEdit.from}"`] : []),
+    ...(dirtyOf('form', form) ? [`פריט "${form.he || form.id || 'חדש'}"`] : []),
+    ...(dirtyOf('quickItem', quickItem) ? [`פריט מהיר "${quickItem.he || quickItem.id}"`] : []),
+    ...(dirtyOf('magSet', magSet) ? [`סט "${magSet.he || magSet.id || 'חדש'}"`] : []),
+    ...(magSettings && stableJson(magSettings) !== stableJson(admin?.magazine)
+      ? ['הגדרות מגזין'] : []),
+    ...dirtyOffsets.map(id => `מיקום גוף ${id === 'male' ? 'מאמן' : 'מאמנת'}`),
+  ];
+  const saveAll = async (): Promise<{ label: string; ok: boolean; error?: string }[]> => {
+    const results: { label: string; ok: boolean; error?: string }[] = [];
+    const part = async (label: string, fn: () => Promise<void>) => {
+      try { await fn(); results.push({ label, ok: true }); }
+      catch (e: any) { results.push({ label, ok: false, error: e.message || 'שגיאה' }); }
+    };
+    const raw = async (path: string, body: any) => {
+      const r = await api(path, { body });
+      setAdmin((a: any) => ({ ...a, ...r }));
+    };
+    setBusy(true);
+    try {
+      if (newCollection.trim()) await part(`קולקציה חדשה "${newCollection.trim()}"`, async () => {
+        await raw('/api/admin/cosmetics/collection', { name: newCollection.trim() });
+        setNewCollection('');
+      });
+      if (dirtyOf('collectionEdit', collectionEdit)) {
+        const c = (admin?.collections || []).find((x: any) => x.name === collectionEdit.from);
+        await part(`קולקציה "${collectionEdit.from}"`, async () => {
+          await raw('/api/admin/cosmetics/collection', { name: collectionEdit.name,
+            desc: collectionEdit.desc, renameFrom: collectionEdit.from, order: c?.order });
+          setCollectionEdit(null);
+        });
+      }
+      if (dirtyOf('form', form)) await part(`פריט "${form.he || form.id || 'חדש'}"`, async () => {
+        if (idClash) throw new Error(`המזהה "${idClash.id}" תפוס על ידי "${idClash.he}" — לא הוחלף`);
+        await raw('/api/admin/cosmetics/item', form); setForm(null);
+      });
+      let quickPending = dirtyOf('quickItem', quickItem);
+      if (quickPending) await part(`פריט מהיר "${quickItem.he || quickItem.id}"`, async () => {
+        await raw('/api/admin/cosmetics/item', quickItem); setQuickItem(null); quickPending = false;
+      });
+      if (dirtyOf('magSet', magSet)) await part(`סט "${magSet.he || magSet.id || 'חדש'}"`, async () => {
+        await raw('/api/admin/cosmetics/set', magSet); setMagSet(null);
+        if (!quickPending) setQuickItem(null);
+      });
+      if (magSettings && stableJson(magSettings) !== stableJson(admin?.magazine))
+        await part('הגדרות מגזין', async () => {
+          await raw('/api/admin/cosmetics/magazine-settings', magSettings);
+          setMagSettings(null);
+        });
+      for (const id of dirtyOffsets)
+        await part(`מיקום גוף ${id === 'male' ? 'מאמן' : 'מאמנת'}`, async () => {
+          await raw('/api/admin/cosmetics/base-offset',
+            { base: id, x: offsets[id]?.x || 0, y: offsets[id]?.y || 0 });
+          setOffsets((o: any) => { const n = { ...o }; delete n[id]; return n; });
+        });
+    } finally { setBusy(false); }
+    if (results.some(r => r.ok)) onSaved();
+    return results;
+  };
+  const saveAllRef = useRef(saveAll); saveAllRef.current = saveAll;
+  useEffect(() => {
+    registerSaveAll?.(() => saveAllRef.current(), dirtyLabels);
+  });
   return (
     <div className="wardrobe-editor-embed">
       {!admin ? <p>טוען…</p> : form ? (

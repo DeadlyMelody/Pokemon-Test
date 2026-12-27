@@ -363,3 +363,44 @@ test('event/premium link window: active links, ended unavailable no link', async
   const prem = cosmeticObtain({ ...item, obtainType: 'premium', obtainRoute: undefined, obtainEndsAt: undefined }, null);
   assert.equal(prem.link?.route, 'premium');
 });
+
+test('criterion written only in obtainText is enforced (627/10,000 locked)', async () => {
+  const { cosmeticObtain, parseCosmeticCriterionText } = await import('./cosmetics.js');
+  // Screenshot case: type left on direct, criterion only in free text.
+  const item: any = { id: 'gfg', silver: 3000, gold: 0, availability: 'available',
+    obtainText: 'השלם 10,000 קרבות שדה' };
+  const o = cosmeticObtain(item, null, { field_battles: 627, field_wins: 0, catches: 0 });
+  assert.equal(o.obtainType, 'mission'); assert.equal(o.criterionFromText, true);
+  assert.equal(o.criterionTarget, 10000); assert.equal(o.progress, 627);
+  assert.equal(o.criterionMet, false); assert.equal(o.wardrobeBuyable, false);
+  assert.match(o.lockedReason, /627\/10,000/);
+  const met = cosmeticObtain(item, null, { field_battles: 10000, field_wins: 0, catches: 0 });
+  assert.equal(met.criterionMet, true); assert.equal(met.wardrobeBuyable, true);
+  // explicit direct does not bypass a text criterion; piece text wins too
+  assert.equal(cosmeticObtain({ ...item, obtainType: 'direct' }, null,
+    { field_battles: 627, field_wins: 0, catches: 0 }).wardrobeBuyable, false);
+  const piece = cosmeticObtain({ ...item, obtainText: '' },
+    { obtainText: 'השלם 5000 קרבות שדה' }, { field_battles: 627, field_wins: 0, catches: 0 });
+  assert.equal(piece.criterionTarget, 5000); assert.equal(piece.wardrobeBuyable, false);
+  // saving stamps the criterion onto the item (and overrides load path)
+  const { item: v } = validateCosmeticItem({ id: 'text-hat', slot: 'hat', he: 'כובע',
+    rarity: 'rare', silver: 3000, gold: 0, bonusKind: 'luck', bonusPct: 5, x: 0, y: 0, w: 10, z: 40,
+    obtainText: 'השלם 10,000 קרבות שדה' });
+  assert.equal(v?.obtainType, 'mission'); assert.equal(v?.criterionStat, 'field_battles');
+  assert.equal(v?.criterionTarget, 10000);
+  // direct item without a criterion in text stays buyable; seed text
+  // mentioning field battles without a number is not a criterion.
+  const direct = cosmeticObtain({ ...item, obtainText: 'משימות, קרבות שדה והשלמת זירות' }, null,
+    { field_battles: 627, field_wins: 0, catches: 0 });
+  assert.equal(direct.obtainType, 'direct'); assert.equal(direct.criterionTarget, 0);
+  assert.equal(direct.wardrobeBuyable, true);
+  assert.equal(parseCosmeticCriterionText('משימות, קרבות שדה והשלמת זירות'), null);
+  assert.deepEqual(parseCosmeticCriterionText('נצח 250 קרבות שדה'),
+    { stat: 'field_wins', target: 250 });
+  assert.deepEqual(parseCosmeticCriterionText('השלם 10 אלף קרבות שדה'),
+    { stat: 'field_battles', target: 10000 });
+  // explicit mission target beats a stale number in the text
+  const explicit = cosmeticObtain({ ...item, obtainType: 'mission', criterionTarget: 100 }, null,
+    { field_battles: 627, field_wins: 0, catches: 0 });
+  assert.equal(explicit.criterionTarget, 100); assert.equal(explicit.wardrobeBuyable, true);
+});

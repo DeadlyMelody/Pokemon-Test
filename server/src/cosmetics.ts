@@ -20,6 +20,48 @@ export const COSMETIC_CRITERION_HE: Record<CosmeticCriterionStat,string> = {
   field_battles: 'קרבות שדה', field_wins: 'ניצחונות בקרבות שדה', catches: 'תפיסות',
 };
 export interface CosmeticUnlockStats { field_battles: number; field_wins: number; catches: number }
+
+// Free-text obtain instructions like "השלם 10,000 קרבות שדה" ARE a
+// mission criterion even when the admin forgot to switch the obtain
+// type from direct purchase: parse the stat + target out of the text
+// so progress shows and buying stays locked until it is met.
+const CRITERION_NUM = String.raw`(\d{1,3}(?:[,.]\d{3})+|\d+)\s*(אלף|[kK])?`;
+export function parseCosmeticCriterionText(text: unknown):
+  { stat: CosmeticCriterionStat; target: number } | null {
+  const t = String(text || '');
+  if (!t) return null;
+  const patterns: [CosmeticCriterionStat, RegExp][] = [
+    ['field_wins', new RegExp(String.raw`(?:ניצחונות|נצחונות)\s+ב?קרבות\s+שדה\s*[:\-]?\s*` + CRITERION_NUM)],
+    ['field_wins', new RegExp(CRITERION_NUM + String.raw`\s+(?:ניצחונות|נצחונות)\s+ב?קרבות\s+שדה`)],
+    ['field_wins', new RegExp(String.raw`(?:נצח|לנצח|ניצח)\s+ב?-?\s*` + CRITERION_NUM + String.raw`\s+קרבות\s+שדה`)],
+    ['field_battles', new RegExp(CRITERION_NUM + String.raw`\s+קרבות\s+שדה`)],
+    ['field_battles', new RegExp(String.raw`קרבות\s+שדה\s*[:\-]\s*` + CRITERION_NUM)],
+    ['catches', new RegExp(CRITERION_NUM + String.raw`\s+תפיסות`)],
+    ['catches', new RegExp(String.raw`תפיסות\s*[:\-]\s*` + CRITERION_NUM)],
+    ['catches', new RegExp(String.raw`(?:תפוס|לתפוס)\s+` + CRITERION_NUM + String.raw`\s+פוקימונים`)],
+  ];
+  for (const [stat, re] of patterns) {
+    const m = t.match(re);
+    if (!m) continue;
+    let target = Number(m[1].replace(/[,.]/g, ''));
+    if (m[2] && target < 1000) target *= 1000;
+    if (target > 0 && target <= 10_000_000) return { stat, target: Math.round(target) };
+  }
+  return null;
+}
+// Stamp a text-derived criterion onto an item/piece being saved (or
+// loaded from overrides), unless an explicit mission target or an
+// event/premium/unavailable type already governs obtainability.
+function applyCriterionText<T extends { obtainType?: CosmeticObtainType;
+  criterionStat?: CosmeticCriterionStat; criterionTarget?: number }>(obj: T, text: unknown): T {
+  const parsed = parseCosmeticCriterionText(text);
+  if (!parsed) return obj;
+  if (obj.obtainType === 'event' || obj.obtainType === 'premium' || obj.obtainType === 'unavailable')
+    return obj;
+  if (obj.obtainType === 'mission' && (obj.criterionTarget || 0) > 0) return obj;
+  obj.obtainType = 'mission'; obj.criterionStat = parsed.stat; obj.criterionTarget = parsed.target;
+  return obj;
+}
 export const COSMETIC_AVAILABILITY_HE: Record<CosmeticAvailability,string> = {
   available: 'זמין להשגה', event: 'בלעדי לאירוע', premium: 'בלעדי לפרימיום', unavailable: 'לא זמין יותר להשגה',
 };
@@ -287,6 +329,7 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
   if (['field_battles','field_wins','catches'].includes(input?.criterionStat)) item.criterionStat = input.criterionStat;
   const ct = numIn(input?.criterionTarget, 0, 10_000_000);
   if (ct !== null && ct > 0) item.criterionTarget = Math.round(ct);
+  applyCriterionText(item, obtainText);
   const route = String(input?.obtainRoute || '').trim().toLowerCase();
   if (/^[a-z][a-z0-9-]{0,39}$/.test(route)) item.obtainRoute = route;
   const ev = String(input?.obtainEventId || '').trim().slice(0, 60);
@@ -345,6 +388,7 @@ export function validateCosmeticSet(input: any): { set?: CosmeticSet; error?: st
     if (['field_battles','field_wins','catches'].includes(p.criterionStat)) piece.criterionStat = p.criterionStat;
     const pct2 = numIn(p.criterionTarget, 0, 10_000_000);
     if (pct2 !== null && pct2 > 0) piece.criterionTarget = Math.round(pct2);
+    applyCriterionText(piece, obtainText || source);
     const ps = numIn(p.silver, 0, 10_000_000); if (ps !== null && p.silver !== '' && p.silver != null) piece.silver = Math.round(ps);
     const pg = numIn(p.gold, 0, 1_000_000); if (pg !== null && p.gold !== '' && p.gold != null) piece.gold = Math.round(pg);
     const pr = String(p.obtainRoute || '').trim().toLowerCase();
@@ -748,15 +792,25 @@ export function cosmeticBonuses(u: any) {
 export function cosmeticObtain(item: CosmeticItem | null, piece?: CosmeticSetPiece | null,
   stats: CosmeticUnlockStats = { field_battles: 0, field_wins: 0, catches: 0 }, now = Date.now()) {
   const legacy = piece?.availability || item?.availability;
-  const obtainType: CosmeticObtainType = piece?.obtainType || item?.obtainType
+  let obtainType: CosmeticObtainType = piece?.obtainType || item?.obtainType
     || (legacy === 'event' ? 'event' : legacy === 'premium' ? 'premium'
       : legacy === 'unavailable' ? 'unavailable' : 'direct');
-  const criterionStat = piece?.criterionStat || item?.criterionStat || 'field_battles';
-  const criterionTarget = Math.max(0, Math.round(piece?.criterionTarget ?? item?.criterionTarget ?? 0));
+  let criterionStat = piece?.criterionStat || item?.criterionStat || 'field_battles';
+  let criterionTarget = Math.max(0, Math.round(piece?.criterionTarget ?? item?.criterionTarget ?? 0));
+  // A criterion written in the free obtain text ("השלם 10,000 קרבות
+  // שדה") is enforced even if the type was left on direct purchase —
+  // existing items saved that way lock correctly with no migration.
+  const parsed = parseCosmeticCriterionText(piece?.obtainText || item?.obtainText || piece?.source);
+  let criterionFromText = false;
+  if (parsed && obtainType !== 'event' && obtainType !== 'premium' && obtainType !== 'unavailable'
+    && !(obtainType === 'mission' && criterionTarget > 0)) {
+    obtainType = 'mission'; criterionStat = parsed.stat; criterionTarget = parsed.target;
+    criterionFromText = true;
+  }
   const silver = Math.max(0, Math.round(piece?.silver ?? item?.silver ?? 0));
   const gold = Math.max(0, Math.round(piece?.gold ?? item?.gold ?? 0));
-  const progress = obtainType === 'mission' ? Math.max(0, Math.round(stats[criterionStat] || 0)) : 0;
-  const criterionMet = obtainType !== 'mission' || criterionTarget <= 0 || progress >= criterionTarget;
+  const progress = criterionTarget > 0 ? Math.max(0, Math.round(stats[criterionStat] || 0)) : 0;
+  const criterionMet = criterionTarget <= 0 || progress >= criterionTarget;
   const startsAt = piece?.obtainStartsAt || item?.obtainStartsAt || '';
   const endsAt = piece?.obtainEndsAt || item?.obtainEndsAt || '';
   const notYet = !!startsAt && now < Date.parse(startsAt);
@@ -770,14 +824,14 @@ export function cosmeticObtain(item: CosmeticItem | null, piece?: CosmeticSetPie
     ? 'unavailable' : obtainType;
   const wardrobeBuyable = (obtainType === 'direct' || obtainType === 'mission') && criterionMet && !ended && !notYet;
   return { obtainType: effectiveType, obtainTypeHe: COSMETIC_OBTAIN_HE[effectiveType], criterionStat,
-    criterionStatHe: COSMETIC_CRITERION_HE[criterionStat], criterionTarget, progress,
+    criterionStatHe: COSMETIC_CRITERION_HE[criterionStat], criterionTarget, progress, criterionFromText,
     criterionMet, wardrobeBuyable, silver, gold, link, startsAt, endsAt, ended, notYet,
     lockedReason: ended ? 'האירוע הסתיים — לא ניתן להשיג יותר'
       : notYet ? 'עדיין לא זמין להשגה'
       : obtainType === 'event' ? 'ניתן להשיג רק דרך עמוד האירוע'
       : obtainType === 'premium' ? 'ניתן להשיג רק דרך חנות הפרימיום'
       : obtainType === 'unavailable' ? 'לא ניתן להשיג יותר'
-      : !criterionMet ? `יש להשלים ${criterionTarget.toLocaleString('he-IL')} ${COSMETIC_CRITERION_HE[criterionStat]} לפני הרכישה` : '' };
+      : !criterionMet ? `יש להשלים ${criterionTarget.toLocaleString('he-IL')} ${COSMETIC_CRITERION_HE[criterionStat]} לפני הרכישה [${Math.min(progress, criterionTarget).toLocaleString('he-IL')}/${criterionTarget.toLocaleString('he-IL')}]` : '' };
 }
 
 // Magazine sets resolved for this user: the variant matching their
@@ -856,7 +910,8 @@ export function cosmeticsPayload(u: any, unlockStats?: CosmeticUnlockStats) {
     baldBase: overrides.bases['female-bald'] || '',
     slots: COSMETIC_SLOTS,
     zones: COSMETIC_ZONES,
-    catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
+    catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind],
+      obtain: cosmeticObtain(c, null, unlockStats) })),
     sets: cosmeticSetsPayload(u, unlockStats), unlockStats: unlockStats || null,
     collections: cosmeticCollections(),
     magazine: magazineSettings(),
