@@ -15,13 +15,17 @@
 .wardrobe-grid.magazine-mode .wardrobe-shop,
 .wardrobe-grid.magazine-mode .magazine-wrap { order: 1; }
 .wardrobe-grid.magazine-mode .wardrobe-stage { order: 2; position: sticky; top: 14px; }
+/* Collection chips float in a reserved row above the grid, so the
+   magazine card top aligns exactly with the character card top. */
+.wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 52px; }
 @media (max-width: 900px) {
   .wardrobe-grid.magazine-mode { grid-template-columns: 1fr; }
+  .wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 0; }
   .wardrobe-grid.magazine-mode .wardrobe-stage { order: 1; position: static; }
   .wardrobe-grid.magazine-mode .magazine-wrap { order: 2; }
 }
 
-.magazine-wrap { min-width: 0; }
+.magazine-wrap { min-width: 0; position: relative; }
 /* The flip is contained INSIDE the magazine card: overflow hidden
    clips the turning page at the card edges, so it never spreads
    outside over the character stage. */
@@ -155,7 +159,15 @@
 @media (prefers-reduced-motion: reduce) {
   .magazine-turn, .magazine-shine { animation: none !important; }
   .magazine-piece, .magazine-set-actions button { transition: none; } }
-.magazine-collections { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.magazine-collections { position: absolute; inset-inline-start: 0; bottom: calc(100% + 12px);
+  max-width: 100%; height: 40px; display: flex; flex-wrap: nowrap; gap: 8px; margin: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px; }
+.magazine-collections::-webkit-scrollbar { display: none; }
+.magazine-collections button { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 900px) {
+  .magazine-collections { position: static; height: auto; flex-wrap: wrap;
+    overflow: visible; margin: 0 0 12px; }
+}
 .magazine-collections button { font: inherit; font-weight: 900; cursor: pointer;
   border-radius: 999px; padding: 7px 16px; color: #cfe4ff;
   background: rgba(16,32,74,.65); border: 1.5px solid rgba(160,195,255,.45);
