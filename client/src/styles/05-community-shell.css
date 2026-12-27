@@ -1636,6 +1636,7 @@ body { overflow-x: clip; }
 .wardrobe-check { padding: 12px; border-radius: 12px; background: rgba(16,23,54,.6);
   border: 1px solid rgba(160,195,255,.35); font-size: 14px; }
 .wardrobe-check input { width: 20px; height: 20px; accent-color: #ffd250; }
+.wardrobe-id-clash { color: #ffb020; font-size: 12.5px; font-weight: 700; line-height: 1.45; }
 .wardrobe-editor-actions { grid-column: 1 / -1; justify-content: flex-start; }
 .wardrobe-editor-actions button { padding: 12px 28px; font-size: 16px; font-weight: 800; border-radius: 14px; }
 .wardrobe-editor-row { padding: 12px 14px; }

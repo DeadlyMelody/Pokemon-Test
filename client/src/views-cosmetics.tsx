@@ -339,14 +339,24 @@ export function WardrobeEditor({ say, onSaved }: any) {
     if (!file) return;
     try { apply(await baseFileToDataUri(file)); } catch { say('לא הצלחתי לקרוא את התמונה', 'error'); }
   };
+  // A new item reusing an existing ID would silently overwrite that item
+  // (the ID is the catalog key). Warn before saving; editing the item
+  // itself (isExisting) never warns.
+  const idClash = form && !form.isExisting
+    ? (admin?.catalog || []).find((c: any) => c.id === String(form.id || '').trim().toLowerCase())
+    : null;
+  const saveItem = async () => {
+    if (idClash && !(await confirmDialog(
+      `המזהה "${idClash.id}" כבר שייך לפריט "${idClash.he}". שמירה תחליף את הפריט הקיים בחדש. להחליף?`,
+      { title: 'המזהה כבר תפוס', confirmText: 'כן, להחליף', danger: true }))) return;
+    await call('/api/admin/cosmetics/item', form, 'הפריט נשמר'); setForm(null);
+  };
   return (
     <div className="wardrobe-editor-embed">
       {!admin ? <p>טוען…</p> : form ? (
         <div className="wardrobe-editor-form">
           <div className="wardrobe-editor-actions">
-            <button disabled={busy} onClick={async () => {
-              await call('/api/admin/cosmetics/item', form, 'הפריט נשמר'); setForm(null);
-            }}>שמירה</button>
+            <button disabled={busy} onClick={saveItem}>שמירה</button>
             <button className="ghost" onClick={() => setForm(null)}>חזרה לרשימה</button>
           </div>
           <div className="wardrobe-editor-preview">
@@ -390,7 +400,11 @@ export function WardrobeEditor({ say, onSaved }: any) {
           </div>
           <div className="wardrobe-editor-fields">
             <label>מזהה (אנגלית, מקפים)<input value={form.id} disabled={!!form.isExisting}
-              onChange={e => set('id', e.target.value)} dir="ltr" /></label>
+              onChange={e => set('id', e.target.value)} dir="ltr" />
+              {idClash && <small className="wardrobe-id-clash">
+                המזהה כבר תפוס על ידי "{idClash.he}" — שמירה תחליף אותו. לפריט חדש בחר מזהה אחר.
+              </small>}
+            </label>
             <label>שם בעברית<input value={form.he} onChange={e => set('he', e.target.value)} /></label>
             <label>שם באנגלית<input value={form.en} onChange={e => set('en', e.target.value)} dir="ltr" /></label>
             <label>תיאור<input value={form.desc} onChange={e => set('desc', e.target.value)} /></label>
