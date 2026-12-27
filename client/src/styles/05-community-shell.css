@@ -1680,6 +1680,25 @@ body { overflow-x: clip; }
   background: rgba(13,23,63,.85); border: 1px solid rgba(255,176,32,.55); }
 .wardrobe-stage-edit-bar button { padding: 8px 16px; border-radius: 12px; font-weight: 800; }
 .wardrobe-stage-edit-bar input[type=range] { accent-color: #ffb020; }
+/* Tuning toggle: sits right under the fixed "ערוך עמוד" button (top:68px). */
+.wardrobe-tuning-fab {
+  position: fixed; top: 110px; left: 14px; z-index: 65;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255, 210, 90, .75);
+  background: linear-gradient(135deg, rgba(38, 28, 6, .92), rgba(84, 58, 8, .92));
+  color: #ffe08a; font: inherit; font-size: 13px; font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .18);
+  backdrop-filter: blur(8px);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.wardrobe-tuning-fab:hover { transform: translateY(-1px); box-shadow: 0 9px 22px rgba(0, 0, 0, .4); }
+.wardrobe-tuning-fab.open { background: linear-gradient(135deg, #f26430, #ffb020); color: #241300; }
+.wardrobe-tuning-chevron { font-size: 11px; line-height: 1; }
+@media (max-width: 640px) {
+  .wardrobe-tuning-fab { top: 102px; left: 10px; padding: 7px 9px; }
+  .wardrobe-tuning-fab > span:not(.wardrobe-tuning-chevron) { display: none; }
+}
 .profile-avatar{overflow:hidden}
 .profile-avatar .profile-dressed{position:absolute;left:50%;top:-6%;width:150%;height:375%;aspect-ratio:640/1600;transform:translateX(-50%)}
 .drawer-avatar{overflow:hidden}

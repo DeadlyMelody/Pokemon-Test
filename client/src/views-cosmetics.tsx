@@ -2,6 +2,7 @@
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, saveCosmeticSnapshot, Modal, confirmDialog, EditorSelect } from './lib';
 
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
@@ -65,6 +66,7 @@ export function WardrobeView({ ctx }: any) {
   const [trySet, setTrySet] = useState<any>(null); // whole set previewed
   const [mode, setMode] = useState<'magazine' | 'boutique'>('magazine');
   const [stageEdit, setStageEdit] = useState<any>(null); // {item,x,y,w} admin drag on stage
+  const [tuningOpen, setTuningOpen] = useState(false); // tuning buttons card, closed by default
   useEffect(() => {
     api('/api/cosmetics').then(async (d: any) => {
       setData(d);
@@ -124,6 +126,14 @@ export function WardrobeView({ ctx }: any) {
     : <><CurrencyIcon kind="silver" size={15} /> {fmt(c.silver)}</>;
   return (
     <div className="wardrobe-wrap">
+      {isAdminUser(boot.user) && createPortal(
+        <button className={`wardrobe-tuning-fab ${tuningOpen ? 'open' : ''}`}
+          title="כוונון פריטים על הדמות (אדמין בלבד)"
+          aria-expanded={tuningOpen} aria-controls="wardrobe-tuning-card"
+          onClick={() => setTuningOpen(o => !o)}>
+          <Icon name="sparkle" size={16} /><span>כוונון פריטים</span>
+          <span className="wardrobe-tuning-chevron" aria-hidden>{tuningOpen ? '▴' : '▾'}</span>
+        </button>, document.body)}
       <PageHead theme="profile" title="בוטיק המאמנים" sub="מגזין הסטים שלכם — כל עמוד הוא סט, מודדים על הדמות ומקבלים בונוס סט" />
       <div className="wardrobe-mode-toggle" role="tablist" aria-label="תצוגת ארון">
         <button role="tab" aria-selected={mode === 'magazine'} className={mode === 'magazine' ? 'active' : ''}
@@ -173,14 +183,16 @@ export function WardrobeView({ ctx }: any) {
                     }} />
                 )}
               </div>
-              {isAdminUser(boot.user) && !stageEdit && (
-                <div className="wardrobe-stage-edit-bar">
-                  {(data.slots || []).filter((sl: any) => equipped[sl.id]).map((sl: any) => {
-                    const it = catalog.find((c: any) => c.id === equipped[sl.id]);
-                    return it ? <button key={sl.id} className="ghost"
-                      onClick={() => setStageEdit({ item: it, x: it.x, y: it.y, w: it.w })}>
-                      כוונון {sl.he}</button> : null;
-                  })}
+              {isAdminUser(boot.user) && tuningOpen && !stageEdit && (
+                <div className="wardrobe-stage-edit-bar" id="wardrobe-tuning-card">
+                  {(data.slots || []).filter((sl: any) => equipped[sl.id]).length
+                    ? (data.slots || []).filter((sl: any) => equipped[sl.id]).map((sl: any) => {
+                        const it = catalog.find((c: any) => c.id === equipped[sl.id]);
+                        return it ? <button key={sl.id} className="ghost"
+                          onClick={() => setStageEdit({ item: it, x: it.x, y: it.y, w: it.w })}>
+                          כוונון {sl.he}</button> : null;
+                      })
+                    : <span>לבשו פריט כדי לכוונן אותו על הדמות</span>}
                 </div>
               )}
               {stageEdit && (
@@ -859,7 +871,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
                           options={[{ value: '', label: '— בלי פריט —' },
                             ...(admin.catalog || [])
                               .filter((c: any) => c.slot === slot && (!c.gender || c.gender === 'both' || c.gender === g))
-                              .map((c: any) => ({ value: c.id, label: `${c.he} (${c.id})` }))]} /></label>
+                              .map((c: any) => ({ value: c.id, label: `${c.he} (${c.id})`,
+                                img: cosmeticThumbSrc(c.id, c) }))]} /></label>
                     ))}
                     <label>מקור לפריט (אופציונלי, דורס את מקור הסט)
                       <input value={magSet.pieces?.[slot]?.source || ''}

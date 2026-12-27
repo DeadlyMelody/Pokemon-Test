@@ -98,8 +98,14 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 4px 12px rgba(3, 8, 30, .35);
   transition: border-color .15s, box-shadow .15s;
 }
-.editor-select-btn > span:first-child {
+.editor-select-btn > span:not(.editor-select-chev) {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.editor-select-thumb {
+  width: 38px; height: 38px; flex: none; object-fit: contain;
+  border-radius: 9px; padding: 2px; box-sizing: border-box;
+  background: radial-gradient(circle at 50% 35%, rgba(120, 170, 255, .35), rgba(8, 16, 44, .9));
+  border: 1px solid rgba(255, 209, 102, .55);
 }
 .editor-select-btn:hover { border-color: rgba(255, 176, 32, .8); }
 .editor-select.open .editor-select-btn {

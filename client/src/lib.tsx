@@ -768,6 +768,7 @@ export function EditorSelect({ value, onChange, options, placeholder = 'בחר�
       <button type="button" ref={btnRef} className="editor-select-btn" disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open}
         onClick={() => { setQ(''); setOpen(!open); }}>
+        {current?.img && <img className="editor-select-thumb" src={current.img} alt="" />}
         <span className={current ? '' : 'editor-select-placeholder'}>
           {current?.label || placeholder}</span>
         <span className="editor-select-chev" aria-hidden>▾</span>
@@ -786,6 +787,7 @@ export function EditorSelect({ value, onChange, options, placeholder = 'בחר�
                 aria-selected={String(o.value) === String(value ?? '')}
                 className={String(o.value) === String(value ?? '') ? 'active' : ''}
                 onClick={() => { onChange(o.value); setOpen(false); }}>
+                {o.img && <img className="editor-select-thumb" src={o.img} alt="" loading="lazy" />}
                 <span>{o.label}</span>
                 {String(o.value) === String(value ?? '') && <Icon name="check" size={14} />}
               </button>
