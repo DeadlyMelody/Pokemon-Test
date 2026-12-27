@@ -6,8 +6,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, Icon, Modal, fmt } from './lib';
 import { WardrobeEditor } from './views-cosmetics';
 
+// Pages with their own edit knobs (mirrors PAGE_FIELDS in
+// server/src/page-edit.ts). Every other page shows no edit button —
+// its content is edited in place or from the admin panel.
+const EDITABLE_VIEWS = new Set([
+  'home', 'town', 'winter', 'wardrobe', 'profile', 'settings',
+  'battle', 'gyms', 'trainers', 'pvp', 'regions',
+  'shop', 'bag', 'premium', 'team', 'market', 'trade', 'guilds', 'forum',
+  'movemaster', 'evtraining', 'workshop', 'farm',
+]);
+
 export function PageEditFab({ view, say, refresh, onSaved }: any) {
   const [open, setOpen] = useState(false);
+  if (!EDITABLE_VIEWS.has(view)) return null;
   return (
     <>
       <button className="page-edit-fab" title="עריכת העמוד (אדמין בלבד)"
@@ -27,6 +38,7 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
   const [wheel, setWheel] = useState<any[] | null>(null);
   const [customDrops, setCustomDrops] = useState<any[] | null>(null);
   const [dropQ, setDropQ] = useState('');
+  const [fieldQ, setFieldQ] = useState('');
   const [q, setQ] = useState('');
   const [onlyActive, setOnlyActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,12 +58,14 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
 
   const groups = useMemo(() => {
     const out: [string, any[]][] = [];
+    const needle = fieldQ.trim();
     for (const f of data?.fields || []) {
+      if (needle && !f.label.includes(needle) && !f.group.includes(needle)) continue;
       const g = out.find(([name]) => name === f.group);
       if (g) g[1].push(f); else out.push([f.group, [f]]);
     }
     return out;
-  }, [data]);
+  }, [data, fieldQ]);
 
   const shownItems = useMemo(() => {
     if (!items) return [];
@@ -113,6 +127,21 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
       {error && <p className="page-edit-error">{error}</p>}
       {!data && !error && <p className="muted center">טוען הגדרות עמוד…</p>}
       {data && <>
+        {view === 'wardrobe' && (
+          <section className="page-edit-group">
+            <h4>ארון הבגדים — פריטים, בונוסים וגופי מאמן</h4>
+            <WardrobeEditor say={say} onSaved={() => { refresh(); onSaved?.(); }} />
+          </section>
+        )}
+        {(data.fields || []).length > 12 && (
+          <div className="page-edit-item-tools">
+            <input value={fieldQ} placeholder="חיפוש הגדרה בעמוד הזה…"
+              onChange={e => setFieldQ(e.target.value)} />
+          </div>
+        )}
+        {fieldQ.trim() && !groups.length && (
+          <p className="muted center">אין הגדרה תואמת בעמוד הזה.</p>
+        )}
         {groups.map(([group, list]) => (
           <section key={group} className="page-edit-group">
             <h4>{group}</h4>
@@ -282,19 +311,10 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
           </section>
         )}
 
-        {view === 'wardrobe' && (
-          <section className="page-edit-group">
-            <h4>ארון הבגדים — פריטים, בונוסים וגופי מאמן</h4>
-            <WardrobeEditor say={say} onSaved={() => { refresh(); onSaved?.(); }} />
-          </section>
-        )}
-
         <div className="page-edit-actions">
-          {view !== 'wardrobe' && (
-            <button className="btn primary" disabled={busy} onClick={save}>
-              {busy ? 'שומר…' : 'שמור שינויים'}
-            </button>
-          )}
+          <button className="btn primary" disabled={busy} onClick={save}>
+            {busy ? 'שומר…' : 'שמור שינויים'}
+          </button>
           <button className="btn ghost" disabled={busy} onClick={close}>סגירה</button>
         </div>
       </>}

@@ -25,15 +25,19 @@ const n = (path: string, label: string, group: string, suffix = '',
 const b = (path: string, label: string, group: string, hint?: string): PageField =>
   ({ path, label, group, type: 'bool', hint });
 
-// Battle rules shared by every battle-ish page.
-const BATTLE_RULES: PageField[] = [
+// Turn timer + loss penalty apply to every battle page; fleeing only
+// exists in field battles, so its cost lives on the battle page only.
+const TIMER_RULES: PageField[] = [
   n('turnTimer.seconds', 'טיימר תור', 'חוקי קרב', 'שניות', 5, 600, 1,
     'זמן ההחלטה בכל תור. ברירת המחדל: 20 שניות.'),
   b('turnTimer.enabled', 'טיימר תור פעיל', 'חוקי קרב'),
   n('turnTimer.timeoutsToForfeit', 'תפוגות רצופות להפסד', 'חוקי קרב', '', 0, 10, 1,
     '0 מבטל הפסד מחוסר פעולה.'),
-  n('flee.costPct', 'עלות בריחה מקרב שדה', 'חוקי קרב', '% מהכסף', 0, 50, 0.5),
   n('lossPenalty.silver', 'קנס הפסד קרב', 'חוקי קרב', 'כסף', 0, 1000000),
+];
+const BATTLE_RULES: PageField[] = [
+  ...TIMER_RULES,
+  n('flee.costPct', 'עלות בריחה מקרב שדה', 'חוקי קרב', '% מהכסף', 0, 50, 0.5),
 ];
 const EXPANSION_PRICES: PageField[] = [
   n('config.expansion.pcExpansionPrice', 'הרחבת PC — מחיר', 'שדרוגים והרחבות', 'כסף'),
@@ -117,9 +121,10 @@ export const PAGE_LABELS: Record<string, string> = {
   'public-profile': 'פרופיל שחקן',
 };
 
-// Which config knobs belong to which page. Pages with no knobs of their
-// own still get the general battle/economy controls so the button is
-// never a dead end.
+// Which config knobs belong to which page — ONLY that page's knobs
+// (owner request). Pages absent here have no page-edit button at all;
+// their content is edited in place or from the admin panel settings
+// tab (הגדרות משחק), which carries every global knob.
 export const PAGE_FIELDS: Record<string, PageField[]> = {
   battle: [
     ...BATTLE_RULES,
@@ -132,11 +137,11 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
   gyms: [
     n('config.gymReward', 'פרס ניצחון מכון', 'פרסים', 'כסף'),
     n('config.leagueReward', 'פרס ניצחון ליגה/אלוף', 'פרסים', 'כסף'),
-    ...BATTLE_RULES,
+    ...TIMER_RULES,
   ],
   trainers: [
     n('config.trainerReward', 'פרס ניצחון מאמן', 'פרסים', 'כסף'),
-    ...BATTLE_RULES,
+    ...TIMER_RULES,
   ],
   pvp: [
     b('config.round4.pvpEnabled', 'PvP חי פעיל', 'PvP'),
@@ -146,7 +151,8 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
     n('config.round4.pvpInviteTimeoutSec', 'תוקף הזמנת PvP', 'PvP', 'שניות', 10, 3600),
     b('config.round4.pvpAllowLegendary', 'אגדיים מותרים ב-PvP', 'PvP'),
     b('config.round4.pvpAllowItems', 'פריטים מותרים ב-PvP', 'PvP'),
-    ...BATTLE_RULES,
+    n('config.round4.pvpTurnTimeoutSec', 'טיימר תור PvP', 'PvP', 'שניות', 10, 600),
+    ...TIMER_RULES,
   ],
   shop: [...EXPANSION_PRICES, ...BOOST_PRICES, ...EXCHANGE],
   bag: [
@@ -161,13 +167,12 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
   ],
   premium: [...PREMIUM_PRICES, ...BOOST_PRICES, ...EXCHANGE],
   town: [...DAILY],
-  home: [...DAILY, ...BATTLE_RULES],
+  home: [...DAILY],
   regions: [
     n('config.expansion.flightPrice', 'מחיר טיסה בין מחוזות', 'טיסות', 'כסף'),
     b('config.expansion.clockEnabled', 'שעון יום/לילה פעיל', 'שעון משחק'),
     b('config.expansion.nightEffectsEnabled', 'אפקטי לילה (Dusk Ball וכו׳)', 'שעון משחק'),
   ],
-  center: [...EXCHANGE, ...BOOST_PRICES],
   movemaster: [
     n('config.round3.masterTeachPrice', 'לימוד מהלך', 'מאסטר המהלכים', 'כסף'),
     n('config.round3.masterForgetPrice', 'השכחת מהלך', 'מאסטר המהלכים', 'כסף'),
@@ -191,10 +196,12 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
     n('config.round3.farmMaxPlots', 'ערוגות מקסימום', 'חווה', '', 1, 24),
     n('config.round3.farmPlotPrice', 'מחיר ערוגה', 'חווה', 'כסף'),
     n('config.round3.farmFastGrowthPrice', 'גידול מהיר — מחיר', 'חווה', 'כסף'),
+    n('config.round3.farmFastGrowthMult', 'גידול מהיר — מכפיל זמן', 'חווה', '×', 0.1, 1, 0.05),
     n('config.round3.farmDoubleYieldPrice', 'יבול כפול — מחיר', 'חווה', 'כסף'),
     n('config.round3.farmHelperSilver', 'עוזר חווה — כסף', 'חווה', 'כסף'),
     n('config.round3.farmHelperGold', 'עוזר חווה — זהב', 'חווה', 'זהב', 0, 100000),
     n('config.round3.farmHelperDays', 'עוזר חווה — ימים', 'חווה', 'ימים', 0.01, 365, 0.5),
+    n('config.round3.farmHelperYieldBonusPct', 'עוזר חווה — בונוס יבול', 'חווה', '%', 0, 500, 5),
     n('config.round3.cropSellMult', 'מכפיל מכירת יבול', 'חווה', '×', 0, 5, 0.05),
     n('config.round3.apricornGrowMinutes', 'גידול Apricorn', 'חווה', 'דקות', 0.1, 10080),
     n('config.round3.apricornYield', 'יבול Apricorn', 'חווה', '', 1, 99),
@@ -231,16 +238,23 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
     b('config.round2.snowEnabled', 'שלג באתר', 'מראה'),
     b('config.round2.musicEnabled', 'מוזיקת רקע', 'מראה'),
   ],
-  winter: [...DAILY],
+  winter: [
+    b('config.round2.snowEnabled', 'שלג באתר', 'אירוע החורף'),
+  ],
+  wardrobe: [
+    n('config.profile.genderChangeGold', 'שינוי מגדר', 'ארון הבגדים', 'זהב', 0, 100000,
+      1, 'הפריטים, הבונוסים וגופי המאמן נערכים בחלק הארון שלמעלה.'),
+  ],
 };
-// Every other page (news, wiki, pokedex, profile, …) gets the general
-// controls — the button exists everywhere, as requested.
-const GENERAL_FIELDS: PageField[] = [...BATTLE_RULES, ...DAILY];
 
 export const pageLabel = (view: string) =>
   PAGE_LABELS[view] || (view.startsWith('legal-') ? 'חוקים ומידע' : 'עמוד');
 export const pageFields = (view: string): PageField[] =>
-  PAGE_FIELDS[view] || GENERAL_FIELDS;
+  PAGE_FIELDS[view] || [];
+// Pages that show the edit button: any with fields, plus wardrobe
+// (its item/base editor is a dedicated section, not scalar fields).
+export const pageEditable = (view: string) =>
+  view === 'wardrobe' || pageFields(view).length > 0;
 // Shop-like pages also edit the item catalog itself (price / gold /
 // availability / name / description) from the page.
 export const pageHasItems = (view: string) =>

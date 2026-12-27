@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageFields, pageFieldValues, applyPageFields, pageHasItems,
+import { pageFields, pageEditable, pageFieldValues, applyPageFields, pageHasItems,
   pageHasWheel, pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import { canRole } from './roles.js';
 
@@ -28,10 +28,23 @@ test('page edit is admin-only in the capability matrix', () => {
   assert.equal(canRole('player', 'critical'), false);
 });
 
-test('every page has editable fields; shop/town carry catalog/wheel', () => {
-  for (const view of ['home', 'shop', 'town', 'battle', 'news', 'wiki',
-    'pokedex', 'legal-rules', 'whatever'])
-    assert.ok(pageFields(view).length > 0, view);
+test('only relevant pages are editable; shop/town carry catalog/wheel', () => {
+  for (const view of ['home', 'shop', 'town', 'battle', 'wardrobe',
+    'profile', 'settings', 'winter'])
+    assert.ok(pageEditable(view), view);
+  // No unrelated general controls: content pages get no edit button.
+  for (const view of ['news', 'wiki', 'pokedex', 'legal-rules', 'whatever',
+    'center', 'achievements', 'collections', 'leaderboard', 'admin',
+    'messages', 'notifications', 'credits', 'public-profile', 'powercalc'])
+    assert.equal(pageEditable(view), false, view);
+  // Wardrobe edit is wardrobe-only: no battle rules, no daily bonus.
+  const wardrobePaths = pageFields('wardrobe').map(f => f.path);
+  assert.deepEqual(wardrobePaths, ['config.profile.genderChangeGold']);
+  // Home is daily only; flee cost is field-battle only.
+  assert.ok(!pageFields('home').some(f => f.path.startsWith('turnTimer')));
+  assert.ok(pageFields('battle').some(f => f.path === 'flee.costPct'));
+  assert.ok(!pageFields('gyms').some(f => f.path === 'flee.costPct'));
+  assert.ok(pageFields('gyms').some(f => f.path === 'turnTimer.seconds'));
   assert.equal(pageHasItems('shop'), true);
   assert.equal(pageHasItems('premium'), true);
   assert.equal(pageHasItems('battle'), false);
