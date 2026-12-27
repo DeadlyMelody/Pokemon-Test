@@ -7,6 +7,48 @@ import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
 
+
+// Uniform collection thumbs: trim transparent padding so every item fills
+// the same card art box regardless of how its source image was framed.
+const trimCache = new Map<string, string>();
+function trimmedThumb(src: string): Promise<string> {
+  if (trimCache.has(src)) return Promise.resolve(trimCache.get(src)!);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const g = c.getContext('2d')!; g.drawImage(img, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h).data;
+        let minX = w, minY = h, maxX = -1, maxY = -1;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          if (d[(y * w + x) * 4 + 3] > 12) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+        }
+        if (maxX < 0) { trimCache.set(src, src); return resolve(src); }
+        const pad = 4;
+        minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+        maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
+        const out = document.createElement('canvas');
+        out.width = maxX - minX + 1; out.height = maxY - minY + 1;
+        out.getContext('2d')!.drawImage(c, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+        const url = out.toDataURL('image/png');
+        trimCache.set(src, url); resolve(url);
+      } catch { resolve(src); }
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+function ItemThumb({ item }: any) {
+  const raw = cosmeticThumbSrc(item.id, item);
+  const [src, setSrc] = useState(trimCache.get(raw) || raw);
+  useEffect(() => { let on = true; trimmedThumb(raw).then((u) => { if (on) setSrc(u); }); return () => { on = false; }; }, [raw]);
+  return <img src={src} alt={item.he} loading="lazy" />;
+}
+
 export function WardrobeView({ ctx }: any) {
   const { boot, refresh, say } = ctx;
   const [data, setData] = useState<any>(boot.cosmetics || null);
@@ -200,7 +242,7 @@ export function WardrobeView({ ctx }: any) {
                   <span className="wardrobe-rarity-tag">{RARITY_HE[c.rarity] || c.rarity}</span>
                   {isOn && <span className="wardrobe-on-tag">לבוש עכשיו</span>}
                   {c.disabled && <span className="wardrobe-on-tag">מושבת</span>}
-                  <span className="wardrobe-item-art"><img src={cosmeticThumbSrc(c.id, c)} alt={c.he} loading="lazy" /></span>
+                  <span className="wardrobe-item-art"><ItemThumb item={c} /></span>
                   <b>{c.he}</b>
                   <small>{c.desc}</small>
                   <span className="wardrobe-item-bonus">+{c.bonusPct}% {c.bonusHe}</span>
