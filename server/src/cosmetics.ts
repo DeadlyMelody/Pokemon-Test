@@ -10,6 +10,10 @@
 // by accident. Equipped state is a JSON map slot -> itemId.
 
 export type CosmeticSlot = 'hat' | 'top' | 'bottom' | 'shoes' | 'accessory';
+export type CosmeticAvailability = 'available' | 'event' | 'premium' | 'unavailable';
+export const COSMETIC_AVAILABILITY_HE: Record<CosmeticAvailability,string> = {
+  available: 'זמין להשגה', event: 'בלעדי לאירוע', premium: 'בלעדי לפרימיום', unavailable: 'לא זמין יותר להשגה',
+};
 export type CosmeticBonusKind = 'trainer_xp' | 'pokemon_xp' | 'money' | 'luck' | 'friendship';
 
 export interface CosmeticItem {
@@ -36,6 +40,8 @@ export interface CosmeticItem {
   replaceHead?: boolean; // hide base head while equipped (item includes a head)
   gender?: 'male' | 'female' | 'both'; // which base it fits (default both)
   thumb?: string; // optional collection display image (data URI)
+  availability?: CosmeticAvailability; // obtainability shown in magazine info panel
+  obtainText?: string; // how to obtain (mission/event shop/premium...)
 }
 
 export const COSMETIC_SLOTS: { id: CosmeticSlot; he: string }[] = [
@@ -75,43 +81,43 @@ export const COSMETICS: CosmeticItem[] = [
   {
     id: 'hat-christmas', slot: 'hat', he: 'כובע קריסמס', en: 'Christmas Hat',
     desc: 'כובע חג אדום עם פונפון. מריח כמו חורף ומתנות.',
-    rarity: 'event', silver: 0, gold: 60,
+    rarity: 'event', silver: 0, gold: 60, availability: 'event', obtainText: 'זמין לרכישה בחנות אירוע החורף',
     bonusKind: 'trainer_xp', bonusPct: 8,x: 30, y: 1, w: 42, h: 15, fit: 'zone', z: 40,
   },
   {
     id: 'top-hoodie-blue', slot: 'top', he: 'קפוצ׳ון כחול', en: 'Blue Hoodie',
     desc: 'קפוצ׳ון רוכסן כחול מלכותי, נוח למסעות ארוכים.',
-    rarity: 'common', silver: 4000, gold: 0,
+    rarity: 'common', silver: 4000, gold: 0, availability: 'available', obtainText: 'משימות, קרבות שדה והשלמת זירות',
     bonusKind: 'friendship', bonusPct: 6,x: 24, y: 23, w: 54, h: 26, fit: 'zone', z: 30,
   },
   {
     id: 'bottom-jeans', slot: 'bottom', he: 'ג׳ינס כהה', en: 'Dark Jeans',
     desc: 'ג׳ינס סלים כהה עם תפרים מודגשים. קלאסיקה של מאמנים.',
-    rarity: 'common', silver: 3500, gold: 0,
+    rarity: 'common', silver: 3500, gold: 0, availability: 'available', obtainText: 'משימות, קרבות שדה והשלמת זירות',
     bonusKind: 'luck', bonusPct: 4,x: 31, y: 46, w: 52, h: 44.4, fit: 'zone', z: 20,
   },
   {
     id: 'shoes-sneakers-red', slot: 'shoes', he: 'נעלי ריצה אדומות', en: 'Red Sneakers',
     desc: 'נעלי ריצה קלות עם סוליה לבנה. רצים מהר, מרוויחים יותר.',
-    rarity: 'rare', silver: 6000, gold: 0,
+    rarity: 'rare', silver: 6000, gold: 0, availability: 'available', obtainText: 'משימות, קרבות שדה והשלמת זירות',
     bonusKind: 'money', bonusPct: 6,x: 20, y: 86, w: 62, h: 12, fit: 'zone', z: 10,
   },
   {
     id: 'bottom-joggers', slot: 'bottom', he: 'מכנסי ג׳וגר כהים', en: 'Dark Joggers',
     desc: 'מכנסי ג׳וגר כהים ונוחים עם גומי בקרסול. למסעות ארוכים בלי לחשוב פעמיים.',
-    rarity: 'common', silver: 3200, gold: 0,
+    rarity: 'common', silver: 3200, gold: 0, availability: 'available', obtainText: 'משימות, קרבות שדה והשלמת זירות',
     bonusKind: 'luck', bonusPct: 5,x: 31, y: 46, w: 52, h: 44.4, fit: 'zone', z: 20,
   },
   {
     id: 'hat-trainer-cap', slot: 'hat', he: 'כובע מאמן', en: 'Trainer Cap',
     desc: 'כובע אדום־לבן קלאסי של מאמנים. כל מסע מתחיל בכובע טוב.',
-    rarity: 'rare', silver: 5000, gold: 0,
+    rarity: 'rare', silver: 5000, gold: 0, availability: 'available', obtainText: 'משימות, קרבות שדה והשלמת זירות',
     bonusKind: 'trainer_xp', bonusPct: 6,x: 30, y: 1, w: 42, h: 15, fit: 'zone', z: 40,
   },
   {
     id: 'top-hoodie-royal', slot: 'top', he: 'קפוצ׳ון מלכותי', en: 'Royal Hoodie',
     desc: 'קפוצ׳ון רוכסן כחול מלכותי מעל חולצה לבנה. מראה של אלוף.',
-    rarity: 'rare', silver: 6500, gold: 0,
+    rarity: 'rare', silver: 6500, gold: 0, availability: 'available', obtainText: 'משימות, קרבות שדה והשלמת זירות',
     bonusKind: 'friendship', bonusPct: 8,x: 24, y: 23, w: 54, h: 26, fit: 'zone', z: 30,
   },
 ];
@@ -122,7 +128,8 @@ export const COSMETICS: CosmeticItem[] = [
 // either variant counts as owning the piece, so a gender switch shows
 // the same set in its other-gender version. Completing + wearing the
 // full set grants the set bonus on top of the piece bonuses.
-export interface CosmeticSetPiece { male?: string; female?: string; source?: string }
+export interface CosmeticSetPiece { male?: string; female?: string; source?: string;
+  availability?: CosmeticAvailability; obtainText?: string; desc?: string }
 export interface CosmeticSet {
   id: string;
   he: string;
@@ -255,6 +262,9 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
   if (input?.deleted) item.deleted = true;
   if (input?.replaceHead) item.replaceHead = true;
   if (['male','female','both'].includes(input?.gender)) item.gender = input.gender;
+  if (['available','event','premium','unavailable'].includes(input?.availability)) item.availability = input.availability;
+  const obtainText = String(input?.obtainText || '').trim().slice(0, 240);
+  if (obtainText) item.obtainText = obtainText;
   if (input?.art) {
     if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
     item.art = input.art;
@@ -296,6 +306,11 @@ export function validateCosmeticSet(input: any): { set?: CosmeticSet; error?: st
     }
     const source = String(p.source || '').trim().slice(0, 160);
     if (source) piece.source = source;
+    if (['available','event','premium','unavailable'].includes(p.availability)) piece.availability = p.availability;
+    const obtainText = String(p.obtainText || '').trim().slice(0, 240);
+    if (obtainText) piece.obtainText = obtainText;
+    const pieceDesc = String(p.desc || '').trim().slice(0, 300);
+    if (pieceDesc) piece.desc = pieceDesc;
     if (piece.male || piece.female) pieces[slot] = piece;
   }
   const set: CosmeticSet = {
@@ -717,10 +732,21 @@ export function cosmeticSetsPayload(u: any) {
         itemId,
         available: !!item && !item.disabled,
         item: item ? {
-          id: item.id, slot: item.slot, he: item.he,
+          id: item.id, slot: item.slot, he: item.he, en: item.en,
+          desc: piece?.desc || item.desc || '',
+          rarity: item.rarity, gender: item.gender || 'both',
+          silver: item.silver, gold: item.gold,
+          bonusKind: item.bonusKind,
           bonusPct: item.bonusPct, bonusHe: COSMETIC_BONUS_HE[item.bonusKind],
           art: item.art || '', thumb: (item as any).thumb || '',
         } : null,
+        // Magazine info panel: piece overrides item, item overrides set source.
+        availability: piece?.availability || item?.availability
+          || (item?.rarity === 'event' ? 'event' : 'available'),
+        availabilityHe: COSMETIC_AVAILABILITY_HE[piece?.availability || item?.availability
+          || (item?.rarity === 'event' ? 'event' : 'available')],
+        obtainText: piece?.obtainText || item?.obtainText || piece?.source || set.source,
+        desc: piece?.desc || item?.desc || '',
         owned: pieceOwned,
         equipped: !!item && (equipped[slot.id] === item.id
           || equipped[slot.id] === piece?.male || equipped[slot.id] === piece?.female),

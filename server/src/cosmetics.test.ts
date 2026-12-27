@@ -288,3 +288,37 @@ test('full magazine control: order, publish, duplicate, collections, slot order'
   assert.equal(magazineSettings().hint, '');
   setCosmeticOverrides({});
 });
+
+test('magazine item info: availability and obtain text, piece overrides item', () => {
+  setCosmeticOverrides({});
+  // seed defaults: event hat is event-exclusive with event-shop text
+  const winter = cosmeticSetsPayload(user([], {})).find(s => s.id === 'set-winter-fest')!;
+  const hat = winter.pieces.find(p => p.slot === 'hat')!;
+  assert.equal(hat.availability, 'event');
+  assert.match(hat.obtainText, /חנות אירוע החורף/);
+  assert.ok(hat.desc.length > 0);
+  // item-level fields survive validation; bad availability is dropped
+  const { item } = validateCosmeticItem({ id: 'info-hat', slot: 'hat', he: 'כובע מידע',
+    rarity: 'epic', silver: 0, gold: 0, bonusKind: 'luck', bonusPct: 3,
+    x: 0, y: 0, w: 10, z: 40, availability: 'premium',
+    obtainText: 'זמין לרכישה בחנות הפרימיום' });
+  assert.equal(item?.availability, 'premium');
+  assert.equal(item?.obtainText, 'זמין לרכישה בחנות הפרימיום');
+  const bad = validateCosmeticItem({ id: 'info-hat2', slot: 'hat', he: 'x', rarity: 'common',
+    silver: 0, gold: 0, bonusKind: 'luck', bonusPct: 1, x: 0, y: 0, w: 10, z: 40,
+    availability: 'bogus' });
+  assert.equal(bad.item?.availability, undefined);
+  // piece-level override wins over the item in the payload
+  const { set } = validateCosmeticSet({ id: 'set-info', he: 'סט מידע', rarity: 'rare',
+    bonusKind: 'luck', bonusPct: 5, order: 60, collection: 'בדיקה',
+    pieces: { hat: { male: 'info-hat', female: 'info-hat', availability: 'unavailable',
+      obtainText: 'השלם 10,000 קרבות שדה', desc: 'תיאור מהמשבצת' } } });
+  setCosmeticOverrides({ items: { 'info-hat': item! }, sets: { 'set-info': set } });
+  const piece = cosmeticSetsPayload(user([], {})).find(s => s.id === 'set-info')!
+    .pieces.find(p => p.slot === 'hat')!;
+  assert.equal(piece.availability, 'unavailable');
+  assert.equal(piece.availabilityHe, 'לא זמין יותר להשגה');
+  assert.equal(piece.obtainText, 'השלם 10,000 קרבות שדה');
+  assert.equal(piece.desc, 'תיאור מהמשבצת');
+  setCosmeticOverrides({});
+});

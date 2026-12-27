@@ -273,3 +273,30 @@
 .magazine-quick-item { gap: 12px; padding: 14px 16px; background: rgba(6,12,36,.55); }
 .magazine-admin-row label { display: grid; gap: 6px; margin-top: 10px;
   font-size: 13.5px; font-weight: 800; color: #dbe9ff; }
+
+/* Item info panel filling the empty area below the piece cards */
+.magazine-piece.selected { border-color: #ffd23f; box-shadow: 0 0 0 3px rgba(255,210,63,.55), 0 18px 36px rgba(0,0,0,.4); }
+.magazine-item-info { position: relative; display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px;
+  margin: 4px 0 16px; padding: 18px 20px; border-radius: 18px; text-align: start;
+  background: linear-gradient(150deg, rgba(255,210,63,.14), rgba(10,18,48,.72) 55%);
+  border: 1.5px solid rgba(255,215,94,.5); }
+.magazine-item-info-kicker { color: #ffd95e; font-weight: 900; letter-spacing: 1.2px; font-size: 12px; }
+.magazine-item-info h4 { margin: 3px 0 6px; font-size: 28px; line-height: 1.1; color: #fff; }
+.magazine-item-info p { margin: 0; color: #cfe4ff; font-weight: 600; line-height: 1.55; }
+.magazine-item-info-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.magazine-item-info-chips span { font-size: 12.5px; font-weight: 900; color: #dbe9ff;
+  background: rgba(10,16,41,.65); border: 1px solid rgba(160,195,255,.4);
+  border-radius: 999px; padding: 3px 12px; }
+.magazine-item-info-chips span.owned { color: #7be495; border-color: rgba(47,191,113,.6); }
+.magazine-item-info-chips span.avail { color: #ffd95e; border-color: rgba(255,215,94,.6); }
+.magazine-item-obtain { border-inline-start: 2px dashed rgba(255,215,94,.45); padding-inline-start: 18px;
+  display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+.magazine-item-obtain b { color: #ffd95e; font-size: 16px; letter-spacing: .5px; }
+.magazine-item-info.avail-unavailable { border-color: rgba(160,195,255,.4);
+  background: linear-gradient(150deg, rgba(120,140,180,.16), rgba(10,18,48,.72) 55%); }
+.magazine-item-info.avail-unavailable .magazine-item-obtain b { color: #b9d2f5; }
+@media (max-width: 700px) {
+  .magazine-item-info { grid-template-columns: 1fr; }
+  .magazine-item-obtain { border-inline-start: none; border-top: 2px dashed rgba(255,215,94,.45);
+    padding: 12px 0 0; }
+}

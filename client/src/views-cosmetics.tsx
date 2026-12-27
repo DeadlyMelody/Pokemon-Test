@@ -328,6 +328,7 @@ export function WardrobeView({ ctx }: any) {
 function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTryOn, trySet, setTrySet, wearSet }: any) {
   const sets: any[] = data.sets || [];
   const [page, setPage] = useState(0);
+  const [selectedSlot, setSelectedSlot] = useState('');
   const [turn, setTurn] = useState<any>(null); // {dir, n} page transition
   const pageRef = React.useRef(0);
   pageRef.current = page;
@@ -356,7 +357,14 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
       <Icon name="sparkle" size={30} /><b>המגזין עוד בדפוס</b>
       <p>סטים חדשים יגיעו בגיליון הבא.</p></div></section>
   );
-  const renderPage = (set: any, idx: number) => (
+  const renderPage = (set: any, idx: number) => {
+    const definedPieces = set.pieces.filter((x: any) => x.defined || x.itemId);
+    const sel = definedPieces.find((x: any) => x.slot === selectedSlot)
+      || definedPieces.find((x: any) => !x.owned) || definedPieces[0] || set.pieces[0];
+    const selItem = sel && !sel.variantMissing
+      ? catalog.find((c: any) => c.id === sel.itemId) || sel.item : null;
+    const selAvail = sel?.availability || 'available';
+    return (
     <article className={`magazine-page rarity-${set.rarity} ${set.complete ? 'complete' : ''}`} key={set.id}>
       <span className="magazine-ribbon">{set.collection}</span>
       <header className="magazine-masthead">
@@ -380,7 +388,8 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
           const item = piece.variantMissing ? null
             : catalog.find((c: any) => c.id === piece.itemId) || piece.item;
           if (!item) return (
-            <div key={piece.slot} className="magazine-piece missing locked">
+            <div key={piece.slot} onClick={() => setSelectedSlot(piece.slot)}
+              className={`magazine-piece missing locked ${sel?.slot === piece.slot ? 'selected' : ''}`}>
               <span className="magazine-piece-slot">{piece.slotHe}</span>
               {piece.variantMissing && <span className="magazine-piece-lock">טרם הושג</span>}
               <span className="magazine-piece-art"><Icon name={SLOT_ICON[piece.slot] || 'sparkle'} size={34} /></span>
@@ -394,8 +403,8 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
           const usable = piece.available !== false && catalog.some((c: any) => c.id === item.id);
           return (
             <div key={piece.slot}
-              className={`magazine-piece ${piece.owned && usable ? 'owned' : 'locked'} ${isOn ? 'equipped' : ''} ${tryOn?.id === item.id ? 'trying' : ''}`}
-              onClick={() => usable && setTryOn(tryOn?.id === item.id ? null : item)}
+              className={`magazine-piece ${piece.owned && usable ? 'owned' : 'locked'} ${isOn ? 'equipped' : ''} ${tryOn?.id === item.id ? 'trying' : ''} ${sel?.slot === piece.slot ? 'selected' : ''}`}
+              onClick={() => { setSelectedSlot(piece.slot); if (usable) setTryOn(tryOn?.id === item.id ? null : item); }}
               title={piece.owned ? 'לחיצה למדידה על הדמות' : 'לחיצה למדידה — עדיין לא הושג'}>
               <span className="magazine-piece-slot">{piece.slotHe}</span>
               {isOn && <span className="magazine-piece-on">לבוש</span>}
@@ -415,6 +424,32 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
           );
         })}
       </div>
+      {sel && (
+        <section className={`magazine-item-info avail-${selAvail}`} aria-live="polite">
+          <div className="magazine-item-info-main">
+            <span className="magazine-item-info-kicker">{sel.slotHe} · {set.collection}</span>
+            <h4>{selItem ? selItem.he : (sel.variantMissing
+              ? (data.base === 'female' ? 'גרסת מאמנת בקרוב' : 'גרסת מאמן בקרוב') : 'בקרוב')}</h4>
+            <p>{sel.desc || selItem?.desc || 'הפריט עוד בעיצוב — פרטים נוספים בקרוב.'}</p>
+            <div className="magazine-item-info-chips">
+              {selItem && <span>+{selItem.bonusPct}% {selItem.bonusHe}</span>}
+              {selItem && <span>{RARITY_HE[selItem.rarity] || selItem.rarity}</span>}
+              <span>{sel.slotHe}</span>
+              <span className={sel.owned ? 'owned' : ''}>{sel.owned ? 'בבעלותך' : 'עדיין לא הושג'}</span>
+              <span className="avail">{sel.availabilityHe || AVAILABILITY_HE[selAvail]}</span>
+              {selItem && (selItem.gold > 0
+                ? <span>{selItem.gold} זהב</span>
+                : selItem.silver > 0 ? <span>{fmt(selItem.silver)} Silver</span> : null)}
+            </div>
+          </div>
+          <div className="magazine-item-obtain">
+            <b>{selAvail === 'unavailable' ? 'לא ניתן להשיג יותר' : 'איך משיגים?'}</b>
+            <p>{selAvail === 'unavailable'
+              ? 'הפריט כבר לא זמין להשגה. מי שהשיג אותו בעבר שומר אותו בארון.'
+              : (sel.obtainText || sel.source || set.source || 'פרטי ההשגה יפורסמו בקרוב.')}</p>
+          </div>
+        </section>
+      )}
       <footer className="magazine-set-bonus">
         <div>
           <span>בונוס השלמת סט</span>
@@ -432,7 +467,8 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
       </footer>
       <span className="magazine-page-no">{idx + 1} / {sets.length}</span>
     </article>
-  );
+    );
+  };
   const current = sets[Math.min(page, sets.length - 1)];
   const collections: any[] = (data.collections || []).filter((c: any) =>
     sets.some((x: any) => x.collection === c.name));
@@ -472,11 +508,13 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
 
 // ---------- admin wardrobe editor ----------
 const BONUS_HE: any = { trainer_xp: 'EXP למאמן', pokemon_xp: 'EXP לפוקימון', money: 'כסף מקרבות', luck: 'מזל למפגשים נדירים', friendship: 'חברות' };
+const AVAILABILITY_HE: any = { available: 'זמין להשגה', event: 'בלעדי לאירוע', premium: 'בלעדי לפרימיום', unavailable: 'לא זמין יותר להשגה' };
+const AVAILABILITY_OPTS = Object.entries(AVAILABILITY_HE).map(([k,v]:any)=>({value:k,label:v}));
 const SLOT_HE: any = { hat: 'כובע', top: 'עליון', bottom: 'תחתון', shoes: 'נעליים', accessory: 'אביזר' };
 const blankSet = () => ({ id: '', he: '', en: '', desc: '', collection: '', rarity: 'common',
   order: 99, source: '', bonusKind: 'trainer_xp', bonusPct: 10, pieces: {}, disabled: false });
 const blankItem = () => ({ id: '', slot: 'hat', he: '', en: '', desc: '', rarity: 'common',
-  silver: 3000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 5, x: 25, y: 5, w: 50, z: 30, disabled: false, art: '', fit: 'zone' });
+  silver: 3000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 5, availability: 'available', obtainText: '', x: 25, y: 5, w: 50, z: 30, disabled: false, art: '', fit: 'zone' });
 
 // Downscale an uploaded image to max 640px wide, keep transparency.
 function fileToDataUri(file: File): Promise<string> {
@@ -675,6 +713,11 @@ export function WardrobeEditor({ say, onSaved }: any) {
             <label>שם בעברית<input value={form.he} onChange={e => set('he', e.target.value)} /></label>
             <label>שם באנגלית<input value={form.en} onChange={e => set('en', e.target.value)} dir="ltr" /></label>
             <label>תיאור<input value={form.desc} onChange={e => set('desc', e.target.value)} /></label>
+            <label>זמינות להשגה<EditorSelect value={form.availability || 'available'}
+              onChange={(v: string) => set('availability', v)} options={AVAILABILITY_OPTS} /></label>
+            <label>איך משיגים את הפריט<input value={form.obtainText || ''}
+              placeholder="למשל: השלם 10,000 קרבות שדה / חנות אירוע החורף / חנות הפרימיום"
+              onChange={e => set('obtainText', e.target.value)} /></label>
             <h5 className="editor-section-title">סיווג, מחיר ובונוס</h5>
             <label>משבצת<EditorSelect value={form.slot} onChange={(v: string) => set('slot', v)}
               options={Object.entries(SLOT_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
@@ -876,6 +919,17 @@ export function WardrobeEditor({ say, onSaved }: any) {
                     <label>מקור לפריט (אופציונלי, דורס את מקור הסט)
                       <input value={magSet.pieces?.[slot]?.source || ''}
                         onChange={e => setPiece(slot, 'source', e.target.value)} /></label>
+                    <label>זמינות להשגה במשבצת זו<EditorSelect
+                      value={magSet.pieces?.[slot]?.availability || ''}
+                      onChange={(v: string) => setPiece(slot, 'availability', v)}
+                      options={[{ value: '', label: 'לפי הפריט' }, ...AVAILABILITY_OPTS]} /></label>
+                    <label>איך משיגים (דורס את הפריט)
+                      <input value={magSet.pieces?.[slot]?.obtainText || ''}
+                        placeholder="למשל: השלם 10,000 קרבות שדה"
+                        onChange={e => setPiece(slot, 'obtainText', e.target.value)} /></label>
+                    <label>תיאור לפאנל המידע (דורס את הפריט)
+                      <input value={magSet.pieces?.[slot]?.desc || ''}
+                        onChange={e => setPiece(slot, 'desc', e.target.value)} /></label>
                     {[...new Set([magSet.pieces?.[slot]?.male, magSet.pieces?.[slot]?.female].filter(Boolean))]
                       .map((itemId: string) => {
                         const item = (admin.catalog || []).find((c: any) => c.id === itemId);
@@ -892,6 +946,14 @@ export function WardrobeEditor({ say, onSaved }: any) {
                                 <b>עריכת פריט — {item.he}</b>
                                 <label>שם בעברית<input value={quickItem.he}
                                   onChange={e => setQuickItem((f: any) => ({ ...f, he: e.target.value }))} /></label>
+                                <label>תיאור<input value={quickItem.desc || ''}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f, desc: e.target.value }))} /></label>
+                                <label>זמינות להשגה<EditorSelect value={quickItem.availability || 'available'}
+                                  onChange={(v: string) => setQuickItem((f: any) => ({ ...f, availability: v }))}
+                                  options={AVAILABILITY_OPTS} /></label>
+                                <label>איך משיגים את הפריט<input value={quickItem.obtainText || ''}
+                                  placeholder="משימה / חנות אירוע / חנות פרימיום"
+                                  onChange={e => setQuickItem((f: any) => ({ ...f, obtainText: e.target.value }))} /></label>
                                 <label>מתאים ל<EditorSelect value={quickItem.gender}
                                   onChange={(v: string) => setQuickItem((f: any) => ({ ...f, gender: v }))}
                                   options={[{ value: 'both', label: 'מאמן ומאמנת' }, { value: 'male', label: 'מאמן בלבד' }, { value: 'female', label: 'מאמנת בלבד' }]} /></label>
