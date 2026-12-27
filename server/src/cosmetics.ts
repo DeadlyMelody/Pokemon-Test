@@ -11,6 +11,15 @@
 
 export type CosmeticSlot = 'hat' | 'top' | 'bottom' | 'shoes' | 'accessory';
 export type CosmeticAvailability = 'available' | 'event' | 'premium' | 'unavailable';
+export type CosmeticObtainType = 'direct' | 'mission' | 'event' | 'premium' | 'unavailable';
+export type CosmeticCriterionStat = 'field_battles' | 'field_wins' | 'catches';
+export const COSMETIC_OBTAIN_HE: Record<CosmeticObtainType,string> = {
+  direct: 'רכישה ישירה', mission: 'משימה', event: 'חנות אירוע', premium: 'חנות פרימיום', unavailable: 'לא זמין יותר להשגה',
+};
+export const COSMETIC_CRITERION_HE: Record<CosmeticCriterionStat,string> = {
+  field_battles: 'קרבות שדה', field_wins: 'ניצחונות בקרבות שדה', catches: 'תפיסות',
+};
+export interface CosmeticUnlockStats { field_battles: number; field_wins: number; catches: number }
 export const COSMETIC_AVAILABILITY_HE: Record<CosmeticAvailability,string> = {
   available: 'זמין להשגה', event: 'בלעדי לאירוע', premium: 'בלעדי לפרימיום', unavailable: 'לא זמין יותר להשגה',
 };
@@ -40,8 +49,14 @@ export interface CosmeticItem {
   replaceHead?: boolean; // hide base head while equipped (item includes a head)
   gender?: 'male' | 'female' | 'both'; // which base it fits (default both)
   thumb?: string; // optional collection display image (data URI)
-  availability?: CosmeticAvailability; // obtainability shown in magazine info panel
-  obtainText?: string; // how to obtain (mission/event shop/premium...)
+  availability?: CosmeticAvailability; // legacy obtainability
+  obtainText?: string;
+  obtainType?: CosmeticObtainType;
+  criterionStat?: CosmeticCriterionStat;
+  criterionTarget?: number;
+  obtainRoute?: string; // target view for event/premium (e.g. winter/premium)
+  obtainEventId?: string;
+  obtainStartsAt?: string; obtainEndsAt?: string; // availability window ISO
 }
 
 export const COSMETIC_SLOTS: { id: CosmeticSlot; he: string }[] = [
@@ -129,7 +144,10 @@ export const COSMETICS: CosmeticItem[] = [
 // the same set in its other-gender version. Completing + wearing the
 // full set grants the set bonus on top of the piece bonuses.
 export interface CosmeticSetPiece { male?: string; female?: string; source?: string;
-  availability?: CosmeticAvailability; obtainText?: string; desc?: string }
+  availability?: CosmeticAvailability; obtainText?: string; desc?: string;
+  obtainType?: CosmeticObtainType; criterionStat?: CosmeticCriterionStat; criterionTarget?: number;
+  silver?: number; gold?: number;
+  obtainRoute?: string; obtainEventId?: string; obtainStartsAt?: string; obtainEndsAt?: string }
 export interface CosmeticSet {
   id: string;
   he: string;
@@ -265,6 +283,18 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
   if (['available','event','premium','unavailable'].includes(input?.availability)) item.availability = input.availability;
   const obtainText = String(input?.obtainText || '').trim().slice(0, 240);
   if (obtainText) item.obtainText = obtainText;
+  if (['direct','mission','event','premium','unavailable'].includes(input?.obtainType)) item.obtainType = input.obtainType;
+  if (['field_battles','field_wins','catches'].includes(input?.criterionStat)) item.criterionStat = input.criterionStat;
+  const ct = numIn(input?.criterionTarget, 0, 10_000_000);
+  if (ct !== null && ct > 0) item.criterionTarget = Math.round(ct);
+  const route = String(input?.obtainRoute || '').trim().toLowerCase();
+  if (/^[a-z][a-z0-9-]{0,39}$/.test(route)) item.obtainRoute = route;
+  const ev = String(input?.obtainEventId || '').trim().slice(0, 60);
+  if (ev) item.obtainEventId = ev;
+  for (const k of ['obtainStartsAt','obtainEndsAt'] as const) {
+    const v = String(input?.[k] || '').trim();
+    if (v && !Number.isNaN(Date.parse(v))) item[k] = new Date(v).toISOString();
+  }
   if (input?.art) {
     if (!isValidCosmeticArt(input.art)) return { error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' };
     item.art = input.art;
@@ -311,6 +341,20 @@ export function validateCosmeticSet(input: any): { set?: CosmeticSet; error?: st
     if (obtainText) piece.obtainText = obtainText;
     const pieceDesc = String(p.desc || '').trim().slice(0, 300);
     if (pieceDesc) piece.desc = pieceDesc;
+    if (['direct','mission','event','premium','unavailable'].includes(p.obtainType)) piece.obtainType = p.obtainType;
+    if (['field_battles','field_wins','catches'].includes(p.criterionStat)) piece.criterionStat = p.criterionStat;
+    const pct2 = numIn(p.criterionTarget, 0, 10_000_000);
+    if (pct2 !== null && pct2 > 0) piece.criterionTarget = Math.round(pct2);
+    const ps = numIn(p.silver, 0, 10_000_000); if (ps !== null && p.silver !== '' && p.silver != null) piece.silver = Math.round(ps);
+    const pg = numIn(p.gold, 0, 1_000_000); if (pg !== null && p.gold !== '' && p.gold != null) piece.gold = Math.round(pg);
+    const pr = String(p.obtainRoute || '').trim().toLowerCase();
+    if (/^[a-z][a-z0-9-]{0,39}$/.test(pr)) piece.obtainRoute = pr;
+    const pev = String(p.obtainEventId || '').trim().slice(0, 60);
+    if (pev) piece.obtainEventId = pev;
+    for (const k of ['obtainStartsAt','obtainEndsAt'] as const) {
+      const v = String(p[k] || '').trim();
+      if (v && !Number.isNaN(Date.parse(v))) piece[k] = new Date(v).toISOString();
+    }
     if (piece.male || piece.female) pieces[slot] = piece;
   }
   const set: CosmeticSet = {
@@ -701,9 +745,44 @@ export function cosmeticBonuses(u: any) {
     .filter(b => b.pct > 0);
 }
 
+export function cosmeticObtain(item: CosmeticItem | null, piece?: CosmeticSetPiece | null,
+  stats: CosmeticUnlockStats = { field_battles: 0, field_wins: 0, catches: 0 }, now = Date.now()) {
+  const legacy = piece?.availability || item?.availability;
+  const obtainType: CosmeticObtainType = piece?.obtainType || item?.obtainType
+    || (legacy === 'event' ? 'event' : legacy === 'premium' ? 'premium'
+      : legacy === 'unavailable' ? 'unavailable' : 'direct');
+  const criterionStat = piece?.criterionStat || item?.criterionStat || 'field_battles';
+  const criterionTarget = Math.max(0, Math.round(piece?.criterionTarget ?? item?.criterionTarget ?? 0));
+  const silver = Math.max(0, Math.round(piece?.silver ?? item?.silver ?? 0));
+  const gold = Math.max(0, Math.round(piece?.gold ?? item?.gold ?? 0));
+  const progress = obtainType === 'mission' ? Math.max(0, Math.round(stats[criterionStat] || 0)) : 0;
+  const criterionMet = obtainType !== 'mission' || criterionTarget <= 0 || progress >= criterionTarget;
+  const startsAt = piece?.obtainStartsAt || item?.obtainStartsAt || '';
+  const endsAt = piece?.obtainEndsAt || item?.obtainEndsAt || '';
+  const notYet = !!startsAt && now < Date.parse(startsAt);
+  const ended = !!endsAt && now > Date.parse(endsAt);
+  const route = piece?.obtainRoute || item?.obtainRoute
+    || (obtainType === 'event' ? 'winter' : obtainType === 'premium' ? 'premium' : '');
+  const eventId = piece?.obtainEventId || item?.obtainEventId || '';
+  const link = (obtainType === 'event' || obtainType === 'premium') && !ended && !notYet && route
+    ? { route, eventId, label: obtainType === 'event' ? 'לעמוד האירוע' : 'לחנות הפרימיום' } : null;
+  const effectiveType: CosmeticObtainType = ended && obtainType !== 'direct' && obtainType !== 'mission'
+    ? 'unavailable' : obtainType;
+  const wardrobeBuyable = (obtainType === 'direct' || obtainType === 'mission') && criterionMet && !ended && !notYet;
+  return { obtainType: effectiveType, obtainTypeHe: COSMETIC_OBTAIN_HE[effectiveType], criterionStat,
+    criterionStatHe: COSMETIC_CRITERION_HE[criterionStat], criterionTarget, progress,
+    criterionMet, wardrobeBuyable, silver, gold, link, startsAt, endsAt, ended, notYet,
+    lockedReason: ended ? 'האירוע הסתיים — לא ניתן להשיג יותר'
+      : notYet ? 'עדיין לא זמין להשגה'
+      : obtainType === 'event' ? 'ניתן להשיג רק דרך עמוד האירוע'
+      : obtainType === 'premium' ? 'ניתן להשיג רק דרך חנות הפרימיום'
+      : obtainType === 'unavailable' ? 'לא ניתן להשיג יותר'
+      : !criterionMet ? `יש להשלים ${criterionTarget.toLocaleString('he-IL')} ${COSMETIC_CRITERION_HE[criterionStat]} לפני הרכישה` : '' };
+}
+
 // Magazine sets resolved for this user: the variant matching their
 // gender, owned/equipped per piece and completion progress.
-export function cosmeticSetsPayload(u: any) {
+export function cosmeticSetsPayload(u: any, unlockStats: CosmeticUnlockStats = { field_battles: 0, field_wins: 0, catches: 0 }) {
   const gender = u?.gender === 'female' || u?.cosmetic_base === 'female' ? 'female' : 'male';
   const owned = new Set(ownedCosmeticIds(u));
   const equipped = equippedCosmetics(u);
@@ -747,6 +826,7 @@ export function cosmeticSetsPayload(u: any) {
           || (item?.rarity === 'event' ? 'event' : 'available')],
         obtainText: piece?.obtainText || item?.obtainText || piece?.source || set.source,
         desc: piece?.desc || item?.desc || '',
+        obtain: cosmeticObtain(item, piece, unlockStats),
         owned: pieceOwned,
         equipped: !!item && (equipped[slot.id] === item.id
           || equipped[slot.id] === piece?.male || equipped[slot.id] === piece?.female),
@@ -768,7 +848,7 @@ export function cosmeticSetsPayload(u: any) {
   });
 }
 
-export function cosmeticsPayload(u: any) {
+export function cosmeticsPayload(u: any, unlockStats?: CosmeticUnlockStats) {
   return {
     base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : (u?.gender === 'female' ? 'female' : 'male'),
     gender: u?.gender === 'female' ? 'female' : 'male',
@@ -777,7 +857,7 @@ export function cosmeticsPayload(u: any) {
     slots: COSMETIC_SLOTS,
     zones: COSMETIC_ZONES,
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
-    sets: cosmeticSetsPayload(u),
+    sets: cosmeticSetsPayload(u, unlockStats), unlockStats: unlockStats || null,
     collections: cosmeticCollections(),
     magazine: magazineSettings(),
     owned: ownedCosmeticIds(u),

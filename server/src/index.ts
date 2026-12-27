@@ -53,7 +53,7 @@ import { cosmeticCatalog, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equi
   cosmeticVariantForGender, COSMETIC_SLOTS, cosmeticCollections, magazineSettings,
   reorderCosmeticSets, setCosmeticSetPublished, duplicateCosmeticSet,
   upsertCosmeticCollection, deleteCosmeticCollection, reorderCosmeticCollections,
-  setMagazineSettings,
+  setMagazineSettings, cosmeticObtain,
   type CosmeticBonusKind } from './cosmetics.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
@@ -181,6 +181,10 @@ async function fieldBattleStats(userId: string) {
   return { total: Number(r?.total || 0), wins: Number(r?.wins || 0), caught: Number(r?.caught || 0),
     todayTotal: Number(t?.total || 0), todayWins: Number(t?.wins || 0),
     todayCaught: Number(t?.caught || 0), day: period.day, resetsAt: period.resetsAt };
+}
+async function cosmeticUnlockStats(userId: string) {
+  const fb = await fieldBattleStats(userId);
+  return { field_battles: fb.total, field_wins: fb.wins, catches: fb.caught };
 }
 // Luck Boost state for a player: encounters in the current global daily
 // period (persisted counter, seeded by this period's finished battles),
@@ -570,7 +574,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: ALL_GYMS, league: LEAGUE, leagues: LEAGUES,
     regions: REGION_DEFS.map(r => ({ ...r, badges: badgesOfRegion(parse(u.badges, []), r.id),
       current: (u.region || 'Kanto') === r.id })),
-    clock, services: await serviceState(u), cosmetics: cosmeticsPayload(u), genderChangeGold: (await gameConfig()).profile.genderChangeGold,
+    clock, services: await serviceState(u), cosmetics: cosmeticsPayload(u, await cosmeticUnlockStats(u.id)), genderChangeGold: (await gameConfig()).profile.genderChangeGold,
     round2: sanitizeRound2((await gameConfig()).round2),
     round3: await round3Cfg(), evTrain: (await gameConfig()).evTrain,
     round4: await round4Cfg(),
@@ -5537,7 +5541,7 @@ app.post('/api/profile/frame/buy', auth, wrap(async (req: any, res: any) => {
 }));
 // ---------- trainer cosmetics (layered dress-up) ----------
 app.get('/api/cosmetics', auth, wrap(async (req: any, res: any) => {
-  res.json({ ...cosmeticsPayload(req.user), silver: req.user.silver, gold: req.user.gold });
+  res.json({ ...cosmeticsPayload(req.user, await cosmeticUnlockStats(req.user.id)), silver: req.user.silver, gold: req.user.gold });
 }));
 app.post('/api/cosmetics/base', auth, wrap(async (req: any, res: any) => {
   if (!isCosmeticBase(req.body.base))
@@ -5558,24 +5562,33 @@ app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
     return res.status(403).json({ error: 'הפריט לא מתאים למגדר שלך' });
   if (ownedCosmeticIds(req.user).includes(item.id))
     return res.status(409).json({ error: 'הפריט כבר בארון שלך' });
-  if (item.silver <= 0 && item.gold <= 0)
-    return res.status(400).json({ error: 'הפריט לא למכירה' });
-  if (Number(req.user.silver) < item.silver)
-    return res.status(400).json({ error: `אין מספיק Silver (צריך ${item.silver})` });
-  if (Number(req.user.gold) < item.gold)
-    return res.status(400).json({ error: `אין מספיק זהב (צריך ${item.gold})` });
+  // Set-piece override (magazine purchase) wins over item rules.
+  let piece: any = null;
+  if (req.body.setId) {
+    const set = cosmeticSetById(String(req.body.setId));
+    piece = set?.pieces?.[item.slot] || null;
+    if (!set || set.disabled || !piece || ![piece.male, piece.female].includes(item.id))
+      return res.status(400).json({ error: 'הפריט לא שייך לסט הזה' });
+  }
+  const obtain = cosmeticObtain(item, piece, await cosmeticUnlockStats(req.user.id));
+  if (!obtain.wardrobeBuyable)
+    return res.status(403).json({ error: obtain.lockedReason || 'הפריט עדיין נעול', obtain });
+  if (Number(req.user.silver) < obtain.silver)
+    return res.status(400).json({ error: `אין מספיק Silver (צריך ${obtain.silver})` });
+  if (Number(req.user.gold) < obtain.gold)
+    return res.status(400).json({ error: `אין מספיק זהב (צריך ${obtain.gold})` });
   const owned = [...ownedCosmeticIds(req.user), item.id];
   const equipped = { ...equippedCosmetics(req.user), [item.slot]: item.id };
   await tx(async () => {
     await run('UPDATE users SET silver=silver-?, gold=gold-? WHERE id=? AND silver>=? AND gold>=?',
-      [item.silver, item.gold, req.user.id, item.silver, item.gold]);
+      [obtain.silver, obtain.gold, req.user.id, obtain.silver, obtain.gold]);
     const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
     if (Number(fresh.silver) < 0 || Number(fresh.gold) < 0) throw new Error('אין מספיק מטבעות');
     await run('UPDATE users SET owned_cosmetics=?, equipped_cosmetics=? WHERE id=?',
       [JSON.stringify(owned), JSON.stringify(equipped), req.user.id]);
   });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, ...cosmeticsPayload(fresh), silver: fresh.silver, gold: fresh.gold, user: publicUser(fresh) });
+  res.json({ ok: true, ...cosmeticsPayload(fresh, await cosmeticUnlockStats(fresh.id)), silver: fresh.silver, gold: fresh.gold, user: publicUser(fresh) });
 }));
 app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
   const slot = String(req.body.slot || '');

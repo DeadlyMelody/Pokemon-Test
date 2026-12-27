@@ -322,3 +322,44 @@ test('magazine item info: availability and obtain text, piece overrides item', (
   assert.equal(piece.desc, 'תיאור מהמשבצת');
   setCosmeticOverrides({});
 });
+
+test('unlock criteria: mission progress, event/premium locked in wardrobe', async () => {
+  const { cosmeticObtain } = await import('./cosmetics.js');
+  const item: any = { id: 'x', silver: 100, gold: 5, obtainType: 'mission',
+    criterionStat: 'field_battles', criterionTarget: 5000 };
+  const before = cosmeticObtain(item, null, { field_battles: 800, field_wins: 0, catches: 0 });
+  assert.equal(before.progress, 800); assert.equal(before.criterionMet, false);
+  assert.equal(before.wardrobeBuyable, false); assert.match(before.lockedReason, /5,000/);
+  const after = cosmeticObtain(item, null, { field_battles: 5000, field_wins: 0, catches: 0 });
+  assert.equal(after.criterionMet, true); assert.equal(after.wardrobeBuyable, true);
+  assert.equal(after.silver, 100); assert.equal(after.gold, 5);
+  for (const t of ['event', 'premium', 'unavailable'] as const) {
+    const o = cosmeticObtain({ ...item, obtainType: t }, null,
+      { field_battles: 99999, field_wins: 0, catches: 0 });
+    assert.equal(o.wardrobeBuyable, false, t);
+  }
+  // piece override wins; free claim when price 0
+  const free = cosmeticObtain(item, { obtainType: 'mission', criterionTarget: 10, silver: 0, gold: 0 },
+    { field_battles: 10, field_wins: 0, catches: 0 });
+  assert.equal(free.wardrobeBuyable, true); assert.equal(free.silver + free.gold, 0);
+  // legacy availability maps to obtain type
+  assert.equal(cosmeticObtain({ ...item, obtainType: undefined, availability: 'event' }, null).obtainType, 'event');
+  // validation keeps criterion fields
+  const { item: v } = validateCosmeticItem({ id: 'mission-hat', slot: 'hat', he: 'כובע משימה',
+    rarity: 'epic', silver: 0, gold: 0, bonusKind: 'luck', bonusPct: 3, x: 0, y: 0, w: 10, z: 40,
+    obtainType: 'mission', criterionStat: 'field_battles', criterionTarget: 5000 });
+  assert.equal(v?.obtainType, 'mission'); assert.equal(v?.criterionTarget, 5000);
+});
+
+test('event/premium link window: active links, ended unavailable no link', async () => {
+  const { cosmeticObtain } = await import('./cosmetics.js');
+  const item: any = { id: 'x', silver: 0, gold: 60, obtainType: 'event', obtainRoute: 'winter',
+    obtainEventId: 'winter-2026', obtainEndsAt: '2027-01-10T00:00:00.000Z' };
+  const active = cosmeticObtain(item, null, undefined, Date.parse('2026-12-28T00:00:00Z'));
+  assert.equal(active.link?.route, 'winter'); assert.equal(active.link?.eventId, 'winter-2026');
+  assert.equal(active.wardrobeBuyable, false);
+  const ended = cosmeticObtain(item, null, undefined, Date.parse('2027-02-01T00:00:00Z'));
+  assert.equal(ended.link, null); assert.equal(ended.obtainType, 'unavailable'); assert.equal(ended.ended, true);
+  const prem = cosmeticObtain({ ...item, obtainType: 'premium', obtainRoute: undefined, obtainEndsAt: undefined }, null);
+  assert.equal(prem.link?.route, 'premium');
+});

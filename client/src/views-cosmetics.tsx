@@ -57,7 +57,7 @@ function ItemThumb({ item }: any) {
 }
 
 export function WardrobeView({ ctx }: any) {
-  const { boot, refresh, say } = ctx;
+  const { boot, refresh, say, go } = ctx;
   const [data, setData] = useState<any>(boot.cosmetics || null);
   const [rarity, setRarity] = useState('all');
   const [slotFilter, setSlotFilter] = useState('');
@@ -241,7 +241,7 @@ export function WardrobeView({ ctx }: any) {
           )}
         </section>
         {mode === 'magazine' ? (
-          <MagazineView data={data} catalog={catalog} owned={owned} equipped={equipped} busy={busy}
+          <MagazineView nav={go} data={data} catalog={catalog} owned={owned} equipped={equipped} busy={busy}
             act={act} tryOn={tryOn} setTryOn={(x: any) => { setTrySet(null); setTryOn(x); }}
             trySet={trySet} setTrySet={(x: any) => { setTryOn(null); setTrySet(x); }} wearSet={wearSet} />
         ) : (
@@ -325,7 +325,7 @@ export function WardrobeView({ ctx }: any) {
 // leftwards. Unowned pieces are grayed with their obtain source;
 // owned pieces are full color and wearable. Character stage stays on
 // the left (see .magazine-mode grid order).
-function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTryOn, trySet, setTrySet, wearSet }: any) {
+function MagazineView({ nav, data, catalog, owned, equipped, busy, act, tryOn, setTryOn, trySet, setTrySet, wearSet }: any) {
   const sets: any[] = data.sets || [];
   const [page, setPage] = useState(0);
   const [selectedSlot, setSelectedSlot] = useState('');
@@ -437,16 +437,40 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
               <span>{sel.slotHe}</span>
               <span className={sel.owned ? 'owned' : ''}>{sel.owned ? 'בבעלותך' : 'עדיין לא הושג'}</span>
               <span className="avail">{sel.availabilityHe || AVAILABILITY_HE[selAvail]}</span>
-              {selItem && (selItem.gold > 0
-                ? <span>{selItem.gold} זהב</span>
-                : selItem.silver > 0 ? <span>{fmt(selItem.silver)} Silver</span> : null)}
+              {sel.obtain && (sel.obtain.silver > 0 || sel.obtain.gold > 0) &&
+                <span>{[sel.obtain.silver ? `${fmt(sel.obtain.silver)} Silver` : '', sel.obtain.gold ? `${sel.obtain.gold} זהב` : ''].filter(Boolean).join(' + ')}</span>}
+              {sel.obtain && <span className="avail">{sel.obtain.obtainTypeHe}</span>}
             </div>
           </div>
           <div className="magazine-item-obtain">
-            <b>{selAvail === 'unavailable' ? 'לא ניתן להשיג יותר' : 'איך משיגים?'}</b>
-            <p>{selAvail === 'unavailable'
+            <b>{sel.obtain?.obtainType === 'unavailable' ? 'לא ניתן להשיג יותר' : 'איך משיגים?'}</b>
+            <p>{sel.obtain?.obtainType === 'unavailable'
               ? 'הפריט כבר לא זמין להשגה. מי שהשיג אותו בעבר שומר אותו בארון.'
               : (sel.obtainText || sel.source || set.source || 'פרטי ההשגה יפורסמו בקרוב.')}</p>
+            {sel.obtain?.obtainType === 'mission' && !sel.owned && (
+              <div className="magazine-unlock">
+                <div className="magazine-unlock-row"><span>{sel.obtain.criterionStatHe}</span>
+                  <b dir="ltr">[{fmt(Math.min(sel.obtain.progress, sel.obtain.criterionTarget))}/{fmt(sel.obtain.criterionTarget)}]</b></div>
+                <div className="magazine-unlock-bar"><i style={{ width: `${Math.min(100, sel.obtain.criterionTarget ? sel.obtain.progress / sel.obtain.criterionTarget * 100 : 100)}%` }} /></div>
+                <small>{sel.obtain.criterionMet ? 'המשימה הושלמה — הפריט נפתח לרכישה!'
+                  : `נותרו עוד ${fmt(Math.max(0, sel.obtain.criterionTarget - sel.obtain.progress))} ${sel.obtain.criterionStatHe}`}</small>
+              </div>)}
+            {!sel.owned && selItem && (sel.obtain?.wardrobeBuyable ? (
+              <button className="magazine-buy" disabled={!!busy} onClick={() =>
+                act(selItem.id, '/api/cosmetics/buy', { itemId: selItem.id, setId: set.id },
+                  `${selItem.he} נוסף לארון!`)}>
+                {sel.obtain.silver > 0 || sel.obtain.gold > 0
+                  ? `לקנייה${sel.obtain.silver ? ` · ${fmt(sel.obtain.silver)} Silver` : ''}${sel.obtain.gold ? ` · ${sel.obtain.gold} זהב` : ''}`
+                  : 'קבל את הפריט'}</button>
+            ) : (
+              <span className="magazine-locked-note">{sel.obtain?.lockedReason || 'הפריט נעול'}</span>
+            ))}
+            {!sel.owned && sel.obtain?.link && (
+              <button className="magazine-buy" onClick={() => nav && nav(sel.obtain.link.route)}>
+                {sel.obtain.link.label}{sel.obtain.link.eventId ? ` · ${sel.obtain.link.eventId}` : ''} ←</button>
+            )}
+            {!sel.owned && sel.obtain?.endsAt && !sel.obtain.ended && (
+              <small>זמין עד {new Date(sel.obtain.endsAt).toLocaleDateString('he-IL')}</small>)}
           </div>
         </section>
       )}
@@ -510,6 +534,36 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
 const BONUS_HE: any = { trainer_xp: 'EXP למאמן', pokemon_xp: 'EXP לפוקימון', money: 'כסף מקרבות', luck: 'מזל למפגשים נדירים', friendship: 'חברות' };
 const AVAILABILITY_HE: any = { available: 'זמין להשגה', event: 'בלעדי לאירוע', premium: 'בלעדי לפרימיום', unavailable: 'לא זמין יותר להשגה' };
 const AVAILABILITY_OPTS = Object.entries(AVAILABILITY_HE).map(([k,v]:any)=>({value:k,label:v}));
+const OBTAIN_HE: any = { direct: 'רכישה ישירה בארון', mission: 'משימה (קריטריון)', event: 'חנות אירוע בלבד', premium: 'חנות פרימיום בלבד', unavailable: 'לא זמין יותר' };
+const OBTAIN_OPTS = Object.entries(OBTAIN_HE).map(([k,v]:any)=>({value:k,label:v}));
+const CRITERION_OPTS = [{value:'field_battles',label:'קרבות שדה (סה״כ)'},{value:'field_wins',label:'ניצחונות קרבות שדה'},{value:'catches',label:'תפיסות'}];
+function ObtainFields({ value, onChange, allowInherit }: any) {
+  const set = (k: string, v: any) => onChange({ ...value, [k]: v });
+  return (<>
+    <label>סוג השגה<EditorSelect value={value.obtainType || (allowInherit ? '' : 'direct')}
+      onChange={(v: string) => set('obtainType', v)}
+      options={[...(allowInherit ? [{value:'',label:'לפי הפריט'}] : []), ...OBTAIN_OPTS]} /></label>
+    {(value.obtainType === 'event' || value.obtainType === 'premium') && <>
+      <label>עמוד יעד<EditorSelect value={value.obtainRoute || (value.obtainType === 'event' ? 'winter' : 'premium')}
+        onChange={(v: string) => set('obtainRoute', v)}
+        options={[{value:'winter',label:'אירוע החורף'},{value:'premium',label:'חנות הפרימיום'},{value:'town',label:'עירייה'},{value:'shop',label:'פוקי־מארט'}]} /></label>
+      <label>מזהה אירוע (אופציונלי)<input value={value.obtainEventId || ''}
+        onChange={e => set('obtainEventId', e.target.value)} /></label>
+    </>}
+    {value.obtainType && value.obtainType !== 'direct' && <>
+      <label>זמין מתאריך<input type="datetime-local" value={(value.obtainStartsAt || '').slice(0,16)}
+        onChange={e => set('obtainStartsAt', e.target.value)} /></label>
+      <label>זמין עד תאריך<input type="datetime-local" value={(value.obtainEndsAt || '').slice(0,16)}
+        onChange={e => set('obtainEndsAt', e.target.value)} /></label>
+    </>}
+    {(value.obtainType === 'mission') && <>
+      <label>קריטריון<EditorSelect value={value.criterionStat || 'field_battles'}
+        onChange={(v: string) => set('criterionStat', v)} options={CRITERION_OPTS} /></label>
+      <label>יעד (למשל 5000)<input type="number" step="1" value={value.criterionTarget ?? ''}
+        onChange={e => set('criterionTarget', e.target.value === '' ? '' : Number(e.target.value))} /></label>
+    </>}
+  </>);
+}
 const SLOT_HE: any = { hat: 'כובע', top: 'עליון', bottom: 'תחתון', shoes: 'נעליים', accessory: 'אביזר' };
 const blankSet = () => ({ id: '', he: '', en: '', desc: '', collection: '', rarity: 'common',
   order: 99, source: '', bonusKind: 'trainer_xp', bonusPct: 10, pieces: {}, disabled: false });
@@ -718,6 +772,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
             <label>איך משיגים את הפריט<input value={form.obtainText || ''}
               placeholder="למשל: השלם 10,000 קרבות שדה / חנות אירוע החורף / חנות הפרימיום"
               onChange={e => set('obtainText', e.target.value)} /></label>
+            <ObtainFields value={form} onChange={(v: any) => { set('obtainType', v.obtainType); set('criterionStat', v.criterionStat); set('criterionTarget', v.criterionTarget); set('obtainRoute', v.obtainRoute); set('obtainEventId', v.obtainEventId); set('obtainStartsAt', v.obtainStartsAt); set('obtainEndsAt', v.obtainEndsAt); }} />
             <h5 className="editor-section-title">סיווג, מחיר ובונוס</h5>
             <label>משבצת<EditorSelect value={form.slot} onChange={(v: string) => set('slot', v)}
               options={Object.entries(SLOT_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
@@ -927,6 +982,14 @@ export function WardrobeEditor({ say, onSaved }: any) {
                       <input value={magSet.pieces?.[slot]?.obtainText || ''}
                         placeholder="למשל: השלם 10,000 קרבות שדה"
                         onChange={e => setPiece(slot, 'obtainText', e.target.value)} /></label>
+                    <ObtainFields allowInherit value={magSet.pieces?.[slot] || {}}
+                      onChange={(v: any) => { setPiece(slot, 'obtainType', v.obtainType); setPiece(slot, 'criterionStat', v.criterionStat); setPiece(slot, 'criterionTarget', v.criterionTarget); setPiece(slot, 'obtainRoute', v.obtainRoute); setPiece(slot, 'obtainEventId', v.obtainEventId); setPiece(slot, 'obtainStartsAt', v.obtainStartsAt); setPiece(slot, 'obtainEndsAt', v.obtainEndsAt); }} />
+                    <label>מחיר Silver במשבצת (ריק = לפי הפריט)<input type="number" step="1"
+                      value={magSet.pieces?.[slot]?.silver ?? ''}
+                      onChange={e => setPiece(slot, 'silver', e.target.value === '' ? '' : Number(e.target.value))} /></label>
+                    <label>מחיר זהב במשבצת (ריק = לפי הפריט)<input type="number" step="1"
+                      value={magSet.pieces?.[slot]?.gold ?? ''}
+                      onChange={e => setPiece(slot, 'gold', e.target.value === '' ? '' : Number(e.target.value))} /></label>
                     <label>תיאור לפאנל המידע (דורס את הפריט)
                       <input value={magSet.pieces?.[slot]?.desc || ''}
                         onChange={e => setPiece(slot, 'desc', e.target.value)} /></label>
@@ -954,6 +1017,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
                                 <label>איך משיגים את הפריט<input value={quickItem.obtainText || ''}
                                   placeholder="משימה / חנות אירוע / חנות פרימיום"
                                   onChange={e => setQuickItem((f: any) => ({ ...f, obtainText: e.target.value }))} /></label>
+                                <ObtainFields value={quickItem} onChange={(v: any) => setQuickItem((f: any) => ({ ...f, obtainType: v.obtainType, criterionStat: v.criterionStat, criterionTarget: v.criterionTarget, obtainRoute: v.obtainRoute, obtainEventId: v.obtainEventId, obtainStartsAt: v.obtainStartsAt, obtainEndsAt: v.obtainEndsAt }))} />
                                 <label>מתאים ל<EditorSelect value={quickItem.gender}
                                   onChange={(v: string) => setQuickItem((f: any) => ({ ...f, gender: v }))}
                                   options={[{ value: 'both', label: 'מאמן ומאמנת' }, { value: 'male', label: 'מאמן בלבד' }, { value: 'female', label: 'מאמנת בלבד' }]} /></label>
