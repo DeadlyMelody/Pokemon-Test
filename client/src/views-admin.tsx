@@ -353,7 +353,7 @@ function CosmeticsAdmin({ ctx }: any) {
           <article key={c.id} className="wardrobe-item">
             <span className="wardrobe-item-art"><img src={cosmeticLayerSrc(c.id, c)} alt={c.he} loading="lazy" /></span>
             <b>{c.he}</b>
-            <small className="muted">{c.slot} · +{c.bonusPct}% {c.bonusKind} · {c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} Silver`}</small>
+            <small className="muted">{c.slot} · +{c.bonusPct}% {c.bonusKind} · {c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} כסף`}</small>
             <span>בבעלות {data.owners[c.id] || 0} שחקנים</span>
             <button onClick={() => grantSelf(c)}>הענק לי</button>
           </article>
