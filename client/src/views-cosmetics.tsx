@@ -551,6 +551,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('items');
   const [itemQ, setItemQ] = useState('');
+  const [itemSlot, setItemSlot] = useState('all');
+  const [itemGender, setItemGender] = useState('all');
   const load = () => api('/api/admin/cosmetics').then(setAdmin).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const call = async (path: string, body: any, msg: string) => {
@@ -707,8 +709,48 @@ export function WardrobeEditor({ say, onSaved }: any) {
               onChange={e => setItemQ(e.target.value)} />
             <button onClick={() => setForm(blankItem())}>+ פריט חדש</button>
           </div>
+          {(() => {
+            const q = itemQ.trim().toLowerCase();
+            const genderOf = (c: any) => c.gender === 'male' || c.gender === 'female' ? c.gender : 'both';
+            const matchQ = (c: any) => !q || c.he.includes(itemQ.trim()) || c.id.includes(q);
+            const slotOpts = [['all', 'הכל'], ['hat', 'כובע'], ['top', 'עליון / חולצה'],
+              ['bottom', 'תחתון / מכנס'], ['shoes', 'נעליים'], ['accessory', 'אביזר']];
+            const genderOpts = [['all', 'הכל'], ['male', 'מאמן'], ['female', 'מאמנת'], ['both', 'שני המינים']];
+            const filtered = admin.catalog.filter((c: any) => matchQ(c)
+              && (itemSlot === 'all' || c.slot === itemSlot)
+              && (itemGender === 'all' || genderOf(c) === itemGender));
+            const hasFilters = itemSlot !== 'all' || itemGender !== 'all' || !!q;
+            return <>
+          <div className="editor-filters" aria-label="מסנני פריטים">
+            <div className="editor-filter-row">
+              <span className="editor-filter-label">משבצת</span>
+              {slotOpts.map(([id, label]) => (
+                <button key={id} type="button" className={`editor-chip${itemSlot === id ? ' active' : ''}`}
+                  onClick={() => setItemSlot(id)}>
+                  {label}<small>{admin.catalog.filter((c: any) => matchQ(c)
+                    && (itemGender === 'all' || genderOf(c) === itemGender)
+                    && (id === 'all' || c.slot === id)).length}</small>
+                </button>
+              ))}
+            </div>
+            <div className="editor-filter-row">
+              <span className="editor-filter-label">מתאים ל</span>
+              {genderOpts.map(([id, label]) => (
+                <button key={id} type="button" className={`editor-chip${itemGender === id ? ' active' : ''}`}
+                  onClick={() => setItemGender(id)}>
+                  {label}<small>{admin.catalog.filter((c: any) => matchQ(c)
+                    && (itemSlot === 'all' || c.slot === itemSlot)
+                    && (id === 'all' || genderOf(c) === id)).length}</small>
+                </button>
+              ))}
+              {hasFilters && <button type="button" className="editor-chip clear"
+                onClick={() => { setItemSlot('all'); setItemGender('all'); setItemQ(''); }}>נקה מסננים ✕</button>}
+            </div>
+            <p className="editor-filter-count">מציג {filtered.length} מתוך {admin.catalog.length} פריטים</p>
+          </div>
           <div className="wardrobe-editor-list">
-            {admin.catalog.filter((c: any) => !itemQ.trim() || c.he.includes(itemQ.trim()) || c.id.includes(itemQ.trim().toLowerCase())).map((c: any) => (
+            {filtered.length === 0 && <p className="editor-filter-empty">לא נמצאו פריטים במסננים האלה.</p>}
+            {filtered.map((c: any) => (
               <div key={c.id} className="wardrobe-editor-row">
                 <img src={cosmeticThumbSrc(c.id, c)} alt="" />
                 <div>
@@ -735,6 +777,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
               </div>
             ))}
           </div>
+            </>;
+          })()}
           </>}
           {(tab === 'sets' || tab === 'collections' || tab === 'settings') &&
             <h4>מגזין הסטים — שליטה מלאה בעמוד</h4>}

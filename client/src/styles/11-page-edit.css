@@ -292,3 +292,45 @@
   border-radius: 0 0 16px 16px;
   background: linear-gradient(rgba(11,20,56,.98) 82%, rgba(11,20,56,0));
 }
+
+/* wardrobe editor item filters */
+.editor-filters {
+  display: grid; gap: 9px; margin-bottom: 14px; padding: 13px 14px;
+  border-radius: 16px; background: rgba(6,12,36,.62);
+  border: 1px solid rgba(160,195,255,.32);
+}
+.editor-filter-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.editor-filter-label { min-width: 58px; font-size: 13.5px; font-weight: 900; color: #ffd95e; }
+.editor-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 13px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 800; color: #cfe2ff;
+  background: linear-gradient(160deg, rgba(27,52,110,.9), rgba(8,16,44,.9));
+  border: 1.5px solid rgba(160,195,255,.42); box-shadow: none;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.editor-chip:hover { filter: none; border-color: rgba(255,176,32,.85); color: #fff; }
+.editor-chip.active {
+  color: #fff; border-color: rgba(255,217,94,.9);
+  background: linear-gradient(135deg, #f26430, #ffb020);
+  box-shadow: 0 5px 14px rgba(242,100,48,.4);
+}
+.editor-chip small {
+  min-width: 22px; padding: 1px 6px; border-radius: 999px; text-align: center;
+  font-size: 12px; font-weight: 900; color: #ffe9a8;
+  background: rgba(4,9,30,.55); border: 1px solid rgba(255,217,94,.35);
+}
+.editor-chip.active small { color: #fff; background: rgba(90,35,0,.35); }
+.editor-chip.clear { color: #ffb4a2; border-color: rgba(242,100,48,.55); }
+.editor-filter-count { margin: 0; font-size: 13px; font-weight: 700; color: #a9c3ea; }
+.editor-filter-empty { margin: 8px 2px; font-weight: 800; color: #a9c3ea; }
+.page-edit-modal .wardrobe-editor-embed .editor-chip {
+  background: linear-gradient(160deg, rgba(27,52,110,.92), rgba(8,16,44,.92));
+  border: 1.5px solid rgba(160,195,255,.45); box-shadow: none; color: #cfe2ff;
+}
+.page-edit-modal .wardrobe-editor-embed .editor-chip:hover { border-color: rgba(255,176,32,.85); color: #fff; filter: none; }
+.page-edit-modal .wardrobe-editor-embed .editor-chip.active {
+  background: linear-gradient(135deg, #f26430, #ffb020); color: #fff;
+  border-color: rgba(255,217,94,.9); box-shadow: 0 5px 14px rgba(242,100,48,.4);
+}
+.page-edit-modal .wardrobe-editor-embed .editor-chip.clear { color: #ffb4a2; }
