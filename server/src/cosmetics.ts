@@ -365,17 +365,77 @@ export const isStaticCosmeticSet = (id: string) => COSMETIC_SETS.some(s => s.id 
 export const cosmeticSetById = (id: string) =>
   cosmeticSets().find(s => s.id === id) || null;
 
-// The variant of an item for a gender, via its set piece (itself when
-// it already fits or has no counterpart).
+// Items carry their own gender (item editor: male/female/both). When a
+// set piece has no variant for a gender — or points at an item defined
+// for the other gender — resolve the counterpart from the catalog:
+// same slot, explicit target gender, matching id stem or name
+// (hat-cap-male <-> hat-cap-female, same Hebrew/English name). A lone
+// explicit-gender candidate in the slot also maps. Ambiguous = none.
+const GENDER_TOKENS = ['male', 'female', 'man', 'woman', 'boy', 'girl', 'm', 'f'];
+const idStem = (id: string) => id.split('-').filter(t => !GENDER_TOKENS.includes(t)).join('-');
+const nameKey = (s: string) => (s || '').toLowerCase()
+  .replace(/\b(male|female|man|woman|boy|girl)\b/g, '')
+  .replace(/מאמנת|מאמן|גבר|אישה/g, '')
+  .replace(/[^a-z0-9\u0590-\u05ff]+/g, ' ').trim();
+export function cosmeticCounterpart(id: string, gender: 'male' | 'female'): CosmeticItem | null {
+  const src = cosmeticById(id)
+    || overrides.items[id] || COSMETICS.find(c => c.id === id) || null;
+  if (!src) return null;
+  const candidates = cosmeticCatalog().filter(c =>
+    c.id !== id && c.slot === src.slot && c.gender === gender && !c.disabled && !c.deleted);
+  if (!candidates.length) return null;
+  const scored = candidates.map(c => {
+    let score = 0;
+    if (idStem(c.id) && idStem(c.id) === idStem(id)) score = Math.max(score, 100);
+    if (nameKey(c.en) && nameKey(c.en) === nameKey(src.en)) score = Math.max(score, 90);
+    if (nameKey(c.he) && nameKey(c.he) === nameKey(src.he)) score = Math.max(score, 90);
+    return { c, score };
+  }).sort((a, b) => b.score - a.score);
+  if (scored[0].score >= 90 && (scored.length === 1 || scored[1].score < scored[0].score))
+    return scored[0].c;
+  // Only one explicit-gender item in this slot: it is the counterpart.
+  if (candidates.length === 1 && src.gender && src.gender !== 'both' && src.gender !== gender)
+    return candidates[0];
+  return null;
+}
+const fitsGender = (item: CosmeticItem | null, gender: 'male' | 'female') =>
+  !!item && (!item.gender || item.gender === 'both' || item.gender === gender);
+
+// Resolve one set piece for a gender: mapped variant when it fits,
+// else the catalog counterpart of the other variant, else null
+// (missing variant — never the other gender's item).
+export function resolveSetPiece(piece: CosmeticSetPiece | undefined, gender: 'male' | 'female'):
+  { item: CosmeticItem | null; autoMapped: boolean } {
+  if (!piece) return { item: null, autoMapped: false };
+  const mapped = piece[gender] ? cosmeticById(piece[gender]!) : null;
+  if (mapped && fitsGender(mapped, gender)) {
+    // A both-gender item with an explicit-gender counterpart: the
+    // edition shows its own gender's item.
+    if (!mapped.gender || mapped.gender === 'both') {
+      const cp = cosmeticCounterpart(mapped.id, gender);
+      if (cp) return { item: cp, autoMapped: true };
+    }
+    return { item: mapped, autoMapped: false };
+  }
+  const otherId = piece[gender === 'female' ? 'male' : 'female'] || piece[gender] || '';
+  const cp = otherId ? cosmeticCounterpart(otherId, gender) : null;
+  return { item: cp, autoMapped: !!cp };
+}
+
+// The variant of an item for a gender, via its set piece or catalog
+// counterpart (itself when it already fits or has no counterpart).
 export function cosmeticVariantForGender(id: string, gender: 'male' | 'female'): string {
-  // Prefer a piece whose variant actually differs (an item can appear
-  // in several sets, some with the same id for both genders).
   for (const set of cosmeticSets())
     for (const piece of Object.values(set.pieces)) {
-      if (!piece) continue;
-      if ((piece.male === id || piece.female === id) && piece[gender] && piece[gender] !== id)
-        return piece[gender]!;
+      if (!piece || (piece.male !== id && piece.female !== id)) continue;
+      const { item } = resolveSetPiece(piece, gender);
+      if (item && item.id !== id) return item.id;
     }
+  const item = cosmeticById(id);
+  if (item && !fitsGender(item, gender)) {
+    const cp = cosmeticCounterpart(id, gender);
+    if (cp) return cp.id;
+  }
   return id;
 }
 
@@ -388,6 +448,11 @@ function counterpartIds(id: string): string[] {
       if (piece.male === id && piece.female && piece.female !== id) out.push(piece.female);
       if (piece.female === id && piece.male && piece.male !== id) out.push(piece.male);
     }
+  const item = cosmeticById(id);
+  if (item?.gender === 'male' || item?.gender === 'female') {
+    const cp = cosmeticCounterpart(id, item.gender === 'male' ? 'female' : 'male');
+    if (cp) out.push(cp.id);
+  }
   return out;
 }
 
@@ -422,12 +487,21 @@ export function ownedCosmeticIds(u: any): string[] {
 export function equippedCosmetics(u: any): Partial<Record<CosmeticSlot, string>> {
   const raw = parseJson(u?.equipped_cosmetics, {});
   const owned = new Set(ownedCosmeticIds(u));
+  const gender = u?.gender === 'female' || u?.cosmetic_base === 'female' ? 'female' : 'male';
   const out: Partial<Record<CosmeticSlot, string>> = {};
   if (raw && typeof raw === 'object') {
     for (const slot of COSMETIC_SLOTS) {
       const id = raw[slot.id];
       const item = typeof id === 'string' ? cosmeticById(id) : null;
-      if (item && item.slot === slot.id && owned.has(item.id)) out[slot.id] = item.id;
+      if (!item || item.slot !== slot.id || !owned.has(item.id)) continue;
+      // Wearing the other gender's item after a switch: swap to the
+      // counterpart for this gender when one exists.
+      if (!fitsGender(item, gender)) {
+        const variantId = cosmeticVariantForGender(item.id, gender);
+        const variant = variantId !== item.id ? cosmeticById(variantId) : null;
+        if (variant && owned.has(variant.id)) { out[slot.id] = variant.id; continue; }
+      }
+      out[slot.id] = item.id;
     }
   }
   return out;
@@ -445,7 +519,10 @@ export function cosmeticSetBonusPct(u: any, kind: CosmeticBonusKind): number {
     if (!slots.length) continue;
     const full = slots.every(slot => {
       const piece = set.pieces[slot]!;
-      return equipped[slot] === piece.male || equipped[slot] === piece.female;
+      const ids = [piece.male, piece.female,
+        resolveSetPiece(piece, 'male').item?.id,
+        resolveSetPiece(piece, 'female').item?.id];
+      return !!equipped[slot] && ids.includes(equipped[slot]);
     });
     if (full) sum += set.bonusPct;
   }
@@ -482,29 +559,36 @@ export function cosmeticSetsPayload(u: any) {
     const pieces = COSMETIC_SLOTS.map(slot => {
       const piece = set.pieces[slot.id];
       // A defined piece counts toward the set even when its item was
-      // deleted/disabled in the catalog or only the other-gender
-      // variant is mapped: show it grayed/locked instead of an empty
-      // "בקרוב" slot and a 0/0 progress.
-      const itemId = piece ? (piece[gender] || piece.male || piece.female || '') : '';
-      const item = itemId ? cosmeticById(itemId) : null;
-      const display = item || (itemId
-        ? (overrides.items[itemId] || COSMETICS.find(c => c.id === itemId) || null)
-        : null);
+      // deleted/disabled or only the other-gender variant is mapped.
+      // NEVER fall back to the other gender's item: the female edition
+      // must not show male items (and vice versa). A missing variant
+      // is a gray locked slot ("גרסת מאמנת בקרוב"), still counted.
+      const defined = !!(piece && (piece.male || piece.female));
+      // Resolve by item gender: mapped variant if it fits this gender,
+      // else its catalog counterpart (female item for female edition).
+      const { item, autoMapped } = resolveSetPiece(piece, gender);
+      const variantMissing = defined && !item;
+      const itemId = item?.id || '';
+      // Owning either variant owns the piece.
+      const pieceOwned = !!item && [item.id, piece?.male, piece?.female]
+        .some(id => !!id && owned.has(id));
       return {
         slot: slot.id, slotHe: slot.he,
+        defined, variantMissing, autoMapped, gender,
         itemId,
         available: !!item && !item.disabled,
-        item: display ? {
-          id: display.id, slot: display.slot, he: display.he,
-          bonusPct: display.bonusPct, bonusHe: COSMETIC_BONUS_HE[display.bonusKind],
-          art: display.art || '', thumb: (display as any).thumb || '',
+        item: item ? {
+          id: item.id, slot: item.slot, he: item.he,
+          bonusPct: item.bonusPct, bonusHe: COSMETIC_BONUS_HE[item.bonusKind],
+          art: item.art || '', thumb: (item as any).thumb || '',
         } : null,
-        owned: !!item && owned.has(item.id),
-        equipped: !!item && equipped[slot.id] === item.id,
+        owned: pieceOwned,
+        equipped: !!item && (equipped[slot.id] === item.id
+          || equipped[slot.id] === piece?.male || equipped[slot.id] === piece?.female),
         source: piece?.source || set.source,
       };
     });
-    const defined = pieces.filter(p => p.itemId);
+    const defined = pieces.filter(p => p.defined);
     const ownedCount = defined.filter(p => p.owned).length;
     return {
       id: set.id, he: set.he, en: set.en, desc: set.desc,

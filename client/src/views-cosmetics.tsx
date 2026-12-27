@@ -360,19 +360,24 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
         <h3>{set.he}</h3>
         <p>{set.desc}</p>
         <span className="magazine-progress" aria-label={`הושלמו ${set.ownedCount} מתוך ${set.totalPieces}`}>
-          {set.pieces.filter((x: any) => x.itemId).map((x: any) => (
+          {set.pieces.filter((x: any) => x.defined || x.itemId).map((x: any) => (
             <i key={x.slot} className={x.owned ? 'on' : ''} />))}
           <b>{set.ownedCount}/{set.totalPieces}</b>
         </span>
       </div>
       <div className="magazine-pieces">
         {set.pieces.map((piece: any) => {
-          const item = catalog.find((c: any) => c.id === piece.itemId) || piece.item;
+          const item = piece.variantMissing ? null
+            : catalog.find((c: any) => c.id === piece.itemId) || piece.item;
           if (!item) return (
-            <div key={piece.slot} className="magazine-piece missing">
+            <div key={piece.slot} className="magazine-piece missing locked">
               <span className="magazine-piece-slot">{piece.slotHe}</span>
+              {piece.variantMissing && <span className="magazine-piece-lock">טרם הושג</span>}
               <span className="magazine-piece-art"><Icon name={SLOT_ICON[piece.slot] || 'sparkle'} size={34} /></span>
-              <b>בקרוב</b><small>הפריט עוד בעיצוב</small>
+              <b>{piece.variantMissing
+                ? (data.base === 'female' ? 'גרסת מאמנת בקרוב' : 'גרסת מאמן בקרוב')
+                : 'בקרוב'}</b>
+              <small>{piece.variantMissing ? (piece.source || set.source) : 'הפריט עוד בעיצוב'}</small>
             </div>
           );
           const isOn = equipped[piece.slot] === item.id;
@@ -733,8 +738,16 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 {Object.entries(SLOT_HE).map(([slot, slotHe]: any) => (
                   <fieldset key={slot}>
                     <legend>{slotHe}</legend>
+                    {((!!magSet.pieces?.[slot]?.male) !== (!!magSet.pieces?.[slot]?.female)) && (
+                      <p className="magazine-editor-missing">
+                        חסרה {magSet.pieces?.[slot]?.female ? 'גרסת מאמן' : 'גרסת מאמנת'} —
+                        במגזין תופיע משבצת נעולה "בקרוב", בלי פריט מהמגדר השני.
+                      </p>
+                    )}
                     {(['male', 'female'] as const).map(g => (
                       <label key={g}>{g === 'male' ? 'גרסת מאמן' : 'גרסת מאמנת'}
+                        {magSet.pieces?.[slot]?.[g === 'male' ? 'female' : 'male']
+                          && !magSet.pieces?.[slot]?.[g] ? ' — חסרה!' : ''}
                         <select value={magSet.pieces?.[slot]?.[g] || ''}
                           onChange={e => setPiece(slot, g, e.target.value)}>
                           <option value="">— בלי פריט —</option>
@@ -761,7 +774,10 @@ export function WardrobeEditor({ say, onSaved }: any) {
                     <div>
                       <b>עמוד {s.order} · {s.he}</b>{s.disabled && <em> מוסתר</em>}{s.hasOverride && <em> נערך</em>}
                       <small>{s.collection} · {RARITY_HE[s.rarity]} · בונוס סט +{s.bonusPct}% {BONUS_HE[s.bonusKind]} ·
-                        {' '}{Object.keys(s.pieces || {}).length}/5 משבצות · {s.source}</small>
+                        {' '}{Object.keys(s.pieces || {}).length}/5 משבצות · {s.source}
+                        {(() => { const miss = Object.values(s.pieces || {})
+                          .filter((p: any) => (!!p.male) !== (!!p.female)).length;
+                          return miss ? ` · חסרות ${miss} גרסאות מגדר` : ''; })()}</small>
                     </div>
                     <button disabled={busy} onClick={() => setMagSet({ ...blankSet(), ...s,
                       pieces: JSON.parse(JSON.stringify(s.pieces || {})), isExisting: true })}>עריכה</button>

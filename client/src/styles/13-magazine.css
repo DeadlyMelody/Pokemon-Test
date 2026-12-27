@@ -185,3 +185,8 @@
 .magazine-editor-pieces fieldset { border: 1.5px solid rgba(160,195,255,.35);
   border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .magazine-editor-pieces legend { font-weight: 900; color: #ffd95e; padding: 0 6px; }
+.magazine-piece.missing.locked { filter: grayscale(.6); opacity: .82; }
+.magazine-piece.missing.locked .magazine-piece-art { color: #8fa3c8; }
+.magazine-editor-missing { margin: 0; font-size: 12px; font-weight: 800; line-height: 1.5;
+  color: #ffd95e; background: rgba(255,176,32,.14); border: 1px solid rgba(255,176,32,.45);
+  border-radius: 10px; padding: 7px 9px; }

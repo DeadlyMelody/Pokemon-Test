@@ -173,22 +173,67 @@ test('set validation and admin override/delete', () => {
   assert.ok(cosmeticSets().some(s => s.id === 'set-winter-fest'));
 });
 
-test('female magazine counts defined pieces even if item deleted or male-only mapped', () => {
-  const cap = COSMETICS.find(c => c.id === 'hat-trainer-cap')!;
+test('female magazine never falls back to male items, still counts pieces', () => {
   setCosmeticOverrides({
-    items: { 'hat-trainer-cap': { ...cap, deleted: true } },
     sets: { 'set-male-only': { id: 'set-male-only', he: 'סט בדיקה', en: '', desc: '',
       collection: 'בדיקה', rarity: 'common', order: 10, source: 'משימות',
       bonusKind: 'money', bonusPct: 5,
       pieces: { hat: { male: 'hat-trainer-cap' }, top: { male: 'top-hoodie-blue' } } } },
   });
-  const s = cosmeticSetsPayload(user([], {})).find(x => x.id === 'set-male-only')!;
+  // user() is female: male-only pieces are missing variants, no male
+  // image/name leaks, but they still count in the denominator.
+  const s = cosmeticSetsPayload(user(['hat-trainer-cap'], {})).find(x => x.id === 'set-male-only')!;
   assert.equal(s.totalPieces, 2);
   assert.equal(s.ownedCount, 0);
+  assert.equal(s.complete, false);
+  for (const slot of ['hat', 'top']) {
+    const p = s.pieces.find(x => x.slot === slot)!;
+    assert.equal(p.defined, true);
+    assert.equal(p.variantMissing, true);
+    assert.equal(p.itemId, '');
+    assert.equal(p.item, null);
+    assert.equal(p.available, false);
+    assert.equal(p.owned, false);
+  }
+  // Vice versa: a male user sees no female-only item either.
+  setCosmeticOverrides({
+    sets: { 'set-female-only': { id: 'set-female-only', he: 'סט בדיקה', en: '', desc: '',
+      collection: 'בדיקה', rarity: 'common', order: 10, source: 'משימות',
+      bonusKind: 'money', bonusPct: 5,
+      pieces: { hat: { female: 'hat-christmas' } } } },
+  });
+  const male = { ...user([], {}), cosmetic_base: 'male', gender: 'male' };
+  const ms = cosmeticSetsPayload(male).find(x => x.id === 'set-female-only')!;
+  assert.equal(ms.totalPieces, 1);
+  assert.equal(ms.pieces.find(p => p.slot === 'hat')?.variantMissing, true);
+  assert.equal(ms.pieces.find(p => p.slot === 'hat')?.item, null);
+  setCosmeticOverrides({});
+});
+
+test('female edition maps female-gender counterpart from catalog', () => {
+  const mk = (id: string, gender: string, he: string) => ({ id, slot: 'hat', he, en: he,
+    desc: '', rarity: 'common', silver: 100, gold: 0, bonusKind: 'luck', bonusPct: 3,
+    x: 30, y: 1, w: 42, z: 40, gender });
+  setCosmeticOverrides({
+    items: {
+      'cap-street-male': mk('cap-street-male', 'male', 'כובע רחוב'),
+      'cap-street-female': mk('cap-street-female', 'female', 'כובע רחוב'),
+      'cap-other-female': mk('cap-other-female', 'female', 'כובע אחר'),
+    },
+    sets: { 'set-street': { id: 'set-street', he: 'סט רחוב', en: '', desc: '',
+      collection: 'בדיקה', rarity: 'common', order: 11, source: 'משימות',
+      bonusKind: 'money', bonusPct: 5,
+      // piece points only at the male item (as saved from male edition)
+      pieces: { hat: { male: 'cap-street-male', female: 'cap-street-male' } } } },
+  });
+  const s = cosmeticSetsPayload(user(['cap-street-male'], { hat: 'cap-street-male' }))
+    .find(x => x.id === 'set-street')!;
   const hat = s.pieces.find(p => p.slot === 'hat')!;
-  assert.equal(hat.itemId, 'hat-trainer-cap');
-  assert.equal(hat.available, false);
-  assert.ok(hat.item?.he);
-  assert.equal(s.pieces.find(p => p.slot === 'top')?.itemId, 'top-hoodie-blue');
+  assert.equal(hat.itemId, 'cap-street-female');
+  assert.equal(hat.variantMissing, false);
+  assert.equal(hat.autoMapped, true);
+  assert.equal(hat.owned, true);
+  assert.equal(s.complete, true);
+  assert.equal(cosmeticVariantForGender('cap-street-male', 'female'), 'cap-street-female');
   setCosmeticOverrides({});
 });
