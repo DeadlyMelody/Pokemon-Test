@@ -88,8 +88,18 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
   pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
+import { requireStrongSecret, rateLimit, securityHeaders, safeEqual } from './security.js';
 
 const app = express();
+app.disable('x-powered-by');
+// Only trust X-Forwarded-For from the local/private reverse proxy (Caddy on the docker network).
+app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+const IS_PROD = process.env.NODE_ENV === 'production';
+app.use(securityHeaders(IS_PROD));
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
+const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, key: (req: any) => req.user?.id || req.ip || 'unknown' });
+app.use('/api/', apiLimiter);
 // gzip JSON responses (Pokedex/bootstrap payloads shrink ~85% on the wire).
 app.use((req: any, res: any, next: any) => {
   if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
@@ -106,7 +116,7 @@ app.use((req: any, res: any, next: any) => {
   next();
 });
 app.use(express.json({ limit: '2.5mb' })); // rich posts may carry one compressed image
-const SECRET = process.env.SESSION_SECRET || 'dev-secret-change-me';
+const SECRET = requireStrongSecret(process.env.SESSION_SECRET, IS_PROD);
 const PORT = Number(process.env.PORT || 3000);
 
 // ---------- auth (JWT in httpOnly cookie) ----------
@@ -120,7 +130,7 @@ function verifyToken(token: string): { sub: string; tv: number } | null {
   const [payload, sig] = (token || '').split('.');
   if (!payload || !sig) return null;
   const expected = crypto.createHmac('sha256', SECRET).update(payload).digest('base64url');
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  if (!safeEqual(sig, expected, crypto.timingSafeEqual)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
     return data.exp > Date.now() ? { sub: data.sub, tv: Number(data.tv || 0) } : null;
@@ -472,7 +482,7 @@ async function writeMovePp(instanceId: string, pp: Record<string, number>) {
 const healWouldWaste = (hp: number, maxHp: number) =>
   hp >= maxHp || (maxHp - hp) <= Math.max(5, Math.ceil(maxHp * 0.05));
 
-app.post('/api/auth/register', wrap(async (req: any, res: any) => {
+app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
   const { username, password, trainerName } = req.body || {};
   const gender = req.body?.gender === 'female' ? 'female' : req.body?.gender === 'male' ? 'male' : '';
   if (!gender) return res.status(400).json({ error: 'בחרו גבר או אישה' });
@@ -487,10 +497,10 @@ app.post('/api/auth/register', wrap(async (req: any, res: any) => {
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
   await systemChat(`🎉 ${gender === 'female' ? 'מאמנת חדשה הצטרפה' : 'מאמן חדש הצטרף'} לעולם: ${trainerName || username}!`);
   await touchDevice(req, id);
-  res.cookie('session', signToken(id, 0), { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
+  res.cookie('session', signToken(id, 0), { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 3600 * 1000 });
   res.json({ user: publicUser(await one('SELECT * FROM users WHERE id=?', [id])), needsStarter: true });
 }));
-app.post('/api/auth/login', wrap(async (req: any, res: any) => {
+app.post('/api/auth/login', authLimiter, wrap(async (req: any, res: any) => {
   const { username, password } = req.body || {};
   const user = await one('SELECT * FROM users WHERE username=?', [username || '']);
   if (!user || !(await bcrypt.compare(password || '', user.password_hash)))
@@ -502,11 +512,11 @@ app.post('/api/auth/login', wrap(async (req: any, res: any) => {
   }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), user.id]);
   await touchDevice(req, user.id);
-  res.cookie('session', signToken(user.id, Number(user.token_version || 0)), { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
+  res.cookie('session', signToken(user.id, Number(user.token_version || 0)), { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 3600 * 1000 });
   const team = await userPokemon(user.id, 'team');
   res.json({ user: publicUser(user), needsStarter: team.length === 0 });
 }));
-app.post('/api/auth/logout', (_req: any, res: any) => { res.clearCookie('session'); res.json({ ok: true }); });
+app.post('/api/auth/logout', (_req: any, res: any) => { res.clearCookie('session', { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/' }); res.json({ ok: true }); });
 
 app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   const u = req.user;
@@ -3171,7 +3181,7 @@ async function gameConfig() {
     drops: sanitizeDrops(saved.drops, saved.round3), evTrain: sanitizeEvTrain(saved.evTrain),
     profile: { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(saved.profile?.genderChangeGold) || 100))) } };
 }
-app.post('/api/chat', auth, wrap(async (req: any, res: any) => {
+app.post('/api/chat', auth, chatLimiter, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
     return res.status(403).json({ error: `הושתקת מהצ׳אט עד ${new Date(Number(req.user.muted_until)).toLocaleString('he-IL')}` });
   const raw = String(req.body.body || '').normalize('NFC').slice(0, 300).trim();
@@ -5868,8 +5878,7 @@ app.post('/api/settings/password', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET password_hash=?, token_version=COALESCE(token_version,0)+1 WHERE id=?',
     [await bcrypt.hash(String(newPassword), 10), req.user.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  res.cookie('session', signToken(fresh.id, Number(fresh.token_version || 0)),
-    { httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600 * 1000 });
+  res.cookie('session', signToken(fresh.id, Number(fresh.token_version || 0)), { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 3600 * 1000 });
   res.json({ ok: true });
 }));
 app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) => {
@@ -5903,7 +5912,7 @@ app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) =
     await run('UPDATE chat_messages SET user_id=NULL WHERE user_id=?', [id]);
     await run('DELETE FROM users WHERE id=?', [id]);
   });
-  res.clearCookie('session');
+  res.clearCookie('session', { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/' });
   res.json({ ok: true });
 }));
 
