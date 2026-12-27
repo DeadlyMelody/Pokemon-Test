@@ -1419,11 +1419,28 @@ body { overflow-x: clip; }
   box-shadow: 0 24px 60px rgba(4,8,32,.5), inset 0 0 0 5px rgba(255,215,94,.08); }
 .wardrobe-spotlight { position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: conic-gradient(from 180deg at 50% -12%, transparent 42%, rgba(255,240,190,.28) 50%, transparent 58%); }
-.wardrobe-arch { position: absolute; z-index: -1; left: 50%; top: 34px; transform: translateX(-50%);
-  width: min(330px, 82%); aspect-ratio: 1 / 1.9; border-radius: 999px 999px 24px 24px;
-  border: 2px solid rgba(255,215,94,.5);
+.wardrobe-arch { position: absolute; z-index: -1; left: 50%; top: 34px; bottom: 66px; transform: translateX(-50%);
+  width: min(330px, 82%); border-radius: 999px 999px 0 0;
+  border: 2px solid rgba(255,215,94,.5); border-bottom: none;
   background: linear-gradient(180deg, rgba(143,211,255,.5), rgba(223,244,255,.14) 65%, rgba(184,230,200,.25));
   box-shadow: 0 0 44px rgba(143,211,255,.45), inset 0 0 34px rgba(255,255,255,.35); }
+/* Two floor projectors casting soft light cones up onto the character */
+.wardrobe-stage::before, .wardrobe-stage::after { content: ''; position: absolute; z-index: 2;
+  bottom: 104px; width: 62%; height: 58%; pointer-events: none; mix-blend-mode: screen;
+  filter: blur(6px); opacity: .7; animation: wardrobe-projector 4.5s ease-in-out infinite alternate; }
+.wardrobe-stage::before { left: -6%;
+  clip-path: polygon(6% 100%, 58% 0, 96% 12%, 22% 100%);
+  background:
+    radial-gradient(26px 14px at 13% 99%, rgba(255,244,190,.95), rgba(255,210,63,.35) 55%, transparent 72%),
+    linear-gradient(52deg, rgba(255,226,140,.42), rgba(255,226,140,.10) 55%, transparent 82%); }
+.wardrobe-stage::after { right: -6%; animation-delay: -2.2s;
+  clip-path: polygon(94% 100%, 42% 0, 4% 12%, 78% 100%);
+  background:
+    radial-gradient(26px 14px at 87% 99%, rgba(210,235,255,.95), rgba(143,211,255,.35) 55%, transparent 72%),
+    linear-gradient(-52deg, rgba(190,225,255,.38), rgba(190,225,255,.09) 55%, transparent 82%); }
+@keyframes wardrobe-projector { from { opacity: .42; } to { opacity: .62; } }
+@media (prefers-reduced-motion: reduce) {
+  .wardrobe-stage::before, .wardrobe-stage::after { animation: none; } }
 .wardrobe-sparkles i { position: absolute; width: 7px; height: 7px; border-radius: 50%;
   background: #ffe98a; box-shadow: 0 0 12px 3px rgba(255,217,94,.8); animation: wardrobe-twinkle 2.6s ease-in-out infinite; }
 .wardrobe-sparkles i:nth-child(1) { top: 9%; right: 14%; } .wardrobe-sparkles i:nth-child(2) { top: 18%; left: 10%; animation-delay: .5s; }

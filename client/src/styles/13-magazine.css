@@ -1,9 +1,9 @@
 /* Wardrobe magazine: one page per cosmetic set, page-flip, character
    stage on the left. THEME navy/gold/orange, RTL Hebrew magazine
    (spine on the right, next page flips leftwards). */
-.wardrobe-mode-toggle { display: flex; gap: 8px; margin: 0 0 16px; }
+.wardrobe-mode-toggle { display: flex; gap: 6px; margin: 0 0 10px; min-height: 32px; align-items: center; }
 .wardrobe-mode-toggle button { font: inherit; font-weight: 900; cursor: pointer;
-  border-radius: 999px; padding: 9px 22px; color: #cfe4ff;
+  border-radius: 999px; padding: 5px 16px; font-size: 13.5px; color: #cfe4ff;
   background: rgba(16,32,74,.65); border: 1.5px solid rgba(160,195,255,.45);
   transition: transform .2s ease, background .2s ease; }
 .wardrobe-mode-toggle button:hover { transform: translateY(-2px); }
@@ -15,7 +15,11 @@
 .wardrobe-grid.magazine-mode .wardrobe-shop,
 .wardrobe-grid.magazine-mode .magazine-wrap { order: 1; }
 .wardrobe-grid.magazine-mode .wardrobe-stage { order: 2; display: flex; flex-direction: column; }
-.wardrobe-grid.magazine-mode .wardrobe-bonuses { margin-top: auto; }
+/* Character fills the stretched stage instead of leaving empty space
+   above the bonuses card when the magazine drives the row height. */
+.wardrobe-grid.magazine-mode .wardrobe-doll { flex: 1; min-height: 0; align-items: flex-end; }
+.wardrobe-grid.magazine-mode .wardrobe-dressed { height: 100%; max-height: 660px; }
+.wardrobe-grid.magazine-mode .wardrobe-bonuses { margin-top: 14px; }
 .wardrobe-grid.magazine-mode .magazine-wrap { display: flex; flex-direction: column; }
 .wardrobe-grid.magazine-mode .magazine-book { flex: 1; display: flex; }
 .wardrobe-grid.magazine-mode .magazine-turn { flex: 1; display: flex; }
@@ -26,7 +30,12 @@
 .wardrobe-grid.magazine-mode .magazine-hint { position: absolute; top: calc(100% + 38px); left: 0; right: 0; margin: 0; }
 /* Collection chips float in a reserved row above the grid, so the
    magazine card top aligns exactly with the character card top. */
-.wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 52px; }
+.wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 0; }
+@media (min-width: 901px) {
+  /* Cap the row so neither card stretches into empty space */
+  .wardrobe-grid.magazine-mode { height: 800px; }
+  .magazine-piece-art { max-width: 108px; }
+}
 @media (max-width: 900px) {
   .wardrobe-grid.magazine-mode { grid-template-columns: 1fr; }
   .wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 0; }
@@ -171,8 +180,8 @@
 @media (prefers-reduced-motion: reduce) {
   .magazine-turn, .magazine-shine { animation: none !important; }
   .magazine-piece, .magazine-set-actions button { transition: none; } }
-.magazine-collections { position: absolute; inset-inline-start: 0; bottom: calc(100% + 12px);
-  max-width: 100%; height: 40px; display: flex; flex-wrap: nowrap; gap: 8px; margin: 0;
+.magazine-collections { position: absolute; left: 0; bottom: calc(100% + 6px);
+  max-width: 100%; height: 32px; display: flex; flex-wrap: nowrap; gap: 8px; margin: 0;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px; }
 .magazine-collections::-webkit-scrollbar { display: none; }
 .magazine-collections button { flex: 0 0 auto; white-space: nowrap; }
@@ -181,9 +190,9 @@
     overflow: visible; margin: 0 0 12px; }
 }
 .magazine-collections button { font: inherit; font-weight: 900; cursor: pointer;
-  border-radius: 999px; padding: 7px 16px; color: #cfe4ff;
+  border-radius: 999px; padding: 4px 12px; font-size: 12.5px; color: #cfe4ff;
   background: rgba(16,32,74,.65); border: 1.5px solid rgba(160,195,255,.45);
-  display: inline-flex; align-items: center; gap: 7px; transition: transform .2s ease; }
+  display: inline-flex; align-items: center; gap: 5px; transition: transform .2s ease; }
 .magazine-collections button:hover { transform: translateY(-2px); }
 .magazine-collections button.active { color: #4a2c00; border-color: #ffd23f;
   background: linear-gradient(180deg,#ffd95e,#ffb020); }
@@ -191,15 +200,15 @@
   padding: 1px 8px; background: rgba(10,16,41,.55); color: #ffd95e; }
 .magazine-collections button.active em { background: rgba(74,44,0,.25); color: #4a2c00; }
 
-.magazine-arrow { position: absolute; z-index: 6; top: 148px;
-  width: 42px; height: 42px; border-radius: 50%; border: 2px solid #ffd23f; cursor: pointer;
+.magazine-arrow { position: absolute; z-index: 6; top: 196px;
+  width: 34px; height: 56px; border: 2px solid #ffd23f; cursor: pointer;
   font-size: 30px; line-height: 1; font-weight: 900; color: #4a2c00;
   background: linear-gradient(180deg,#ffd95e,#ffb020);
   box-shadow: 0 12px 28px rgba(0,0,0,.45); transition: transform .2s ease, opacity .2s ease; }
 .magazine-arrow:hover:not(:disabled) { transform: scale(1.12); }
 .magazine-arrow:disabled { opacity: .3; cursor: not-allowed; }
-.magazine-arrow.next { left: 12px; }
-.magazine-arrow.prev { right: 12px; }
+.magazine-arrow.next { left: 0; border-left: none; border-radius: 0 12px 12px 0; }
+.magazine-arrow.prev { right: 0; border-right: none; border-radius: 12px 0 0 12px; }
 .magazine-dots { display: flex; justify-content: center; gap: 9px; margin: 20px 0 4px; }
 .magazine-dots button { width: 13px; height: 13px; border-radius: 50%; cursor: pointer;
   border: 2px solid rgba(255,215,94,.7); background: transparent; padding: 0;
