@@ -454,7 +454,14 @@ export function WardrobeEditor({ say, onSaved }: any) {
                   <small>{SLOT_HE[c.slot]} · {RARITY_HE[c.rarity]} · +{c.bonusPct}% {BONUS_HE[c.bonusKind]} ·
                     {' '}{c.gold ? `${c.gold} זהב` : `${fmt(c.silver)} Silver`} · בבעלות {admin.owners?.[c.id] || 0}</small>
                 </div>
-                <button disabled={busy} onClick={() => setForm({ ...blankItem(), ...c, isExisting: true })}>עריכה</button>
+                <button disabled={busy} onClick={() => setForm({ ...blankItem(), ...c,
+                  // blankItem defaults fit:'zone' for NEW items; an existing
+                  // manually-calibrated item has no fit field, so without this
+                  // it inherited zone-fit and saving (even a rename) reset
+                  // its x/y/w to the slot zone. Preserve every field as-is.
+                  fit: c.fit || '', art: c.art || '', thumb: c.thumb || '',
+                  gender: c.gender || 'both', replaceHead: !!c.replaceHead,
+                  disabled: !!c.disabled, isExisting: true })}>עריכה</button>
                 {c.hasOverride && c.isStatic && (
                   <button className="ghost" disabled={busy}
                     onClick={() => call('/api/admin/cosmetics/item/reset', { itemId: c.id }, 'אופס לברירת מחדל')}>איפוס</button>
