@@ -62,6 +62,8 @@ export function WardrobeView({ ctx }: any) {
   const [slotFilter, setSlotFilter] = useState('');
   const [busy, setBusy] = useState('');
   const [tryOn, setTryOn] = useState<any>(null); // item previewed on the doll
+  const [trySet, setTrySet] = useState<any>(null); // whole set previewed
+  const [mode, setMode] = useState<'magazine' | 'boutique'>('magazine');
   const [stageEdit, setStageEdit] = useState<any>(null); // {item,x,y,w} admin drag on stage
   useEffect(() => {
     api('/api/cosmetics').then(async (d: any) => {
@@ -74,7 +76,9 @@ export function WardrobeView({ ctx }: any) {
   const equipped = data.equipped || {};
   const catalog: any[] = data.catalog || [];
   const items = catalog.filter((c: any) => (!c.gender || c.gender === 'both' || !data.base || c.gender === data.base) && (!c.disabled || owned.has(c.id)) && (rarity === 'all' || c.rarity === rarity) && (!slotFilter || c.slot === slotFilter));
-  const previewEquipped = tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
+  const previewEquipped = trySet
+    ? { ...equipped, ...Object.fromEntries(trySet.pieces.filter((x: any) => x.itemId).map((x: any) => [x.slot, x.itemId])) }
+    : tryOn ? { ...equipped, [tryOn.slot]: tryOn.id } : equipped;
   const stageCatalog = stageEdit ? catalog.map((c: any) => c.id === stageEdit.item.id
     ? { ...c, x: stageEdit.x, y: stageEdit.y, w: stageEdit.w, fit: '', h: undefined } : c) : catalog;
   const saveStage = async () => {
@@ -103,13 +107,31 @@ export function WardrobeView({ ctx }: any) {
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
   };
+  const wearSet = async (set: any) => {
+    setBusy('set-' + set.id);
+    try {
+      for (const piece of set.pieces.filter((x: any) => x.itemId && x.owned))
+        await api('/api/cosmetics/equip', { body: { slot: piece.slot, itemId: piece.itemId } });
+      const fresh = await api('/api/cosmetics'); setData(fresh); setTrySet(null); setTryOn(null);
+      const snap = await saveCosmeticSnapshot(fresh);
+      if (snap) setData((d: any) => ({ ...d, snapshot: snap }));
+      say(`הסט ${set.he} נלבש!`, 'success'); refresh();
+    } catch (e: any) { say(e.message, 'error'); }
+    setBusy('');
+  };
   const price = (c: any) => c.gold > 0
     ? <><CurrencyIcon kind="gold" size={15} /> {fmt(c.gold)}</>
     : <><CurrencyIcon kind="silver" size={15} /> {fmt(c.silver)}</>;
   return (
     <div className="wardrobe-wrap">
-      <PageHead theme="profile" title="בוטיק המאמנים" sub="חדר המדידה שלכם — מודדים על הדמות, לובשים, ומקבלים בונוס בכל בגד" />
-      <div className="wardrobe-grid">
+      <PageHead theme="profile" title="בוטיק המאמנים" sub="מגזין הסטים שלכם — כל עמוד הוא סט, מודדים על הדמות ומקבלים בונוס סט" />
+      <div className="wardrobe-mode-toggle" role="tablist" aria-label="תצוגת ארון">
+        <button role="tab" aria-selected={mode === 'magazine'} className={mode === 'magazine' ? 'active' : ''}
+          onClick={() => setMode('magazine')}>מגזין הסטים</button>
+        <button role="tab" aria-selected={mode === 'boutique'} className={mode === 'boutique' ? 'active' : ''}
+          onClick={() => setMode('boutique')}>בוטיק</button>
+      </div>
+      <div className={`wardrobe-grid ${mode === 'magazine' ? 'magazine-mode' : ''}`}>
         <section className="wardrobe-stage">
           <span className="wardrobe-spotlight" aria-hidden />
           <span className="wardrobe-sparkles" aria-hidden><i /><i /><i /><i /><i /><i /><i /><i /></span>
@@ -207,6 +229,11 @@ export function WardrobeView({ ctx }: any) {
             </div>
           )}
         </section>
+        {mode === 'magazine' ? (
+          <MagazineView data={data} catalog={catalog} owned={owned} equipped={equipped} busy={busy}
+            act={act} tryOn={tryOn} setTryOn={(x: any) => { setTrySet(null); setTryOn(x); }}
+            trySet={trySet} setTrySet={(x: any) => { setTryOn(null); setTrySet(x); }} wearSet={wearSet} />
+        ) : (
         <section className="wardrobe-shop">
           <header className="wardrobe-shop-head">
             <div>
@@ -276,14 +303,147 @@ export function WardrobeView({ ctx }: any) {
             )}
           </div>
         </section>
+        )}
       </div>
     </div>
+  );
+}
+
+// ---------- magazine of sets ----------
+// One page per set. Hebrew magazine: spine on the right, pages flip
+// leftwards. Unowned pieces are grayed with their obtain source;
+// owned pieces are full color and wearable. Character stage stays on
+// the left (see .magazine-mode grid order).
+function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTryOn, trySet, setTrySet, wearSet }: any) {
+  const sets: any[] = data.sets || [];
+  const [page, setPage] = useState(0);
+  const [flip, setFlip] = useState<any>(null); // {from, dir}
+  const pageRef = React.useRef(0);
+  pageRef.current = page;
+  const go = (to: number) => {
+    if (!sets.length || flip) return;
+    const next = Math.max(0, Math.min(sets.length - 1, to));
+    if (next === page) return;
+    setFlip({ from: page, dir: next > page ? 'next' : 'prev' });
+    setPage(next);
+    window.setTimeout(() => setFlip(null), 920);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest('input,textarea,select')) return;
+      // RTL magazine: next page is to the left.
+      if (e.key === 'ArrowLeft') go(pageRef.current + 1);
+      if (e.key === 'ArrowRight') go(pageRef.current - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sets.length, flip]);
+  if (!sets.length) return (
+    <section className="magazine-wrap"><div className="magazine-empty">
+      <Icon name="sparkle" size={30} /><b>המגזין עוד בדפוס</b>
+      <p>סטים חדשים יגיעו בגיליון הבא.</p></div></section>
+  );
+  const renderPage = (set: any, idx: number) => (
+    <article className={`magazine-page rarity-${set.rarity} ${set.complete ? 'complete' : ''}`} key={set.id}>
+      <span className="magazine-ribbon">{set.collection}</span>
+      <header className="magazine-masthead">
+        <span className="magazine-logo">PokeNerds <em>STYLE</em></span>
+        <span className="magazine-issue">גיליון {idx + 1} · {data.base === 'female' ? 'מהדורת מאמנת' : 'מהדורת מאמן'}</span>
+      </header>
+      <div className="magazine-headline">
+        <span className="magazine-kicker">{RARITY_HE[set.rarity] || set.rarity} · סט שלם, מראה שלם</span>
+        <h3>{set.he}</h3>
+        <p>{set.desc}</p>
+        <span className="magazine-progress" aria-label={`הושלמו ${set.ownedCount} מתוך ${set.totalPieces}`}>
+          {set.pieces.filter((x: any) => x.itemId).map((x: any) => (
+            <i key={x.slot} className={x.owned ? 'on' : ''} />))}
+          <b>{set.ownedCount}/{set.totalPieces}</b>
+        </span>
+      </div>
+      <div className="magazine-pieces">
+        {set.pieces.map((piece: any) => {
+          const item = catalog.find((c: any) => c.id === piece.itemId);
+          if (!item) return (
+            <div key={piece.slot} className="magazine-piece missing">
+              <span className="magazine-piece-slot">{piece.slotHe}</span>
+              <span className="magazine-piece-art"><Icon name={SLOT_ICON[piece.slot] || 'sparkle'} size={34} /></span>
+              <b>בקרוב</b><small>הפריט עוד בעיצוב</small>
+            </div>
+          );
+          const isOn = equipped[piece.slot] === item.id;
+          return (
+            <div key={piece.slot}
+              className={`magazine-piece ${piece.owned ? 'owned' : 'locked'} ${isOn ? 'equipped' : ''} ${tryOn?.id === item.id ? 'trying' : ''}`}
+              onClick={() => setTryOn(tryOn?.id === item.id ? null : item)}
+              title={piece.owned ? 'לחיצה למדידה על הדמות' : 'לחיצה למדידה — עדיין לא הושג'}>
+              <span className="magazine-piece-slot">{piece.slotHe}</span>
+              {isOn && <span className="magazine-piece-on">לבוש</span>}
+              {!piece.owned && <span className="magazine-piece-lock">טרם הושג</span>}
+              <span className="magazine-piece-art"><ItemThumb item={item} /></span>
+              <b>{item.he}</b>
+              <span className="magazine-piece-bonus">+{item.bonusPct}% {item.bonusHe}</span>
+              {piece.owned ? (
+                <button disabled={!!busy} onClick={(e) => { e.stopPropagation();
+                  act(item.id, '/api/cosmetics/equip', { slot: item.slot, itemId: isOn ? '' : item.id },
+                    isOn ? 'הפריט הוסר' : `${item.he} נלבש!`); }}>
+                  {isOn ? 'הסר' : 'לבש'}</button>
+              ) : (
+                <small className="magazine-piece-source">{piece.source || set.source}</small>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <footer className="magazine-set-bonus">
+        <div>
+          <span>בונוס השלמת סט</span>
+          <b>+{set.bonusPct}% {set.bonusHe}</b>
+          <small>{set.wearingFull ? 'הסט לבוש במלואו — הבונוס פעיל'
+            : set.complete ? 'הסט שלם בארון — לבשו את כולו כדי להפעיל'
+            : `חסרים ${set.totalPieces - set.ownedCount} פריטים להשלמה`}</small>
+        </div>
+        <div className="magazine-set-actions">
+          <button className="ghost" onClick={() => setTrySet(trySet?.id === set.id ? null : set)}>
+            {trySet?.id === set.id ? 'בטל מדידה' : 'מדוד את הסט'}</button>
+          <button disabled={!!busy || !set.complete || set.wearingFull} onClick={() => wearSet(set)}>
+            {set.wearingFull ? 'הסט לבוש' : 'לבש סט מלא'}</button>
+        </div>
+      </footer>
+      <span className="magazine-page-no">{idx + 1} / {sets.length}</span>
+    </article>
+  );
+  const current = sets[Math.min(page, sets.length - 1)];
+  return (
+    <section className="magazine-wrap" aria-label="מגזין הסטים">
+      <div className="magazine-book">
+        <span className="magazine-spine" aria-hidden />
+        {renderPage(current, Math.min(page, sets.length - 1))}
+        {flip && (
+          <div className={`magazine-flip ${flip.dir}`} aria-hidden>
+            <div className="magazine-flip-front">{renderPage(sets[flip.from], flip.from)}</div>
+            <div className="magazine-flip-back" />
+          </div>
+        )}
+        <button className="magazine-arrow next" disabled={page >= sets.length - 1 || !!flip}
+          onClick={() => go(page + 1)} aria-label="העמוד הבא">‹</button>
+        <button className="magazine-arrow prev" disabled={page <= 0 || !!flip}
+          onClick={() => go(page - 1)} aria-label="העמוד הקודם">›</button>
+      </div>
+      <nav className="magazine-dots" aria-label="עמודי המגזין">
+        {sets.map((s: any, i: number) => (
+          <button key={s.id} className={i === page ? 'active' : ''} onClick={() => go(i)}
+            aria-label={s.he} title={`${s.he} · ${s.ownedCount}/${s.totalPieces}`} />))}
+      </nav>
+      <p className="magazine-hint">מדפדפים עם החצים או מקשי החצים במקלדת · פריט אפור עדיין לא הושג</p>
+    </section>
   );
 }
 
 // ---------- admin wardrobe editor ----------
 const BONUS_HE: any = { trainer_xp: 'EXP למאמן', pokemon_xp: 'EXP לפוקימון', money: 'כסף מקרבות', luck: 'מזל למפגשים נדירים', friendship: 'חברות' };
 const SLOT_HE: any = { hat: 'כובע', top: 'עליון', bottom: 'תחתון', shoes: 'נעליים', accessory: 'אביזר' };
+const blankSet = () => ({ id: '', he: '', en: '', desc: '', collection: '', rarity: 'common',
+  order: 99, source: '', bonusKind: 'trainer_xp', bonusPct: 10, pieces: {}, disabled: false });
 const blankItem = () => ({ id: '', slot: 'hat', he: '', en: '', desc: '', rarity: 'common',
   silver: 3000, gold: 0, bonusKind: 'trainer_xp', bonusPct: 5, x: 25, y: 5, w: 50, z: 30, disabled: false, art: '', fit: 'zone' });
 
@@ -362,6 +522,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
   const [admin, setAdmin] = useState<any>(null);
   const [offsets, setOffsets] = useState<any>({});
   const [form, setForm] = useState<any>(null);
+  const [magSet, setMagSet] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const load = () => api('/api/admin/cosmetics').then(setAdmin).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
@@ -375,6 +536,9 @@ export function WardrobeEditor({ say, onSaved }: any) {
     setBusy(false);
   };
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
+  const setSet = (k: string, v: any) => setMagSet((f: any) => ({ ...f, [k]: v }));
+  const setPiece = (slot: string, k: string, v: string) => setMagSet((f: any) => ({
+    ...f, pieces: { ...(f.pieces || {}), [slot]: { ...(f.pieces?.[slot] || {}), [k]: v } } }));
   const num = (k: string, label: string, step = 'any') => (
     <label>{label}<input type="number" step={step} value={form[k]}
       onChange={e => set(k, e.target.value === '' ? '' : Number(e.target.value))} /></label>
@@ -521,6 +685,90 @@ export function WardrobeEditor({ say, onSaved }: any) {
               </div>
             ))}
           </div>
+          <h4>מגזין הסטים — עמוד לכל סט</h4>
+          {magSet ? (
+            <div className="wardrobe-editor-form magazine-editor-form">
+              <div className="wardrobe-editor-actions">
+                <button disabled={busy} onClick={async () => {
+                  await call('/api/admin/cosmetics/set', magSet, 'הסט נשמר'); setMagSet(null);
+                }}>שמירת סט</button>
+                <button className="ghost" onClick={() => setMagSet(null)}>חזרה לרשימה</button>
+              </div>
+              <div className="wardrobe-editor-fields">
+                <label>מזהה סט (אנגלית, מקפים)<input value={magSet.id} disabled={!!magSet.isExisting}
+                  onChange={e => setSet('id', e.target.value)} dir="ltr" /></label>
+                <label>שם הסט בעברית<input value={magSet.he} onChange={e => setSet('he', e.target.value)} /></label>
+                <label>שם באנגלית<input value={magSet.en} onChange={e => setSet('en', e.target.value)} dir="ltr" /></label>
+                <label>קולקציה<input value={magSet.collection} onChange={e => setSet('collection', e.target.value)} /></label>
+                <label>תיאור העמוד<input value={magSet.desc} onChange={e => setSet('desc', e.target.value)} /></label>
+                <label>איך משיגים (משימות/פאס/דאנג׳ן/זירה/קרבות שדה)
+                  <input value={magSet.source} onChange={e => setSet('source', e.target.value)} /></label>
+                <label>נדירות<select value={magSet.rarity} onChange={e => setSet('rarity', e.target.value)}>
+                  {Object.entries(RARITY_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
+                </select></label>
+                <label>סדר עמוד במגזין<input type="number" step="1" value={magSet.order}
+                  onChange={e => setSet('order', e.target.value === '' ? '' : Number(e.target.value))} /></label>
+                <label>בונוס השלמת סט<select value={magSet.bonusKind} onChange={e => setSet('bonusKind', e.target.value)}>
+                  {Object.entries(BONUS_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
+                </select></label>
+                <label>אחוז בונוס סט (0–50)<input type="number" step="any" value={magSet.bonusPct}
+                  onChange={e => setSet('bonusPct', e.target.value === '' ? '' : Number(e.target.value))} /></label>
+                <label className="wardrobe-check">
+                  <input type="checkbox" checked={!!magSet.disabled}
+                    onChange={e => setSet('disabled', e.target.checked)} />
+                  מוסתר מהמגזין (טיוטה)
+                </label>
+              </div>
+              <div className="magazine-editor-pieces">
+                {Object.entries(SLOT_HE).map(([slot, slotHe]: any) => (
+                  <fieldset key={slot}>
+                    <legend>{slotHe}</legend>
+                    {(['male', 'female'] as const).map(g => (
+                      <label key={g}>{g === 'male' ? 'גרסת מאמן' : 'גרסת מאמנת'}
+                        <select value={magSet.pieces?.[slot]?.[g] || ''}
+                          onChange={e => setPiece(slot, g, e.target.value)}>
+                          <option value="">— בלי פריט —</option>
+                          {(admin.catalog || [])
+                            .filter((c: any) => c.slot === slot && (!c.gender || c.gender === 'both' || c.gender === g))
+                            .map((c: any) => <option key={c.id} value={c.id}>{c.he} ({c.id})</option>)}
+                        </select></label>
+                    ))}
+                    <label>מקור לפריט (אופציונלי, דורס את מקור הסט)
+                      <input value={magSet.pieces?.[slot]?.source || ''}
+                        onChange={e => setPiece(slot, 'source', e.target.value)} /></label>
+                  </fieldset>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="wardrobe-editor">
+              <div className="wardrobe-editor-actions">
+                <button onClick={() => setMagSet(blankSet())}>+ סט חדש במגזין</button>
+              </div>
+              <div className="wardrobe-editor-list">
+                {(admin.sets || []).map((s: any) => (
+                  <div key={s.id} className="wardrobe-editor-row">
+                    <div>
+                      <b>עמוד {s.order} · {s.he}</b>{s.disabled && <em> מוסתר</em>}{s.hasOverride && <em> נערך</em>}
+                      <small>{s.collection} · {RARITY_HE[s.rarity]} · בונוס סט +{s.bonusPct}% {BONUS_HE[s.bonusKind]} ·
+                        {' '}{Object.keys(s.pieces || {}).length}/5 משבצות · {s.source}</small>
+                    </div>
+                    <button disabled={busy} onClick={() => setMagSet({ ...blankSet(), ...s,
+                      pieces: JSON.parse(JSON.stringify(s.pieces || {})), isExisting: true })}>עריכה</button>
+                    {s.hasOverride && s.isStatic && (
+                      <button className="ghost" disabled={busy}
+                        onClick={() => call('/api/admin/cosmetics/set/reset', { setId: s.id }, 'הסט אופס לברירת מחדל')}>איפוס</button>
+                    )}
+                    <button className="ghost" disabled={busy} onClick={async () => {
+                      if (await confirmDialog(`למחוק את הסט ${s.he} מהמגזין? הפריטים עצמם נשארים בארון.`))
+                        call('/api/admin/cosmetics/set/delete', { setId: s.id }, 'הסט נמחק');
+                    }}>מחיקה</button>
+                  </div>
+                ))}
+                {!(admin.sets || []).length && <p>אין סטים במגזין עדיין.</p>}
+              </div>
+            </div>
+          )}
           <h4>גוף המאמן</h4>
           <div className="wardrobe-editor-bases">
             {[['male', 'מאמן'], ['female', 'מאמנת']].map(([id, he]: any) => (

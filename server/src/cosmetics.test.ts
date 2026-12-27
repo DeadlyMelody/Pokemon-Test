@@ -81,7 +81,7 @@ test('admin override merges over static catalog and adds new items', () => {
       'bad item!': { id: 'bad item!', slot: 'hat', he: 'x', rarity: 'common', silver: 1, gold: 0,
         bonusKind: 'luck', bonusPct: 1, x: 0, y: 0, w: 10, z: 1 },
     },
-    bases: { male: 'data:image/webp;base64,UklGRg==' },
+    bases: { male: 'data:image/webp;base64,UklGRg==', 'female-bald': 'data:image/webp;base64,UklGRg==' },
   });
   const catalog = cosmeticCatalog();
   assert.equal(catalog.find(c => c.id === 'hat-christmas')?.bonusPct, 12);
@@ -90,6 +90,8 @@ test('admin override merges over static catalog and adds new items', () => {
   assert.ok(!catalog.some(c => c.id === 'bad item!'));
   const p = cosmeticsPayload(user([], {}));
   assert.equal(p.bases.find(b => b.id === 'male')?.art, 'data:image/webp;base64,UklGRg==');
+  assert.equal(p.baldBase, 'data:image/webp;base64,UklGRg==');
+  assert.ok(!p.bases.some((b: any) => b.id === 'female-bald'));
   // bonus reflects the override
   const u = user(['hat-christmas'], { hat: 'hat-christmas' });
   assert.equal(cosmeticBonusPct(u, 'trainer_xp'), 12);
@@ -120,4 +122,53 @@ test('zone fit snaps item into slot zone', () => {
   assert.equal(error, undefined);
   assert.equal(item?.fit, 'zone');
   assert.deepEqual([item?.x, item?.y, item?.w, item?.h], [COSMETIC_ZONES.bottom.x, COSMETIC_ZONES.bottom.y, COSMETIC_ZONES.bottom.w, COSMETIC_ZONES.bottom.h]);
+});
+
+import {
+  cosmeticSets, validateCosmeticSet, cosmeticSetsPayload, cosmeticVariantForGender,
+} from './cosmetics.js';
+
+test('magazine sets seed, payload progress and full-set bonus', () => {
+  setCosmeticOverrides({});
+  assert.ok(cosmeticSets().length >= 2);
+  const u = user(
+    ['hat-trainer-cap', 'top-hoodie-royal', 'bottom-jeans', 'shoes-sneakers-red'],
+    { hat: 'hat-trainer-cap', top: 'top-hoodie-royal', bottom: 'bottom-jeans', shoes: 'shoes-sneakers-red' },
+  );
+  const sets = cosmeticSetsPayload(u);
+  const classic = sets.find(s => s.id === 'set-trainer-classic')!;
+  assert.equal(classic.complete, true);
+  assert.equal(classic.wearingFull, true);
+  assert.equal(classic.ownedCount, classic.totalPieces);
+  // piece bonuses: cap 6 trainer_xp + set bonus 10
+  assert.equal(cosmeticBonusPct(u, 'trainer_xp'), 16);
+  const winter = sets.find(s => s.id === 'set-winter-fest')!;
+  assert.equal(winter.complete, false);
+  assert.ok(winter.pieces.some(p => !p.owned));
+});
+
+test('set piece ownership crosses gender variants', () => {
+  setCosmeticOverrides({ sets: {
+    'set-duo': { id: 'set-duo', he: 'סט זוגי', en: '', desc: '', collection: 'בדיקה',
+      rarity: 'rare', order: 9, source: 'משימות', bonusKind: 'luck', bonusPct: 5,
+      pieces: { hat: { male: 'hat-trainer-cap', female: 'hat-christmas' } } },
+  } });
+  // owns only the male variant, plays female: piece owned as female variant
+  const u = user(['hat-trainer-cap'], { hat: 'hat-christmas' });
+  assert.ok(ownedCosmeticIds(u).includes('hat-christmas'));
+  assert.deepEqual(equippedCosmetics(u), { hat: 'hat-christmas' });
+  assert.equal(cosmeticVariantForGender('hat-trainer-cap', 'female'), 'hat-christmas');
+  const duo = cosmeticSetsPayload(u).find(s => s.id === 'set-duo')!;
+  assert.equal(duo.pieces.find(p => p.slot === 'hat')?.itemId, 'hat-christmas');
+  assert.equal(duo.complete, true);
+  setCosmeticOverrides({});
+});
+
+test('set validation and admin override/delete', () => {
+  assert.ok(validateCosmeticSet({ id: 'bad id!', he: 'x', rarity: 'rare', bonusKind: 'luck', bonusPct: 5, order: 1 }).error);
+  assert.ok(validateCosmeticSet({ id: 'ok-set', he: 'סט', rarity: 'rare', bonusKind: 'luck', bonusPct: 99, order: 1 }).error);
+  setCosmeticOverrides({ sets: { 'set-winter-fest': null } });
+  assert.ok(!cosmeticSets().some(s => s.id === 'set-winter-fest'));
+  setCosmeticOverrides({});
+  assert.ok(cosmeticSets().some(s => s.id === 'set-winter-fest'));
 });

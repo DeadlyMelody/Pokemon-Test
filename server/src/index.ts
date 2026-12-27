@@ -49,6 +49,8 @@ import { buildCollections } from './collections.js';
 import { cosmeticCatalog, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equippedCosmetics,
   cosmeticBonusMult, isCosmeticBase, getCosmeticOverrides, setCosmeticOverrides,
   validateCosmeticItem, isValidCosmeticArt, isStaticCosmetic,
+  cosmeticSets, cosmeticSetById, validateCosmeticSet, isStaticCosmeticSet,
+  cosmeticVariantForGender, COSMETIC_SLOTS,
   type CosmeticBonusKind } from './cosmetics.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
@@ -4791,6 +4793,8 @@ async function saveCosmeticOverrides() {
 const cosmeticsAdminPayload = () => ({
   catalog: cosmeticCatalog().map(c => ({ ...c, isStatic: isStaticCosmetic(c.id),
     hasOverride: !!getCosmeticOverrides().items[c.id] })),
+  sets: cosmeticSets().map(s => ({ ...s, isStatic: isStaticCosmeticSet(s.id),
+    hasOverride: !!(getCosmeticOverrides().sets || {})[s.id] })),
   bases: getCosmeticOverrides().bases,
   baseOffsets: getCosmeticOverrides().baseOffsets || {},
 });
@@ -4835,9 +4839,56 @@ app.post('/api/admin/cosmetics/item/reset', ...admin, wrap(async (req: any, res:
   await adminLog(req, 'cosmetic.item.reset', id, '');
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
+// Magazine sets editor (admin only, inside wardrobe ערוך עמוד).
+app.post('/api/admin/cosmetics/set', ...admin, wrap(async (req: any, res: any) => {
+  const { set, error } = validateCosmeticSet(req.body);
+  if (!set) return res.status(400).json({ error });
+  for (const slot of COSMETIC_SLOTS) {
+    const piece = set.pieces[slot.id];
+    if (!piece) continue;
+    for (const g of ['male', 'female'] as const) {
+      const itemId = piece[g];
+      if (!itemId) continue;
+      const item = cosmeticById(itemId);
+      if (!item) return res.status(400).json({ error: `הפריט ${itemId} לא קיים בקטלוג` });
+      if (item.slot !== slot.id)
+        return res.status(400).json({ error: `הפריט ${item.he} לא שייך למשבצת ${slot.he}` });
+      if (item.gender && item.gender !== 'both' && item.gender !== g)
+        return res.status(400).json({ error: `הפריט ${item.he} לא מתאים לגרסת ה${g === 'male' ? 'מאמן' : 'מאמנת'}` });
+    }
+  }
+  const isNew = !cosmeticSetById(set.id);
+  const ov = getCosmeticOverrides();
+  ov.sets = ov.sets || {};
+  ov.sets[set.id] = set;
+  await saveCosmeticOverrides();
+  await adminLog(req, isNew ? 'cosmetic.set.create' : 'cosmetic.set.update', set.id,
+    `${set.he} · ${set.collection} · +${set.bonusPct}% ${set.bonusKind}`);
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
+app.post('/api/admin/cosmetics/set/delete', ...admin, wrap(async (req: any, res: any) => {
+  const id = String(req.body.setId || '');
+  const set = cosmeticSetById(id);
+  if (!set) return res.status(404).json({ error: 'סט לא מוכר' });
+  const ov = getCosmeticOverrides();
+  ov.sets = ov.sets || {};
+  if (isStaticCosmeticSet(id)) ov.sets[id] = null; else delete ov.sets[id];
+  await saveCosmeticOverrides();
+  await adminLog(req, 'cosmetic.set.delete', id, set.he);
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
+app.post('/api/admin/cosmetics/set/reset', ...admin, wrap(async (req: any, res: any) => {
+  const id = String(req.body.setId || '');
+  if (!isStaticCosmeticSet(id)) return res.status(400).json({ error: 'אפשר לאפס רק סט מובנה' });
+  const ov = getCosmeticOverrides();
+  if (ov.sets) delete ov.sets[id];
+  await saveCosmeticOverrides();
+  await adminLog(req, 'cosmetic.set.reset', id, '');
+  res.json({ ok: true, ...cosmeticsAdminPayload() });
+}));
 app.post('/api/admin/cosmetics/base', ...admin, wrap(async (req: any, res: any) => {
   const base = req.body.base;
-  if (!isCosmeticBase(base)) return res.status(400).json({ error: 'גוף בסיס לא תקין' });
+  if (!isCosmeticBase(base) && base !== 'female-bald') return res.status(400).json({ error: 'גוף בסיס לא תקין' });
   if (req.body.art) {
     if (!isValidCosmeticArt(req.body.art))
       return res.status(400).json({ error: 'תמונה לא תקינה או גדולה מדי (עד ~1.5MB)' });
@@ -5857,8 +5908,14 @@ app.post('/api/settings/gender', auth, wrap(async (req: any, res: any) => {
     return res.status(400).json({ error: `שינוי מגדר עולה ${price} זהב — אין לך מספיק` });
   const equipped: any = { ...equippedCosmetics(req.user) };
   for (const [slot, id] of Object.entries(equipped)) {
-    const item = id ? cosmeticById(String(id)) : null;
-    if (item && item.gender && item.gender !== 'both' && item.gender !== gender) delete equipped[slot];
+    if (!id) continue;
+    // Set pieces swap to the new gender's variant; other gender-locked
+    // items come off.
+    const variant = cosmeticVariantForGender(String(id), gender);
+    const item = cosmeticById(variant);
+    if (item && (!item.gender || item.gender === 'both' || item.gender === gender))
+      equipped[slot] = variant;
+    else delete equipped[slot];
   }
   await tx(async () => {
     if (price) await addCurrency(req.user.id, 'gold', -price);

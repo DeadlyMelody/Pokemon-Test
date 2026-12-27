@@ -116,6 +116,70 @@ export const COSMETICS: CosmeticItem[] = [
   },
 ];
 
+// ---------- magazine sets ----------
+// A set is one magazine page: one piece per slot, with a male and a
+// female variant per piece (same id when the item fits both). Owning
+// either variant counts as owning the piece, so a gender switch shows
+// the same set in its other-gender version. Completing + wearing the
+// full set grants the set bonus on top of the piece bonuses.
+export interface CosmeticSetPiece { male?: string; female?: string; source?: string }
+export interface CosmeticSet {
+  id: string;
+  he: string;
+  en: string;
+  desc: string;
+  collection: string; // collection name the set belongs to
+  rarity: CosmeticItem['rarity'];
+  order: number; // magazine page order
+  source: string; // how pieces are obtained (missions/pass/dungeon/...)
+  bonusKind: CosmeticBonusKind;
+  bonusPct: number; // full-set bonus, admin-tunable
+  pieces: Partial<Record<CosmeticSlot, CosmeticSetPiece>>;
+  disabled?: boolean;
+}
+
+export const COSMETIC_SETS: CosmeticSet[] = [
+  {
+    id: 'set-trainer-classic', he: 'סט המאמן הקלאסי', en: 'Classic Trainer Set',
+    desc: 'המראה שכל מסע מתחיל איתו: כובע אדום־לבן, קפוצ׳ון מלכותי וג׳ינס כהה.',
+    collection: 'קולקציית פתיחה', rarity: 'rare', order: 1,
+    source: 'משימות, קרבות שדה והשלמת זירות',
+    bonusKind: 'trainer_xp', bonusPct: 10,
+    pieces: {
+      hat: { male: 'hat-trainer-cap', female: 'hat-trainer-cap' },
+      top: { male: 'top-hoodie-royal', female: 'top-hoodie-royal' },
+      bottom: { male: 'bottom-jeans', female: 'bottom-jeans' },
+      shoes: { male: 'shoes-sneakers-red', female: 'shoes-sneakers-red' },
+    },
+  },
+  {
+    id: 'set-winter-fest', he: 'סט חורף חגיגי', en: 'Winter Fest Set',
+    desc: 'כובע קריסמס, קפוצ׳ון כחול וג׳וגר כהה — חם, חגיגי ומוכן לשלג.',
+    collection: 'קולקציית חורף', rarity: 'event', order: 2,
+    source: 'אירוע חורף, פאס עונתי ודאנג׳נים',
+    bonusKind: 'luck', bonusPct: 10,
+    pieces: {
+      hat: { male: 'hat-christmas', female: 'hat-christmas' },
+      top: { male: 'top-hoodie-blue', female: 'top-hoodie-blue' },
+      bottom: { male: 'bottom-joggers', female: 'bottom-joggers' },
+      shoes: { male: 'shoes-sneakers-red', female: 'shoes-sneakers-red' },
+    },
+  },
+  {
+    id: 'set-blue-street', he: 'סט רחוב כחול', en: 'Blue Street Set',
+    desc: 'כחול על כחול: קפוצ׳ון, ג׳ינס ונעלי ריצה אדומות לשבירה.',
+    collection: 'קולקציית פתיחה', rarity: 'common', order: 3,
+    source: 'קרבות שדה ומשימות יומיות',
+    bonusKind: 'money', bonusPct: 8,
+    pieces: {
+      hat: { male: 'hat-trainer-cap', female: 'hat-trainer-cap' },
+      top: { male: 'top-hoodie-blue', female: 'top-hoodie-blue' },
+      bottom: { male: 'bottom-jeans', female: 'bottom-jeans' },
+      shoes: { male: 'shoes-sneakers-red', female: 'shoes-sneakers-red' },
+    },
+  },
+];
+
 // ---------- admin editor overrides (persisted in game_settings) ----------
 // The static catalog above is the default. Admin edits live in one JSON
 // blob: { items: { [id]: full item }, bases: { male?: art, female?: art } }.
@@ -123,6 +187,9 @@ export const COSMETICS: CosmeticItem[] = [
 // are brand-new items. Loaded into memory at startup, refreshed on save.
 export interface CosmeticOverrides {
   items: Record<string, CosmeticItem>;
+  // Magazine sets: override replaces the static set with the same id,
+  // unknown ids are new sets, null deletes a static set.
+  sets?: Record<string, CosmeticSet | null>;
   // 'female-bald': alternate female body shown while a hat is equipped
   // (long hair would poke through hats), admin-replaceable like bases.
   bases: Partial<Record<'male' | 'female' | 'female-bald', string>>;
@@ -187,13 +254,65 @@ export function validateCosmeticItem(input: any): { item?: CosmeticItem; error?:
   return { item };
 }
 
+const SET_ID_RE = /^[a-z0-9][a-z0-9-]{1,47}$/;
+// Structural validation of one magazine set. Piece item ids are only
+// format-checked here (the catalog may not be loaded yet during
+// sanitize); the admin endpoint additionally checks they exist, sit in
+// the right slot and fit the variant gender.
+export function validateCosmeticSet(input: any): { set?: CosmeticSet; error?: string } {
+  const id = String(input?.id || '').trim().toLowerCase();
+  if (!SET_ID_RE.test(id)) return { error: 'מזהה סט לא תקין (אותיות קטנות, ספרות ומקפים)' };
+  const he = String(input?.he || '').trim().slice(0, 60);
+  if (!he) return { error: 'חסר שם סט בעברית' };
+  if (!COSMETIC_RARITIES.includes(input?.rarity)) return { error: 'דרגת נדירות לא תקינה' };
+  if (!BONUS_KINDS.includes(input?.bonusKind)) return { error: 'סוג בונוס סט לא תקין' };
+  const bonusPct = numIn(input?.bonusPct, 0, 50);
+  const order = numIn(input?.order, -1000, 1000);
+  if (bonusPct === null || order === null) return { error: 'ערך מספרי מחוץ לטווח המותר' };
+  const pieces: CosmeticSet['pieces'] = {};
+  const rawPieces = input?.pieces && typeof input.pieces === 'object' ? input.pieces : {};
+  for (const slot of SLOT_IDS as CosmeticSlot[]) {
+    const p = rawPieces[slot];
+    if (!p || typeof p !== 'object') continue;
+    const piece: CosmeticSetPiece = {};
+    for (const g of ['male', 'female'] as const) {
+      const v = String(p[g] || '').trim().toLowerCase();
+      if (v) {
+        if (!SET_ID_RE.test(v)) return { error: `מזהה פריט לא תקין במשבצת ${slot}` };
+        piece[g] = v;
+      }
+    }
+    const source = String(p.source || '').trim().slice(0, 160);
+    if (source) piece.source = source;
+    if (piece.male || piece.female) pieces[slot] = piece;
+  }
+  const set: CosmeticSet = {
+    id, he,
+    en: String(input?.en || '').trim().slice(0, 60) || he,
+    desc: String(input?.desc || '').trim().slice(0, 300),
+    collection: String(input?.collection || '').trim().slice(0, 60) || 'קולקציה כללית',
+    rarity: input.rarity, order: Math.round(order),
+    source: String(input?.source || '').trim().slice(0, 200),
+    bonusKind: input.bonusKind, bonusPct, pieces,
+  };
+  if (input?.disabled) set.disabled = true;
+  return { set };
+}
+
 export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
-  const out: CosmeticOverrides = { items: {}, bases: {}, baseOffsets: {} };
+  const out: CosmeticOverrides = { items: {}, sets: {}, bases: {}, baseOffsets: {} };
   const src = raw && typeof raw === 'object' ? raw : {};
   if (src.items && typeof src.items === 'object') {
     for (const [id, v] of Object.entries(src.items)) {
       const { item } = validateCosmeticItem({ ...(v as any), id });
       if (item) out.items[item.id] = item;
+    }
+  }
+  if (src.sets && typeof src.sets === 'object') {
+    for (const [id, v] of Object.entries(src.sets)) {
+      if (v === null) { if (SET_ID_RE.test(id)) out.sets![id] = null; continue; }
+      const { set } = validateCosmeticSet({ ...(v as any), id });
+      if (set) out.sets![set.id] = set;
     }
   }
   if (src.bases && typeof src.bases === 'object') {
@@ -210,7 +329,7 @@ export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
   return out;
 }
 
-let overrides: CosmeticOverrides = { items: {}, bases: {}, baseOffsets: {} };
+let overrides: CosmeticOverrides = { items: {}, sets: {}, bases: {}, baseOffsets: {} };
 export const getCosmeticOverrides = () => overrides;
 export function setCosmeticOverrides(raw: any) {
   overrides = sanitizeCosmeticOverrides(raw);
@@ -229,6 +348,49 @@ export const isStaticCosmetic = (id: string) => COSMETICS.some(c => c.id === id)
 export const cosmeticById = (id: string) =>
   cosmeticCatalog().find(c => c.id === id) || null;
 
+// Effective magazine sets: static seeds with admin overrides applied,
+// sorted by page order. Disabled sets stay listed for the admin editor
+// but are filtered out of the player payload.
+export function cosmeticSets(): CosmeticSet[] {
+  const ov = overrides.sets || {};
+  const merged = COSMETIC_SETS
+    .map(s => (s.id in ov ? ov[s.id] : s))
+    .filter((s): s is CosmeticSet => !!s);
+  const known = new Set(COSMETIC_SETS.map(s => s.id));
+  for (const set of Object.values(ov))
+    if (set && !known.has(set.id)) merged.push(set);
+  return merged.sort((a, b) => a.order - b.order || a.he.localeCompare(b.he, 'he'));
+}
+export const isStaticCosmeticSet = (id: string) => COSMETIC_SETS.some(s => s.id === id);
+export const cosmeticSetById = (id: string) =>
+  cosmeticSets().find(s => s.id === id) || null;
+
+// The variant of an item for a gender, via its set piece (itself when
+// it already fits or has no counterpart).
+export function cosmeticVariantForGender(id: string, gender: 'male' | 'female'): string {
+  // Prefer a piece whose variant actually differs (an item can appear
+  // in several sets, some with the same id for both genders).
+  for (const set of cosmeticSets())
+    for (const piece of Object.values(set.pieces)) {
+      if (!piece) continue;
+      if ((piece.male === id || piece.female === id) && piece[gender] && piece[gender] !== id)
+        return piece[gender]!;
+    }
+  return id;
+}
+
+// The other-gender variant of an item inside any set piece, if any.
+function counterpartIds(id: string): string[] {
+  const out: string[] = [];
+  for (const set of cosmeticSets())
+    for (const piece of Object.values(set.pieces)) {
+      if (!piece) continue;
+      if (piece.male === id && piece.female && piece.female !== id) out.push(piece.female);
+      if (piece.female === id && piece.male && piece.male !== id) out.push(piece.male);
+    }
+  return out;
+}
+
 export const COSMETIC_BASES = [
   { id: 'male', he: 'מאמן' },
   { id: 'female', he: 'מאמנת' },
@@ -244,7 +406,15 @@ const parseJson = (v: any, fallback: any) => {
 export function ownedCosmeticIds(u: any): string[] {
   const raw = parseJson(u?.owned_cosmetics, []);
   if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((id: any) => typeof id === 'string' && cosmeticById(id)))];
+  const owned = new Set<string>(
+    raw.filter((id: any) => typeof id === 'string' && cosmeticById(id)));
+  // Set pieces are owned as a piece, not as a gender variant: owning
+  // the male version also owns the female version (and vice versa), so
+  // a gender switch keeps the completed set.
+  for (const id of [...owned])
+    for (const other of counterpartIds(id))
+      if (cosmeticById(other)) owned.add(other);
+  return [...owned];
 }
 
 // Equipped map, sanitized: only known items, each in its own slot, and
@@ -263,6 +433,25 @@ export function equippedCosmetics(u: any): Partial<Record<CosmeticSlot, string>>
   return out;
 }
 
+// Full-set bonus: every defined piece of the set equipped (either
+// gender variant). Sets with an empty slot (piece not designed yet)
+// count only their defined pieces.
+export function cosmeticSetBonusPct(u: any, kind: CosmeticBonusKind): number {
+  const equipped = equippedCosmetics(u);
+  let sum = 0;
+  for (const set of cosmeticSets()) {
+    if (set.disabled || set.bonusKind !== kind || set.bonusPct <= 0) continue;
+    const slots = COSMETIC_SLOTS.map(s => s.id).filter(slot => set.pieces[slot]);
+    if (!slots.length) continue;
+    const full = slots.every(slot => {
+      const piece = set.pieces[slot]!;
+      return equipped[slot] === piece.male || equipped[slot] === piece.female;
+    });
+    if (full) sum += set.bonusPct;
+  }
+  return sum;
+}
+
 export function cosmeticBonusPct(u: any, kind: CosmeticBonusKind): number {
   const equipped = equippedCosmetics(u);
   let sum = 0;
@@ -270,6 +459,7 @@ export function cosmeticBonusPct(u: any, kind: CosmeticBonusKind): number {
     const item = id ? cosmeticById(id) : null;
     if (item && item.bonusKind === kind) sum += item.bonusPct;
   }
+  sum += cosmeticSetBonusPct(u, kind);
   return Math.min(COSMETIC_BONUS_CAP_PCT, sum);
 }
 
@@ -282,6 +472,40 @@ export function cosmeticBonuses(u: any) {
     .filter(b => b.pct > 0);
 }
 
+// Magazine sets resolved for this user: the variant matching their
+// gender, owned/equipped per piece and completion progress.
+export function cosmeticSetsPayload(u: any) {
+  const gender = u?.gender === 'female' || u?.cosmetic_base === 'female' ? 'female' : 'male';
+  const owned = new Set(ownedCosmeticIds(u));
+  const equipped = equippedCosmetics(u);
+  return cosmeticSets().filter(s => !s.disabled).map(set => {
+    const pieces = COSMETIC_SLOTS.map(slot => {
+      const piece = set.pieces[slot.id];
+      const itemId = piece ? (piece[gender] || piece.male || piece.female || '') : '';
+      const item = itemId ? cosmeticById(itemId) : null;
+      return {
+        slot: slot.id, slotHe: slot.he,
+        itemId: item ? item.id : '',
+        owned: !!item && owned.has(item.id),
+        equipped: !!item && equipped[slot.id] === item.id,
+        source: piece?.source || set.source,
+      };
+    });
+    const defined = pieces.filter(p => p.itemId);
+    const ownedCount = defined.filter(p => p.owned).length;
+    return {
+      id: set.id, he: set.he, en: set.en, desc: set.desc,
+      collection: set.collection, rarity: set.rarity, order: set.order,
+      source: set.source,
+      bonusKind: set.bonusKind, bonusPct: set.bonusPct,
+      bonusHe: COSMETIC_BONUS_HE[set.bonusKind],
+      pieces, ownedCount, totalPieces: defined.length,
+      complete: defined.length > 0 && ownedCount === defined.length,
+      wearingFull: defined.length > 0 && defined.every(p => p.equipped),
+    };
+  });
+}
+
 export function cosmeticsPayload(u: any) {
   return {
     base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : (u?.gender === 'female' ? 'female' : 'male'),
@@ -291,6 +515,7 @@ export function cosmeticsPayload(u: any) {
     slots: COSMETIC_SLOTS,
     zones: COSMETIC_ZONES,
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
+    sets: cosmeticSetsPayload(u),
     owned: ownedCosmeticIds(u),
     equipped: equippedCosmetics(u),
     snapshot: typeof u?.cosmetic_snapshot === 'string' ? u.cosmetic_snapshot : '',
