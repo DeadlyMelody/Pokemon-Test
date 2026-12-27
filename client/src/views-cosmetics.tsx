@@ -217,7 +217,6 @@ export function WardrobeView({ ctx }: any) {
                   <button className="ghost" onClick={() => setTryOn(null)}>ביטול</button>
                 </div>
               )}
-              <p className="muted">{data.base === 'female' ? 'מאמנת' : 'מאמן'} · שינוי מגדר בהגדרות הפרופיל</p>
               <div className="wardrobe-bonuses">
                 <h4><Icon name="sparkle" size={15} /> כוח הלבוש שלכם</h4>
                 {(data.bonuses || []).length ? data.bonuses.map((b: any) => (

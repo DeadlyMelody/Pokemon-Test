@@ -11,10 +11,19 @@
   background: linear-gradient(180deg,#ffd95e,#ffb020);
   box-shadow: 0 10px 24px rgba(255,176,32,.35); }
 /* Magazine right (first in RTL), character left. */
-.wardrobe-grid.magazine-mode { grid-template-columns: 1fr minmax(320px, 430px); }
+.wardrobe-grid.magazine-mode { grid-template-columns: 1fr minmax(320px, 430px); align-items: stretch; }
 .wardrobe-grid.magazine-mode .wardrobe-shop,
 .wardrobe-grid.magazine-mode .magazine-wrap { order: 1; }
-.wardrobe-grid.magazine-mode .wardrobe-stage { order: 2; position: sticky; top: 14px; }
+.wardrobe-grid.magazine-mode .wardrobe-stage { order: 2; display: flex; flex-direction: column; }
+.wardrobe-grid.magazine-mode .wardrobe-bonuses { margin-top: auto; }
+.wardrobe-grid.magazine-mode .magazine-wrap { display: flex; flex-direction: column; }
+.wardrobe-grid.magazine-mode .magazine-book { flex: 1; display: flex; }
+.wardrobe-grid.magazine-mode .magazine-turn { flex: 1; display: flex; }
+.wardrobe-grid.magazine-mode .magazine-page { flex: 1; display: flex; flex-direction: column; }
+.wardrobe-grid.magazine-mode .magazine-set-bonus { margin-top: auto; }
+.wardrobe-grid.magazine-mode { margin-bottom: 64px; }
+.wardrobe-grid.magazine-mode .magazine-dots { position: absolute; top: calc(100% + 10px); left: 0; right: 0; margin: 0; }
+.wardrobe-grid.magazine-mode .magazine-hint { position: absolute; top: calc(100% + 38px); left: 0; right: 0; margin: 0; }
 /* Collection chips float in a reserved row above the grid, so the
    magazine card top aligns exactly with the character card top. */
 .wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 52px; }
@@ -23,6 +32,9 @@
   .wardrobe-grid.magazine-mode:has(.magazine-collections) { padding-top: 0; }
   .wardrobe-grid.magazine-mode .wardrobe-stage { order: 1; position: static; }
   .wardrobe-grid.magazine-mode .magazine-wrap { order: 2; }
+  .wardrobe-grid.magazine-mode { margin-bottom: 0; }
+  .wardrobe-grid.magazine-mode .magazine-dots,
+  .wardrobe-grid.magazine-mode .magazine-hint { position: static; }
 }
 
 .magazine-wrap { min-width: 0; position: relative; }
