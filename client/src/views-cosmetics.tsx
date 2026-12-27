@@ -324,9 +324,14 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
     if (!sets.length || flip) return;
     const next = Math.max(0, Math.min(sets.length - 1, to));
     if (next === page) return;
-    setFlip({ from: page, dir: next > page ? 'next' : 'prev' });
+    // Contained flip: the page folds toward the right spine INSIDE
+    // the magazine card (clipped by .magazine-book), never spreading
+    // outside over the character. Next: old page folds away revealing
+    // the new one beneath. Prev: new page unfolds from the spine over
+    // the old one.
+    setFlip({ from: page, to: next, dir: next > page ? 'next' : 'prev' });
     setPage(next);
-    window.setTimeout(() => setFlip(null), 920);
+    window.setTimeout(() => setFlip(null), 760);
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -362,7 +367,7 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
       </div>
       <div className="magazine-pieces">
         {set.pieces.map((piece: any) => {
-          const item = catalog.find((c: any) => c.id === piece.itemId);
+          const item = catalog.find((c: any) => c.id === piece.itemId) || piece.item;
           if (!item) return (
             <div key={piece.slot} className="magazine-piece missing">
               <span className="magazine-piece-slot">{piece.slotHe}</span>
@@ -371,18 +376,19 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
             </div>
           );
           const isOn = equipped[piece.slot] === item.id;
+          const usable = piece.available !== false && catalog.some((c: any) => c.id === item.id);
           return (
             <div key={piece.slot}
-              className={`magazine-piece ${piece.owned ? 'owned' : 'locked'} ${isOn ? 'equipped' : ''} ${tryOn?.id === item.id ? 'trying' : ''}`}
-              onClick={() => setTryOn(tryOn?.id === item.id ? null : item)}
+              className={`magazine-piece ${piece.owned && usable ? 'owned' : 'locked'} ${isOn ? 'equipped' : ''} ${tryOn?.id === item.id ? 'trying' : ''}`}
+              onClick={() => usable && setTryOn(tryOn?.id === item.id ? null : item)}
               title={piece.owned ? 'לחיצה למדידה על הדמות' : 'לחיצה למדידה — עדיין לא הושג'}>
               <span className="magazine-piece-slot">{piece.slotHe}</span>
               {isOn && <span className="magazine-piece-on">לבוש</span>}
-              {!piece.owned && <span className="magazine-piece-lock">טרם הושג</span>}
+              {(!piece.owned || !usable) && <span className="magazine-piece-lock">טרם הושג</span>}
               <span className="magazine-piece-art"><ItemThumb item={item} /></span>
               <b>{item.he}</b>
               <span className="magazine-piece-bonus">+{item.bonusPct}% {item.bonusHe}</span>
-              {piece.owned ? (
+              {piece.owned && usable ? (
                 <button disabled={!!busy} onClick={(e) => { e.stopPropagation();
                   act(item.id, '/api/cosmetics/equip', { slot: item.slot, itemId: isOn ? '' : item.id },
                     isOn ? 'הפריט הוסר' : `${item.he} נלבש!`); }}>
@@ -417,11 +423,15 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
     <section className="magazine-wrap" aria-label="מגזין הסטים">
       <div className="magazine-book">
         <span className="magazine-spine" aria-hidden />
-        {renderPage(current, Math.min(page, sets.length - 1))}
+        {flip?.dir === 'prev'
+          ? renderPage(sets[flip.from], flip.from)
+          : renderPage(current, Math.min(page, sets.length - 1))}
         {flip && (
           <div className={`magazine-flip ${flip.dir}`} aria-hidden>
-            <div className="magazine-flip-front">{renderPage(sets[flip.from], flip.from)}</div>
-            <div className="magazine-flip-back" />
+            <div className="magazine-flip-front">
+              {flip.dir === 'prev' ? renderPage(sets[flip.to], flip.to) : renderPage(sets[flip.from], flip.from)}
+            </div>
+            <div className="magazine-flip-shade" />
           </div>
         )}
         <button className="magazine-arrow next" disabled={page >= sets.length - 1 || !!flip}

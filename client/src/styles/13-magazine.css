@@ -22,11 +22,11 @@
 }
 
 .magazine-wrap { min-width: 0; }
-.magazine-book { position: relative; perspective: 1800px; }
-.magazine-book::before, .magazine-book::after { content: ''; position: absolute; inset: 6px -5px -6px 5px;
-  border-radius: 8px 22px 22px 8px; background: linear-gradient(180deg,#24356e,#141f47);
-  border: 1px solid rgba(255,215,94,.25); z-index: 0; }
-.magazine-book::after { inset: 12px -10px -12px 10px; opacity: .55; }
+/* The flip is contained INSIDE the magazine card: overflow hidden
+   clips the turning page at the card edges, so it never spreads
+   outside over the character stage. */
+.magazine-book { position: relative; perspective: 1600px; overflow: hidden;
+  border-radius: 22px; isolation: isolate; }
 .magazine-spine { position: absolute; z-index: 4; top: 0; bottom: 0; right: 0; width: 26px;
   border-radius: 0 22px 22px 0; pointer-events: none;
   background: linear-gradient(270deg, rgba(0,0,0,.55), rgba(0,0,0,.18) 55%, transparent); }
@@ -128,28 +128,33 @@
 .magazine-page-no { position: absolute; bottom: 10px; left: 16px; color: #8fa3c8;
   font-weight: 800; font-size: 12px; }
 
-/* Page flip: the outgoing page rotates around the right spine. */
+/* Contained page flip: the page folds toward the right spine and
+   disappears into it, entirely inside the card (clipped above).
+   Next = old page folds away revealing the new page beneath;
+   prev = new page unfolds from the spine over the old page.
+   No mirrored back face ever leaves the card. */
 .magazine-flip { position: absolute; inset: 0; z-index: 5; pointer-events: none;
-  transform-style: preserve-3d; transform-origin: left center; }
-.magazine-flip.next { animation: magazine-flip-next .9s cubic-bezier(.3,.7,.3,1) forwards; }
-.magazine-flip.prev { animation: magazine-flip-prev .9s cubic-bezier(.3,.7,.3,1) forwards; }
-.magazine-flip-front, .magazine-flip-back { position: absolute; inset: 0;
-  backface-visibility: hidden; border-radius: 22px 8px 8px 22px; overflow: hidden; }
+  transform-origin: right center; will-change: transform, opacity;
+  backface-visibility: hidden; }
+.magazine-flip.next { animation: magazine-flip-next .72s cubic-bezier(.45,.05,.35,1) forwards; }
+.magazine-flip.prev { animation: magazine-flip-prev .72s cubic-bezier(.35,.6,.3,1) forwards; }
+.magazine-flip-front { position: absolute; inset: 0; overflow: hidden;
+  border-radius: 22px; }
 .magazine-flip-front .magazine-page { height: 100%; }
-.magazine-flip-back { transform: rotateY(180deg);
-  background: linear-gradient(120deg, #24356e, #101736 60%, #0a1029);
-  border: 2px solid rgba(255,215,94,.4); }
-.magazine-flip-back::after { content: 'PokeNerds STYLE'; position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center; color: rgba(255,215,94,.5);
-  font-weight: 1000; font-size: 30px; letter-spacing: 2px; transform: scaleX(-1); }
+.magazine-flip-shade { position: absolute; inset: 0; border-radius: 22px;
+  background: linear-gradient(270deg, rgba(0,0,0,.55), transparent 55%); }
+.magazine-flip.next .magazine-flip-shade { animation: magazine-shade-in .72s ease forwards; }
+.magazine-flip.prev .magazine-flip-shade { animation: magazine-shade-out .72s ease forwards; }
 @keyframes magazine-flip-next {
-  0% { transform: rotateY(0); filter: brightness(1); }
-  55% { filter: brightness(.72); }
-  100% { transform: rotateY(-178deg); filter: brightness(.9); } }
+  0% { transform: rotateY(0deg); opacity: 1; filter: brightness(1); }
+  70% { opacity: 1; filter: brightness(.78); }
+  100% { transform: rotateY(88deg); opacity: 0; filter: brightness(.7); } }
 @keyframes magazine-flip-prev {
-  0% { transform: rotateY(-178deg); filter: brightness(.9); }
-  45% { filter: brightness(.72); }
-  100% { transform: rotateY(0); filter: brightness(1); } }
+  0% { transform: rotateY(88deg); opacity: 0; filter: brightness(.7); }
+  30% { opacity: 1; }
+  100% { transform: rotateY(0deg); opacity: 1; filter: brightness(1); } }
+@keyframes magazine-shade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes magazine-shade-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .magazine-flip { display: none; }
   .magazine-piece, .magazine-set-actions button { transition: none; } }
@@ -161,8 +166,8 @@
   box-shadow: 0 12px 28px rgba(0,0,0,.45); transition: transform .2s ease, opacity .2s ease; }
 .magazine-arrow:hover:not(:disabled) { transform: translateY(-50%) scale(1.12); }
 .magazine-arrow:disabled { opacity: .3; cursor: not-allowed; }
-.magazine-arrow.next { left: -14px; }
-.magazine-arrow.prev { right: -14px; }
+.magazine-arrow.next { left: 10px; }
+.magazine-arrow.prev { right: 10px; }
 .magazine-dots { display: flex; justify-content: center; gap: 9px; margin: 20px 0 4px; }
 .magazine-dots button { width: 13px; height: 13px; border-radius: 50%; cursor: pointer;
   border: 2px solid rgba(255,215,94,.7); background: transparent; padding: 0;

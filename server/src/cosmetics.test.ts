@@ -172,3 +172,23 @@ test('set validation and admin override/delete', () => {
   setCosmeticOverrides({});
   assert.ok(cosmeticSets().some(s => s.id === 'set-winter-fest'));
 });
+
+test('female magazine counts defined pieces even if item deleted or male-only mapped', () => {
+  const cap = COSMETICS.find(c => c.id === 'hat-trainer-cap')!;
+  setCosmeticOverrides({
+    items: { 'hat-trainer-cap': { ...cap, deleted: true } },
+    sets: { 'set-male-only': { id: 'set-male-only', he: 'סט בדיקה', en: '', desc: '',
+      collection: 'בדיקה', rarity: 'common', order: 10, source: 'משימות',
+      bonusKind: 'money', bonusPct: 5,
+      pieces: { hat: { male: 'hat-trainer-cap' }, top: { male: 'top-hoodie-blue' } } } },
+  });
+  const s = cosmeticSetsPayload(user([], {})).find(x => x.id === 'set-male-only')!;
+  assert.equal(s.totalPieces, 2);
+  assert.equal(s.ownedCount, 0);
+  const hat = s.pieces.find(p => p.slot === 'hat')!;
+  assert.equal(hat.itemId, 'hat-trainer-cap');
+  assert.equal(hat.available, false);
+  assert.ok(hat.item?.he);
+  assert.equal(s.pieces.find(p => p.slot === 'top')?.itemId, 'top-hoodie-blue');
+  setCosmeticOverrides({});
+});

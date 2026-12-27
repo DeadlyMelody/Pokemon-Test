@@ -481,11 +481,24 @@ export function cosmeticSetsPayload(u: any) {
   return cosmeticSets().filter(s => !s.disabled).map(set => {
     const pieces = COSMETIC_SLOTS.map(slot => {
       const piece = set.pieces[slot.id];
+      // A defined piece counts toward the set even when its item was
+      // deleted/disabled in the catalog or only the other-gender
+      // variant is mapped: show it grayed/locked instead of an empty
+      // "בקרוב" slot and a 0/0 progress.
       const itemId = piece ? (piece[gender] || piece.male || piece.female || '') : '';
       const item = itemId ? cosmeticById(itemId) : null;
+      const display = item || (itemId
+        ? (overrides.items[itemId] || COSMETICS.find(c => c.id === itemId) || null)
+        : null);
       return {
         slot: slot.id, slotHe: slot.he,
-        itemId: item ? item.id : '',
+        itemId,
+        available: !!item && !item.disabled,
+        item: display ? {
+          id: display.id, slot: display.slot, he: display.he,
+          bonusPct: display.bonusPct, bonusHe: COSMETIC_BONUS_HE[display.bonusKind],
+          art: display.art || '', thumb: (display as any).thumb || '',
+        } : null,
         owned: !!item && owned.has(item.id),
         equipped: !!item && equipped[slot.id] === item.id,
         source: piece?.source || set.source,
