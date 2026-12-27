@@ -237,3 +237,54 @@ test('female edition maps female-gender counterpart from catalog', () => {
   assert.equal(cosmeticVariantForGender('cap-street-male', 'female'), 'cap-street-female');
   setCosmeticOverrides({});
 });
+
+import {
+  cosmeticCollections, reorderCosmeticSets, setCosmeticSetPublished,
+  duplicateCosmeticSet, upsertCosmeticCollection, deleteCosmeticCollection,
+  reorderCosmeticCollections, setMagazineSettings, magazineSettings,
+} from './cosmetics.js';
+
+test('full magazine control: order, publish, duplicate, collections, slot order', () => {
+  setCosmeticOverrides({});
+  // issue order
+  const ids = cosmeticSets().map(s => s.id).reverse();
+  reorderCosmeticSets(ids);
+  assert.deepEqual(cosmeticSets().map(s => s.id), ids);
+  assert.deepEqual(cosmeticSets().map(s => s.order), ids.map((_, i) => i + 1));
+  // hide / publish
+  setCosmeticSetPublished(ids[0], false);
+  assert.ok(!cosmeticSetsPayload(user([], {})).some(s => s.id === ids[0]));
+  setCosmeticSetPublished(ids[0], true);
+  assert.ok(cosmeticSetsPayload(user([], {})).some(s => s.id === ids[0]));
+  // duplicate is a hidden draft with a fresh id
+  const dup = duplicateCosmeticSet(ids[0]);
+  assert.ok(dup.set && dup.set.id !== ids[0] && dup.set.disabled);
+  assert.ok(!cosmeticSetsPayload(user([], {})).some(s => s.id === dup.set!.id));
+  // collections: create, rename (sets follow), reorder, delete (sets move)
+  assert.equal(upsertCosmeticCollection({ name: 'קולקציית בדיקה' }).error, undefined);
+  assert.ok(cosmeticCollections().some(c => c.name === 'קולקציית בדיקה'));
+  const before = cosmeticSets().filter(s => s.collection === 'קולקציית פתיחה').length;
+  assert.ok(before > 0);
+  upsertCosmeticCollection({ name: 'פתיחה חדשה', renameFrom: 'קולקציית פתיחה' });
+  assert.equal(cosmeticSets().filter(s => s.collection === 'פתיחה חדשה').length, before);
+  const names = cosmeticCollections().map(c => c.name).reverse();
+  reorderCosmeticCollections(names);
+  assert.deepEqual(cosmeticCollections().map(c => c.name), names);
+  const del = deleteCosmeticCollection('פתיחה חדשה');
+  assert.equal(del.moved, before);
+  assert.equal(cosmeticSets().filter(s => s.collection === 'קולקציה כללית').length, before);
+  // slot display order survives validation and drives payload order
+  const { set } = validateCosmeticSet({ id: 'set-order', he: 'סט סדר', rarity: 'common',
+    bonusKind: 'luck', bonusPct: 5, order: 50, collection: 'בדיקה',
+    slotOrder: ['shoes', 'hat', 'shoes', 'bogus'],
+    pieces: { hat: { male: 'hat-trainer-cap', female: 'hat-trainer-cap' } } });
+  assert.deepEqual(set?.slotOrder, ['shoes', 'hat', 'top', 'bottom', 'accessory']);
+  setCosmeticOverrides({ sets: { 'set-order': set } });
+  const payload = cosmeticSetsPayload(user([], {})).find(s => s.id === 'set-order')!;
+  assert.deepEqual(payload.pieces.map(p => p.slot), ['shoes', 'hat', 'top', 'bottom', 'accessory']);
+  // magazine settings
+  setMagazineSettings({ title: 'מגזין שלי', hint: '' });
+  assert.equal(magazineSettings().title, 'מגזין שלי');
+  assert.equal(magazineSettings().hint, '');
+  setCosmeticOverrides({});
+});

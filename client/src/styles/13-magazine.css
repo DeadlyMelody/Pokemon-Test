@@ -128,46 +128,54 @@
 .magazine-page-no { position: absolute; bottom: 10px; left: 16px; color: #8fa3c8;
   font-weight: 800; font-size: 12px; }
 
-/* Contained page flip: the page folds toward the right spine and
-   disappears into it, entirely inside the card (clipped above).
-   Next = old page folds away revealing the new page beneath;
-   prev = new page unfolds from the spine over the old page.
-   No mirrored back face ever leaves the card. */
-.magazine-flip { position: absolute; inset: 0; z-index: 5; pointer-events: none;
-  transform-origin: right center; will-change: transform, opacity;
-  backface-visibility: hidden; }
-.magazine-flip.next { animation: magazine-flip-next .72s cubic-bezier(.45,.05,.35,1) forwards; }
-.magazine-flip.prev { animation: magazine-flip-prev .72s cubic-bezier(.35,.6,.3,1) forwards; }
-.magazine-flip-front { position: absolute; inset: 0; overflow: hidden;
-  border-radius: 22px; }
-.magazine-flip-front .magazine-page { height: 100%; }
-.magazine-flip-shade { position: absolute; inset: 0; border-radius: 22px;
-  background: linear-gradient(270deg, rgba(0,0,0,.55), transparent 55%); }
-.magazine-flip.next .magazine-flip-shade { animation: magazine-shade-in .72s ease forwards; }
-.magazine-flip.prev .magazine-flip-shade { animation: magazine-shade-out .72s ease forwards; }
-@keyframes magazine-flip-next {
-  0% { transform: rotateY(0deg); opacity: 1; filter: brightness(1); }
-  70% { opacity: 1; filter: brightness(.78); }
-  100% { transform: rotateY(88deg); opacity: 0; filter: brightness(.7); } }
-@keyframes magazine-flip-prev {
-  0% { transform: rotateY(88deg); opacity: 0; filter: brightness(.7); }
-  30% { opacity: 1; }
-  100% { transform: rotateY(0deg); opacity: 1; filter: brightness(1); } }
-@keyframes magazine-shade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes magazine-shade-out { from { opacity: 1; } to { opacity: 0; } }
+/* Page transition (no flip): direction-aware slide + fade with a
+   shine sweep, contained inside the card. RTL: next enters from the
+   left, prev from the right. */
+.magazine-turn { position: relative; }
+.magazine-turn.enter-next { animation: magazine-enter-next .55s cubic-bezier(.22,.8,.3,1); }
+.magazine-turn.enter-prev { animation: magazine-enter-prev .55s cubic-bezier(.22,.8,.3,1); }
+@keyframes magazine-enter-next {
+  from { opacity: 0; transform: translateX(-46px) scale(.985); filter: brightness(1.12); }
+  to { opacity: 1; transform: none; filter: brightness(1); } }
+@keyframes magazine-enter-prev {
+  from { opacity: 0; transform: translateX(46px) scale(.985); filter: brightness(1.12); }
+  to { opacity: 1; transform: none; filter: brightness(1); } }
+.magazine-shine { position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  border-radius: 22px; overflow: hidden; opacity: 0;
+  background: linear-gradient(105deg, transparent 32%, rgba(255,230,160,.28) 50%, transparent 68%);
+  background-size: 240% 100%; background-position: 130% 0; }
+.magazine-turn.enter-next .magazine-shine { animation: magazine-shine-next .7s ease; }
+.magazine-turn.enter-prev .magazine-shine { animation: magazine-shine-prev .7s ease; }
+@keyframes magazine-shine-next {
+  0% { opacity: 1; background-position: 130% 0; }
+  100% { opacity: 0; background-position: -60% 0; } }
+@keyframes magazine-shine-prev {
+  0% { opacity: 1; background-position: -60% 0; }
+  100% { opacity: 0; background-position: 130% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .magazine-flip { display: none; }
+  .magazine-turn, .magazine-shine { animation: none !important; }
   .magazine-piece, .magazine-set-actions button { transition: none; } }
+.magazine-collections { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.magazine-collections button { font: inherit; font-weight: 900; cursor: pointer;
+  border-radius: 999px; padding: 7px 16px; color: #cfe4ff;
+  background: rgba(16,32,74,.65); border: 1.5px solid rgba(160,195,255,.45);
+  display: inline-flex; align-items: center; gap: 7px; transition: transform .2s ease; }
+.magazine-collections button:hover { transform: translateY(-2px); }
+.magazine-collections button.active { color: #4a2c00; border-color: #ffd23f;
+  background: linear-gradient(180deg,#ffd95e,#ffb020); }
+.magazine-collections em { font-style: normal; font-size: 11px; border-radius: 99px;
+  padding: 1px 8px; background: rgba(10,16,41,.55); color: #ffd95e; }
+.magazine-collections button.active em { background: rgba(74,44,0,.25); color: #4a2c00; }
 
-.magazine-arrow { position: absolute; z-index: 6; top: 50%; transform: translateY(-50%);
-  width: 46px; height: 46px; border-radius: 50%; border: 2px solid #ffd23f; cursor: pointer;
+.magazine-arrow { position: absolute; z-index: 6; top: 148px;
+  width: 42px; height: 42px; border-radius: 50%; border: 2px solid #ffd23f; cursor: pointer;
   font-size: 30px; line-height: 1; font-weight: 900; color: #4a2c00;
   background: linear-gradient(180deg,#ffd95e,#ffb020);
   box-shadow: 0 12px 28px rgba(0,0,0,.45); transition: transform .2s ease, opacity .2s ease; }
-.magazine-arrow:hover:not(:disabled) { transform: translateY(-50%) scale(1.12); }
+.magazine-arrow:hover:not(:disabled) { transform: scale(1.12); }
 .magazine-arrow:disabled { opacity: .3; cursor: not-allowed; }
-.magazine-arrow.next { left: 10px; }
-.magazine-arrow.prev { right: 10px; }
+.magazine-arrow.next { left: 12px; }
+.magazine-arrow.prev { right: 12px; }
 .magazine-dots { display: flex; justify-content: center; gap: 9px; margin: 20px 0 4px; }
 .magazine-dots button { width: 13px; height: 13px; border-radius: 50%; cursor: pointer;
   border: 2px solid rgba(255,215,94,.7); background: transparent; padding: 0;
@@ -190,3 +198,25 @@
 .magazine-editor-missing { margin: 0; font-size: 12px; font-weight: 800; line-height: 1.5;
   color: #ffd95e; background: rgba(255,176,32,.14); border: 1px solid rgba(255,176,32,.45);
   border-radius: 10px; padding: 7px 9px; }
+
+/* Full magazine control in ערוך עמוד */
+.magazine-admin { display: flex; flex-direction: column; gap: 18px; }
+.magazine-admin h5 { margin: 4px 0 8px; font-size: 16px; color: #ffd95e; }
+.magazine-admin-row { align-items: center; }
+.magazine-admin-row[draggable="true"] { cursor: grab; }
+.magazine-admin-row.dragging { opacity: .45; }
+.magazine-admin-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+.magazine-admin-tools button { padding: 6px 13px; font-size: 13px; }
+.magazine-slot-order { display: flex; flex-wrap: wrap; gap: 8px; }
+.magazine-slot-order span { display: inline-flex; align-items: center; gap: 5px;
+  border: 1.5px solid rgba(160,195,255,.4); border-radius: 999px; padding: 5px 8px 5px 14px;
+  font-weight: 900; }
+.magazine-slot-order button { padding: 2px 9px; font-size: 13px; }
+.magazine-quick-item { border: 1.5px dashed rgba(255,215,94,.5); border-radius: 14px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.magazine-quick-item b { color: #ffd95e; }
+.magazine-admin .wardrobe-editor-fields { margin-bottom: 4px; }
+.wardrobe-editor-row.magazine-admin-row > div:first-child { flex: 1; min-width: 0; }
+.wardrobe-editor-row.magazine-admin-row > .magazine-admin-tools {
+  flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }
+.magazine-admin-tools button { width: auto; }

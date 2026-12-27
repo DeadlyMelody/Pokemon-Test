@@ -317,21 +317,18 @@ export function WardrobeView({ ctx }: any) {
 function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTryOn, trySet, setTrySet, wearSet }: any) {
   const sets: any[] = data.sets || [];
   const [page, setPage] = useState(0);
-  const [flip, setFlip] = useState<any>(null); // {from, dir}
+  const [turn, setTurn] = useState<any>(null); // {dir, n} page transition
   const pageRef = React.useRef(0);
   pageRef.current = page;
   const go = (to: number) => {
-    if (!sets.length || flip) return;
+    if (!sets.length) return;
     const next = Math.max(0, Math.min(sets.length - 1, to));
     if (next === page) return;
-    // Contained flip: the page folds toward the right spine INSIDE
-    // the magazine card (clipped by .magazine-book), never spreading
-    // outside over the character. Next: old page folds away revealing
-    // the new one beneath. Prev: new page unfolds from the spine over
-    // the old one.
-    setFlip({ from: page, to: next, dir: next > page ? 'next' : 'prev' });
+    // No page-flip: a soft direction-aware slide + fade + shine sweep,
+    // entirely inside the magazine card. RTL: next enters from the
+    // left, prev from the right.
+    setTurn({ dir: next > page ? 'next' : 'prev', n: Date.now() });
     setPage(next);
-    window.setTimeout(() => setFlip(null), 760);
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -342,7 +339,7 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sets.length, flip]);
+  }, [sets.length]);
   if (!sets.length) return (
     <section className="magazine-wrap"><div className="magazine-empty">
       <Icon name="sparkle" size={30} /><b>המגזין עוד בדפוס</b>
@@ -352,7 +349,9 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
     <article className={`magazine-page rarity-${set.rarity} ${set.complete ? 'complete' : ''}`} key={set.id}>
       <span className="magazine-ribbon">{set.collection}</span>
       <header className="magazine-masthead">
-        <span className="magazine-logo">PokeNerds <em>STYLE</em></span>
+        {(() => { const t = String(data.magazine?.title || 'PokeNerds STYLE');
+          const sp = t.lastIndexOf(' ');
+          return <span className="magazine-logo">{sp > 0 ? <>{t.slice(0, sp)} <em>{t.slice(sp + 1)}</em></> : t}</span>; })()}
         <span className="magazine-issue">גיליון {idx + 1} · {data.base === 'female' ? 'מהדורת מאמנת' : 'מהדורת מאמן'}</span>
       </header>
       <div className="magazine-headline">
@@ -424,24 +423,30 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
     </article>
   );
   const current = sets[Math.min(page, sets.length - 1)];
+  const collections: any[] = (data.collections || []).filter((c: any) =>
+    sets.some((x: any) => x.collection === c.name));
   return (
     <section className="magazine-wrap" aria-label="מגזין הסטים">
+      {collections.length > 1 && (
+        <nav className="magazine-collections" aria-label="קולקציות המגזין">
+          {collections.map((c: any) => (
+            <button key={c.name} className={current.collection === c.name ? 'active' : ''}
+              title={c.desc || c.name}
+              onClick={() => go(sets.findIndex((x: any) => x.collection === c.name))}>
+              {c.name}<em>{sets.filter((x: any) => x.collection === c.name).length}</em>
+            </button>))}
+        </nav>
+      )}
       <div className="magazine-book">
         <span className="magazine-spine" aria-hidden />
-        {flip?.dir === 'prev'
-          ? renderPage(sets[flip.from], flip.from)
-          : renderPage(current, Math.min(page, sets.length - 1))}
-        {flip && (
-          <div className={`magazine-flip ${flip.dir}`} aria-hidden>
-            <div className="magazine-flip-front">
-              {flip.dir === 'prev' ? renderPage(sets[flip.to], flip.to) : renderPage(sets[flip.from], flip.from)}
-            </div>
-            <div className="magazine-flip-shade" />
-          </div>
-        )}
-        <button className="magazine-arrow next" disabled={page >= sets.length - 1 || !!flip}
+        <div key={`${current.id}-${turn?.n || 0}`}
+          className={`magazine-turn ${turn ? `enter-${turn.dir}` : ''}`}>
+          {renderPage(current, Math.min(page, sets.length - 1))}
+          <span className="magazine-shine" aria-hidden />
+        </div>
+        <button className="magazine-arrow next" disabled={page >= sets.length - 1}
           onClick={() => go(page + 1)} aria-label="העמוד הבא">‹</button>
-        <button className="magazine-arrow prev" disabled={page <= 0 || !!flip}
+        <button className="magazine-arrow prev" disabled={page <= 0}
           onClick={() => go(page - 1)} aria-label="העמוד הקודם">›</button>
       </div>
       <nav className="magazine-dots" aria-label="עמודי המגזין">
@@ -449,7 +454,7 @@ function MagazineView({ data, catalog, owned, equipped, busy, act, tryOn, setTry
           <button key={s.id} className={i === page ? 'active' : ''} onClick={() => go(i)}
             aria-label={s.he} title={`${s.he} · ${s.ownedCount}/${s.totalPieces}`} />))}
       </nav>
-      <p className="magazine-hint">מדפדפים עם החצים או מקשי החצים במקלדת · פריט אפור עדיין לא הושג</p>
+      {!!data.magazine?.hint && <p className="magazine-hint">{data.magazine.hint}</p>}
     </section>
   );
 }
@@ -538,6 +543,11 @@ export function WardrobeEditor({ say, onSaved }: any) {
   const [offsets, setOffsets] = useState<any>({});
   const [form, setForm] = useState<any>(null);
   const [magSet, setMagSet] = useState<any>(null);
+  const [dragSet, setDragSet] = useState('');
+  const [newCollection, setNewCollection] = useState('');
+  const [collectionEdit, setCollectionEdit] = useState<any>(null);
+  const [magSettings, setMagSettings] = useState<any>(null);
+  const [quickItem, setQuickItem] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const load = () => api('/api/admin/cosmetics').then(setAdmin).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
@@ -554,6 +564,20 @@ export function WardrobeEditor({ say, onSaved }: any) {
   const setSet = (k: string, v: any) => setMagSet((f: any) => ({ ...f, [k]: v }));
   const setPiece = (slot: string, k: string, v: string) => setMagSet((f: any) => ({
     ...f, pieces: { ...(f.pieces || {}), [slot]: { ...(f.pieces?.[slot] || {}), [k]: v } } }));
+  const moveInList = (list: string[], i: number, dir: number) => {
+    const next = [...list]; const j = i + dir;
+    if (j < 0 || j >= next.length) return list;
+    [next[i], next[j]] = [next[j], next[i]]; return next;
+  };
+  const reorderSets = (ids: string[]) =>
+    call('/api/admin/cosmetics/sets/reorder', { ids }, 'סדר הגיליונות נשמר');
+  const reorderCollections = (names: string[]) =>
+    call('/api/admin/cosmetics/collections/reorder', { names }, 'סדר הקולקציות נשמר');
+  const slotOrderOf = (set: any) => {
+    const base = Object.keys(SLOT_HE);
+    const cur = (set.slotOrder || []).filter((x: string) => base.includes(x));
+    return [...cur, ...base.filter(x => !cur.includes(x))];
+  };
   const num = (k: string, label: string, step = 'any') => (
     <label>{label}<input type="number" step={step} value={form[k]}
       onChange={e => set(k, e.target.value === '' ? '' : Number(e.target.value))} /></label>
@@ -700,21 +724,35 @@ export function WardrobeEditor({ say, onSaved }: any) {
               </div>
             ))}
           </div>
-          <h4>מגזין הסטים — עמוד לכל סט</h4>
+          <h4>מגזין הסטים — שליטה מלאה בעמוד</h4>
           {magSet ? (
             <div className="wardrobe-editor-form magazine-editor-form">
               <div className="wardrobe-editor-actions">
                 <button disabled={busy} onClick={async () => {
-                  await call('/api/admin/cosmetics/set', magSet, 'הסט נשמר'); setMagSet(null);
+                  await call('/api/admin/cosmetics/set', magSet, 'הסט נשמר'); setMagSet(null); setQuickItem(null);
                 }}>שמירת סט</button>
-                <button className="ghost" onClick={() => setMagSet(null)}>חזרה לרשימה</button>
+                <button className="ghost" onClick={() => { setMagSet(null); setQuickItem(null); }}>חזרה לרשימה</button>
+                {magSet.isExisting && (
+                  <button className="ghost" disabled={busy} onClick={async () => {
+                    await call('/api/admin/cosmetics/set/publish',
+                      { setId: magSet.id, published: !!magSet.disabled },
+                      magSet.disabled ? 'הסט פורסם במגזין' : 'הסט הוסתר מהמגזין');
+                    setMagSet((f: any) => ({ ...f, disabled: !f.disabled }));
+                  }}>{magSet.disabled ? 'פרסם במגזין' : 'הסתר מהמגזין'}</button>
+                )}
               </div>
               <div className="wardrobe-editor-fields">
                 <label>מזהה סט (אנגלית, מקפים)<input value={magSet.id} disabled={!!magSet.isExisting}
                   onChange={e => setSet('id', e.target.value)} dir="ltr" /></label>
                 <label>שם הסט בעברית<input value={magSet.he} onChange={e => setSet('he', e.target.value)} /></label>
                 <label>שם באנגלית<input value={magSet.en} onChange={e => setSet('en', e.target.value)} dir="ltr" /></label>
-                <label>קולקציה<input value={magSet.collection} onChange={e => setSet('collection', e.target.value)} /></label>
+                <label>קולקציה
+                  <select value={magSet.collection} onChange={e => setSet('collection', e.target.value)}>
+                    {[...new Set([...(admin.collections || []).map((c: any) => c.name), magSet.collection].filter(Boolean))]
+                      .map((name: string) => <option key={name} value={name}>{name}</option>)}
+                  </select></label>
+                <label>או קולקציה חדשה לסט הזה<input placeholder="שם קולקציה חדשה"
+                  onChange={e => { if (e.target.value.trim()) setSet('collection', e.target.value.trim()); }} /></label>
                 <label>תיאור העמוד<input value={magSet.desc} onChange={e => setSet('desc', e.target.value)} /></label>
                 <label>איך משיגים (משימות/פאס/דאנג׳ן/זירה/קרבות שדה)
                   <input value={magSet.source} onChange={e => setSet('source', e.target.value)} /></label>
@@ -731,13 +769,23 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 <label className="wardrobe-check">
                   <input type="checkbox" checked={!!magSet.disabled}
                     onChange={e => setSet('disabled', e.target.checked)} />
-                  מוסתר מהמגזין (טיוטה)
+                  מוסתר מהמגזין (טיוטה, לא מפורסם)
                 </label>
               </div>
+              <h5>סדר הפריטים בעמוד</h5>
+              <div className="magazine-slot-order">
+                {slotOrderOf(magSet).map((slot: string, i: number, arr: string[]) => (
+                  <span key={slot}>{i + 1}. {SLOT_HE[slot]}
+                    <button className="ghost" disabled={i === 0}
+                      onClick={() => setSet('slotOrder', moveInList(arr, i, -1))}>↑</button>
+                    <button className="ghost" disabled={i === arr.length - 1}
+                      onClick={() => setSet('slotOrder', moveInList(arr, i, 1))}>↓</button>
+                  </span>))}
+              </div>
               <div className="magazine-editor-pieces">
-                {Object.entries(SLOT_HE).map(([slot, slotHe]: any) => (
+                {slotOrderOf(magSet).map((slot: string) => (
                   <fieldset key={slot}>
-                    <legend>{slotHe}</legend>
+                    <legend>{SLOT_HE[slot]}</legend>
                     {((!!magSet.pieces?.[slot]?.male) !== (!!magSet.pieces?.[slot]?.female)) && (
                       <p className="magazine-editor-missing">
                         חסרה {magSet.pieces?.[slot]?.female ? 'גרסת מאמן' : 'גרסת מאמנת'} —
@@ -759,40 +807,219 @@ export function WardrobeEditor({ say, onSaved }: any) {
                     <label>מקור לפריט (אופציונלי, דורס את מקור הסט)
                       <input value={magSet.pieces?.[slot]?.source || ''}
                         onChange={e => setPiece(slot, 'source', e.target.value)} /></label>
+                    {[...new Set([magSet.pieces?.[slot]?.male, magSet.pieces?.[slot]?.female].filter(Boolean))]
+                      .map((itemId: string) => {
+                        const item = (admin.catalog || []).find((c: any) => c.id === itemId);
+                        if (!item) return null;
+                        const open = quickItem?.id === itemId;
+                        return (
+                          <div key={itemId}>
+                            <button className="ghost" onClick={() => setQuickItem(open ? null : {
+                              ...item, gender: item.gender || 'both' })}>
+                              {open ? 'סגור עריכת פריט' : `עריכה מהירה: ${item.he} (+${item.bonusPct}% ${BONUS_HE[item.bonusKind]})`}
+                            </button>
+                            {open && (
+                              <div className="magazine-quick-item">
+                                <b>עריכת פריט — {item.he}</b>
+                                <label>שם בעברית<input value={quickItem.he}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f, he: e.target.value }))} /></label>
+                                <label>מתאים ל<select value={quickItem.gender}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f, gender: e.target.value }))}>
+                                  <option value="both">מאמן ומאמנת</option>
+                                  <option value="male">מאמן בלבד</option>
+                                  <option value="female">מאמנת בלבד</option>
+                                </select></label>
+                                <label>נדירות<select value={quickItem.rarity}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f, rarity: e.target.value }))}>
+                                  {Object.entries(RARITY_HE).map(([k, v]: any) =>
+                                    <option key={k} value={k}>{v}</option>)}
+                                </select></label>
+                                <label>סוג בונוס פריט<select value={quickItem.bonusKind}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f, bonusKind: e.target.value }))}>
+                                  {Object.entries(BONUS_HE).map(([k, v]: any) =>
+                                    <option key={k} value={k}>{v}</option>)}
+                                </select></label>
+                                <label>אחוז בונוס פריט (0–50)<input type="number" step="any"
+                                  value={quickItem.bonusPct}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f,
+                                    bonusPct: e.target.value === '' ? '' : Number(e.target.value) }))} /></label>
+                                <label>מחיר Silver<input type="number" step="1" value={quickItem.silver}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f,
+                                    silver: e.target.value === '' ? '' : Number(e.target.value) }))} /></label>
+                                <label>מחיר זהב<input type="number" step="1" value={quickItem.gold}
+                                  onChange={e => setQuickItem((f: any) => ({ ...f,
+                                    gold: e.target.value === '' ? '' : Number(e.target.value) }))} /></label>
+                                <label className="wardrobe-check">
+                                  <input type="checkbox" checked={!!quickItem.disabled}
+                                    onChange={e => setQuickItem((f: any) => ({ ...f, disabled: e.target.checked }))} />
+                                  מושבת (לא למכירה/לבישה)
+                                </label>
+                                <div className="wardrobe-editor-actions">
+                                  <button disabled={busy} onClick={async () => {
+                                    await call('/api/admin/cosmetics/item', quickItem, 'הפריט נשמר');
+                                    setQuickItem(null);
+                                  }}>שמור פריט</button>
+                                  <button className="ghost" onClick={() => {
+                                    setMagSet(null); setQuickItem(null);
+                                    setForm({ ...blankItem(), ...item, fit: item.fit || '',
+                                      art: item.art || '', thumb: item.thumb || '',
+                                      gender: item.gender || 'both',
+                                      replaceHead: !!item.replaceHead,
+                                      disabled: !!item.disabled, isExisting: true });
+                                  }}>עריכה מלאה (תמונה ומיקום)</button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                   </fieldset>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="wardrobe-editor">
-              <div className="wardrobe-editor-actions">
-                <button onClick={() => setMagSet(blankSet())}>+ סט חדש במגזין</button>
-              </div>
-              <div className="wardrobe-editor-list">
-                {(admin.sets || []).map((s: any) => (
-                  <div key={s.id} className="wardrobe-editor-row">
-                    <div>
-                      <b>עמוד {s.order} · {s.he}</b>{s.disabled && <em> מוסתר</em>}{s.hasOverride && <em> נערך</em>}
-                      <small>{s.collection} · {RARITY_HE[s.rarity]} · בונוס סט +{s.bonusPct}% {BONUS_HE[s.bonusKind]} ·
-                        {' '}{Object.keys(s.pieces || {}).length}/5 משבצות · {s.source}
-                        {(() => { const miss = Object.values(s.pieces || {})
-                          .filter((p: any) => (!!p.male) !== (!!p.female)).length;
-                          return miss ? ` · חסרות ${miss} גרסאות מגדר` : ''; })()}</small>
+            <div className="magazine-admin">
+              <section>
+                <h5>גיליונות — סדר העמודים במגזין (גרירה או חצים)</h5>
+                <div className="wardrobe-editor-actions">
+                  <button onClick={() => setMagSet({ ...blankSet(),
+                    order: Math.max(0, ...(admin.sets || []).map((x: any) => x.order)) + 1,
+                    collection: (admin.collections || [])[0]?.name || '' })}>+ סט חדש במגזין</button>
+                </div>
+                <div className="wardrobe-editor-list">
+                  {(admin.sets || []).map((s: any, i: number, arr: any[]) => (
+                    <div key={s.id} draggable
+                      className={`wardrobe-editor-row magazine-admin-row ${dragSet === s.id ? 'dragging' : ''}`}
+                      onDragStart={() => setDragSet(s.id)}
+                      onDragEnd={() => setDragSet('')}
+                      onDragOver={e => e.preventDefault()}
+                      onDrop={() => {
+                        if (!dragSet || dragSet === s.id) return;
+                        const ids = arr.map((x: any) => x.id).filter((id: string) => id !== dragSet);
+                        ids.splice(i, 0, dragSet); setDragSet(''); reorderSets(ids);
+                      }}>
+                      <div>
+                        <b>עמוד {i + 1} · {s.he}</b>
+                        {s.disabled ? <em> מוסתר (טיוטה)</em> : <em> מפורסם</em>}
+                        {s.hasOverride && <em> נערך</em>}
+                        <small>{s.collection} · {RARITY_HE[s.rarity]} · בונוס סט +{s.bonusPct}% {BONUS_HE[s.bonusKind]} ·
+                          {' '}{Object.keys(s.pieces || {}).length}/5 משבצות · {s.source}
+                          {(() => { const miss = Object.values(s.pieces || {})
+                            .filter((p: any) => (!!p.male) !== (!!p.female)).length;
+                            return miss ? ` · חסרות ${miss} גרסאות מגדר` : ''; })()}</small>
+                      </div>
+                      <div className="magazine-admin-tools">
+                        <button className="ghost" disabled={busy || i === 0}
+                          onClick={() => reorderSets(moveInList(arr.map((x: any) => x.id), i, -1))}>↑</button>
+                        <button className="ghost" disabled={busy || i === arr.length - 1}
+                          onClick={() => reorderSets(moveInList(arr.map((x: any) => x.id), i, 1))}>↓</button>
+                        <button disabled={busy} onClick={() => setMagSet({ ...blankSet(), ...s,
+                          slotOrder: slotOrderOf(s),
+                          pieces: JSON.parse(JSON.stringify(s.pieces || {})), isExisting: true })}>עריכה</button>
+                        <button className="ghost" disabled={busy}
+                          onClick={() => call('/api/admin/cosmetics/set/publish',
+                            { setId: s.id, published: !!s.disabled },
+                            s.disabled ? 'הסט פורסם במגזין' : 'הסט הוסתר מהמגזין')}>
+                          {s.disabled ? 'פרסם' : 'הסתר'}</button>
+                        <button className="ghost" disabled={busy}
+                          onClick={() => call('/api/admin/cosmetics/set/duplicate', { setId: s.id },
+                            'הסט שוכפל כטיוטה מוסתרת')}>שכפל</button>
+                        {s.hasOverride && s.isStatic && (
+                          <button className="ghost" disabled={busy}
+                            onClick={() => call('/api/admin/cosmetics/set/reset', { setId: s.id }, 'הסט אופס לברירת מחדל')}>איפוס</button>
+                        )}
+                        <button className="ghost" disabled={busy} onClick={async () => {
+                          if (await confirmDialog(`למחוק את הסט ${s.he} מהמגזין? הפריטים עצמם נשארים בארון.`))
+                            call('/api/admin/cosmetics/set/delete', { setId: s.id }, 'הסט נמחק');
+                        }}>מחיקה</button>
+                      </div>
                     </div>
-                    <button disabled={busy} onClick={() => setMagSet({ ...blankSet(), ...s,
-                      pieces: JSON.parse(JSON.stringify(s.pieces || {})), isExisting: true })}>עריכה</button>
-                    {s.hasOverride && s.isStatic && (
-                      <button className="ghost" disabled={busy}
-                        onClick={() => call('/api/admin/cosmetics/set/reset', { setId: s.id }, 'הסט אופס לברירת מחדל')}>איפוס</button>
-                    )}
-                    <button className="ghost" disabled={busy} onClick={async () => {
-                      if (await confirmDialog(`למחוק את הסט ${s.he} מהמגזין? הפריטים עצמם נשארים בארון.`))
-                        call('/api/admin/cosmetics/set/delete', { setId: s.id }, 'הסט נמחק');
-                    }}>מחיקה</button>
-                  </div>
-                ))}
-                {!(admin.sets || []).length && <p>אין סטים במגזין עדיין.</p>}
-              </div>
+                  ))}
+                  {!(admin.sets || []).length && <p>אין סטים במגזין עדיין.</p>}
+                </div>
+              </section>
+              <section>
+                <h5>קולקציות — יצירה, שם, סדר ושיוך סטים</h5>
+                <div className="wardrobe-editor-actions">
+                  <input placeholder="שם קולקציה חדשה" value={newCollection}
+                    onChange={e => setNewCollection(e.target.value)} />
+                  <button disabled={busy || !newCollection.trim()} onClick={async () => {
+                    await call('/api/admin/cosmetics/collection', { name: newCollection.trim() },
+                      'הקולקציה נוצרה'); setNewCollection('');
+                  }}>+ קולקציה</button>
+                </div>
+                <div className="wardrobe-editor-list">
+                  {(admin.collections || []).map((c: any, i: number, arr: any[]) => (
+                    <div key={c.name} className="wardrobe-editor-row magazine-admin-row">
+                      <div>
+                        <b>{i + 1}. {c.name}</b>
+                        <small>{(c.setIds || []).length} סטים
+                          {(admin.sets || []).filter((x: any) => x.collection === c.name)
+                            .map((x: any) => ` · ${x.he}`).join('')}
+                          {c.desc ? ` — ${c.desc}` : ''}</small>
+                        {collectionEdit?.from === c.name && (
+                          <div className="wardrobe-editor-fields">
+                            <label>שם קולקציה<input value={collectionEdit.name}
+                              onChange={e => setCollectionEdit((f: any) => ({ ...f, name: e.target.value }))} /></label>
+                            <label>תיאור<input value={collectionEdit.desc}
+                              onChange={e => setCollectionEdit((f: any) => ({ ...f, desc: e.target.value }))} /></label>
+                            <div className="wardrobe-editor-actions">
+                              <button disabled={busy} onClick={async () => {
+                                await call('/api/admin/cosmetics/collection',
+                                  { name: collectionEdit.name, desc: collectionEdit.desc,
+                                    renameFrom: c.name, order: c.order },
+                                  'הקולקציה נשמרה'); setCollectionEdit(null);
+                              }}>שמור קולקציה</button>
+                              <button className="ghost" onClick={() => setCollectionEdit(null)}>ביטול</button>
+                            </div>
+                          </div>
+                        )}
+                        {(admin.sets || []).length > 0 && (
+                          <label>שייך סט לקולקציה
+                            <select value="" onChange={async e => {
+                              const set = (admin.sets || []).find((x: any) => x.id === e.target.value);
+                              if (set) await call('/api/admin/cosmetics/set',
+                                { ...set, collection: c.name }, `${set.he} שויך ל${c.name}`);
+                            }}>
+                              <option value="">— בחר סט —</option>
+                              {(admin.sets || []).filter((x: any) => x.collection !== c.name)
+                                .map((x: any) => <option key={x.id} value={x.id}>{x.he} ({x.collection})</option>)}
+                            </select></label>
+                        )}
+                      </div>
+                      <div className="magazine-admin-tools">
+                        <button className="ghost" disabled={busy || i === 0}
+                          onClick={() => reorderCollections(moveInList(arr.map((x: any) => x.name), i, -1))}>↑</button>
+                        <button className="ghost" disabled={busy || i === arr.length - 1}
+                          onClick={() => reorderCollections(moveInList(arr.map((x: any) => x.name), i, 1))}>↓</button>
+                        <button disabled={busy} onClick={() => setCollectionEdit(
+                          { from: c.name, name: c.name, desc: c.desc || '' })}>עריכה</button>
+                        <button className="ghost" disabled={busy} onClick={async () => {
+                          if (await confirmDialog(
+                            `למחוק את הקולקציה ${c.name}? הסטים שלה יעברו לקולקציה כללית.`))
+                            call('/api/admin/cosmetics/collection/delete', { name: c.name },
+                              'הקולקציה נמחקה, הסטים עברו לקולקציה כללית');
+                        }}>מחיקה</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <h5>הגדרות מגזין</h5>
+                <div className="wardrobe-editor-fields">
+                  <label>כותרת המגזין (מאסטהד)
+                    <input value={(magSettings ?? admin.magazine)?.title || ''}
+                      onChange={e => setMagSettings({ ...(magSettings ?? admin.magazine), title: e.target.value })} /></label>
+                  <label>טקסט רמז מתחת למגזין (ריק = מוסתר)
+                    <input value={(magSettings ?? admin.magazine)?.hint || ''}
+                      onChange={e => setMagSettings({ ...(magSettings ?? admin.magazine), hint: e.target.value })} /></label>
+                </div>
+                <button disabled={busy || !magSettings} onClick={async () => {
+                  await call('/api/admin/cosmetics/magazine-settings', magSettings, 'הגדרות המגזין נשמרו');
+                  setMagSettings(null);
+                }}>שמור הגדרות מגזין</button>
+              </section>
             </div>
           )}
           <h4>גוף המאמן</h4>

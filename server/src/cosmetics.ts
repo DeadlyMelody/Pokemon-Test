@@ -135,8 +135,18 @@ export interface CosmeticSet {
   bonusKind: CosmeticBonusKind;
   bonusPct: number; // full-set bonus, admin-tunable
   pieces: Partial<Record<CosmeticSlot, CosmeticSetPiece>>;
-  disabled?: boolean;
+  slotOrder?: CosmeticSlot[]; // display order of pieces on the page
+  disabled?: boolean; // hidden draft (not published in the magazine)
 }
+
+// A magazine collection groups issues (sets). Sets reference it by name;
+// the admin can create/rename/reorder collections and assign sets.
+export interface CosmeticCollection { name: string; order: number; desc?: string }
+export interface MagazineSettings { title: string; hint: string }
+export const DEFAULT_MAGAZINE_SETTINGS: MagazineSettings = {
+  title: 'PokeNerds STYLE',
+  hint: 'עוברים עמודים עם החצים או מקשי החצים במקלדת · פריט אפור עדיין לא הושג',
+};
 
 export const COSMETIC_SETS: CosmeticSet[] = [
   {
@@ -190,6 +200,8 @@ export interface CosmeticOverrides {
   // Magazine sets: override replaces the static set with the same id,
   // unknown ids are new sets, null deletes a static set.
   sets?: Record<string, CosmeticSet | null>;
+  collections?: CosmeticCollection[];
+  magazine?: MagazineSettings;
   // 'female-bald': alternate female body shown while a hat is equipped
   // (long hair would poke through hats), admin-replaceable like bases.
   bases: Partial<Record<'male' | 'female' | 'female-bald', string>>;
@@ -296,11 +308,18 @@ export function validateCosmeticSet(input: any): { set?: CosmeticSet; error?: st
     bonusKind: input.bonusKind, bonusPct, pieces,
   };
   if (input?.disabled) set.disabled = true;
+  if (Array.isArray(input?.slotOrder)) {
+    const seen = new Set<string>();
+    const order = input.slotOrder.filter((x: any) =>
+      SLOT_IDS.includes(x) && !seen.has(x) && seen.add(x)) as CosmeticSlot[];
+    for (const slot of SLOT_IDS as CosmeticSlot[]) if (!seen.has(slot)) order.push(slot);
+    set.slotOrder = order;
+  }
   return { set };
 }
 
 export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
-  const out: CosmeticOverrides = { items: {}, sets: {}, bases: {}, baseOffsets: {} };
+  const out: CosmeticOverrides = { items: {}, sets: {}, bases: {}, baseOffsets: {}, collections: [] };
   const src = raw && typeof raw === 'object' ? raw : {};
   if (src.items && typeof src.items === 'object') {
     for (const [id, v] of Object.entries(src.items)) {
@@ -314,6 +333,23 @@ export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
       const { set } = validateCosmeticSet({ ...(v as any), id });
       if (set) out.sets![set.id] = set;
     }
+  }
+  if (Array.isArray(src.collections)) {
+    const seen = new Set<string>();
+    for (const c of src.collections) {
+      const name = String(c?.name || '').trim().slice(0, 60);
+      const order = numIn(c?.order, -1000, 1000);
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      out.collections!.push({ name, order: Math.round(order ?? 99),
+        ...(String(c?.desc || '').trim() ? { desc: String(c.desc).trim().slice(0, 200) } : {}) });
+    }
+  }
+  if (src.magazine && typeof src.magazine === 'object') {
+    out.magazine = {
+      title: String(src.magazine.title || '').trim().slice(0, 60) || DEFAULT_MAGAZINE_SETTINGS.title,
+      hint: String(src.magazine.hint || '').trim().slice(0, 200),
+    };
   }
   if (src.bases && typeof src.bases === 'object') {
     for (const b of ['male', 'female', 'female-bald'] as const)
@@ -329,7 +365,7 @@ export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
   return out;
 }
 
-let overrides: CosmeticOverrides = { items: {}, sets: {}, bases: {}, baseOffsets: {} };
+let overrides: CosmeticOverrides = { items: {}, sets: {}, bases: {}, baseOffsets: {}, collections: [] };
 export const getCosmeticOverrides = () => overrides;
 export function setCosmeticOverrides(raw: any) {
   overrides = sanitizeCosmeticOverrides(raw);
@@ -364,6 +400,107 @@ export function cosmeticSets(): CosmeticSet[] {
 export const isStaticCosmeticSet = (id: string) => COSMETIC_SETS.some(s => s.id === id);
 export const cosmeticSetById = (id: string) =>
   cosmeticSets().find(s => s.id === id) || null;
+
+export const magazineSettings = (): MagazineSettings =>
+  overrides.magazine || { ...DEFAULT_MAGAZINE_SETTINGS };
+
+// Effective collections: admin-defined ones plus any collection a set
+// references (so existing sets never lose their grouping), ordered.
+export function cosmeticCollections(): (CosmeticCollection & { setIds: string[] })[] {
+  const byName = new Map<string, CosmeticCollection & { setIds: string[] }>();
+  for (const c of overrides.collections || [])
+    byName.set(c.name, { ...c, setIds: [] });
+  for (const set of cosmeticSets()) {
+    if (!byName.has(set.collection))
+      byName.set(set.collection, { name: set.collection, order: set.order, setIds: [] });
+    byName.get(set.collection)!.setIds.push(set.id);
+  }
+  return [...byName.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'he'));
+}
+
+const ensureSetsOv = () => { overrides.sets = overrides.sets || {}; return overrides.sets; };
+const persistSet = (set: CosmeticSet) => { ensureSetsOv()[set.id] = JSON.parse(JSON.stringify(set)); };
+
+// --- magazine admin operations (pure over overrides; endpoints persist) ---
+export function reorderCosmeticSets(ids: string[]): { error?: string } {
+  const all = cosmeticSets();
+  const known = new Set(all.map(s => s.id));
+  const clean = [...new Set(ids.filter(id => known.has(id)))];
+  for (const s of all) if (!clean.includes(s.id)) clean.push(s.id);
+  clean.forEach((id, i) => {
+    const set = cosmeticSetById(id)!;
+    if (set.order !== i + 1) persistSet({ ...set, order: i + 1 });
+  });
+  return {};
+}
+export function setCosmeticSetPublished(id: string, published: boolean): { error?: string } {
+  const set = cosmeticSetById(id);
+  if (!set) return { error: 'סט לא מוכר' };
+  const next = { ...set };
+  if (published) delete next.disabled; else next.disabled = true;
+  persistSet(next);
+  return {};
+}
+export function duplicateCosmeticSet(id: string): { set?: CosmeticSet; error?: string } {
+  const src = cosmeticSetById(id);
+  if (!src) return { error: 'סט לא מוכר' };
+  let newId = `${id}-copy`.slice(0, 48);
+  for (let n = 2; cosmeticSetById(newId); n++) newId = `${id}-copy${n}`.slice(0, 48);
+  const maxOrder = Math.max(0, ...cosmeticSets().map(s => s.order));
+  const copy: CosmeticSet = { ...JSON.parse(JSON.stringify(src)), id: newId,
+    he: `${src.he} (עותק)`.slice(0, 60), order: maxOrder + 1, disabled: true };
+  persistSet(copy);
+  return { set: copy };
+}
+export function upsertCosmeticCollection(input: any): { error?: string } {
+  const name = String(input?.name || '').trim().slice(0, 60);
+  if (!name) return { error: 'חסר שם קולקציה' };
+  const renameFrom = String(input?.renameFrom || '').trim();
+  const order = numIn(input?.order, -1000, 1000);
+  overrides.collections = overrides.collections || [];
+  if (renameFrom && renameFrom !== name) {
+    if (cosmeticCollections().some(c => c.name === name))
+      return { error: 'כבר יש קולקציה בשם הזה' };
+    for (const set of cosmeticSets())
+      if (set.collection === renameFrom) persistSet({ ...set, collection: name });
+    overrides.collections = overrides.collections.filter(c => c.name !== renameFrom);
+  }
+  const existing = overrides.collections.find(c => c.name === name);
+  const entry: CosmeticCollection = { name,
+    order: Math.round(order ?? existing?.order ??
+      (Math.max(0, ...cosmeticCollections().map(c => c.order)) + 1)),
+    ...(String(input?.desc ?? existing?.desc ?? '').trim()
+      ? { desc: String(input?.desc ?? existing?.desc).trim().slice(0, 200) } : {}) };
+  overrides.collections = [...overrides.collections.filter(c => c.name !== name), entry];
+  return {};
+}
+export function deleteCosmeticCollection(name: string): { error?: string; moved?: number } {
+  const col = cosmeticCollections().find(c => c.name === name);
+  if (!col) return { error: 'קולקציה לא מוכרת' };
+  let moved = 0;
+  for (const set of cosmeticSets())
+    if (set.collection === name) { persistSet({ ...set, collection: 'קולקציה כללית' }); moved++; }
+  overrides.collections = (overrides.collections || []).filter(c => c.name !== name);
+  return { moved };
+}
+export function reorderCosmeticCollections(names: string[]): { error?: string } {
+  const all = cosmeticCollections();
+  const known = new Set(all.map(c => c.name));
+  const clean = [...new Set(names.filter(n => known.has(n)))];
+  for (const c of all) if (!clean.includes(c.name)) clean.push(c.name);
+  overrides.collections = clean.map((name, i) => {
+    const c = all.find(x => x.name === name)!;
+    return { name, order: i + 1, ...(c.desc ? { desc: c.desc } : {}) };
+  });
+  return {};
+}
+export function setMagazineSettings(input: any): MagazineSettings {
+  overrides.magazine = {
+    title: String(input?.title || '').trim().slice(0, 60) || DEFAULT_MAGAZINE_SETTINGS.title,
+    hint: String(input?.hint ?? '').trim().slice(0, 200),
+  };
+  return overrides.magazine;
+}
 
 // Items carry their own gender (item editor: male/female/both). When a
 // set piece has no variant for a gender — or points at an item defined
@@ -556,7 +693,9 @@ export function cosmeticSetsPayload(u: any) {
   const owned = new Set(ownedCosmeticIds(u));
   const equipped = equippedCosmetics(u);
   return cosmeticSets().filter(s => !s.disabled).map(set => {
-    const pieces = COSMETIC_SLOTS.map(slot => {
+    const slotList = (set.slotOrder?.length ? set.slotOrder : COSMETIC_SLOTS.map(x => x.id))
+      .map(id => COSMETIC_SLOTS.find(x => x.id === id)!).filter(Boolean);
+    const pieces = slotList.map(slot => {
       const piece = set.pieces[slot.id];
       // A defined piece counts toward the set even when its item was
       // deleted/disabled or only the other-gender variant is mapped.
@@ -613,6 +752,8 @@ export function cosmeticsPayload(u: any) {
     zones: COSMETIC_ZONES,
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),
     sets: cosmeticSetsPayload(u),
+    collections: cosmeticCollections(),
+    magazine: magazineSettings(),
     owned: ownedCosmeticIds(u),
     equipped: equippedCosmetics(u),
     snapshot: typeof u?.cosmetic_snapshot === 'string' ? u.cosmetic_snapshot : '',

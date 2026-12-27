@@ -50,7 +50,10 @@ import { cosmeticCatalog, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equi
   cosmeticBonusMult, isCosmeticBase, getCosmeticOverrides, setCosmeticOverrides,
   validateCosmeticItem, isValidCosmeticArt, isStaticCosmetic,
   cosmeticSets, cosmeticSetById, validateCosmeticSet, isStaticCosmeticSet,
-  cosmeticVariantForGender, COSMETIC_SLOTS,
+  cosmeticVariantForGender, COSMETIC_SLOTS, cosmeticCollections, magazineSettings,
+  reorderCosmeticSets, setCosmeticSetPublished, duplicateCosmeticSet,
+  upsertCosmeticCollection, deleteCosmeticCollection, reorderCosmeticCollections,
+  setMagazineSettings,
   type CosmeticBonusKind } from './cosmetics.js';
 import { RARITY_HE as GUIDE_RARITY_HE, rarityKey, rarityLabel, LEGENDARY_MIN_TRAINER,
   buildObtain, evYield, recommendedNature, typeMatchups, catchTable,
@@ -4795,6 +4798,8 @@ const cosmeticsAdminPayload = () => ({
     hasOverride: !!getCosmeticOverrides().items[c.id] })),
   sets: cosmeticSets().map(s => ({ ...s, isStatic: isStaticCosmeticSet(s.id),
     hasOverride: !!(getCosmeticOverrides().sets || {})[s.id] })),
+  collections: cosmeticCollections(),
+  magazine: magazineSettings(),
   bases: getCosmeticOverrides().bases,
   baseOffsets: getCosmeticOverrides().baseOffsets || {},
 });
@@ -4886,6 +4891,33 @@ app.post('/api/admin/cosmetics/set/reset', ...admin, wrap(async (req: any, res: 
   await adminLog(req, 'cosmetic.set.reset', id, '');
   res.json({ ok: true, ...cosmeticsAdminPayload() });
 }));
+// Full magazine control: issue order, publish/hide, duplicate,
+// collections (create/rename/reorder/delete) and magazine settings.
+const magazineAdmin = (path: string, fn: (req: any) => { error?: string }, action: string) =>
+  app.post(path, ...admin, wrap(async (req: any, res: any) => {
+    const r = fn(req);
+    if (r.error) return res.status(400).json({ error: r.error });
+    await saveCosmeticOverrides();
+    await adminLog(req, action, '', JSON.stringify(req.body || {}).slice(0, 200));
+    res.json({ ok: true, ...cosmeticsAdminPayload() });
+  }));
+magazineAdmin('/api/admin/cosmetics/sets/reorder',
+  req => reorderCosmeticSets(Array.isArray(req.body.ids) ? req.body.ids.map(String) : []),
+  'cosmetic.sets.reorder');
+magazineAdmin('/api/admin/cosmetics/set/publish',
+  req => setCosmeticSetPublished(String(req.body.setId || ''), req.body.published !== false),
+  'cosmetic.set.publish');
+magazineAdmin('/api/admin/cosmetics/set/duplicate',
+  req => duplicateCosmeticSet(String(req.body.setId || '')), 'cosmetic.set.duplicate');
+magazineAdmin('/api/admin/cosmetics/collection',
+  req => upsertCosmeticCollection(req.body), 'cosmetic.collection.upsert');
+magazineAdmin('/api/admin/cosmetics/collection/delete',
+  req => deleteCosmeticCollection(String(req.body.name || '')), 'cosmetic.collection.delete');
+magazineAdmin('/api/admin/cosmetics/collections/reorder',
+  req => reorderCosmeticCollections(Array.isArray(req.body.names) ? req.body.names.map(String) : []),
+  'cosmetic.collections.reorder');
+magazineAdmin('/api/admin/cosmetics/magazine-settings',
+  req => { setMagazineSettings(req.body); return {}; }, 'cosmetic.magazine.settings');
 app.post('/api/admin/cosmetics/base', ...admin, wrap(async (req: any, res: any) => {
   const base = req.body.base;
   if (!isCosmeticBase(base) && base !== 'female-bald') return res.status(400).json({ error: 'גוף בסיס לא תקין' });
