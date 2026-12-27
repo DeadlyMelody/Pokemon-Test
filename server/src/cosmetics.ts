@@ -123,7 +123,9 @@ export const COSMETICS: CosmeticItem[] = [
 // are brand-new items. Loaded into memory at startup, refreshed on save.
 export interface CosmeticOverrides {
   items: Record<string, CosmeticItem>;
-  bases: Partial<Record<'male' | 'female', string>>;
+  // 'female-bald': alternate female body shown while a hat is equipped
+  // (long hair would poke through hats), admin-replaceable like bases.
+  bases: Partial<Record<'male' | 'female' | 'female-bald', string>>;
   baseOffsets?: Partial<Record<'male' | 'female', { x: number; y: number }>>;
 }
 export const COSMETIC_RARITIES = ['common', 'rare', 'epic', 'event'] as const;
@@ -195,7 +197,7 @@ export function sanitizeCosmeticOverrides(raw: any): CosmeticOverrides {
     }
   }
   if (src.bases && typeof src.bases === 'object') {
-    for (const b of ['male', 'female'] as const)
+    for (const b of ['male', 'female', 'female-bald'] as const)
       if (isValidCosmeticArt(src.bases[b])) out.bases[b] = src.bases[b];
   }
   if (src.baseOffsets && typeof src.baseOffsets === 'object') {
@@ -285,6 +287,7 @@ export function cosmeticsPayload(u: any) {
     base: isCosmeticBase(u?.cosmetic_base) ? u.cosmetic_base : (u?.gender === 'female' ? 'female' : 'male'),
     gender: u?.gender === 'female' ? 'female' : 'male',
     bases: COSMETIC_BASES.map(b => ({ ...b, ...(overrides.bases[b.id] ? { art: overrides.bases[b.id] } : {}), offset: overrides.baseOffsets?.[b.id] || { x: 0, y: 0 } })),
+    baldBase: overrides.bases['female-bald'] || '',
     slots: COSMETIC_SLOTS,
     zones: COSMETIC_ZONES,
     catalog: cosmeticCatalog().map(c => ({ ...c, bonusHe: COSMETIC_BONUS_HE[c.bonusKind] })),

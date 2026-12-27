@@ -495,6 +495,20 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 )}
               </div>
             ))}
+            <div className="wardrobe-editor-base">
+              <img src={admin.bases?.['female-bald'] || cosmeticBaseSrc('female-bald')} alt="מאמנת עם כובע" />
+              <b>מאמנת עם כובע</b>
+              <small>הגוף שמוצג כשהמאמנת לובשת כובע, כדי שהשיער לא ייחתך מתחתיו.</small>
+              <label className="wardrobe-upload">החלפת תמונה
+                <input type="file" accept="image/*" hidden
+                  onChange={e => uploadBase(e.target.files?.[0], uri =>
+                    call('/api/admin/cosmetics/base', { base: 'female-bald', art: uri }, 'גוף המאמנת עם כובע עודכן'))} />
+              </label>
+              {admin.bases?.['female-bald'] && (
+                <button className="ghost" disabled={busy}
+                  onClick={() => call('/api/admin/cosmetics/base', { base: 'female-bald' }, 'אופס לברירת מחדל')}>איפוס</button>
+              )}
+            </div>
           </div>
         </div>
       )}

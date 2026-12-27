@@ -1454,6 +1454,11 @@ export const cosmeticLayerSrc = (id: string, item?: any) => item?.art || COSMETI
 export const cosmeticThumbSrc = (id: string, item?: any) => item?.thumb || cosmeticLayerSrc(id, item);
 export const cosmeticBaseSrc = (base: string, bases?: any) =>
   (Array.isArray(bases) ? bases.find((b: any) => b.id === base)?.art : bases?.[base]) || COSMETIC_ART[`base-${base}`] || '';
+// Female + hat equipped (and no head-replacing item): swap in the bald
+// body so long hair does not poke through / get cut by the hat.
+export const useBaldBase = (base: string, layers: any[]) =>
+  base === 'female' && layers.some((c: any) => c.slot === 'hat') && !layers.some((c: any) => c.replaceHead);
+export const baldBaseSrc = (cos: any) => cos?.baldBase || COSMETIC_ART['base-female-bald'] || '';
 const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => {
   const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src;
 });
@@ -1471,7 +1476,7 @@ export async function makeCosmeticSnapshot(cos: any): Promise<string> {
   const layers = (cos?.catalog || [])
     .filter((c: any) => eq[c.slot] === c.id && (!c.gender || c.gender === 'both' || c.gender === base))
     .sort((a: any, c: any) => a.z - c.z);
-  const baseImg = await loadImg(cosmeticBaseSrc(base, cos?.bases));
+  const baseImg = await loadImg(useBaldBase(base, layers) ? baldBaseSrc(cos) : cosmeticBaseSrc(base, cos?.bases));
   const off = (Array.isArray(cos?.bases) ? cos.bases.find((x: any) => x.id === base)?.offset : null) || { x: 0, y: 0 };
   ctx.save();
   if (layers.some((c: any) => c.replaceHead)) { ctx.beginPath(); ctx.rect(0, H * 0.185, W, H * 0.815); ctx.clip(); }
@@ -1514,7 +1519,7 @@ export function DressedTrainer({ boot, user, base, equipped, className = '', liv
     .sort((a: any, c: any) => a.z - c.z);
   return (
     <span className={`dressed-trainer ${className}`} aria-hidden>
-      <img className="dressed-base" src={cosmeticBaseSrc(b, boot?.cosmetics?.bases)} alt=""
+      <img className="dressed-base" src={useBaldBase(b, layers) ? baldBaseSrc(boot?.cosmetics) : cosmeticBaseSrc(b, boot?.cosmetics?.bases)} alt=""
         style={{ ...(layers.some((c: any) => c.replaceHead) ? { clipPath: 'inset(18.5% 0 0 0)' } : {}),
           transform: `translate(${(Array.isArray(boot?.cosmetics?.bases) ? boot.cosmetics.bases.find((x: any) => x.id === b)?.offset?.x : 0) || 0}%, ${(Array.isArray(boot?.cosmetics?.bases) ? boot.cosmetics.bases.find((x: any) => x.id === b)?.offset?.y : 0) || 0}%)` }} />
       {layers.map((c: any) => (
