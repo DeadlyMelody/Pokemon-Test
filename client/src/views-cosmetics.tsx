@@ -478,7 +478,6 @@ function MagazineView({ nav, data, catalog, owned, equipped, busy, act, tryOn, s
                   {sel.obtain.silver > 0 || sel.obtain.gold > 0
                     ? `לקנייה${sel.obtain.silver ? ` · ${fmt(sel.obtain.silver)} Silver` : ''}${sel.obtain.gold ? ` · ${sel.obtain.gold} זהב` : ''}`
                     : 'קבל את הפריט'}</button>)}
-              <span className="magazine-locked-note">{sel.obtain?.lockedReason || 'הפריט נעול'}</span>
             </>))}
             {!sel.owned && sel.obtain?.link && (
               <button className="magazine-buy" onClick={() => nav && nav(sel.obtain.link.route)}>
