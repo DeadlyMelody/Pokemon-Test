@@ -715,6 +715,87 @@ export function FancySelect({ value, onChange, options, label, icon = 'sparkle',
     </span>
   );
 }
+// Dark full-width dropdown for admin editors (portal menu, searchable
+// when long) — replaces native selects whose white option list clashed
+// with the navy editor and broke RTL layout.
+export function EditorSelect({ value, onChange, options, placeholder = 'בחר…', disabled }: any) {
+  const [open, setOpen] = React.useState(false);
+  const [pos, setPos] = React.useState<any>(null);
+  const [q, setQ] = React.useState('');
+  const ref = React.useRef<any>(null);
+  const btnRef = React.useRef<any>(null);
+  const menuRef = React.useRef<any>(null);
+  const place = React.useCallback(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) { setOpen(false); return; }
+    const width = Math.min(Math.max(r.width, 220), window.innerWidth - 16);
+    const rtl = getComputedStyle(btn).direction === 'rtl';
+    const left = Math.max(8, Math.min(rtl ? r.right - width : r.left, window.innerWidth - width - 8));
+    const below = window.innerHeight - r.bottom - 16;
+    const above = r.top - 16;
+    const up = below < 260 && above > below;
+    setPos({ left, width, maxHeight: Math.max(140, Math.min(340, up ? above : below)),
+      ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
+  }, []);
+  React.useEffect(() => {
+    if (!open) return;
+    place();
+    const close = (e: any) => {
+      if (ref.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    const esc = (e: any) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, place]);
+  const current = options.find((o: any) => String(o.value) === String(value ?? ''));
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? options.filter((o: any) => String(o.label).toLowerCase().includes(needle))
+    : options;
+  return (
+    <span className={`editor-select ${open ? 'open' : ''}`} ref={ref}>
+      <button type="button" ref={btnRef} className="editor-select-btn" disabled={disabled}
+        aria-haspopup="listbox" aria-expanded={open}
+        onClick={() => { setQ(''); setOpen(!open); }}>
+        <span className={current ? '' : 'editor-select-placeholder'}>
+          {current?.label || placeholder}</span>
+        <span className="editor-select-chev" aria-hidden>▾</span>
+      </button>
+      {open && pos && createPortal(
+        <span className="editor-select-menu" role="listbox" ref={menuRef}
+          style={{ left: pos.left, width: pos.width, maxHeight: pos.maxHeight,
+            ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }) }}>
+          {options.length > 8 && (
+            <input className="editor-select-search" autoFocus value={q}
+              placeholder="חיפוש…" onChange={e => setQ(e.target.value)} />
+          )}
+          <span className="editor-select-options">
+            {shown.map((o: any) => (
+              <button key={String(o.value)} type="button" role="option"
+                aria-selected={String(o.value) === String(value ?? '')}
+                className={String(o.value) === String(value ?? '') ? 'active' : ''}
+                onClick={() => { onChange(o.value); setOpen(false); }}>
+                <span>{o.label}</span>
+                {String(o.value) === String(value ?? '') && <Icon name="check" size={14} />}
+              </button>
+            ))}
+            {!shown.length && <span className="editor-select-empty">אין תוצאות</span>}
+          </span>
+        </span>, document.body)}
+    </span>
+  );
+}
 export function GradeBadge({ grade, pct }: any) {
   return <span className={`grade g-${grade}`}>{grade}{pct != null ? <> · <Ltr>{pct}%</Ltr></> : ''}</span>;
 }

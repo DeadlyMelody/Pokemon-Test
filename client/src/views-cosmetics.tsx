@@ -2,7 +2,7 @@
 // paper-doll slot rail around the character, rarity-glow item cards, and
 // live try-on preview before buying.
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, saveCosmeticSnapshot, Modal, confirmDialog } from './lib';
+import { api, fmt, Icon, CurrencyIcon, PageHead, DressedTrainer, cosmeticBaseSrc, cosmeticLayerSrc, cosmeticThumbSrc, isAdminUser, saveCosmeticSnapshot, Modal, confirmDialog, EditorSelect } from './lib';
 
 const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', event: 'אירוע חורף' };
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
@@ -549,6 +549,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
   const [magSettings, setMagSettings] = useState<any>(null);
   const [quickItem, setQuickItem] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState('items');
+  const [itemQ, setItemQ] = useState('');
   const load = () => api('/api/admin/cosmetics').then(setAdmin).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
   const call = async (path: string, body: any, msg: string) => {
@@ -650,6 +652,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
             {form.thumb && <button className="ghost" onClick={() => set('thumb', '')}>הסר תמונת תצוגה</button>}
           </div>
           <div className="wardrobe-editor-fields">
+            <h5 className="editor-section-title">פרטי הפריט</h5>
             <label>מזהה (אנגלית, מקפים)<input value={form.id} disabled={!!form.isExisting}
               onChange={e => set('id', e.target.value)} dir="ltr" />
               {idClash && <small className="wardrobe-id-clash">
@@ -659,21 +662,19 @@ export function WardrobeEditor({ say, onSaved }: any) {
             <label>שם בעברית<input value={form.he} onChange={e => set('he', e.target.value)} /></label>
             <label>שם באנגלית<input value={form.en} onChange={e => set('en', e.target.value)} dir="ltr" /></label>
             <label>תיאור<input value={form.desc} onChange={e => set('desc', e.target.value)} /></label>
-            <label>משבצת<select value={form.slot} onChange={e => set('slot', e.target.value)}>
-              {Object.entries(SLOT_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
-            </select></label>
-            <label>נדירות<select value={form.rarity} onChange={e => set('rarity', e.target.value)}>
-              {Object.entries(RARITY_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
-            </select></label>
-            <label>מתאים ל<select value={form.gender || 'both'} onChange={e => set('gender', e.target.value)}>
-              <option value="both">מאמן ומאמנת</option><option value="male">מאמן בלבד</option><option value="female">מאמנת בלבד</option>
-            </select></label>
+            <h5 className="editor-section-title">סיווג, מחיר ובונוס</h5>
+            <label>משבצת<EditorSelect value={form.slot} onChange={(v: string) => set('slot', v)}
+              options={Object.entries(SLOT_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
+            <label>נדירות<EditorSelect value={form.rarity} onChange={(v: string) => set('rarity', v)}
+              options={Object.entries(RARITY_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
+            <label>מתאים ל<EditorSelect value={form.gender || 'both'} onChange={(v: string) => set('gender', v)}
+              options={[{ value: 'both', label: 'מאמן ומאמנת' }, { value: 'male', label: 'מאמן בלבד' }, { value: 'female', label: 'מאמנת בלבד' }]} /></label>
             {num('silver', 'מחיר Silver', '1')}
             {num('gold', 'מחיר זהב', '1')}
-            <label>סוג בונוס<select value={form.bonusKind} onChange={e => set('bonusKind', e.target.value)}>
-              {Object.entries(BONUS_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
-            </select></label>
+            <label>סוג בונוס<EditorSelect value={form.bonusKind} onChange={(v: string) => set('bonusKind', v)}
+              options={Object.entries(BONUS_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
             {num('bonusPct', 'אחוז בונוס (0–50)')}
+            <h5 className="editor-section-title">מיקום על הדמות</h5>
             <label className="wardrobe-check">
               <input type="checkbox" checked={form.fit === 'zone'}
                 onChange={e => set('fit', e.target.checked ? 'zone' : '')} />
@@ -693,11 +694,21 @@ export function WardrobeEditor({ say, onSaved }: any) {
         </div>
       ) : (
         <div className="wardrobe-editor">
-          <div className="wardrobe-editor-actions">
+          <nav className="editor-tabs" aria-label="מדורי עריכת הארון">
+            {[['items', 'פריטים'], ['sets', 'סטים במגזין'], ['collections', 'קולקציות'],
+              ['bases', 'גופי מאמן'], ['settings', 'הגדרות מגזין']].map(([id, label]) => (
+              <button key={id} type="button" className={tab === id ? 'active' : ''}
+                onClick={() => setTab(id)}>{label}</button>
+            ))}
+          </nav>
+          {tab === 'items' && <>
+          <div className="editor-toolbar">
+            <input className="editor-search" value={itemQ} placeholder="חיפוש פריט לפי שם או מזהה…"
+              onChange={e => setItemQ(e.target.value)} />
             <button onClick={() => setForm(blankItem())}>+ פריט חדש</button>
           </div>
           <div className="wardrobe-editor-list">
-            {admin.catalog.map((c: any) => (
+            {admin.catalog.filter((c: any) => !itemQ.trim() || c.he.includes(itemQ.trim()) || c.id.includes(itemQ.trim().toLowerCase())).map((c: any) => (
               <div key={c.id} className="wardrobe-editor-row">
                 <img src={cosmeticThumbSrc(c.id, c)} alt="" />
                 <div>
@@ -724,8 +735,10 @@ export function WardrobeEditor({ say, onSaved }: any) {
               </div>
             ))}
           </div>
-          <h4>מגזין הסטים — שליטה מלאה בעמוד</h4>
-          {magSet ? (
+          </>}
+          {(tab === 'sets' || tab === 'collections' || tab === 'settings') &&
+            <h4>מגזין הסטים — שליטה מלאה בעמוד</h4>}
+          {magSet && tab === 'sets' ? (
             <div className="wardrobe-editor-form magazine-editor-form">
               <div className="wardrobe-editor-actions">
                 <button disabled={busy} onClick={async () => {
@@ -742,28 +755,28 @@ export function WardrobeEditor({ say, onSaved }: any) {
                 )}
               </div>
               <div className="wardrobe-editor-fields">
+                <h5 className="editor-section-title">פרטי הסט</h5>
                 <label>מזהה סט (אנגלית, מקפים)<input value={magSet.id} disabled={!!magSet.isExisting}
                   onChange={e => setSet('id', e.target.value)} dir="ltr" /></label>
                 <label>שם הסט בעברית<input value={magSet.he} onChange={e => setSet('he', e.target.value)} /></label>
                 <label>שם באנגלית<input value={magSet.en} onChange={e => setSet('en', e.target.value)} dir="ltr" /></label>
+                <h5 className="editor-section-title">קולקציה ותוכן העמוד</h5>
                 <label>קולקציה
-                  <select value={magSet.collection} onChange={e => setSet('collection', e.target.value)}>
-                    {[...new Set([...(admin.collections || []).map((c: any) => c.name), magSet.collection].filter(Boolean))]
-                      .map((name: string) => <option key={name} value={name}>{name}</option>)}
-                  </select></label>
+                  <EditorSelect value={magSet.collection} onChange={(v: string) => setSet('collection', v)}
+                    options={[...new Set([...(admin.collections || []).map((c: any) => c.name), magSet.collection].filter(Boolean))]
+                      .map((name: string) => ({ value: name, label: name }))} /></label>
                 <label>או קולקציה חדשה לסט הזה<input placeholder="שם קולקציה חדשה"
                   onChange={e => { if (e.target.value.trim()) setSet('collection', e.target.value.trim()); }} /></label>
                 <label>תיאור העמוד<input value={magSet.desc} onChange={e => setSet('desc', e.target.value)} /></label>
                 <label>איך משיגים (משימות/פאס/דאנג׳ן/זירה/קרבות שדה)
                   <input value={magSet.source} onChange={e => setSet('source', e.target.value)} /></label>
-                <label>נדירות<select value={magSet.rarity} onChange={e => setSet('rarity', e.target.value)}>
-                  {Object.entries(RARITY_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
-                </select></label>
+                <h5 className="editor-section-title">נדירות, סדר ובונוס</h5>
+                <label>נדירות<EditorSelect value={magSet.rarity} onChange={(v: string) => setSet('rarity', v)}
+                  options={Object.entries(RARITY_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
                 <label>סדר עמוד במגזין<input type="number" step="1" value={magSet.order}
                   onChange={e => setSet('order', e.target.value === '' ? '' : Number(e.target.value))} /></label>
-                <label>בונוס השלמת סט<select value={magSet.bonusKind} onChange={e => setSet('bonusKind', e.target.value)}>
-                  {Object.entries(BONUS_HE).map(([k, v]: any) => <option key={k} value={k}>{v}</option>)}
-                </select></label>
+                <label>בונוס השלמת סט<EditorSelect value={magSet.bonusKind} onChange={(v: string) => setSet('bonusKind', v)}
+                  options={Object.entries(BONUS_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
                 <label>אחוז בונוס סט (0–50)<input type="number" step="any" value={magSet.bonusPct}
                   onChange={e => setSet('bonusPct', e.target.value === '' ? '' : Number(e.target.value))} /></label>
                 <label className="wardrobe-check">
@@ -772,7 +785,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
                   מוסתר מהמגזין (טיוטה, לא מפורסם)
                 </label>
               </div>
-              <h5>סדר הפריטים בעמוד</h5>
+              <h5 className="editor-section-title standalone">סדר הפריטים בעמוד</h5>
               <div className="magazine-slot-order">
                 {slotOrderOf(magSet).map((slot: string, i: number, arr: string[]) => (
                   <span key={slot}>{i + 1}. {SLOT_HE[slot]}
@@ -782,6 +795,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
                       onClick={() => setSet('slotOrder', moveInList(arr, i, 1))}>↓</button>
                   </span>))}
               </div>
+              <h5 className="editor-section-title standalone">חלקי הסט — פריט לכל משבצת</h5>
               <div className="magazine-editor-pieces">
                 {slotOrderOf(magSet).map((slot: string) => (
                   <fieldset key={slot}>
@@ -796,13 +810,12 @@ export function WardrobeEditor({ say, onSaved }: any) {
                       <label key={g}>{g === 'male' ? 'גרסת מאמן' : 'גרסת מאמנת'}
                         {magSet.pieces?.[slot]?.[g === 'male' ? 'female' : 'male']
                           && !magSet.pieces?.[slot]?.[g] ? ' — חסרה!' : ''}
-                        <select value={magSet.pieces?.[slot]?.[g] || ''}
-                          onChange={e => setPiece(slot, g, e.target.value)}>
-                          <option value="">— בלי פריט —</option>
-                          {(admin.catalog || [])
-                            .filter((c: any) => c.slot === slot && (!c.gender || c.gender === 'both' || c.gender === g))
-                            .map((c: any) => <option key={c.id} value={c.id}>{c.he} ({c.id})</option>)}
-                        </select></label>
+                        <EditorSelect value={magSet.pieces?.[slot]?.[g] || ''}
+                          onChange={(v: string) => setPiece(slot, g, v)}
+                          options={[{ value: '', label: '— בלי פריט —' },
+                            ...(admin.catalog || [])
+                              .filter((c: any) => c.slot === slot && (!c.gender || c.gender === 'both' || c.gender === g))
+                              .map((c: any) => ({ value: c.id, label: `${c.he} (${c.id})` }))]} /></label>
                     ))}
                     <label>מקור לפריט (אופציונלי, דורס את מקור הסט)
                       <input value={magSet.pieces?.[slot]?.source || ''}
@@ -823,22 +836,15 @@ export function WardrobeEditor({ say, onSaved }: any) {
                                 <b>עריכת פריט — {item.he}</b>
                                 <label>שם בעברית<input value={quickItem.he}
                                   onChange={e => setQuickItem((f: any) => ({ ...f, he: e.target.value }))} /></label>
-                                <label>מתאים ל<select value={quickItem.gender}
-                                  onChange={e => setQuickItem((f: any) => ({ ...f, gender: e.target.value }))}>
-                                  <option value="both">מאמן ומאמנת</option>
-                                  <option value="male">מאמן בלבד</option>
-                                  <option value="female">מאמנת בלבד</option>
-                                </select></label>
-                                <label>נדירות<select value={quickItem.rarity}
-                                  onChange={e => setQuickItem((f: any) => ({ ...f, rarity: e.target.value }))}>
-                                  {Object.entries(RARITY_HE).map(([k, v]: any) =>
-                                    <option key={k} value={k}>{v}</option>)}
-                                </select></label>
-                                <label>סוג בונוס פריט<select value={quickItem.bonusKind}
-                                  onChange={e => setQuickItem((f: any) => ({ ...f, bonusKind: e.target.value }))}>
-                                  {Object.entries(BONUS_HE).map(([k, v]: any) =>
-                                    <option key={k} value={k}>{v}</option>)}
-                                </select></label>
+                                <label>מתאים ל<EditorSelect value={quickItem.gender}
+                                  onChange={(v: string) => setQuickItem((f: any) => ({ ...f, gender: v }))}
+                                  options={[{ value: 'both', label: 'מאמן ומאמנת' }, { value: 'male', label: 'מאמן בלבד' }, { value: 'female', label: 'מאמנת בלבד' }]} /></label>
+                                <label>נדירות<EditorSelect value={quickItem.rarity}
+                                  onChange={(v: string) => setQuickItem((f: any) => ({ ...f, rarity: v }))}
+                                  options={Object.entries(RARITY_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
+                                <label>סוג בונוס פריט<EditorSelect value={quickItem.bonusKind}
+                                  onChange={(v: string) => setQuickItem((f: any) => ({ ...f, bonusKind: v }))}
+                                  options={Object.entries(BONUS_HE).map(([k, v]: any) => ({ value: k, label: v }))} /></label>
                                 <label>אחוז בונוס פריט (0–50)<input type="number" step="any"
                                   value={quickItem.bonusPct}
                                   onChange={e => setQuickItem((f: any) => ({ ...f,
@@ -879,7 +885,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
             </div>
           ) : (
             <div className="magazine-admin">
-              <section>
+              {tab === 'sets' && <section className="editor-card">
                 <h5>גיליונות — סדר העמודים במגזין (גרירה או חצים)</h5>
                 <div className="wardrobe-editor-actions">
                   <button onClick={() => setMagSet({ ...blankSet(),
@@ -937,8 +943,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
                   ))}
                   {!(admin.sets || []).length && <p>אין סטים במגזין עדיין.</p>}
                 </div>
-              </section>
-              <section>
+              </section>}
+              {tab === 'collections' && <section className="editor-card">
                 <h5>קולקציות — יצירה, שם, סדר ושיוך סטים</h5>
                 <div className="wardrobe-editor-actions">
                   <input placeholder="שם קולקציה חדשה" value={newCollection}
@@ -976,15 +982,13 @@ export function WardrobeEditor({ say, onSaved }: any) {
                         )}
                         {(admin.sets || []).length > 0 && (
                           <label>שייך סט לקולקציה
-                            <select value="" onChange={async e => {
-                              const set = (admin.sets || []).find((x: any) => x.id === e.target.value);
+                            <EditorSelect value="" placeholder="— בחר סט —" onChange={async (v: string) => {
+                              const set = (admin.sets || []).find((x: any) => x.id === v);
                               if (set) await call('/api/admin/cosmetics/set',
                                 { ...set, collection: c.name }, `${set.he} שויך ל${c.name}`);
-                            }}>
-                              <option value="">— בחר סט —</option>
-                              {(admin.sets || []).filter((x: any) => x.collection !== c.name)
-                                .map((x: any) => <option key={x.id} value={x.id}>{x.he} ({x.collection})</option>)}
-                            </select></label>
+                            }}
+                              options={(admin.sets || []).filter((x: any) => x.collection !== c.name)
+                                .map((x: any) => ({ value: x.id, label: `${x.he} (${x.collection})` }))} /></label>
                         )}
                       </div>
                       <div className="magazine-admin-tools">
@@ -1004,8 +1008,8 @@ export function WardrobeEditor({ say, onSaved }: any) {
                     </div>
                   ))}
                 </div>
-              </section>
-              <section>
+              </section>}
+              {tab === 'settings' && <section className="editor-card">
                 <h5>הגדרות מגזין</h5>
                 <div className="wardrobe-editor-fields">
                   <label>כותרת המגזין (מאסטהד)
@@ -1019,10 +1023,11 @@ export function WardrobeEditor({ say, onSaved }: any) {
                   await call('/api/admin/cosmetics/magazine-settings', magSettings, 'הגדרות המגזין נשמרו');
                   setMagSettings(null);
                 }}>שמור הגדרות מגזין</button>
-              </section>
+              </section>}
             </div>
           )}
-          <h4>גוף המאמן</h4>
+          {tab === 'bases' && <>
+          <h4>גופי מאמן ומאמנת</h4>
           <div className="wardrobe-editor-bases">
             {[['male', 'מאמן'], ['female', 'מאמנת']].map(([id, he]: any) => (
               <div key={id} className="wardrobe-editor-base">
@@ -1066,6 +1071,7 @@ export function WardrobeEditor({ say, onSaved }: any) {
               )}
             </div>
           </div>
+          </>}
         </div>
       )}
     </div>

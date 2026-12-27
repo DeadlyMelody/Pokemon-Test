@@ -3,7 +3,7 @@
 // moderators never see it, and the server rejects them with 403 anyway).
 // Opens the prices / availability / content knobs of the current page.
 import { useEffect, useMemo, useState } from 'react';
-import { api, Icon, Modal, fmt } from './lib';
+import { api, Icon, Modal, fmt, EditorSelect } from './lib';
 import { WardrobeEditor } from './views-cosmetics';
 
 // Pages with their own edit knobs (mirrors PAGE_FIELDS in
@@ -174,13 +174,10 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
                 <div key={i} className="page-edit-wheel-row">
                   <input value={w.label} placeholder="תווית" maxLength={40}
                     onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
-                  <select value={w.kind}
-                    onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, kind: e.target.value } : x))}>
-                    <option value="silver">כסף</option>
-                    <option value="gold">זהב</option>
-                    <option value="candies">ממתקים</option>
-                    <option value="item">פריט</option>
-                  </select>
+                  <EditorSelect value={w.kind}
+                    onChange={(v: string) => setWheel(wheel.map((x, j) => j === i ? { ...x, kind: v } : x))}
+                    options={[{ value: 'silver', label: 'כסף' }, { value: 'gold', label: 'זהב' },
+                      { value: 'candies', label: 'ממתקים' }, { value: 'item', label: 'פריט' }]} />
                   <input type="number" dir="ltr" min={0} value={w.amount}
                     onChange={e => setWheel(wheel.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />
                   {w.kind === 'item' && (

@@ -220,3 +220,23 @@
 .wardrobe-editor-row.magazine-admin-row > .magazine-admin-tools {
   flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }
 .magazine-admin-tools button { width: auto; }
+
+/* Magazine editor pieces: clear slot cards, label above control */
+.magazine-editor-pieces { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.magazine-editor-pieces fieldset {
+  margin: 0; padding: 14px 16px 16px; gap: 12px; border-radius: 18px;
+  background: linear-gradient(155deg, rgba(47,127,224,.16), rgba(10,18,48,.72));
+  border: 1px solid rgba(160,195,255,.4);
+}
+.magazine-editor-pieces legend {
+  padding: 4px 14px; border-radius: 999px; font-size: 15px;
+  background: linear-gradient(135deg, #f26430, #ffb020); color: #fff;
+  box-shadow: 0 5px 14px rgba(242,100,48,.4);
+}
+.magazine-editor-pieces label {
+  display: grid; gap: 6px; font-size: 13.5px; font-weight: 800; color: #dbe9ff; line-height: 1.4;
+}
+.magazine-slot-order span { background: rgba(10,18,48,.65); padding: 7px 8px 7px 16px; }
+.magazine-quick-item { gap: 12px; padding: 14px 16px; background: rgba(6,12,36,.55); }
+.magazine-admin-row label { display: grid; gap: 6px; margin-top: 10px;
+  font-size: 13.5px; font-weight: 800; color: #dbe9ff; }

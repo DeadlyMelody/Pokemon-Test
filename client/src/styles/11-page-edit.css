@@ -1,6 +1,6 @@
-/* In-page admin editing (admin only): small button top-left of every
-   page + the editor modal. Physical left on purpose (owner asked
-   top-left), below the fixed topnav. */
+/* In-page admin editing (admin only): edit button + redesigned editor.
+   Navy/gold game theme, section cards, labels above inputs, custom dark
+   dropdowns — organized and readable in RTL at any width. */
 .page-edit-fab {
   position: fixed; top: 68px; left: 14px; z-index: 65;
   display: inline-flex; align-items: center; gap: 6px;
@@ -17,89 +17,278 @@
   .page-edit-fab { top: 62px; left: 10px; padding: 7px 9px; }
   .page-edit-fab span { display: none; }
 }
-.page-edit-modal .modal-body { max-height: min(78vh, 860px); overflow-y: auto; }
-.page-edit-note { margin-top: 0; }
-.page-edit-error { color: #c92a2a; font-weight: 700; }
-.page-edit-group { margin: 18px 0; }
+
+/* ---- modal shell ---- */
+.modal.page-edit-modal {
+  width: min(980px, 100%);
+  background: linear-gradient(165deg, #182a63 0%, #0d173f 55%, #0a1230 100%);
+  border: 2px solid rgba(255, 176, 32, .55); color: #eaf4ff;
+  box-shadow: 0 30px 80px rgba(3, 8, 30, .65), inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+.page-edit-modal .modal-head {
+  background: linear-gradient(120deg, rgba(242, 100, 48, .28), rgba(255, 176, 32, .16), transparent 65%);
+  border-bottom: 1px solid rgba(255, 209, 102, .4); padding: 16px 22px 12px;
+}
+.page-edit-modal .modal-head h3 { color: #fff; display: flex; align-items: center; gap: 9px; }
+.page-edit-modal .modal-body { max-height: min(80vh, 880px); overflow-y: auto; padding: 16px 22px 22px; }
+.page-edit-modal .muted { color: #a9c3ea; }
+.page-edit-note { margin: 0 0 14px; line-height: 1.55; }
+.page-edit-error {
+  color: #ffd7d7; font-weight: 800; background: rgba(201, 42, 42, .22);
+  border: 1px solid rgba(255, 120, 120, .55); border-radius: 12px; padding: 10px 14px;
+}
+
+/* ---- section cards ---- */
+.page-edit-group {
+  margin: 0 0 16px; padding: 18px; border-radius: 20px;
+  background: linear-gradient(155deg, rgba(47, 127, 224, .16), rgba(10, 18, 48, .72));
+  border: 1px solid rgba(160, 195, 255, .38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 10px 26px rgba(4, 10, 34, .35);
+}
 .page-edit-group > h4 {
-  margin: 0 0 10px; padding-bottom: 6px;
-  border-bottom: 2px solid rgba(255, 210, 90, .45);
+  margin: 0 0 14px; padding: 0 0 10px; font-size: 18px; color: #ffd95e;
+  border-bottom: 2px solid rgba(255, 176, 32, .45);
+  display: flex; align-items: center; gap: 8px;
 }
+
+/* ---- fields: label above input, clean grid ---- */
 .page-edit-fields {
-  display: grid; gap: 10px 16px;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
 }
-.page-edit-field, .page-edit-bool {
-  display: flex; flex-direction: column; gap: 4px; font-size: 14px;
+.page-edit-field { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.page-edit-field > span { font-size: 13.5px; font-weight: 800; color: #dbe9ff; line-height: 1.4; }
+.page-edit-field small, .page-edit-bool small {
+  color: #8fa3c8; font-size: 12px; font-weight: 600; line-height: 1.45;
 }
-.page-edit-bool { flex-direction: row; align-items: center; flex-wrap: wrap; }
-.page-edit-field small, .page-edit-bool small { color: #868e96; font-size: 12px; }
-.page-edit-field input, .page-edit-item-tools input, .page-edit-wheel-row input,
-.page-edit-wheel-row select, .page-edit-item input {
-  padding: 7px 9px; border-radius: 9px; border: 1px solid rgba(120, 130, 160, .4);
-  background: rgba(255, 255, 255, .92); color: #1c2333; font: inherit; font-size: 14px;
-  min-width: 0;
+.page-edit-modal input[type='text'], .page-edit-modal input[type='number'],
+.page-edit-modal input:not([type]), .page-edit-modal textarea {
+  width: 100%; box-sizing: border-box; min-width: 0;
+  padding: 11px 13px; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 700;
+  color: #fff; background: rgba(6, 12, 36, .82);
+  border: 1.5px solid rgba(160, 195, 255, .45);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .35);
+  transition: border-color .15s, box-shadow .15s;
 }
-.page-edit-wheel { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.page-edit-wheel-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; width: 100%; }
-.page-edit-wheel-row input[type='number'] { width: 110px; }
+.page-edit-modal input::placeholder { color: #7d93bd; font-weight: 600; }
+.page-edit-modal input:focus, .page-edit-modal textarea:focus {
+  outline: none; border-color: #ffb020;
+  box-shadow: 0 0 0 3px rgba(255, 176, 32, .28), inset 0 2px 6px rgba(0, 0, 0, .35);
+}
+.page-edit-modal input:disabled { opacity: .55; }
+.page-edit-bool {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px; cursor: pointer;
+  background: rgba(10, 18, 48, .6); border: 1px solid rgba(160, 195, 255, .35);
+  font-weight: 800; color: #dbe9ff;
+}
+.page-edit-bool input[type='checkbox'] {
+  width: 21px; height: 21px; flex: none; accent-color: #ffb020; cursor: pointer;
+}
+.page-edit-bool small { flex-basis: 100%; }
+
+/* ---- custom dark dropdown ---- */
+.editor-select { position: relative; display: block; width: 100%; min-width: 0; }
+.editor-select-btn {
+  width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  padding: 11px 13px; border-radius: 12px; cursor: pointer; font: inherit;
+  font-size: 15px; font-weight: 800; color: #fff; text-align: start;
+  background: linear-gradient(160deg, rgba(27, 52, 110, .95), rgba(8, 16, 44, .95));
+  border: 1.5px solid rgba(160, 195, 255, .5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 4px 12px rgba(3, 8, 30, .35);
+  transition: border-color .15s, box-shadow .15s;
+}
+.editor-select-btn > span:first-child {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.editor-select-btn:hover { border-color: rgba(255, 176, 32, .8); }
+.editor-select.open .editor-select-btn {
+  border-color: #ffb020; box-shadow: 0 0 0 3px rgba(255, 176, 32, .28);
+}
+.editor-select-placeholder { color: #7d93bd; }
+.editor-select-chev { color: #ffb020; font-size: 15px; transition: transform .18s; flex: none; }
+.editor-select.open .editor-select-chev { transform: rotate(180deg); }
+.editor-select-menu {
+  position: fixed; z-index: 220; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  background: linear-gradient(165deg, rgba(22, 42, 99, .99), rgba(10, 20, 54, .99));
+  border: 1.5px solid rgba(255, 209, 102, .6); border-radius: 16px;
+  box-shadow: 0 26px 54px rgba(2, 6, 24, .65); animation: toastIn .15s ease;
+}
+.editor-select-search {
+  width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 10px;
+  font: inherit; font-size: 14px; font-weight: 700; color: #fff;
+  background: rgba(6, 12, 36, .9); border: 1.5px solid rgba(160, 195, 255, .5);
+}
+.editor-select-search:focus { outline: none; border-color: #ffb020; }
+.editor-select-options { display: grid; gap: 3px; overflow-y: auto; min-height: 0; }
+.editor-select-options button {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: start;
+  background: none; border: none; border-radius: 10px; padding: 10px 12px;
+  font: inherit; font-size: 14.5px; font-weight: 800; color: #d7e8ff; cursor: pointer;
+}
+.editor-select-options button > span { flex: 1; min-width: 0; }
+.editor-select-options button:hover { background: rgba(255, 255, 255, .13); color: #fff; }
+.editor-select-options button.active {
+  background: linear-gradient(135deg, #f26430, #ffb020); color: #fff;
+  box-shadow: 0 5px 14px rgba(242, 100, 48, .4);
+}
+.editor-select-empty { padding: 10px 12px; color: #8fa3c8; font-weight: 700; }
+
+/* ---- toolbars / search ---- */
 .page-edit-item-tools {
-  display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px;
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px;
 }
-.page-edit-item-tools > input { flex: 1 1 240px; }
-.page-edit-items { display: flex; flex-direction: column; gap: 8px; }
-.page-edit-item {
-  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-  padding: 8px 10px; border-radius: 12px;
-  border: 1px solid rgba(120, 130, 160, .28);
-  background: rgba(255, 255, 255, .55);
+.page-edit-item-tools > input { flex: 1 1 260px; }
+.page-edit-item-tools label {
+  display: inline-flex; align-items: center; gap: 7px; font-weight: 800; color: #dbe9ff;
 }
+.page-edit-item-tools input[type='checkbox'] { width: 19px; height: 19px; accent-color: #ffb020; }
+
+/* ---- wheel / drops / items rows ---- */
+.page-edit-wheel { display: flex; flex-direction: column; gap: 9px; align-items: stretch; }
+.page-edit-wheel-row {
+  display: grid; gap: 9px; align-items: center;
+  grid-template-columns: minmax(130px, 1.4fr) minmax(120px, 1fr) 110px auto;
+  padding: 10px; border-radius: 14px;
+  background: rgba(10, 18, 48, .55); border: 1px solid rgba(160, 195, 255, .32);
+}
+.page-edit-items, .page-edit-drops { display: flex; flex-direction: column; gap: 9px; }
+.page-edit-item, .page-edit-drop-row {
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  padding: 11px 13px; border-radius: 15px;
+  background: linear-gradient(150deg, rgba(47, 127, 224, .18), rgba(10, 18, 48, .72));
+  border: 1px solid rgba(160, 195, 255, .38); color: #eaf4ff;
+  transition: border-color .15s;
+}
+.page-edit-item:hover, .page-edit-drop-row:hover { border-color: rgba(255, 176, 32, .75); }
 .page-edit-item.inactive { opacity: .55; }
-.page-edit-item img, .page-edit-item-blank { width: 34px; height: 34px; object-fit: contain; }
-.page-edit-item-main { flex: 1 1 220px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.page-edit-item-main small { color: #868e96; }
-.page-edit-item-name { font-weight: 700; }
-.page-edit-item-desc { font-size: 13px !important; }
-.page-edit-item > label {
-  display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #5c6675;
+.page-edit-item img, .page-edit-item-blank,
+.page-edit-drop-row img { width: 38px; height: 38px; object-fit: contain; flex: none; }
+.page-edit-item-main { flex: 1 1 230px; display: grid; gap: 5px; min-width: 0; }
+.page-edit-item-main small, .page-edit-drop-name small { color: #8fa3c8; }
+.page-edit-item-name { font-weight: 900 !important; }
+.page-edit-item-desc { font-size: 13.5px !important; }
+.page-edit-item > label, .page-edit-drop-row > label {
+  display: grid; gap: 5px; font-size: 12.5px; font-weight: 800; color: #a9c3ea;
 }
-.page-edit-item > label input[type='number'] { width: 96px; }
-.page-edit-item-active { flex-direction: row !important; align-items: center; font-size: 14px !important; }
-.page-edit-actions {
-  position: sticky; bottom: -16px; display: flex; gap: 10px;
-  padding: 14px 0 4px; margin-top: 18px;
-  background: linear-gradient(transparent, rgba(248, 249, 252, .96) 35%);
+.page-edit-item > label input[type='number'],
+.page-edit-drop-row > label input { width: 104px; }
+.page-edit-item-active {
+  display: inline-flex !important; align-items: center; gap: 7px;
+  font-size: 14px !important; color: #dbe9ff !important; cursor: pointer;
 }
-.page-edit-drops { display: flex; flex-direction: column; gap: 8px; }
-.page-edit-drop-row {
-  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-  padding: 8px 10px; border-radius: 12px;
-  border: 1px solid rgba(212, 160, 23, .45);
-  background: linear-gradient(135deg, rgba(255, 248, 220, .8), rgba(255, 255, 255, .55));
-}
-.page-edit-drop-row img { width: 34px; height: 34px; object-fit: contain; }
-.page-edit-drop-name { flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.page-edit-drop-name small { color: #868e96; }
-.page-edit-drop-row > label {
-  display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #5c6675;
-}
-.page-edit-drop-row > label input {
-  width: 96px; padding: 7px 9px; border-radius: 9px;
-  border: 1px solid rgba(120, 130, 160, .4);
-  background: rgba(255, 255, 255, .92); color: #1c2333; font: inherit; font-size: 14px;
-}
+.page-edit-item-active input { width: 20px; height: 20px; accent-color: #ffb020; }
+.page-edit-drop-name { flex: 1 1 190px; display: grid; gap: 2px; min-width: 0; }
 .page-edit-drop-pick {
-  display: grid; gap: 8px;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  display: grid; gap: 8px; margin-top: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
 }
 .page-edit-drop-option {
-  display: flex; gap: 8px; align-items: center; text-align: start;
-  padding: 8px 10px; border-radius: 12px; cursor: pointer; font: inherit;
-  border: 1px solid rgba(120, 130, 160, .35);
-  background: rgba(255, 255, 255, .75); color: #1c2333;
+  display: flex; gap: 9px; align-items: center; text-align: start;
+  padding: 9px 12px; border-radius: 13px; cursor: pointer; font: inherit;
+  border: 1px solid rgba(160, 195, 255, .4); color: #eaf4ff;
+  background: rgba(10, 18, 48, .65); transition: border-color .15s, transform .12s;
 }
-.page-edit-drop-option:hover { border-color: rgba(212, 160, 23, .8); }
-.page-edit-drop-option img { width: 30px; height: 30px; object-fit: contain; }
-.page-edit-drop-option > span { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.page-edit-drop-option small { color: #868e96; }
-.page-edit-drop-add { flex: 0 0 auto !important; font-weight: 700; color: #9a7200; }
+.page-edit-drop-option:hover { border-color: #ffb020; transform: translateY(-1px); }
+.page-edit-drop-option img { width: 32px; height: 32px; object-fit: contain; }
+.page-edit-drop-option > span { flex: 1; display: grid; min-width: 0; }
+.page-edit-drop-option small { color: #8fa3c8; }
+.page-edit-drop-add { flex: 0 0 auto !important; font-weight: 900; color: #ffd95e; }
+
+/* ---- sticky save bar ---- */
+.page-edit-actions {
+  position: sticky; bottom: -22px; z-index: 5;
+  display: flex; gap: 10px; flex-wrap: wrap;
+  padding: 16px 4px 6px; margin-top: 6px;
+  background: linear-gradient(transparent, rgba(9, 16, 44, .97) 38%);
+}
+.page-edit-actions .btn { padding: 12px 30px; font-size: 16px; font-weight: 900; border-radius: 14px; }
+
+/* ---- wardrobe editor: tabs, toolbar, section titles ---- */
+.editor-tabs {
+  display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 16px; padding: 6px;
+  border-radius: 17px; background: rgba(6, 12, 36, .75);
+  border: 1px solid rgba(160, 195, 255, .35);
+}
+.editor-tabs button {
+  flex: 1 1 auto; padding: 11px 14px; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 900; color: #a9c3ea;
+  background: transparent; border: 1px solid transparent; box-shadow: none;
+  transition: color .15s, background .15s;
+}
+.editor-tabs button:hover { color: #fff; background: rgba(255, 255, 255, .08); filter: none; }
+.editor-tabs button.active {
+  color: #fff; background: linear-gradient(135deg, #f26430, #ffb020);
+  box-shadow: 0 6px 16px rgba(242, 100, 48, .42);
+}
+.editor-toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.editor-toolbar .editor-search { flex: 1 1 260px; }
+.editor-section-title {
+  grid-column: 1 / -1; margin: 12px 0 0; padding-bottom: 7px;
+  font-size: 15.5px; font-weight: 900; color: #ffd95e;
+  border-bottom: 1.5px solid rgba(255, 176, 32, .4);
+}
+.editor-section-title:first-child { margin-top: 0; }
+.editor-section-title.standalone { margin: 20px 0 12px; }
+.editor-card {
+  padding: 16px; border-radius: 18px;
+  background: rgba(10, 18, 48, .5); border: 1px solid rgba(160, 195, 255, .32);
+}
+
+/* wardrobe forms inside page-edit: full width, no cramped side column
+   for the set form; item form keeps its sticky preview. */
+.page-edit-modal .wardrobe-editor-embed { padding: 0; background: none; border: none; box-shadow: none; }
+.page-edit-modal .magazine-editor-form { display: block; }
+.page-edit-modal .wardrobe-editor-fields {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 16px;
+}
+.page-edit-modal .wardrobe-editor-fields label {
+  display: grid; gap: 6px; align-content: start; min-width: 0;
+  font-size: 13.5px; font-weight: 800; color: #dbe9ff; line-height: 1.4;
+}
+.page-edit-modal .wardrobe-editor-form > .wardrobe-editor-actions,
+.page-edit-modal .magazine-editor-form > .wardrobe-editor-actions {
+  position: sticky; top: -16px; z-index: 6; margin: 0 0 16px; padding: 12px 4px;
+  background: linear-gradient(rgba(13, 23, 63, .98) 78%, transparent);
+}
+.page-edit-modal .wardrobe-editor-list { max-height: none; overflow: visible; }
+.page-edit-modal .wardrobe-editor-row { flex-wrap: wrap; }
+.page-edit-modal .wardrobe-editor-row > div { min-width: 180px; }
+.page-edit-modal .wardrobe-check {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+  border-radius: 14px; background: rgba(10, 18, 48, .6);
+  border: 1px solid rgba(160, 195, 255, .35); cursor: pointer; line-height: 1.45;
+}
+.page-edit-modal .magazine-quick-item label {
+  display: grid; gap: 6px; font-size: 13.5px; font-weight: 800; color: #dbe9ff;
+}
+.page-edit-modal .magazine-admin section > h5 { margin-top: 0; font-size: 17px; }
+.page-edit-modal .wardrobe-editor-bases {
+  display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.page-edit-modal .wardrobe-editor-base {
+  padding: 16px; border-radius: 18px;
+  background: rgba(10, 18, 48, .55); border: 1px solid rgba(160, 195, 255, .35);
+}
+.page-edit-modal .wardrobe-editor-base label { width: 100%; font-weight: 800; color: #dbe9ff; }
+.page-edit-modal .wardrobe-editor-base input[type='range'] { width: 100%; accent-color: #ffb020; }
+
+@media (max-width: 720px) {
+  .page-edit-modal .modal-body { padding: 14px 14px 18px; }
+  .page-edit-group { padding: 14px; }
+  .page-edit-fields, .page-edit-modal .wardrobe-editor-fields { grid-template-columns: 1fr; }
+  .page-edit-wheel-row { grid-template-columns: 1fr 1fr; }
+  .editor-tabs button { flex: 1 1 30%; padding: 10px 6px; font-size: 14px; }
+}
+/* beat the legacy orange wardrobe button skin for dropdowns/tabs */
+.page-edit-modal .wardrobe-editor-embed .editor-select-btn {
+  background: linear-gradient(160deg, rgba(27,52,110,.95), rgba(8,16,44,.95));
+  border: 1.5px solid rgba(160,195,255,.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
+  padding: 11px 13px; font-size: 15px;
+}
+.page-edit-modal .wardrobe-editor-embed .editor-select-btn:hover { filter: none; border-color: rgba(255,176,32,.85); }
+.page-edit-modal .wardrobe-editor-form > .wardrobe-editor-actions {
+  border-radius: 0 0 16px 16px;
+  background: linear-gradient(rgba(11,20,56,.98) 82%, rgba(11,20,56,0));
+}
