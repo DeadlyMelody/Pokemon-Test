@@ -8,8 +8,10 @@ const RARITY_HE: any = { common: 'רגיל', rare: 'נדיר', epic: 'אפי', e
 const SLOT_ICON: any = { hat: 'cap', top: 'sparkle', bottom: 'bag', shoes: 'star', accessory: 'crown' };
 
 
-// Uniform collection thumbs: trim transparent padding so every item fills
-// the same card art box regardless of how its source image was framed.
+// Uniform collection thumbs: ONE fixed square frame for every item.
+// Source images come in different sizes/framing, so trim transparent
+// padding and fit the item inside the same square frame with the same
+// padding, whatever its original dimensions were.
 const trimCache = new Map<string, string>();
 function trimmedThumb(src: string): Promise<string> {
   if (trimCache.has(src)) return Promise.resolve(trimCache.get(src)!);
@@ -17,7 +19,7 @@ function trimmedThumb(src: string): Promise<string> {
     const img = new Image();
     img.onload = () => {
       try {
-        const scale = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
+        const scale = Math.min(1, 420 / Math.max(img.naturalWidth, img.naturalHeight));
         const w = Math.max(1, Math.round(img.naturalWidth * scale));
         const h = Math.max(1, Math.round(img.naturalHeight * scale));
         const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -25,15 +27,19 @@ function trimmedThumb(src: string): Promise<string> {
         const d = g.getImageData(0, 0, w, h).data;
         let minX = w, minY = h, maxX = -1, maxY = -1;
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-          if (d[(y * w + x) * 4 + 3] > 12) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+          if (d[(y * w + x) * 4 + 3] > 12) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
         }
         if (maxX < 0) { trimCache.set(src, src); return resolve(src); }
-        const pad = 4;
-        minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
-        maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
+        const tw = maxX - minX + 1, th = maxY - minY + 1;
+        const FRAME = 320, PAD = 14;
+        const s = Math.min((FRAME - PAD * 2) / tw, (FRAME - PAD * 2) / th);
         const out = document.createElement('canvas');
-        out.width = maxX - minX + 1; out.height = maxY - minY + 1;
-        out.getContext('2d')!.drawImage(c, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+        out.width = FRAME; out.height = FRAME;
+        out.getContext('2d')!.drawImage(c, minX, minY, tw, th,
+          (FRAME - tw * s) / 2, (FRAME - th * s) / 2, tw * s, th * s);
         const url = out.toDataURL('image/png');
         trimCache.set(src, url); resolve(url);
       } catch { resolve(src); }
