@@ -714,3 +714,39 @@
 .summon-editor-button-row { width: 100%; }
 .summon-editor-button-row > input:first-child { flex: 1; min-width: 140px; }
 .summon-editor-button-row .editor-select, .summon-editor-button-row select { min-width: 130px; }
+
+/* ---- every Pokemon on the page links to its Pokedex entry ---- */
+.summon-page .dex-link, .summon-overlay .dex-link, .summon-info .dex-link {
+  font: inherit; cursor: pointer; }
+.summon-page .dex-link:focus-visible, .summon-overlay .dex-link:focus-visible,
+.summon-info .dex-link:focus-visible {
+  outline: 3px solid #ffd95e; outline-offset: 2px; }
+button.summon-cine-main, button.summon-cine-side {
+  pointer-events: auto; background: none; border: 0; padding: 0; }
+button.summon-cine-main > img, button.summon-cine-side > img {
+  width: 100%; height: 100%; object-fit: contain; display: block; }
+button.summon-cine-main:hover > img, button.summon-cine-side:hover > img {
+  filter: brightness(1.12) drop-shadow(0 0 26px rgba(255,217,94,.55)); }
+button.summon-cine-nameplate { color: inherit; text-align: start;
+  border-top: 0; border-bottom: 0; border-inline-end: 0; }
+button.summon-cine-nameplate:hover { background:
+  linear-gradient(90deg, rgba(6,13,36,.95), rgba(6,13,36,.6)); }
+button.summon-cine-portrait { padding: 0; transition: transform .15s ease,
+  border-color .15s ease, box-shadow .15s ease; }
+button.summon-cine-portrait:hover { transform: translateY(-3px);
+  border-color: #ffd95e; box-shadow: 0 18px 34px rgba(0,0,0,.6),
+  0 0 18px rgba(255,176,32,.55); }
+button.summon-pool-mon { color: inherit; transition: transform .15s ease,
+  border-color .15s ease, background .15s ease; }
+button.summon-pool-mon:hover { transform: translateY(-2px);
+  border-color: #ffb020; background: rgba(255,176,32,.16); }
+.summon-info-hero-mon { position: relative; z-index: 1; flex: none;
+  background: none; border: 0; padding: 0; border-radius: 16px; }
+.summon-info-hero-mon > img { width: 168px; height: 168px; object-fit: contain;
+  display: block; filter: drop-shadow(0 18px 24px rgba(0,0,0,.55));
+  transition: transform .15s ease; }
+.summon-info-hero-mon:hover > img { transform: scale(1.05); }
+button.summon-history-card, button.summon-result {
+  transition: transform .15s ease, box-shadow .15s ease; }
+button.summon-history-card:hover, button.summon-result:hover {
+  transform: translateY(-3px); }

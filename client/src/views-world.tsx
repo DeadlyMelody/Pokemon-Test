@@ -958,7 +958,7 @@ function GuideSections({ detail }: any) {
   );
 }
 
-export function PokedexView({ ctx, wiki }: any) {
+export function PokedexView({ ctx, wiki, initialSpeciesId, onInitialConsumed }: any) {
   const { say, boot } = ctx;
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState(''); const [type, setType] = useState(''); const [gen, setGen] = useState('');
@@ -983,6 +983,12 @@ export function PokedexView({ ctx, wiki }: any) {
     return () => { alive = false; clearTimeout(t); };
   }, [q, type, gen, caught, sort, zone, rarity, form, obtain, page]);
   const open = async (id: number) => { try { setDetail(await api('/api/species/' + id)); } catch (e: any) { say(e.message, 'error'); } };
+  // Deep link (e.g. clicking a Pokemon on the summoning page): open its
+  // entry straight away, then clear so revisiting the page is normal.
+  useEffect(() => {
+    if (initialSpeciesId > 0) { open(initialSpeciesId); onInitialConsumed?.(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSpeciesId]);
   const activeFilters = [q, type, gen, zone, rarity, form, obtain, caught].filter(Boolean).length;
   const clearFilters = () => {
     setQ(''); setType(''); setGen(''); setZone(''); setRarity(''); setForm(''); setObtain(''); setCaught(''); setPage(1);

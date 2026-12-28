@@ -15,6 +15,7 @@ import { GuildsView } from './views-round4';
 import { WardrobeView } from './views-cosmetics';
 import { SummoningView } from './views-summoning';
 import { PageEditFab } from './page-edit';
+import { parseRoute, routeUrl, sameRoute, emptyRoute, type GameRoute } from './routing';
 
 const NAV: any[] = [
   { group: '', items: [['home','home','ראשי'],['profile','profile','הפרופיל שלי'],['wardrobe','sparkle','ארון הבגדים'],['summoning','sparkle','זימון'],['news','news','חדשות'],['wiki','book','מדריך ופוקיפדיה'],['achievements','trophy','הישגים ותארים'],['town','town','עירייה']] },
@@ -36,8 +37,11 @@ const NAV: any[] = [
 
 export default function App() {
   const [boot, setBoot] = useState<any>(undefined); // undefined=loading, null=logged out
-  const [view, setView] = useState('home');
-  const [profileTarget, setProfileTarget] = useState('');
+  // Initial page comes from the URL so refresh / shared links keep it.
+  const [initialRoute] = useState<GameRoute>(() =>
+    parseRoute(location.pathname, location.search));
+  const [view, setView] = useState(initialRoute.view);
+  const [profileTarget, setProfileTarget] = useState(initialRoute.profileTarget);
   const [battle, setBattle] = useState<any>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -46,7 +50,9 @@ export default function App() {
   const [collapsed, setCollapsed] = useState<any>({});
   const [nowTick, setNowTick] = useState(Date.now());
   const [battleOrigin, setBattleOrigin] = useState('');
-  const [newsPostId, setNewsPostId] = useState<any>(null);
+  const [newsPostId, setNewsPostId] = useState<any>(initialRoute.newsPostId);
+  const [dexSpeciesId, setDexSpeciesId] = useState<any>(initialRoute.dexSpeciesId);
+  const routeRef = useRef<GameRoute>(initialRoute);
   const [viewKey, setViewKey] = useState(0); // remount page after in-page admin edit
   const bootRef = useRef<any>(undefined);
   // Day/night follows the game clock everywhere, never the device clock.
@@ -88,8 +94,18 @@ export default function App() {
     }
   };
   useEffect(() => {
-    const target = new URLSearchParams(location.search).get('profile');
-    if (target) { setProfileTarget(target); setView('public-profile'); }
+    // Normalize the landing URL (legacy ?profile=, unknown paths) without
+    // adding a history entry, then let back/forward drive the view.
+    history.replaceState({ pn: true, ...initialRoute }, '', routeUrl(initialRoute));
+    const onPop = () => {
+      const route = parseRoute(location.pathname, location.search);
+      routeRef.current = route;
+      setView(route.view); setProfileTarget(route.profileTarget);
+      setNewsPostId(route.newsPostId); setDexSpeciesId(route.dexSpeciesId);
+      setSidebarOpen(false); window.scrollTo(0, 0);
+      if (bootRef.current) refresh('nav');
+    };
+    window.addEventListener('popstate', onPop);
     refresh();
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -101,19 +117,28 @@ export default function App() {
     // minute); this slower tick only drives the daily-reset countdown.
     const t = setInterval(() => setNowTick(Date.now()), 20000);
     const t2 = setInterval(() => { if (bootRef.current) refresh('auto'); }, 90000);
-    return () => { clearInterval(t); clearInterval(t2); window.removeEventListener('keydown', onKey); };
+    return () => { clearInterval(t); clearInterval(t2); window.removeEventListener('keydown', onKey); window.removeEventListener('popstate', onPop); };
   }, []);
   const go = (v: string, opts: any = {}) => {
     // Starting a battle keeps the player's scroll position (no jump);
     // ordinary navigation still lands at the top.
     const y = window.scrollY;
-    setView(v); setSidebarOpen(false);
+    const route: GameRoute = { ...emptyRoute(v),
+      dexSpeciesId: opts.dexSpeciesId ?? null,
+      profileTarget: opts.profileTarget || '',
+      newsPostId: opts.newsPostId ?? null };
+    if (!sameRoute(routeRef.current, route))
+      history.pushState({ pn: true, ...route }, '', routeUrl(route));
+    routeRef.current = route;
+    setView(v); setProfileTarget(route.profileTarget);
+    setNewsPostId(route.newsPostId); setDexSpeciesId(route.dexSpeciesId);
+    setSidebarOpen(false);
     if (opts.preserveScroll)
       requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
     else window.scrollTo(0, 0);
     if (bootRef.current) refresh('nav'); // keep level/money in sync everywhere
   };
-  const openNews = (id: any) => { setNewsPostId(id); go('news'); };
+  const openNews = (id: any) => go('news', { newsPostId: id });
   // Remember where a battle was started (trainers arena / gyms / PvP) so
   // the sidebar highlights that section during the battle, not field battles.
   const setBattleTracked = (b: any) => {
@@ -150,9 +175,14 @@ export default function App() {
   const openProfile = (username: string) => {
     if (!username) return;
     if (username.toLowerCase() === u.username.toLowerCase()) { go('profile'); return; }
-    setProfileTarget(username); setChatOpen(false); setView('public-profile'); setSidebarOpen(false); window.scrollTo(0, 0);
+    setChatOpen(false); go('public-profile', { profileTarget: username });
   };
-  const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openNews, openNotifications: () => setNotifOpen(true) };
+  const openPokedex = (speciesId: any) => {
+    const id = Math.round(Number(speciesId));
+    if (!(id > 0)) { go('pokedex'); return; }
+    go('pokedex', { dexSpeciesId: id });
+  };
+  const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openPokedex, openNews, openNotifications: () => setNotifOpen(true) };
 
   const TOPNAV: any[] = [
     ['home', 'עמוד ראשי'], ['town', 'עיר'], ['team', 'שישיה שלי'], ['shop', 'חנות המשחק'],
@@ -318,7 +348,8 @@ export default function App() {
         </div>
       </aside>
       <main className="content">
-        <Views key={viewKey} view={view} ctx={ctx} profileTarget={profileTarget} newsPostId={newsPostId} clearNewsPost={() => setNewsPostId(null)} />
+        <Views key={viewKey} view={view} ctx={ctx} profileTarget={profileTarget} newsPostId={newsPostId} clearNewsPost={() => setNewsPostId(null)}
+          dexSpeciesId={dexSpeciesId} clearDexSpecies={() => setDexSpeciesId(null)} />
       </main>
       {roleOfUser(u) === 'admin' && (
         <PageEditFab view={view} say={say} refresh={refresh}
@@ -488,7 +519,7 @@ function NotificationsPop({ ctx, close }: any) {
   );
 }
 
-function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
+function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSpeciesId, clearDexSpecies }: any) {
   switch (view) {
     case 'home': return <Home ctx={ctx} />;
     case 'battle': return <BattleView ctx={ctx} />;
@@ -498,7 +529,7 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost }: any) {
     case 'gyms': return <GymsView ctx={ctx} />;
     case 'regions': return <RegionsView ctx={ctx} />;
     case 'trainers': return <TrainersView ctx={ctx} />;
-    case 'pokedex': return <PokedexView ctx={ctx} />;
+    case 'pokedex': return <PokedexView ctx={ctx} initialSpeciesId={dexSpeciesId} onInitialConsumed={clearDexSpecies} />;
     case 'wiki': return <GuideView ctx={ctx} />;
     case 'settings': return <SettingsView ctx={ctx} />;
     case 'achievements': return <AchievementsView ctx={ctx} />;

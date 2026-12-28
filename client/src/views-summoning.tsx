@@ -32,9 +32,15 @@ function countdownText(endsAt: number, nowMs: number) {
     : `נותרו ${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function ResultCard({ r, big }: any) {
+function ResultCard({ r, big, onOpenDex }: any) {
+  const dex = r.kind === 'pokemon' && r.speciesId > 0 && onOpenDex;
+  const Tag: any = dex ? 'button' : 'div';
   return (
-    <div className={`summon-result tier-${r.tier} ${big ? 'big' : ''} ${r.shiny ? 'shiny' : ''}`}>
+    <Tag type={dex ? 'button' : undefined}
+      className={`summon-result tier-${r.tier} ${big ? 'big' : ''} ${r.shiny ? 'shiny' : ''} ${dex ? 'dex-link' : ''}`}
+      title={dex ? `${capName(r.name)} — לפוקיפדיה` : undefined}
+      aria-label={dex ? `${capName(r.name)} — פתח בפוקיפדיה` : undefined}
+      onClick={dex ? (e: any) => { e.stopPropagation(); onOpenDex(r.speciesId); } : undefined}>
       <span className="summon-result-glow" aria-hidden /><span className="summon-history-frame" aria-hidden /><span className="summon-history-shine" aria-hidden />
       {r.isNew && <span className="summon-new-badge">חדש!</span>}
       {r.featured && <span className="summon-featured-badge">Rate-Up</span>}
@@ -59,7 +65,7 @@ function ResultCard({ r, big }: any) {
         <span className="summon-result-sub"><span dir="ltr">{r.en}</span></span>
         <small className="summon-result-loc">נוסף לתיק</small>
       </>}
-    </div>
+    </Tag>
   );
 }
 
@@ -68,7 +74,7 @@ const STARS = Array.from({ length: 70 }, (_, i) => ({
   size: 2 + (i % 4), delay: (i % 12) * 0.35,
 }));
 
-function PullOverlay({ pull, onSkip, onAdvance, onAgain, onClose, canAgain }: any) {
+function PullOverlay({ pull, onSkip, onAdvance, onAgain, onClose, canAgain, onOpenDex }: any) {
   const { phase, results, idx, banner, count } = pull;
   const best = bestTierOf(results);
   if (phase === 'portal') {
@@ -103,7 +109,7 @@ function PullOverlay({ pull, onSkip, onAdvance, onAgain, onClose, canAgain }: an
             left: `${s.left}%`, top: `${s.top}%`, width: s.size, height: s.size,
             animationDelay: `${s.delay}s` }} />))}
         <p className="summon-reveal-count" dir="ltr">{idx + 1} / {results.length}</p>
-        <div key={idx} className="summon-reveal-card"><ResultCard r={r} big /></div>
+        <div key={idx} className="summon-reveal-card"><ResultCard r={r} big onOpenDex={onOpenDex} /></div>
         <p className="summon-reveal-hint">
           {idx + 1 < results.length ? 'לחץ להמשך' : 'לחץ לסיכום'}</p>
         <button className="btn ghost summon-skip"
@@ -114,7 +120,7 @@ function PullOverlay({ pull, onSkip, onAdvance, onAgain, onClose, canAgain }: an
     <div className={`summon-overlay grid tier-${best}`} role="dialog" aria-label="סיכום זימון">
       <h3 className="summon-grid-title">{banner.title} — תוצאות</h3>
       <div className={`summon-grid ${results.length === 1 ? 'single' : ''}`}>
-        {results.map((r: any, i: number) => <ResultCard key={i} r={r} />)}
+        {results.map((r: any, i: number) => <ResultCard key={i} r={r} onOpenDex={onOpenDex} />)}
       </div>
       <div className="summon-grid-actions">
         <button className="btn gold-btn big-btn" disabled={!canAgain} onClick={onAgain}>
@@ -128,6 +134,7 @@ function PullOverlay({ pull, onSkip, onAdvance, onAgain, onClose, canAgain }: an
 
 export function SummoningView({ ctx }: any) {
   const { boot, refresh, say, go } = ctx;
+  const openDex = (speciesId: any) => ctx.openPokedex ? ctx.openPokedex(speciesId) : go('pokedex');
   const [data, setData] = useState<any>(null);
   const [selectedId, setSelectedId] = useState('');
   const [busy, setBusy] = useState('');
@@ -240,14 +247,24 @@ export function SummoningView({ ctx }: any) {
         </span>
 
         {banner.kind === 'pokemon' ? (
-          <div className="summon-cine-hero" aria-hidden>
+          <div className="summon-cine-hero">
             {heroSide.map((p: any, i: number) => (
-              <img key={p.speciesId} className={`summon-cine-side s${i}`}
-                src={p.artwork} alt="" loading="lazy"
-                onError={(e: any) => { e.currentTarget.src = p.sprite; }} />))}
+              <button key={p.speciesId} type="button"
+                className={`summon-cine-side dex-link s${i}`}
+                title={`${capName(p.name)} — לפוקיפדיה`}
+                aria-label={`${capName(p.name)} — פתח בפוקיפדיה`}
+                onClick={() => openDex(p.speciesId)}>
+                <img src={p.artwork} alt={capName(p.name)} loading="lazy"
+                  onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
+              </button>))}
             {heroMain && (
-              <img className="summon-cine-main" src={heroMain.artwork} alt=""
-                onError={(e: any) => { e.currentTarget.src = heroMain.sprite; }} />)}
+              <button type="button" className="summon-cine-main dex-link"
+                title={`${capName(heroMain.name)} — לפוקיפדיה`}
+                aria-label={`${capName(heroMain.name)} — פתח בפוקיפדיה`}
+                onClick={() => openDex(heroMain.speciesId)}>
+                <img src={heroMain.artwork} alt={capName(heroMain.name)}
+                  onError={(e: any) => { e.currentTarget.src = heroMain.sprite; }} />
+              </button>)}
             <span className="summon-cine-floor" />
           </div>
         ) : (
@@ -259,14 +276,17 @@ export function SummoningView({ ctx }: any) {
           </div>
         )}
         {heroMain && banner.showNameplate !== false && (
-          <div className="summon-cine-nameplate">
+          <button type="button" className="summon-cine-nameplate dex-link"
+            title={`${capName(heroMain.name)} — לפוקיפדיה`}
+            aria-label={`${capName(heroMain.name)} — פתח בפוקיפדיה`}
+            onClick={() => openDex(heroMain.speciesId)}>
             <span className="summon-cine-name-icon">✦</span>
             <span className="summon-cine-name-text">
               <b dir="ltr">{capName(heroMain.name)}</b>
               <small>{heroMain.featured ? 'Rate-Up ★★★★★' : `Lv.${banner.level} · ${banner.subtitle}`}</small>
             </span>
             {heroMain.featured && <span className="summon-cine-up">UP!</span>}
-          </div>
+          </button>
         )}
 
         <div className="summon-cine-top">
@@ -357,12 +377,15 @@ export function SummoningView({ ctx }: any) {
               <small>{featured.length ? 'מובלטי Rate-Up' : 'מהמאגר'}</small>
               <span className="summon-cine-portraits">
                 {heroPool.slice(0, 3).map((p: any) => (
-                  <span key={p.speciesId} className="summon-cine-portrait"
-                    title={capName(p.name)}>
+                  <button key={p.speciesId} type="button"
+                    className="summon-cine-portrait dex-link"
+                    title={`${capName(p.name)} — לפוקיפדיה`}
+                    aria-label={`${capName(p.name)} — פתח בפוקיפדיה`}
+                    onClick={() => openDex(p.speciesId)}>
                     <img src={p.artwork} alt={capName(p.name)} loading="lazy"
                       onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
                     {p.featured && <em>UP!</em>}
-                  </span>))}
+                  </button>))}
               </span>
             </>}
             <span className="summon-cine-icons">
@@ -437,7 +460,13 @@ export function SummoningView({ ctx }: any) {
                 {banner.featuredMode === 'weekly' && <em>↻ {banner.weeklyText}</em>}
               </span>
               {heroMain
-                ? <img src={heroMain.artwork} alt="" onError={(e: any) => { e.currentTarget.src = heroMain.sprite; }} />
+                ? <button type="button" className="summon-info-hero-mon dex-link"
+                    title={`${capName(heroMain.name)} — לפוקיפדיה`}
+                    aria-label={`${capName(heroMain.name)} — פתח בפוקיפדיה`}
+                    onClick={() => openDex(heroMain.speciesId)}>
+                    <img src={heroMain.artwork} alt={capName(heroMain.name)}
+                      onError={(e: any) => { e.currentTarget.src = heroMain.sprite; }} />
+                  </button>
                 : <img className="item" src={banner.itemRewards?.[0]?.sprite || banner.ticketSprite} alt="" />}
             </div>
             {banner.kind === 'pokemon' ? <>
@@ -460,12 +489,15 @@ export function SummoningView({ ctx }: any) {
               <h4>המאגר ({banner.pool.length})</h4>
               <div className="summon-pool-grid">
                 {banner.pool.map((p: any) => (
-                  <span key={p.speciesId} className={`summon-pool-mon ${p.featured ? 'featured' : ''}`}
-                    title={`${capName(p.name)}${p.featured ? ' · Rate-Up' : ''}`}>
+                  <button key={p.speciesId} type="button"
+                    className={`summon-pool-mon dex-link ${p.featured ? 'featured' : ''}`}
+                    title={`${capName(p.name)}${p.featured ? ' · Rate-Up' : ''} — לפוקיפדיה`}
+                    aria-label={`${capName(p.name)} — פתח בפוקיפדיה`}
+                    onClick={() => openDex(p.speciesId)}>
                     <img src={p.artwork} alt={capName(p.name)} loading="lazy"
                       onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
                     <small>{capName(p.name)}{p.featured ? ' ★' : ''}</small>
-                  </span>))}
+                  </button>))}
               </div>
             </> : <>
               <h4>פרסים</h4>
@@ -505,8 +537,15 @@ export function SummoningView({ ctx }: any) {
           {!(data.history || []).length
             ? <p className="muted center">עוד לא זימנת כלום — הזימון הראשון מחכה.</p>
             : <div className="summon-history-grid">
-                {data.history.map((h: any) => (
-                  <article key={h.id} className={`summon-history-card tier-${h.tier}`}>
+                {data.history.map((h: any) => {
+                  const dex = h.kind === 'pokemon' && h.speciesId > 0;
+                  const Tag: any = dex ? 'button' : 'article';
+                  return (
+                  <Tag key={h.id} type={dex ? 'button' : undefined}
+                    className={`summon-history-card tier-${h.tier} ${dex ? 'dex-link' : ''}`}
+                    title={dex ? `${capName(h.name)} — לפוקיפדיה` : undefined}
+                    aria-label={dex ? `${capName(h.name)} — פתח בפוקיפדיה` : undefined}
+                    onClick={dex ? () => openDex(h.speciesId) : undefined}>
                     <span className="summon-history-frame" aria-hidden />
                     <span className="summon-history-shine" aria-hidden />
                     <span className={`summon-tier-badge tier-${h.tier}`}>{h.tier}</span>
@@ -528,12 +567,12 @@ export function SummoningView({ ctx }: any) {
                       <small>{h.bannerTitle}</small>
                       <small dir="ltr">{fmtDateTime(h.createdAt)}</small>
                     </span>
-                  </article>))}
+                  </Tag>); })}
               </div>}
         </Modal>
       )}
       {pull && (
-        <PullOverlay pull={pull}
+        <PullOverlay pull={pull} onOpenDex={openDex}
           canAgain={banner.tickets >= pull.count && !busy}
           onSkip={() => { if (timer.current) clearTimeout(timer.current);
             setPull((p: any) => ({ ...p, phase: 'grid' })); }}
