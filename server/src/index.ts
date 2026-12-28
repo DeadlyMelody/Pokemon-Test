@@ -94,6 +94,10 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual } from './security.js';
+import { DEFAULT_BANNERS, STARTER_BASE_IDS, PSEUDO_BASE_IDS, sanitizeBanners,
+  bannerActive, normalizedOdds, rollPokemon, rollItemReward, ticketDropMatches,
+  ticketItemId, pityDue, pityAfter, tierAtLeast, maxTier,
+  type SummonBanner, type SummonTier } from './summon.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -249,6 +253,60 @@ async function receiveRoom(u: any) {
 }
 const pcFullError = (r: any) =>
   `ה־PC מלא (${r.pcUsed}/${r.pcCapacity}) והשישייה מלאה — הרחב את ה־PC בחנות או שחרר פוקימון`;
+// ---------- summoning (gacha banners, see summon.ts) ----------
+// Banner definitions persist as one JSON blob in game_settings
+// ('summon_overrides'), same pattern as cosmetic_overrides; absent blob
+// = seed defaults. Tickets/pity/history are their own tables.
+async function loadSummonBanners(): Promise<SummonBanner[]> {
+  const row = await one("SELECT value FROM game_settings WHERE key='summon_overrides'").catch(() => null);
+  return sanitizeBanners(row ? parse(row.value, null) : null);
+}
+async function saveSummonBanners(banners: SummonBanner[]) {
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('summon_overrides',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify({ banners }), now()]);
+}
+// Pool species ids for a banner: explicit ids win; empty ids derive
+// from the category (starter/pseudo base forms, legendary/mythical
+// from species flags — mythicals are not in the legendary pool).
+function summonPoolIds(banner: SummonBanner, all: any[]): number[] {
+  const known = new Set(all.map((sp: any) => Number(sp.id)));
+  const explicit = banner.speciesIds.filter(id => known.has(id));
+  if (explicit.length) return explicit;
+  if (banner.poolCategory === 'starter') return STARTER_BASE_IDS.filter(id => known.has(id));
+  if (banner.poolCategory === 'pseudo') return PSEUDO_BASE_IDS.filter(id => known.has(id));
+  if (banner.poolCategory === 'legendary')
+    return all.filter((sp: any) => sp.legendary && !sp.mythical).map((sp: any) => Number(sp.id));
+  if (banner.poolCategory === 'mythical')
+    return all.filter((sp: any) => sp.mythical).map((sp: any) => Number(sp.id));
+  return explicit;
+}
+async function grantSummonTickets(userId: string, bannerId: string, qty: number) {
+  await run(`INSERT INTO summon_tickets (user_id,banner_id,qty) VALUES (?,?,?)
+    ON CONFLICT(user_id,banner_id) DO UPDATE SET qty = summon_tickets.qty + excluded.qty`,
+    [userId, bannerId, qty]);
+}
+const summonTicketSprite = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/premier-ball.png';
+// Ticket drops on a wild WIN only ("kill" — catching does not drop):
+// every published/active banner whose drop category matches the
+// defeated species (whole evolution line) rolls independently.
+async function summonTicketDrops(userId: string, opp: any) {
+  const banners = (await loadSummonBanners()).filter(b => bannerActive(b, now())
+    && b.ticketDropChancePct > 0 && b.ticketDropCategory !== 'none');
+  if (!banners.length) return [];
+  const sp = await getSpecies(opp.speciesId).catch(() => null);
+  const out: any[] = [];
+  for (const b of banners) {
+    if (!ticketDropMatches(b, Number(opp.speciesId),
+      { legendary: !!sp?.legendary, mythical: !!sp?.mythical })) continue;
+    if (Math.random() * 100 >= b.ticketDropChancePct) continue;
+    await grantSummonTickets(userId, b.id, 1);
+    out.push({ itemId: ticketItemId(b.id), qty: 1, bannerId: b.id,
+      he: `כרטיס זימון — ${b.title}`, en: `Summon Ticket (${b.id})`,
+      kind: 'summon-ticket', sprite: summonTicketSprite });
+  }
+  return out;
+}
 async function clockNow() {
   const cfg = await expansionCfg();
   return gameClock(now(), cfg.clockEnabled, cfg.nightEffectsEnabled);
@@ -2003,7 +2061,7 @@ async function battleActionInner(req: any, res: any) {
   // ONE notification listing every reward the battle paid (silver/gold/
   // candies/items/badge/catch) — money drops were missing from the bell.
   const notifyBattleRewards = async (r: { silver?: number; gold?: number; candies?: number;
-      itemIds?: ({ id: string; qty: number } | string | null)[]; badge?: string | null; caughtName?: string | null }) => {
+      itemIds?: ({ id: string; qty: number; he?: string; sprite?: string } | string | null)[]; badge?: string | null; caughtName?: string | null }) => {
     const items = [];
     let image = '';
     for (const entry of r.itemIds || []) {
@@ -2011,8 +2069,8 @@ async function battleActionInner(req: any, res: any) {
       const id = typeof entry === 'string' ? entry : entry.id;
       const qty = typeof entry === 'string' ? 1 : entry.qty;
       const it = await getItem(id);
-      items.push({ he: it?.he || id, qty });
-      if (!image) image = it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${id}.png`;
+      items.push({ he: (entry as any).he || it?.he || id, qty });
+      if (!image) image = (entry as any).sprite || it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${id}.png`;
     }
     const body = battleRewardBody(b.kind, { ...r, items });
     if (!body) return;
@@ -2405,11 +2463,17 @@ async function battleActionInner(req: any, res: any) {
       const rDrop = await regularDrop();
       const cDrops = await customItemDrops();
       const cur = await currencyDrops();
+      // Summon tickets drop only on a wild defeat (not on catch, and
+      // not in trainer/gym/PvP battles).
+      const sDrops = b.kind === 'wild'
+        ? await summonTicketDrops(req.user.id, opp).catch(() => []) : [];
+      for (const d of sDrops) b.log.push(`🎟️ מצאת ${d.he} אחרי הקרב!`);
       await notifyBattleRewards({ silver: rewardSilver, gold: cur.gold, candies: cur.candies,
-        itemIds: [fDrop, drop, rDrop, ...cDrops], badge });
+        itemIds: [fDrop, drop, rDrop, ...cDrops,
+          ...sDrops.map((d: any) => ({ id: d.itemId, qty: d.qty, he: d.he, sprite: d.sprite }))], badge });
       return finish('won', { rewardSilver, rewardGold: cur.gold, rewardCandies: cur.candies,
         badge, xpEvents, xpGain, apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
-        drops: await dropDetail([fDrop, drop, rDrop, ...cDrops]),
+        drops: [...await dropDetail([fDrop, drop, rDrop, ...cDrops]), ...sDrops],
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
@@ -4724,7 +4788,7 @@ app.put('/api/admin/pokemon/:id', ...panel, wrap(async (req: any, res: any) => {
     // recorded): a known ball item id, or egg/starter/admin/wild/''.
     const origin = String(b.origin);
     const ball = origin.endsWith('-ball') ? await getItem(origin) : null;
-    if (!['', 'egg', 'starter', 'admin', 'wild'].includes(origin) && ball?.kind !== 'ball')
+    if (!['', 'egg', 'starter', 'admin', 'wild', 'summon'].includes(origin) && ball?.kind !== 'ball')
       return res.status(400).json({ error: 'מקור לכידה לא מוכר' });
     set('origin', origin, 'origin');
   }
@@ -5618,6 +5682,225 @@ app.post('/api/cosmetics/snapshot', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET cosmetic_snapshot=? WHERE id=?', [img, req.user.id]);
   res.json({ ok: true });
 }));
+
+// ---------- summoning endpoints ----------
+async function summonPayload(user: any) {
+  const [banners, all, items, ticketRows, pityRows, historyRows] = await Promise.all([
+    loadSummonBanners(), loadAllSpecies(), getItems(),
+    q('SELECT banner_id, qty FROM summon_tickets WHERE user_id=?', [user.id]).catch(() => []),
+    q('SELECT banner_id, count, guaranteed_featured FROM summon_pity WHERE user_id=?', [user.id]).catch(() => []),
+    q('SELECT * FROM summon_history WHERE user_id=? ORDER BY created_at DESC LIMIT 30', [user.id]).catch(() => []),
+  ]);
+  const byId = new Map(all.map((sp: any) => [Number(sp.id), sp]));
+  const tickets = Object.fromEntries(ticketRows.map((r: any) => [r.banner_id, Math.max(0, Number(r.qty || 0))]));
+  const pity = Object.fromEntries(pityRows.map((r: any) => [r.banner_id,
+    { count: Math.max(0, Number(r.count || 0)), guaranteedFeatured: !!Number(r.guaranteed_featured) }]));
+  const titleOf = (id: string) => banners.find(b => b.id === id)?.title || id;
+  const pub = banners.filter(b => bannerActive(b, now())).map(b => {
+    const poolIds = b.kind === 'pokemon' ? summonPoolIds(b, all) : [];
+    const weightTotal = b.itemRewards.reduce((sum, r) => sum + r.weight, 0) || 1;
+    return {
+      ...b, ticketItemId: ticketItemId(b.id), ticketSprite: summonTicketSprite,
+      odds: normalizedOdds(b), tickets: tickets[b.id] || 0,
+      pity: { count: pity[b.id]?.count || 0, every: b.pityEvery, tier: b.pityTier,
+        guaranteedFeatured: !!pity[b.id]?.guaranteedFeatured },
+      pool: poolIds.map(id => { const sp = byId.get(id); return sp ? {
+        speciesId: id, name: sp.name, hebrew: sp.hebrew, types: sp.types,
+        artwork: sp.artwork || artworkUrl(id), sprite: sp.sprite || spriteUrl(id),
+        legendary: !!sp.legendary, mythical: !!sp.mythical,
+        featured: b.featuredSpeciesIds.includes(id),
+      } : null; }).filter(Boolean),
+      itemRewards: b.itemRewards.map(r => ({ ...r,
+        he: items[r.itemId]?.he || r.itemId, en: items[r.itemId]?.en || r.itemId,
+        sprite: items[r.itemId]?.sprite || '',
+        chancePct: Math.round((r.weight / weightTotal) * 10000) / 100 })),
+    };
+  });
+  const history = historyRows.map((h: any) => {
+    const sp = byId.get(Number(h.species_id));
+    return { id: h.id, bannerId: h.banner_id, bannerTitle: titleOf(h.banner_id),
+      kind: h.kind, speciesId: Number(h.species_id || 0),
+      name: sp?.name || '', hebrew: sp?.hebrew || '',
+      artwork: sp?.artwork || (h.species_id ? artworkUrl(Number(h.species_id)) : ''),
+      itemId: h.item_id || '', itemHe: items[h.item_id]?.he || h.item_id || '',
+      itemSprite: items[h.item_id]?.sprite || '', qty: Number(h.qty || 1),
+      tier: h.tier, ivPercent: Number(h.iv_percent || 0),
+      shiny: !!Number(h.shiny), createdAt: Number(h.created_at) };
+  });
+  return { banners: pub, history, gold: Number(user.gold || 0), silver: Number(user.silver || 0) };
+}
+app.get('/api/summon', auth, wrap(async (req: any, res: any) => {
+  res.json(await summonPayload(req.user));
+}));
+app.post('/api/summon/pull', auth, wrap(async (req: any, res: any) => {
+  const bannerId = String(req.body?.bannerId || '');
+  const count = Number(req.body?.count) === 10 ? 10 : Number(req.body?.count) === 1 ? 1 : 0;
+  if (!count) return res.status(400).json({ error: 'אפשר לזמן ×1 או ×10' });
+  const banner = (await loadSummonBanners()).find(b => b.id === bannerId);
+  if (!banner || !bannerActive(banner, now()))
+    return res.status(404).json({ error: 'הבאנר לא פעיל כרגע' });
+  const all = await loadAllSpecies();
+  const byId = new Map(all.map((sp: any) => [Number(sp.id), sp]));
+  const poolIds = banner.kind === 'pokemon' ? summonPoolIds(banner, all) : [];
+  if (banner.kind === 'pokemon' && !poolIds.length)
+    return res.status(400).json({ error: 'מאגר הבאנר ריק — פנה לאדמין' });
+  if (banner.kind !== 'pokemon' && !banner.itemRewards.length)
+    return res.status(400).json({ error: 'מאגר הפריטים של הבאנר ריק — פנה לאדמין' });
+  // Room for every pull up front: a x10 never half-grants.
+  if (banner.kind === 'pokemon') {
+    const room = await receiveRoom(req.user);
+    const free = room.isAdmin ? Infinity
+      : Math.max(0, 6 - room.teamCount) + Math.max(0, room.pcCapacity - room.pcUsed);
+    if (free < count)
+      return res.status(400).json({ error:
+        `אין מקום ל־${count} פוקימונים: פנויים ${free} מקומות בצוות וב־PC (${room.pcUsed}/${room.pcCapacity}) — הרחב את ה־PC בחנות או שחרר פוקימון` });
+  }
+  const ownedBefore = new Set((await q(
+    'SELECT DISTINCT species_id FROM pokemon_instances WHERE user_id=?', [req.user.id]))
+    .map((r: any) => Number(r.species_id)));
+  const items = await getItems();
+  let outcome: any = null;
+  try {
+    outcome = await tx(async () => {
+      const tRow = await one('SELECT qty FROM summon_tickets WHERE user_id=? AND banner_id=?',
+        [req.user.id, banner.id]);
+      if (Number(tRow?.qty || 0) < count)
+        throw Object.assign(new Error(
+          `אין מספיק כרטיסי זימון לבאנר "${banner.title}" (יש ${Number(tRow?.qty || 0)}, צריך ${count})`),
+          { status: 400 });
+      await run('UPDATE summon_tickets SET qty=qty-? WHERE user_id=? AND banner_id=?',
+        [count, req.user.id, banner.id]);
+      const tAfter = await one('SELECT qty FROM summon_tickets WHERE user_id=? AND banner_id=?',
+        [req.user.id, banner.id]);
+      if (Number(tAfter?.qty || 0) < 0)
+        throw Object.assign(new Error('אין מספיק כרטיסי זימון'), { status: 400 });
+      const pRow = await one('SELECT count, guaranteed_featured FROM summon_pity WHERE user_id=? AND banner_id=?',
+        [req.user.id, banner.id]);
+      let pityCount = Math.max(0, Number(pRow?.count || 0));
+      const results: any[] = [];
+      const seenInBatch = new Set<number>();
+      let tenMet = false;
+      for (let i = 0; i < count; i++) {
+        let minTier: SummonTier | undefined =
+          pityDue(banner, pityCount) ? banner.pityTier : undefined;
+        if (count === 10 && i === count - 1 && !tenMet)
+          minTier = minTier ? maxTier(minTier, banner.tenGuaranteeTier) : banner.tenGuaranteeTier;
+        if (banner.kind === 'pokemon') {
+          const roll = rollPokemon(banner, poolIds, Math.random, minTier)!;
+          const sp = byId.get(roll.speciesId);
+          const created = await createInstance(req.user.id, roll.speciesId, banner.level,
+            { ivs: roll.ivs, shiny: roll.shiny, happiness: 90, origin: 'summon' });
+          const pub = created!.pub;
+          const isNew = !ownedBefore.has(roll.speciesId) && !seenInBatch.has(roll.speciesId);
+          seenInBatch.add(roll.speciesId);
+          results.push({ kind: 'pokemon', instanceId: pub.id, speciesId: roll.speciesId,
+            name: sp?.name || pub.name, hebrew: sp?.hebrew || '', types: sp?.types || pub.types,
+            artwork: sp?.artwork || artworkUrl(roll.speciesId), sprite: pub.sprite,
+            level: pub.level, location: pub.location, tier: roll.tier,
+            ivPercent: pub.ivPercent, ivGrade: pub.ivGrade, shiny: roll.shiny,
+            featured: roll.featured, isNew,
+            legendary: !!sp?.legendary, mythical: !!sp?.mythical });
+          await run(`INSERT INTO summon_history (id,user_id,banner_id,kind,species_id,item_id,qty,tier,iv_percent,shiny,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            [uid(), req.user.id, banner.id, 'pokemon', roll.speciesId, '', 1,
+             roll.tier, pub.ivPercent, roll.shiny ? 1 : 0, now()]);
+          pityCount = pityAfter(banner, pityCount, roll.tier);
+          if (tierAtLeast(roll.tier, banner.tenGuaranteeTier)) tenMet = true;
+        } else {
+          const reward = rollItemReward(banner, Math.random);
+          if (!reward || !items[reward.itemId])
+            throw Object.assign(new Error('פריט הבאנר לא קיים בקטלוג — פנה לאדמין'), { status: 400 });
+          // A pity/ten guarantee on an item banner upgrades the shown
+          // tier only when the rolled reward already meets it; item
+          // weights stay authoritative.
+          await giveItem(req.user.id, reward.itemId, reward.qty);
+          results.push({ kind: 'item', itemId: reward.itemId, qty: reward.qty,
+            he: items[reward.itemId].he, en: items[reward.itemId].en,
+            sprite: items[reward.itemId].sprite || '', tier: reward.tier,
+            ivPercent: 0, shiny: false, featured: false, isNew: false });
+          await run(`INSERT INTO summon_history (id,user_id,banner_id,kind,species_id,item_id,qty,tier,iv_percent,shiny,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            [uid(), req.user.id, banner.id, 'item', 0, reward.itemId, reward.qty,
+             reward.tier, 0, 0, now()]);
+          pityCount = pityAfter(banner, pityCount, reward.tier);
+          if (tierAtLeast(reward.tier, banner.tenGuaranteeTier)) tenMet = true;
+        }
+      }
+      await run(`INSERT INTO summon_pity (user_id,banner_id,count,guaranteed_featured) VALUES (?,?,?,0)
+        ON CONFLICT(user_id,banner_id) DO UPDATE SET count=excluded.count`,
+        [req.user.id, banner.id, pityCount]);
+      return { results, tickets: Number(tAfter?.qty || 0), pityCount };
+    });
+  } catch (e: any) {
+    if (e?.status === 400) return res.status(400).json({ error: e.message });
+    throw e;
+  }
+  const fresh = await one('SELECT gold, silver FROM users WHERE id=?', [req.user.id]);
+  res.json({ ok: true, bannerId: banner.id, results: outcome.results,
+    tickets: outcome.tickets, pity: { count: outcome.pityCount, every: banner.pityEvery, tier: banner.pityTier },
+    gold: Number(fresh?.gold || 0), silver: Number(fresh?.silver || 0) });
+}));
+app.post('/api/summon/buy-ticket', auth, wrap(async (req: any, res: any) => {
+  const bannerId = String(req.body?.bannerId || '');
+  const qty = Math.max(1, Math.min(100, Math.round(Number(req.body?.qty) || 1)));
+  const currency = req.body?.currency === 'silver' ? 'silver' : 'gold';
+  const banner = (await loadSummonBanners()).find(b => b.id === bannerId);
+  if (!banner || !bannerActive(banner, now()))
+    return res.status(404).json({ error: 'הבאנר לא פעיל כרגע' });
+  const price = currency === 'gold' ? banner.ticketGoldPrice : banner.ticketSilverPrice;
+  if (!(price > 0))
+    return res.status(400).json({ error: currency === 'gold'
+      ? 'כרטיסי הבאנר הזה לא נמכרים בזהב' : 'כרטיסי הבאנר הזה לא נמכרים בכסף' });
+  const total = price * qty;
+  const curHe = currency === 'gold' ? 'זהב' : 'כסף';
+  try {
+    await tx(async () => {
+      const beforeRow = await one(`SELECT ${currency} AS bal FROM users WHERE id=?`, [req.user.id]);
+      const before = Number(beforeRow?.bal || 0);
+      await run(`UPDATE users SET ${currency}=${currency}-? WHERE id=? AND ${currency}>=?`,
+        [total, req.user.id, total]);
+      const fresh = await one(`SELECT ${currency} AS bal FROM users WHERE id=?`, [req.user.id]);
+      // The guarded UPDATE is a no-op when the balance is short; the
+      // balance comparison distinguishes that from a real deduction.
+      if (Number(fresh?.bal || 0) !== before - total)
+        throw Object.assign(new Error(`אין מספיק ${curHe} (צריך ${total})`), { status: 400 });
+      await grantSummonTickets(req.user.id, banner.id, qty);
+    });
+  } catch (e: any) {
+    if (e?.status === 400) return res.status(400).json({ error: e.message });
+    throw e;
+  }
+  const [fresh, tRow] = await Promise.all([
+    one('SELECT gold, silver FROM users WHERE id=?', [req.user.id]),
+    one('SELECT qty FROM summon_tickets WHERE user_id=? AND banner_id=?', [req.user.id, banner.id]),
+  ]);
+  res.json({ ok: true, bannerId: banner.id, tickets: Number(tRow?.qty || 0),
+    gold: Number(fresh?.gold || 0), silver: Number(fresh?.silver || 0) });
+}));
+// Banner editor (admin critical only — managers/moderators get 403).
+app.get('/api/admin/summon/banners', ...admin, wrap(async (_req: any, res: any) => {
+  res.json({ banners: await loadSummonBanners(), defaults: DEFAULT_BANNERS });
+}));
+app.put('/api/admin/summon/banners', ...admin, wrap(async (req: any, res: any) => {
+  if (req.body?.reset) {
+    await run("DELETE FROM game_settings WHERE key='summon_overrides'");
+    await adminLog(req, 'summon.banners.reset', 'summon', 'אופס לברירות המחדל');
+    return res.json({ ok: true, banners: await loadSummonBanners(), defaults: DEFAULT_BANNERS });
+  }
+  if (!Array.isArray(req.body?.banners))
+    return res.status(400).json({ error: 'רשימת באנרים לא תקינה' });
+  const banners = sanitizeBanners(req.body.banners);
+  // Item rewards must reference real catalog items.
+  const items = await getItems();
+  for (const b of banners) for (const r of b.itemRewards)
+    if (!items[r.itemId])
+      return res.status(400).json({ error: `הפריט ${r.itemId} בבאנר "${b.title}" לא קיים בקטלוג` });
+  await saveSummonBanners(banners);
+  await adminLog(req, 'summon.banners.update', 'summon',
+    banners.map(b => `${b.id}${b.published ? '' : ' (מוסתר)'}`).join(', '));
+  res.json({ ok: true, banners, defaults: DEFAULT_BANNERS });
+}));
+
 app.post('/api/profile/:id/gift', auth, wrap(async (req: any, res: any) => {
   // Round 4: profile gifts go through the taxed transfer path.
   const r: any = await doTransfer(req.user, String(req.params.id),

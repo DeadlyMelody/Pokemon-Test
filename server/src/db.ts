@@ -356,6 +356,25 @@ CREATE TABLE IF NOT EXISTS guild_messages (
   username TEXT NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_guild_messages_guild ON guild_messages(guild_id, created_at);
+-- Summoning (gacha banners): per-banner tickets, pity counters and pull
+-- history. Banner definitions live in game_settings 'summon_overrides'.
+CREATE TABLE IF NOT EXISTS summon_tickets (
+  user_id TEXT NOT NULL, banner_id TEXT NOT NULL, qty INTEGER DEFAULT 0,
+  PRIMARY KEY (user_id, banner_id)
+);
+CREATE TABLE IF NOT EXISTS summon_pity (
+  user_id TEXT NOT NULL, banner_id TEXT NOT NULL, count INTEGER DEFAULT 0,
+  guaranteed_featured INTEGER DEFAULT 0,
+  PRIMARY KEY (user_id, banner_id)
+);
+CREATE TABLE IF NOT EXISTS summon_history (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, banner_id TEXT NOT NULL,
+  kind TEXT DEFAULT 'pokemon', species_id INTEGER DEFAULT 0,
+  item_id TEXT DEFAULT '', qty INTEGER DEFAULT 1, tier TEXT DEFAULT '',
+  iv_percent INTEGER DEFAULT 0, shiny INTEGER DEFAULT 0,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_summon_history_user ON summon_history(user_id, created_at);
 CREATE TABLE IF NOT EXISTS guild_donations (
   id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
   currency TEXT NOT NULL, amount INTEGER NOT NULL, created_at BIGINT NOT NULL

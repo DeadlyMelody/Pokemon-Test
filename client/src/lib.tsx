@@ -150,6 +150,7 @@ export const ORIGIN_INFO: any = {
   // Restored from battle history: caught in a field battle, but which
   // ball was thrown was never recorded back then.
   wild: ['poke-ball', 'נתפס בקרב שדה (סוג הכדור לא נשמר)'],
+  summon: ['premier-ball', 'זומן בבאנר זימון'],
 };
 // Admin-editable origin values (ball item ids + special sources).
 export const ORIGIN_OPTIONS = [
@@ -161,6 +162,7 @@ export const ORIGIN_OPTIONS = [
   { value: 'starter', label: '⭐ התחלתי' },
   { value: 'admin', label: '🎁 הענקת מנהל' },
   { value: 'wild', label: '🌿 קרב שדה (כדור לא ידוע)' },
+  { value: 'summon', label: '🎟️ זימון (באנר)' },
   { value: '', label: '❔ לא נשמר' },
 ];
 export function OriginBadge({ p, className = '' }: any) {
@@ -530,6 +532,7 @@ export const THEME_ICON: any = {
   notifications: [artwork(358), '#ffb020'], credits: [artwork(235), '#7ac74c'],
   chat: [artwork(39), '#ff9ec7'], settings: [itemSprite('metal-coat'), '#54709e'],
   regions: [artwork(279), '#4da3ff'], services: [itemSprite('exp-share'), '#e6a700'],
+  summoning: [itemSprite('master-ball'), '#ffb020'],
 };
 export function ThemeIcon({ name, size = 34, className = '' }: any) {
   const [src, color] = THEME_ICON[name] || THEME_ICON.home;

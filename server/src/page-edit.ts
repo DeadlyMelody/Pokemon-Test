@@ -117,7 +117,7 @@ export const PAGE_LABELS: Record<string, string> = {
   evtraining: 'אימון EV', workshop: 'הסדנה', farm: 'החווה',
   leaderboard: 'לוחות מובילים', pvp: 'PvP', trade: 'מסחר', market: 'שוק ובסטות',
   guilds: 'קבוצות', messages: 'הודעות', forum: 'פורום', settings: 'הגדרות',
-  admin: 'פאנל אדמין', notifications: 'התראות', credits: 'קרדיטים',
+  admin: 'פאנל אדמין', notifications: 'התראות', credits: 'קרדיטים', summoning: 'זימון',
   'public-profile': 'פרופיל שחקן',
 };
 
@@ -251,10 +251,10 @@ export const pageLabel = (view: string) =>
   PAGE_LABELS[view] || (view.startsWith('legal-') ? 'חוקים ומידע' : 'עמוד');
 export const pageFields = (view: string): PageField[] =>
   PAGE_FIELDS[view] || [];
-// Pages that show the edit button: any with fields, plus wardrobe
-// (its item/base editor is a dedicated section, not scalar fields).
+// Pages that show the edit button: any with fields, plus wardrobe and
+// summoning (their editors are dedicated sections, not scalar fields).
 export const pageEditable = (view: string) =>
-  view === 'wardrobe' || pageFields(view).length > 0;
+  view === 'wardrobe' || view === 'summoning' || pageFields(view).length > 0;
 // Shop-like pages also edit the item catalog itself (price / gold /
 // availability / name / description) from the page.
 export const pageHasItems = (view: string) =>
