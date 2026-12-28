@@ -282,17 +282,17 @@ export function luckPeriod(resetHour: number, at = now(), resetMinute = 0) {
 // Dramatic in-arena banner + toast + sound + system chat announcement when
 // a rare encounter appears in a field battle, and the fast chain stops so
 // it is never rolled past. Tiers are individually switchable.
-export type AlertTier = 'legendary' | 'mythical' | 'veryRare' | 'shiny';
+export type AlertTier = 'legendary' | 'mythical' | 'veryRare' | 'rare' | 'shiny';
 export interface LegendaryAlertConfig {
   enabled: boolean; chat: boolean; sound: boolean; stopChain: boolean;
   tiers: Record<AlertTier, boolean>;
 }
 export const DEFAULT_LEGENDARY_ALERT: LegendaryAlertConfig = {
-  enabled: true, chat: true, sound: true, stopChain: true,
-  tiers: { legendary: true, mythical: true, veryRare: true, shiny: true },
+  enabled: true, chat: true, sound: true, stopChain: false,
+  tiers: { legendary: true, mythical: true, veryRare: true, rare: true, shiny: true },
 };
 export const ALERT_TIER_HE: Record<AlertTier, string> = {
-  legendary: 'אגדי', mythical: 'מיתולוגי', veryRare: 'כמעט־אגדי', shiny: 'שייני',
+  legendary: 'אגדי', mythical: 'מיתולוגי', veryRare: 'כמעט־אגדי', rare: 'נדיר מאוד', shiny: 'שייני',
 };
 export function sanitizeLegendaryAlert(input: any): LegendaryAlertConfig {
   const t = input?.tiers || {};
@@ -300,10 +300,10 @@ export function sanitizeLegendaryAlert(input: any): LegendaryAlertConfig {
     enabled: input?.enabled !== false,
     chat: input?.chat !== false,
     sound: input?.sound !== false,
-    stopChain: input?.stopChain !== false,
+    stopChain: input?.stopChain === true, // legacy opt-in only; client no longer breaks fast chain
     tiers: {
       legendary: t.legendary !== false, mythical: t.mythical !== false,
-      veryRare: t.veryRare !== false, shiny: t.shiny !== false,
+      veryRare: t.veryRare !== false, rare: t.rare !== false, shiny: t.shiny !== false,
     },
   };
 }
@@ -325,7 +325,7 @@ export async function setLegendaryAlertConfig(cfg: LegendaryAlertConfig) {
 // Highest-priority alert tier for an encounter, or null. A shiny legendary
 // reports as legendary with shiny=true so the banner can say both.
 export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfig,
-  userPrefs?: { alertLegendary?: boolean; alertVeryRare?: boolean; alertShiny?: boolean }):
+  userPrefs?: { alertLegendary?: boolean; alertVeryRare?: boolean; alertRare?: boolean; alertShiny?: boolean }):
   { tier: AlertTier; tierHe: string; shiny: boolean; sound: boolean; stopChain: boolean } | null {
   if (!cfg.enabled || !sp) return null;
   // Legendary/mythical popup has its own user toggle (default on),
@@ -333,8 +333,10 @@ export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfi
   let tier: AlertTier | null = null;
   if (sp.legendary && cfg.tiers.legendary && userPrefs?.alertLegendary !== false) tier = 'legendary';
   else if (sp.mythical && cfg.tiers.mythical && userPrefs?.alertLegendary !== false) tier = 'mythical';
+  else if (rarityTier(sp) === 'legendary' && cfg.tiers.legendary && userPrefs?.alertLegendary !== false) tier = 'legendary';
   else if (shiny && cfg.tiers.shiny && userPrefs?.alertShiny !== false) tier = 'shiny';
   else if (rarityTier(sp) === 'veryRare' && cfg.tiers.veryRare && userPrefs?.alertVeryRare !== false) tier = 'veryRare';
+  else if (rarityTier(sp) === 'rare' && cfg.tiers.rare && userPrefs?.alertRare !== false) tier = 'rare';
   if (!tier) return null;
   return { tier, tierHe: ALERT_TIER_HE[tier], shiny: !!shiny,
     sound: cfg.sound, stopChain: cfg.stopChain };

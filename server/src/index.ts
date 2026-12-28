@@ -1581,8 +1581,8 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   // by the admin switch alone, so the whole server hears about it.
   const alert = encounterAlert(sp, shiny, alertCfg, sanitizeSettings(parse(req.user.settings, {})));
   const chatAlert = encounterAlert(sp, shiny, alertCfg);
-  if (chatAlert && alertCfg.chat) { const alert = chatAlert;
-    const icon = alert.tier === 'shiny' ? '✨' : alert.tier === 'veryRare' ? '🌟' : '👑';
+  if (chatAlert && alertCfg.chat && chatAlert.tier !== 'rare') { const alert = chatAlert; // rare = personal popup only, no chat spam
+    const icon = alert.tier === 'shiny' ? '✨' : alert.tier === 'veryRare' ? '🌟' : alert.tier === 'rare' ? '💎' : '👑';
     await systemChat(`${icon} ${alert.tierHe} הופיע! ${req.user.trainer_name} פגש ${sp.name}${alert.shiny && alert.tier !== 'shiny' ? ' שייני' : ''} ברמה ${level} ב${zone.he} · ${req.user.region || 'Kanto'}!`).catch(() => {});
   }
   await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], wildSilver(level, await dropsCfg()), { zone: zone.id, levelLow, levelHigh, alert });

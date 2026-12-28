@@ -13,7 +13,8 @@ test('shiny and very-rare alert; common does not', () => {
   assert.equal(encounterAlert(sp(), true, cfg)?.tier, 'shiny');
   assert.equal(encounterAlert(sp({ captureRate: 10 }), false, cfg)?.tier, 'veryRare');
   assert.equal(encounterAlert(sp(), false, cfg), null);
-  assert.equal(encounterAlert(sp({ captureRate: 45 }), false, cfg), null);
+  assert.equal(encounterAlert(sp({ captureRate: 45 }), false, cfg)?.tier, 'rare');
+  assert.equal(encounterAlert(sp({ captureRate: 46 }), false, cfg), null);
 });
 test('shiny legendary reports legendary with shiny flag', () => {
   const a = encounterAlert(sp({ legendary: true }), true, cfg);
@@ -70,4 +71,19 @@ test('alert banner is bound to its battle and cleared on battle change', () => {
     { ...regiceBattle, opponent: { speciesId: 367 } }), null);
   // Legacy banner without a battleId never renders.
   assert.equal(visibleAlertBanner({ speciesId: 378 }, regiceBattle), null);
+});
+
+test('rare (נדיר מאוד) popup: own toggle, never stops fast chain by default', () => {
+  assert.equal(encounterAlert(sp({ captureRate: 30 }), false, cfg)?.tier, 'rare');
+  assert.equal(encounterAlert(sp({ captureRate: 30 }), false, cfg)?.tierHe, 'נדיר מאוד');
+  assert.equal(encounterAlert(sp({ captureRate: 30 }), false, cfg, { alertRare: false }), null);
+  assert.equal(encounterAlert(sp({ captureRate: 30 }), true, cfg, { alertRare: false })?.tier, 'shiny');
+  const noRare = sanitizeLegendaryAlert({ tiers: { rare: false } });
+  assert.equal(encounterAlert(sp({ captureRate: 30 }), false, noRare), null);
+  assert.equal(DEFAULT_LEGENDARY_ALERT.stopChain, false);
+  assert.equal(encounterAlert(sp({ legendary: true }), false, cfg)?.stopChain, false);
+});
+
+test('admin rarity override legendary alerts as legendary', () => {
+  assert.equal(encounterAlert(sp({ rarityOverride: 'legendary' }), false, cfg)?.tier, 'legendary');
 });

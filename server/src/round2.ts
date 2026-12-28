@@ -66,13 +66,13 @@ export interface UserSettings {
   messageFrom: 'all' | 'friends' | 'none'; // round-4: who may DM me
   // Personal encounter-alert opt-outs. Legendary/mythical has its own
   // toggle (default ON), independent of field-battle popups.
-  alertLegendary: boolean; alertVeryRare: boolean; alertShiny: boolean;
+  alertLegendary: boolean; alertVeryRare: boolean; alertRare: boolean; alertShiny: boolean;
   fieldTrainers: boolean; // random field trainer bots may ambush (default on)
   fieldBattlePopups: boolean; // opt-in popups from field battles (default OFF)
 }
 export const DEFAULT_SETTINGS: UserSettings = {
   notifPrefs: {}, music: true, snow: true, effects: true, confirmIrreversible: true,
-  messageFrom: 'all', alertLegendary: true, alertVeryRare: true, alertShiny: true, fieldTrainers: true,
+  messageFrom: 'all', alertLegendary: true, alertVeryRare: true, alertRare: true, alertShiny: true, fieldTrainers: true,
   fieldBattlePopups: false,
 };
 export function sanitizeSettings(input: any): UserSettings {
@@ -90,6 +90,7 @@ export function sanitizeSettings(input: any): UserSettings {
       ? input.messageFrom : 'all',
     alertLegendary: bool(input?.alertLegendary, true),
     alertVeryRare: bool(input?.alertVeryRare, true),
+    alertRare: bool(input?.alertRare, true),
     alertShiny: bool(input?.alertShiny, true),
     fieldTrainers: bool(input?.fieldTrainers, true),
     // Opt-in only: anything but explicit true stays off (new users too).

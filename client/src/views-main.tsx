@@ -1059,6 +1059,33 @@ function TrainerVsIntro({ boot, trainer, onSkip }: any) {
   );
 }
 
+// Legendary/mythical encounter intro: flashing WARNING, the legendary
+// itself front and center. Actions stay locked until it ends (same lock
+// as the trainer VS intro); click/key skips the animation, never acts.
+function LegendaryIntro({ battle, onSkip }: any) {
+  const opp = battle.opponent, a = battle.alert;
+  useEffect(() => {
+    const skip = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); onSkip(); };
+    window.addEventListener('keydown', skip, true);
+    return () => window.removeEventListener('keydown', skip, true);
+  }, [onSkip]);
+  return (
+    <div className={`legendary-intro tier-${a.tier}`} dir="rtl" role="alert"
+      aria-label={`${a.tierHe} הופיע: ${pname(opp)}`} onClick={onSkip} title="לחץ לדילוג">
+      <span className="legendary-intro-stripes" aria-hidden />
+      <span className="legendary-intro-warning" dir="ltr" aria-hidden>⚠ WARNING ⚠</span>
+      <span className="legendary-intro-rays" aria-hidden />
+      <PokeImg p={opp} className="legendary-intro-art" alt={pname(opp)} />
+      <span className="legendary-intro-name">
+        <small>{a.tier === 'mythical' ? '🔮 מיתולוגי הופיע!' : '👑 אגדי הופיע!'}{a.shiny ? ' · שייני ✨' : ''}</small>
+        <b dir="ltr">{pname(opp)}</b>
+        <span>רמה {opp.level} — אל תיתן לו לברוח!</span>
+      </span>
+      <span className="vs-skip">לחץ לדילוג</span>
+    </div>
+  );
+}
+
 // Field-trainer figure standing BEHIND the opponent pokemon, so the
 // encounter reads as a trainer battle, not a wild pokemon with a label.
 function FieldTrainerFigure({ trainer }: any) {
@@ -1152,12 +1179,16 @@ export function BattleView({ ctx }: any) {
   const [pokemonReveal, setPokemonReveal] = useState(false);
   const revealTimerRef = useRef<any>(null);
   const trainerIntroKey = battle?.kind === 'field-trainer' ? `trainer|${battle.id}` : '';
-  const introLocked = !!battle && ((!!trainerIntroKey && finishedIntroKey !== trainerIntroKey) || pokemonReveal);
+  const legendaryIntroKey = battle?.kind === 'wild'
+    && (battle.alert?.tier === 'legendary' || battle.alert?.tier === 'mythical')
+    ? `legendary|${battle.id}` : '';
+  const introLocked = !!battle && (((!!trainerIntroKey && finishedIntroKey !== trainerIntroKey)
+    || (!!legendaryIntroKey && finishedIntroKey !== legendaryIntroKey)) || pokemonReveal);
   const introLockedRef = useRef(false);
   introLockedRef.current = introLocked;
   const finishIntro = (trainer: boolean, key = '') => {
     setIntro('');
-    if (!trainer) return;
+    if (!trainer && !key) return;
     setFinishedIntroKey(key || trainerIntroKey);
     // Brief reveal beat: pokemon pop in, controls stay locked.
     setPokemonReveal(true);
@@ -1182,6 +1213,7 @@ export function BattleView({ ctx }: any) {
   // Legendary/mythical popup is independent of field-battle popups:
   // its own toggle, default ON.
   const legendaryPopups = boot.user.settings?.alertLegendary !== false;
+  const rarePopups = boot.user.settings?.alertRare !== false;
   const fieldSay = (...args: any[]) => {
     const isField = battle?.kind === 'wild' || battle?.kind === 'field-trainer';
     if (!isField || fieldPopups) (say as any)(...args);
@@ -1197,6 +1229,7 @@ export function BattleView({ ctx }: any) {
   const catchMs = { throw: 1050 / catchSpeed, wiggle: 1260 / catchSpeed,
     success: 680 / catchSpeed, fail: 620 / catchSpeed };
   const [chain, setChain] = useState<any>(null);
+  const [chainWaiting, setChainWaiting] = useState(false); // quick waiting anim between chained battles
   const chainRef = useRef<any>(null);
   const startRef = useRef<any>(null);
   // Chain transition: while the next battle loads the arena stays on
@@ -1226,6 +1259,7 @@ export function BattleView({ ctx }: any) {
     holdRef.current = null;
   };
   const stopChain = (reason = '') => {
+    setChainWaiting(false);
     chainGen.current++; // a chain start still loading must not jump in
     const h = holdRef.current;
     clearHold();
@@ -1240,6 +1274,7 @@ export function BattleView({ ctx }: any) {
   // immediately, arena never leaves the screen, no banner.
   const rollChain = (next: any, res: any) => {
     if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; }
+    setChainWaiting(true);
     const gen = ++chainGen.current;
     holdRef.current = { gen, since: Date.now(), swapped: false };
     startRef.current?.('/api/battle/wild', { zone: next.zone, levelLow: next.levelLow }, true, gen);
@@ -1259,11 +1294,11 @@ export function BattleView({ ctx }: any) {
     if (fast) { setFast(false); stopChain('השרשרת נעצרה'); return; }
     setFast(true);
     // Arming mid-battle: the chain picks up from this battle's zone/range.
-    if (battle?.kind === 'wild' && !chainRef.current?.pending)
+    if ((battle?.kind === 'wild' || battle?.kind === 'field-trainer') && !chainRef.current?.pending)
       setChainBoth(freshChain(battle.zone?.id || zone, battle.levelLow ?? levelLow));
     // Arming at the result screen (the reported bug): roll straight into
     // the next battle instead of leaving the big result panel blocking.
-    else if (!battle && result?.kind === 'wild' && (result.result === 'won' || result.result === 'caught')) {
+    else if (!battle && (result?.kind === 'wild' || result?.kind === 'field-trainer') && (result.result === 'won' || result.result === 'caught')) {
       const next = advanceChain(chainRef.current, result, result.zone || zone, levelLow,
         ballsLeftNow(result.result === 'caught', result.inventory), result._chainKey || '');
       setChainBoth(next);
@@ -1280,7 +1315,7 @@ export function BattleView({ ctx }: any) {
   // Fast already on + wild battle active but no chain (view remounted, battle
   // resumed): arm it — the chain must not depend on when fast was toggled.
   useEffect(() => {
-    if (fast && battle?.kind === 'wild' && !chainRef.current)
+    if (fast && (battle?.kind === 'wild' || battle?.kind === 'field-trainer') && !chainRef.current)
       setChainBoth(freshChain(battle.zone?.id || zone, battle.levelLow ?? levelLow));
   }, [fast, battle?.kind]);
   const speedButton = (className = '') => (
@@ -1322,14 +1357,19 @@ export function BattleView({ ctx }: any) {
   useEffect(() => {
     if (!battle) { introKey.current = ''; return; }
     const skipIntro = skipIntroRef.current; skipIntroRef.current = false;
-    const key = battle.kind === 'field-trainer' ? `trainer|${battle.id}` : `${battle.label}|${battle.opponent?.speciesId}|${battle.opponentsLeft}`;
+    const key = battle.kind === 'field-trainer' ? `trainer|${battle.id}`
+      : (battle.alert?.tier === 'legendary' || battle.alert?.tier === 'mythical') ? `legendary|${battle.id}`
+      : `${battle.label}|${battle.opponent?.speciesId}|${battle.opponentsLeft}`;
     if (introKey.current === key) return;
     introKey.current = key;
-    if (skipIntro && battle.kind !== 'field-trainer') { setIntro(''); return; }
+    const isLegendary = battle.kind === 'wild'
+      && (battle.alert?.tier === 'legendary' || battle.alert?.tier === 'mythical');
+    if (skipIntro && battle.kind !== 'field-trainer' && !isLegendary) { setIntro(''); return; }
     setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.kind === 'field-trainer' ? `מאמן שדה קפץ עליך! ${battle.fieldTrainer?.name || battle.label}` : battle.label);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const ms = battle.kind === 'field-trainer' ? (reduced ? 700 : 2100) : 1050;
-    const t = setTimeout(() => finishIntro(battle.kind === 'field-trainer', key), ms / battleSpeed);
+    const ms = battle.kind === 'field-trainer' ? (reduced ? 700 : 2100)
+      : isLegendary ? (reduced ? 900 : 2600) : 1050;
+    const t = setTimeout(() => finishIntro(battle.kind === 'field-trainer' || isLegendary, key), ms / battleSpeed);
     return () => clearTimeout(t);
   }, [battle?.id, battle?.kind, battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
   // Legendary/mythical/very-rare/shiny encounter alert: dramatic banner,
@@ -1342,7 +1382,8 @@ export function BattleView({ ctx }: any) {
     // immediately — its auto-hide timer is cancelled by the cleanup
     // below, so without this it would linger over the next opponent.
     const tier = battle?.alert?.tier;
-    const popupAllowed = tier === 'legendary' || tier === 'mythical' ? legendaryPopups : fieldPopups;
+    const popupAllowed = tier === 'legendary' || tier === 'mythical' ? legendaryPopups
+      : tier === 'rare' ? rarePopups : fieldPopups;
     if (!popupAllowed || !battle?.alert || battle.kind !== 'wild') { setAlertBanner(null); return; }
     if (alertSeenRef.current === battle.id) return;
     alertSeenRef.current = battle.id;
@@ -1389,7 +1430,7 @@ export function BattleView({ ctx }: any) {
   // so the player can always halt the chain.
   const autoRolledFor = useRef<any>(null);
   useEffect(() => {
-    if (!fast || battle || searching || !result || result.kind !== 'wild' || result.activeAfter?.pendingEvo || result.activeAfter?.pendingMoves?.length) return;
+    if (!fast || battle || searching || !result || (result.kind !== 'wild' && result.kind !== 'field-trainer') || result.activeAfter?.pendingEvo || result.activeAfter?.pendingMoves?.length) return;
     if (result.result !== 'won' && result.result !== 'caught') return;
     if (chain?.pending || chain?.stoppedReason) return;
     if (autoRolledFor.current === result) return;
@@ -1441,27 +1482,17 @@ export function BattleView({ ctx }: any) {
       // fast chain battles) and could resurrect a decided modal.
       if (fromChain) setResult(null);
       restoreScroll(scrollY);
-      // A rare encounter stops the fast chain cold so it is never rolled
-      // past: fast turns off, the battle stays on screen to play manually.
-      const alertStop = (r.battle?.alert?.stopChain || r.battle?.kind === 'field-trainer') && path === '/api/battle/wild';
+      // Legendary / field-trainer encounters NEVER break fast mode:
+      // the chain stays armed and a win rolls straight to the next battle.
       if (!fromChain) {
-        // Battle start preserves the scroll position — no jump to arena/top.
-        // Entering a field battle with מהיר on arms the automatic chain —
-        // unless a rare encounter just appeared and must not be skipped.
-        if (alertStop) {
-          setFast(false);
-          setChainBoth({ ...freshChain(body.zone || zone, body.levelLow ?? levelLow),
-            stoppedReason: r.battle.kind === 'field-trainer' ? `השרשרת נעצרה: מאמן שדה ${r.battle.fieldTrainer?.name || ''}!` : `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
-        } else if (fast && path === '/api/battle/wild')
-          setChainBoth(freshChain(body.zone || zone, body.levelLow ?? levelLow));
+        if (fast && path === '/api/battle/wild')
+          setChainBoth(chainRef.current && !chainRef.current.stoppedReason
+            ? chainRef.current
+            : freshChain(body.zone || zone, body.levelLow ?? levelLow));
       } else if (holdRef.current?.gen === gen) {
-        // New battle swapped straight in — no summary banner, no beat.
         holdRef.current.swapped = true;
-        if (alertStop) {
-          setFast(false);
-          setChainBoth({ ...(chainRef.current || freshChain(body.zone || zone, body.levelLow ?? levelLow)),
-            pending: false, stoppedReason: r.battle.kind === 'field-trainer' ? `השרשרת נעצרה: מאמן שדה ${r.battle.fieldTrainer?.name || ''}!` : `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
-        } else if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false });
+        setChainWaiting(false);
+        if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false });
         clearHold();
       }
       setBusy(false); setSearching(false);
@@ -1478,6 +1509,7 @@ export function BattleView({ ctx }: any) {
         setBusy(false); return false;
       }
       say(e.message, 'error');
+      setChainWaiting(false);
       // Exits the arena to the result panel with the stopped reason.
       if (fromChain) stopChain('השרשרת נעצרה: ' + e.message);
       setBusy(false); setSearching(false);
@@ -1563,7 +1595,7 @@ export function BattleView({ ctx }: any) {
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
         // Lost / fled / out of balls come back not-pending and stop below.
-        const next = fast && battle.kind === 'wild' && !r.activeAfter?.pendingEvo && !r.activeAfter?.pendingMoves?.length
+        const next = fast && (battle.kind === 'wild' || battle.kind === 'field-trainer') && !r.activeAfter?.pendingEvo && !r.activeAfter?.pendingMoves?.length
           ? advanceChain(chainRef.current, r,
               battle.zone?.id || zone, battle.levelLow ?? levelLow,
               ballsLeftNow(r.result === 'caught', r.inventory), battleId)
@@ -1591,7 +1623,7 @@ export function BattleView({ ctx }: any) {
           setBattle(null);
           setResult(res);
           if (next) setChainBoth(next);
-          else if (chainRef.current && battle.kind !== 'wild') stopChain('');
+          else if (chainRef.current && battle.kind !== 'wild' && battle.kind !== 'field-trainer') stopChain('');
           // Battle end preserves the scroll position — no jump.
           restoreScroll(scrollY);
         }
@@ -2016,8 +2048,18 @@ export function BattleView({ ctx }: any) {
           {Array.from({ length: 20 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}
         </div>
         <div className="arena-floor" aria-hidden />
+        {chainWaiting && (
+          <div className="chain-waiting" dir="rtl" role="status" aria-label="מחפש את הקרב הבא">
+            <Pokeball size={54} spinning />
+            <b>מחפש את הקרב הבא…</b>
+            {chain?.count > 0 && <span>שרשרת מהירה · {chain.count} קרבות · {chain.wins} ניצחונות</span>}
+            <span className="chain-waiting-dots" aria-hidden><i /><i /><i /></span>
+          </div>
+        )}
         {intro && battle.fieldTrainer ? (
           <TrainerVsIntro boot={boot} trainer={battle.fieldTrainer} onSkip={() => finishIntro(true, trainerIntroKey)} />
+        ) : intro && legendaryIntroKey && finishedIntroKey !== legendaryIntroKey ? (
+          <LegendaryIntro battle={battle} onSkip={() => finishIntro(true, legendaryIntroKey)} />
         ) : intro && (
           <div className="battle-intro" dir="rtl" role="status">
             <span className="battle-intro-flash" aria-hidden />
@@ -2025,12 +2067,12 @@ export function BattleView({ ctx }: any) {
             <b>{intro}</b>
           </div>
         )}
-        {shownAlertBanner && (
+        {shownAlertBanner && !(legendaryIntroKey && finishedIntroKey !== legendaryIntroKey) && (
           <div className={`legendary-alert tier-${shownAlertBanner.tier}`} dir="rtl" role="alert">
             <span className="legendary-alert-rays" aria-hidden />
             <img src={shownAlertBanner.image} alt={shownAlertBanner.name} />
             <span className="legendary-alert-txt">
-              <small>{shownAlertBanner.tier === 'shiny' ? '✨ שייני נדיר!' : shownAlertBanner.tier === 'veryRare' ? '🌟 כמעט־אגדי הופיע!' : `👑 ${shownAlertBanner.tierHe} הופיע!`}</small>
+              <small>{shownAlertBanner.tier === 'shiny' ? '✨ שייני נדיר!' : shownAlertBanner.tier === 'veryRare' ? '🌟 כמעט־אגדי הופיע!' : shownAlertBanner.tier === 'rare' ? '💎 נדיר מאוד הופיע!' : `👑 ${shownAlertBanner.tierHe} הופיע!`}</small>
               <b dir="ltr">{shownAlertBanner.name}{shownAlertBanner.shiny && shownAlertBanner.tier !== 'shiny' ? ' ✨' : ''}</b>
               <span>רמה {shownAlertBanner.level}{shownAlertBanner.zone ? ` · ${shownAlertBanner.zone}` : ''} — אל תיתן לו לברוח!</span>
             </span>

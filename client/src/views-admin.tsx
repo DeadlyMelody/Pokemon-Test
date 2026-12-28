@@ -1271,10 +1271,10 @@ function Rates({ ctx }: any) {
       <SectionTitle icon="crown">התראת אגדי בקרב שדה</SectionTitle>
       <p className="muted" style={EXPLAIN}>
         כשמופיע פוקימון נדיר במפגש שדה: באנר דרמטי בזירה עם ארטוורק וזוהר, טוסט עם תמונה,
-        צליל חגיגי, הודעת מערכת בצ׳אט לכולם, והשרשרת המהירה עוצרת כדי שלא יתפספס.
+        צליל חגיגי והודעת מערכת בצ׳אט לכולם (נדיר מאוד: פופאפ אישי בלבד). השרשרת המהירה לא נעצרת — ניצחון ממשיך לקרב הבא.
       </p>
       <div className="row wrap" style={{ gap: 18, alignItems: 'center' }}>
-        {[['enabled','התראה פעילה'],['chat','הודעת מערכת בצ׳אט'],['sound','צליל חגיגי'],['stopChain','עצירת שרשרת מהירה']].map(([k, label]: any) => (
+        {[['enabled','התראה פעילה'],['chat','הודעת מערכת בצ׳אט'],['sound','צליל חגיגי']].map(([k, label]: any) => (
           <label key={k} className="row" style={{ gap: 8 }}>
             <input type="checkbox" checked={!!alertCfg[k]}
               onChange={e => setAlertCfg({ ...alertCfg, [k]: e.target.checked })} />
@@ -1284,7 +1284,7 @@ function Rates({ ctx }: any) {
       </div>
       <div className="row wrap" style={{ gap: 18, alignItems: 'center', marginTop: 10 }}>
         <span className="muted">דרגות שמפעילות התראה:</span>
-        {[['legendary','👑 אגדי'],['mythical','🔮 מיתולוגי'],['veryRare','🌟 כמעט־אגדי'],['shiny','✨ שייני']].map(([k, label]: any) => (
+        {[['legendary','👑 אגדי'],['mythical','🔮 מיתולוגי'],['veryRare','🌟 כמעט־אגדי'],['rare','💎 נדיר מאוד'],['shiny','✨ שייני']].map(([k, label]: any) => (
           <label key={k} className="row" style={{ gap: 8 }}>
             <input type="checkbox" checked={!!alertCfg.tiers?.[k]}
               onChange={e => setAlertCfg({ ...alertCfg, tiers: { ...alertCfg.tiers, [k]: e.target.checked } })} />
