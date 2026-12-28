@@ -12,6 +12,9 @@ export interface SpriteDims { w: number; h: number }
 
 const dimsCache = new Map<string, SpriteDims>();
 const preloads = new Map<string, Promise<SpriteDims | null>>();
+const decoded = new Set<string>();
+export const isSpriteDecoded = (src: string) => !!src && decoded.has(src);
+export const markSpriteDecoded = (src: string) => { if (src) decoded.add(src); };
 
 export function cachedSpriteDims(src: string): SpriteDims | null {
   return (src && dimsCache.get(src)) || null;
@@ -40,17 +43,34 @@ export function resolveSpriteDims(
 export function preloadSprite(src: string): Promise<SpriteDims | null> {
   if (!src) return Promise.resolve(null);
   const cached = cachedSpriteDims(src);
-  if (cached) return Promise.resolve(cached);
+  if (cached) { markSpriteDecoded(src); return Promise.resolve(cached); }
   let pending = preloads.get(src);
   if (!pending) {
     pending = new Promise(resolve => {
       if (typeof Image === 'undefined') { resolve(null); return; }
       const img = new Image();
-      img.onload = () => resolve(rememberSpriteDims(src, img.naturalWidth, img.naturalHeight));
+      img.decoding = 'async';
+      img.onload = async () => {
+        const dims = rememberSpriteDims(src, img.naturalWidth, img.naturalHeight);
+        // decode() before anyone swaps to this src: loaded != painted,
+        // and the gap is exactly the flash between chained battles.
+        try { await img.decode(); } catch { /* already loaded */ }
+        markSpriteDecoded(src);
+        resolve(dims);
+      };
       img.onerror = () => resolve(null);
       img.src = src;
     });
     preloads.set(src, pending);
   }
   return pending;
+}
+
+// Try candidates in order until one actually decodes (fallback chain
+// warming for the next encounter, before it is on screen).
+export async function preloadSpriteCandidates(candidates: string[]): Promise<string> {
+  for (const src of candidates) {
+    if (await preloadSprite(src)) return src;
+  }
+  return '';
 }

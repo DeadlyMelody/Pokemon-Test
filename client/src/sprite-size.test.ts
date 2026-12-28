@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cachedSpriteDims, rememberSpriteDims, resolveSpriteDims, preloadSprite,
+  cachedSpriteDims, rememberSpriteDims, resolveSpriteDims, preloadSprite, preloadSpriteCandidates, isSpriteDecoded, markSpriteDecoded,
 } from './sprite-size';
 
 test('unknown sprite has no dimensions yet (caller hides it, no guessed size)', () => {
@@ -30,4 +30,13 @@ test('preload resolves from cache without touching the network', async () => {
   rememberSpriteDims('https://x/cached.gif', 96, 96);
   assert.deepEqual(await preloadSprite('https://x/cached.gif'), { w: 96, h: 96 });
   assert.equal(await preloadSprite(''), null);
+});
+
+test('decoded tracking gates the battle crossfade swap', async () => {
+  assert.equal(isSpriteDecoded('https://x/new-foe.gif'), false);
+  markSpriteDecoded('https://x/new-foe.gif');
+  assert.equal(isSpriteDecoded('https://x/new-foe.gif'), true);
+  rememberSpriteDims('https://x/warm.gif', 80, 80);
+  assert.equal(await preloadSpriteCandidates(['', 'https://x/warm.gif']), 'https://x/warm.gif');
+  assert.equal(isSpriteDecoded('https://x/warm.gif'), true);
 });

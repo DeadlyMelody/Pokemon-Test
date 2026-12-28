@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID, DressedTrainer, usePokemonHover } from './lib';
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID, DressedTrainer, usePokemonHover, preloadEncounterPool, preloadPokemonSprite } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { timerShouldFire } from './turn-timer-client';
@@ -1297,9 +1297,24 @@ export function BattleView({ ctx }: any) {
   const [speciesPage, setSpeciesPage] = useState(1);
   useEffect(() => {
     let live = true; setZoneSpecies(null); setSpeciesPage(1);
-    api(`/api/zones/${zone}/species`).then(r => { if (live) setZoneSpecies(r); }).catch(() => {});
+    api(`/api/zones/${zone}/species`).then(r => { if (live) { setZoneSpecies(r); preloadEncounterPool(r.species || [], `zone:${zone}:${boot.user.region}`); } }).catch(() => {});
     return () => { live = false; };
   }, [zone, boot.user.region]);
+  // While a field battle runs, warm the likely next encounters in idle
+  // time (zone pool + trainer preview) so the chain swap is instant.
+  useEffect(() => {
+    if (!battle || (battle.kind !== 'wild' && battle.kind !== 'field-trainer')) return;
+    preloadPokemonSprite(battle.opponent);
+    preloadPokemonSprite(battle.active, true);
+    (battle.opponentsPreview || []).forEach((o: any) => preloadPokemonSprite(o));
+    const zid = battle.zone?.id;
+    if (zid && zid !== zone) {
+      api(`/api/zones/${zid}/species`).then(r => preloadEncounterPool(r.species || [], `zone:${zid}:${boot.user.region}`)).catch(() => {});
+    } else if (zoneSpecies?.species) {
+      preloadEncounterPool(zoneSpecies.species, `zone:${zone}:${boot.user.region}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [battle?.id]);
   const introKey = useRef('');
   const skipIntroRef = useRef(false); // chained battles land instantly, no intro splash
   const pressTimer = useRef<any>(null);
@@ -1407,6 +1422,15 @@ export function BattleView({ ctx }: any) {
         // battle. The server-side battle is replaced by the next start.
         setBusy(false);
         return false;
+      }
+      // Decode the next foe before swapping the arena (bounded wait:
+      // crossfade covers anything slower, no waiting animation).
+      if (r.battle?.opponent) {
+        await Promise.race([
+          Promise.all([preloadPokemonSprite(r.battle.opponent), preloadPokemonSprite(r.battle.active, true)]),
+          new Promise(res => setTimeout(res, fromChain ? 400 : 250)),
+        ]);
+        if (fromChain && (gen !== chainGen.current || !mountedRef.current)) { setBusy(false); return false; }
       }
       if (fromChain && r.battle?.kind !== 'field-trainer') skipIntroRef.current = true;
       setTab(battleNeedsSwitch(r.battle) ? 'switch' : 'moves');

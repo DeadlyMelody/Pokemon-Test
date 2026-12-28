@@ -203,3 +203,18 @@
   .battle-result-art { width: 60px; height: 58px; max-height: 58px; }
   .battle-result h3 { font-size: 20px; }
 }
+
+/* Arena background fills the whole stage (stretched, no crop/letterbox) */
+/* Battle sprite crossfade: previous fighter stays until the next is
+   decoded, then fades out over it — no empty-platform flash. */
+.sprite-wrap .battle-sprite.sprite-crossfade-out {
+  position: absolute; inset: 0; margin: auto; z-index: 1;
+  pointer-events: none; animation: spriteCrossfadeOut .26s ease forwards;
+}
+.sprite-wrap .battle-sprite.sprite-crossfade-in { animation: spriteCrossfadeIn .26s ease; }
+@keyframes spriteCrossfadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes spriteCrossfadeIn { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .sprite-wrap .battle-sprite.sprite-crossfade-out,
+  .sprite-wrap .battle-sprite.sprite-crossfade-in { animation: none; }
+}

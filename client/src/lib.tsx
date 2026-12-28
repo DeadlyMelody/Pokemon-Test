@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ASSETS } from './assets';
 import { COSMETIC_ART } from './cosmetics-assets';
-import { preloadSprite, rememberSpriteDims, resolveSpriteDims } from './sprite-size';
+import { preloadSprite, preloadSpriteCandidates, isSpriteDecoded, markSpriteDecoded, rememberSpriteDims, resolveSpriteDims } from './sprite-size';
 
 // Silent client-error reporter for the admin debugger (no popup, deduped).
 const reportedErrs = new Map<string, number>();
@@ -332,7 +332,27 @@ export const battleSpriteFallback = (e: any, p: any) => {
 // Warm the dimension cache for a Pokemon's sprite before it renders
 // (e.g. the next chained battle), so it paints at final size at once.
 export const preloadPokemonSprite = (p: any, back = false) =>
-  preloadSprite(pokemonSpriteCandidates(p, back)[0] || '');
+  preloadSpriteCandidates(pokemonSpriteCandidates(p, back));
+// Warm a whole encounter pool in idle time, a few at a time, so chained
+// field battles almost always swap to an already-decoded sprite.
+const warmedPools = new Set<string>();
+export function preloadEncounterPool(list: any[], poolKey = '') {
+  if (!list?.length || typeof window === 'undefined') return;
+  const key = poolKey || list.map((x: any) => x?.speciesId ?? x?.id).join(',');
+  if (warmedPools.has(key)) return;
+  warmedPools.add(key);
+  const queue = [...list];
+  const ric = (window as any).requestIdleCallback as any;
+  const step = () => {
+    // 4 per idle slice: fast enough to cover a zone pool during one
+    // battle, gentle enough not to compete with the live sprites.
+    queue.splice(0, 4).forEach((sp: any) => {
+      preloadPokemonSprite({ speciesId: sp.speciesId ?? sp.id, name: sp.name, shiny: false });
+    });
+    if (queue.length) ric ? ric(step, { timeout: 1500 }) : setTimeout(step, 250);
+  };
+  ric ? ric(step, { timeout: 1500 }) : setTimeout(step, 250);
+}
 
 // Pokemon image with the animated-Showdown fallback chain. `back` renders
 // the player's fighter from behind. Natural size is exposed as CSS vars so
@@ -346,34 +366,66 @@ export function PokeImg({ p, back = false, className = '', alt = '', loading, st
   const candidates = React.useMemo(() => pokemonSpriteCandidates(p, back),
     [p?.speciesId, p?.species_id, p?.id, p?.name, p?.shiny, p?.gender, p?.artwork, p?.sprite, p?.formSpriteKey, p?.formSpriteId, back]);
   const chainKey = candidates.join('|');
-  // Fallback index is keyed by chain and resolved during render, so a
-  // new foe never renders one frame with the previous foe's src/size
-  // (the old useEffect reset ran after paint).
   const [chain, setChain] = React.useState({ key: chainKey, index: 0 });
   const index = chain.key === chainKey ? chain.index : 0;
   const src = candidates[Math.min(index, Math.max(0, candidates.length - 1))] || '';
+  const isBattle = String(className).includes('battle-sprite');
+  // Battle crossfade: keep showing the previous fighter until the new
+  // sprite is fully decoded, then swap. Chained battles move faster
+  // than a cold sprite loads; swapping src immediately painted an
+  // empty platform (the flash). No waiting animation needed.
+  const [shown, setShown] = React.useState('');
+  const [prev, setPrev] = React.useState('');
+  React.useEffect(() => {
+    if (!isBattle) { setShown(src); return; }
+    if (!src || src === shown) return;
+    if (isSpriteDecoded(src)) {
+      setPrev(shown); setShown(src);
+      const t = setTimeout(() => setPrev(''), 260);
+      return () => clearTimeout(t);
+    }
+    let live = true;
+    preloadSprite(src).then(dims => {
+      if (!live) return;
+      if (dims) { setPrev(shown); setShown(src); setTimeout(() => live && setPrev(''), 260); }
+      else if (index < candidates.length - 1) setChain({ key: chainKey, index: index + 1 });
+      else { setPrev(shown); setShown(src); }
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src, isBattle]);
+  const displaySrc = isBattle ? (shown || src) : src;
   const [loaded, setLoaded] = React.useState<{ src: string; w: number; h: number; failed?: boolean } | null>(null);
-  const dims = resolveSpriteDims(src, loaded);
-  const ready = !!dims || (loaded?.src === src && !!loaded.failed);
+  const dims = resolveSpriteDims(displaySrc, loaded);
+  const ready = !!dims || (loaded?.src === displaySrc && !!loaded.failed) || (isBattle && !!shown);
   const natural = dims || { w: 96, h: 96 };
   const measure = (img: any) => {
     if (!img?.naturalWidth) return;
-    rememberSpriteDims(src, img.naturalWidth, img.naturalHeight);
-    setLoaded(prev => (prev?.src === src && prev.w === img.naturalWidth && prev.h === img.naturalHeight
-      ? prev : { src, w: img.naturalWidth, h: img.naturalHeight }));
+    rememberSpriteDims(displaySrc, img.naturalWidth, img.naturalHeight);
+    markSpriteDecoded(displaySrc);
+    setLoaded(prevL => (prevL?.src === displaySrc && prevL.w === img.naturalWidth && prevL.h === img.naturalHeight
+      ? prevL : { src: displaySrc, w: img.naturalWidth, h: img.naturalHeight }));
   };
-  return (
-    <img className={className} src={src} alt={alt} title={title} loading={loading} decoding="async" fetchPriority={String(className).includes('battle-sprite') ? 'high' : undefined} draggable={false} onClick={onClick}
+  const imgEl = (
+    <img key={displaySrc} className={`${className}${isBattle && prev ? ' sprite-crossfade-in' : ''}`} src={displaySrc} alt={alt} title={title} loading={loading} decoding="async" fetchPriority={isBattle ? 'high' : undefined} draggable={false} onClick={onClick}
       ref={(img: any) => { if (img?.complete) measure(img); }}
       style={{ ['--nat-w' as any]: natural.w, ['--nat-h' as any]: natural.h,
         ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h, ...style,
         ...(ready ? {} : { visibility: 'hidden' as const }) }}
       onLoad={(e: any) => measure(e.currentTarget)}
       onError={() => {
-        if (index < candidates.length - 1) setChain({ key: chainKey, index: index + 1 });
-        else setLoaded({ src, w: 96, h: 96, failed: true });
+        if (displaySrc === src && index < candidates.length - 1) setChain({ key: chainKey, index: index + 1 });
+        else setLoaded({ src: displaySrc, w: 96, h: 96, failed: true });
       }} />
   );
+  if (!isBattle || !prev || prev === displaySrc) return imgEl;
+  const prevDims = resolveSpriteDims(prev, null) || natural;
+  return (<>
+    <img className={`${className} sprite-crossfade-out`} src={prev} alt="" aria-hidden draggable={false}
+      style={{ ['--nat-w' as any]: prevDims.w, ['--nat-h' as any]: prevDims.h,
+        ['--back-natural-w' as any]: prevDims.w, ['--back-natural-h' as any]: prevDims.h, ...style }} />
+    {imgEl}
+  </>);
 }
 export function PlayerBattleSprite({ p, className = '', alt = '', loading }: any) {
   return <PokeImg p={p} back className={className} alt={alt} loading={loading} />;
