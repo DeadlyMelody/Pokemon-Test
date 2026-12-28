@@ -312,6 +312,8 @@ export function pokemonSpriteCandidates(p: any, back = false): string[] {
   push(p?.sprite);
   if (key) push(`https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/${p?.shiny ? 'shiny/' : ''}${key}.png`);
   if (canonical || form) push(sprite(id, !!p?.shiny));
+  // Raw-GitHub mirrors as last-resort fallback if the CDN is unreachable.
+  [...out].forEach(u => push(String(u).replace('https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/', 'https://raw.githubusercontent.com/PokeAPI/sprites/master/')));
   return out;
 }
 export const playerBattleSpriteCandidates = (p: any) => pokemonSpriteCandidates(p, true);
@@ -538,7 +540,7 @@ export function ThemeIcon({ name, size = 34, className = '' }: any) {
   const [src, color] = THEME_ICON[name] || THEME_ICON.home;
   return (
     <span className={`theme-icon ${className}`} style={{ width: size, height: size, ['--theme' as any]: color }}>
-      <img src={src} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+      <img src={src} alt="" loading="lazy" onError={(e: any) => { const img=e.currentTarget; const raw=String(img.src).replace('https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/','https://raw.githubusercontent.com/PokeAPI/sprites/master/'); if(raw!==img.src) img.src=raw; else img.style.display='none'; }} />
     </span>
   );
 }

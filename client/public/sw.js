@@ -1,6 +1,6 @@
 // PokeNerds sprite cache: cache-first only for sprite CDN images.
 // Never touches API, HTML or app assets, so deploys stay fresh.
-const CACHE = 'pn-sprites-v1';
+const CACHE = 'pn-sprites-v2';
 const HOSTS = ['cdn.jsdelivr.net', 'play.pokemonshowdown.com', 'raw.githubusercontent.com'];
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(

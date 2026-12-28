@@ -30,7 +30,7 @@ export const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://cdn.jsdelivr.net https://play.pokemonshowdown.com https://raw.githubusercontent.com",
   "media-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'self'",
