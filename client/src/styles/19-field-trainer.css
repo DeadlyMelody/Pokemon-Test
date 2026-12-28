@@ -6,13 +6,13 @@
 .battle-arena.has-field-trainer .fighter.opponent .platform { z-index: 1; }
 .field-trainer-figure {
   position: absolute; z-index: 0; margin: 0; pointer-events: none;
-  right: -16%; bottom: 2%;
-  height: clamp(140px, 23vh, 190px); aspect-ratio: 3 / 5;
+  right: -2%; bottom: 4%;
+  height: clamp(92px, 15vh, 128px); width: clamp(58px, 9vh, 80px);
   display: grid; place-items: end center;
   animation: fieldTrainerIn .55s cubic-bezier(.2,.9,.25,1.2) both;
 }
 .field-trainer-figure img {
-  height: 100%; width: auto; max-width: none; object-fit: contain;
+  height: 100%; width: 100%; max-width: 100%; object-fit: contain; object-position: bottom center;
   filter: brightness(.94) saturate(.92) drop-shadow(0 14px 14px rgba(4,10,34,.55));
 }
 .field-trainer-aura {
@@ -20,15 +20,15 @@
   background: radial-gradient(ellipse at 50% 72%, rgba(47,127,224,.42), rgba(47,127,224,.10) 52%, transparent 72%);
 }
 .field-trainer-figure figcaption {
-  position: absolute; top: 15%; right: 74%; z-index: 2;
+  position: absolute; top: -38px; left: 50%; transform: translateX(-50%); z-index: 2;
   display: grid; gap: 0; padding: 4px 10px 5px; text-align: center;
   color: #fff; background: rgba(10,22,64,.82); border: 1px solid rgba(255,176,32,.75);
   border-radius: 8px; box-shadow: 0 8px 20px rgba(4,10,34,.45); white-space: nowrap;
 }
-.field-trainer-figure figcaption b { font-size: 14px; line-height: 1.2; }
+.field-trainer-figure figcaption b { font-size: 12px; line-height: 1.2; }
 .field-trainer-figure figcaption small { font-size: 10.5px; color: #ffd75e; line-height: 1.2; }
 /* Joker: unmistakably distinct — bigger, violet/gold aura, playing cards. */
-.field-trainer-figure.joker { height: clamp(160px, 27vh, 218px); right: -19%; }
+.field-trainer-figure.joker { height: clamp(104px, 17vh, 144px); width: clamp(66px, 10vh, 90px); right: -3%; }
 .field-trainer-figure.joker img {
   filter: brightness(.82) contrast(1.12) saturate(.75) hue-rotate(38deg)
     drop-shadow(0 0 18px rgba(176,110,232,.75)) drop-shadow(0 16px 16px rgba(4,10,34,.6));
@@ -53,8 +53,8 @@
 @keyframes fieldTrainerIn { from { opacity: 0; transform: translateX(46px); } to { opacity: 1; transform: none; } }
 @keyframes jokerCardFloat { 0%,100% { translate: 0 0; } 50% { translate: 0 -8px; } }
 @media (max-width: 720px) {
-  .field-trainer-figure { height: clamp(138px, 27dvh, 190px); right: -20%; bottom: 7%; }
-  .field-trainer-figure.joker { height: clamp(155px, 30dvh, 215px); right: -23%; }
+  .field-trainer-figure { height: clamp(84px, 16dvh, 116px); width: clamp(52px, 10dvh, 72px); right: -4%; bottom: 8%; }
+  .field-trainer-figure.joker { height: clamp(96px, 18dvh, 130px); width: clamp(60px, 11dvh, 82px); right: -5%; }
   .field-trainer-figure figcaption { padding: 3px 7px 4px; }
   .field-trainer-figure figcaption b { font-size: 11.5px; }
   .field-trainer-figure figcaption small { font-size: 9px; }
@@ -126,3 +126,11 @@
   .trainer-vs-intro, .vs-side, .vs-badge, .vs-speed-lines i { animation: none; }
   .vs-speed-lines { display: none; }
 }
+
+/* Trainer team pokeballs: alive full color, fainted gray. */
+.trainer-balls { align-items: center; gap: 5px; justify-content: flex-end; }
+.trainer-ball { display: inline-grid; place-items: center; width: 34px; height: 34px;
+  border-radius: 10px; background: rgba(10,22,64,.55); border: 1px solid rgba(255,176,32,.45); }
+.trainer-ball.current { border-color: #ffb020; box-shadow: 0 0 0 2px rgba(255,176,32,.35), 0 0 14px rgba(255,176,32,.45); }
+.trainer-ball.fainted { filter: grayscale(1); opacity: .45; border-color: rgba(255,255,255,.18); }
+.trainer-ball .pokeball { display: block; }

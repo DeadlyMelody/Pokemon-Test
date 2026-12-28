@@ -1274,16 +1274,16 @@ export function BattleView({ ctx }: any) {
   useEffect(() => {
     if (!battle) { introKey.current = ''; return; }
     const skipIntro = skipIntroRef.current; skipIntroRef.current = false;
-    const key = `${battle.label}|${battle.opponent?.speciesId}|${battle.opponentsLeft}`;
+    const key = battle.kind === 'field-trainer' ? `trainer|${battle.id}` : `${battle.label}|${battle.opponent?.speciesId}|${battle.opponentsLeft}`;
     if (introKey.current === key) return;
     introKey.current = key;
-    if (skipIntro) { setIntro(''); return; }
+    if (skipIntro && battle.kind !== 'field-trainer') { setIntro(''); return; }
     setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.kind === 'field-trainer' ? `מאמן שדה קפץ עליך! ${battle.fieldTrainer?.name || battle.label}` : battle.label);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const ms = battle.kind === 'field-trainer' ? (reduced ? 700 : 2100) : 1050;
     const t = setTimeout(() => setIntro(''), ms / battleSpeed);
     return () => clearTimeout(t);
-  }, [battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
+  }, [battle?.id, battle?.kind, battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
   // Legendary/mythical/very-rare/shiny encounter alert: dramatic banner,
   // toast with artwork and a fanfare, once per battle.
   const [alertBanner, setAlertBanner] = useState<any>(null);
@@ -1373,7 +1373,7 @@ export function BattleView({ ctx }: any) {
         setBusy(false);
         return false;
       }
-      if (fromChain) skipIntroRef.current = true;
+      if (fromChain && r.battle?.kind !== 'field-trainer') skipIntroRef.current = true;
       setTab(battleNeedsSwitch(r.battle) ? 'switch' : 'moves');
       setBattle(r.battle);
       // The previous battle's result was only an overlay while this one
@@ -1384,7 +1384,7 @@ export function BattleView({ ctx }: any) {
       restoreScroll(scrollY);
       // A rare encounter stops the fast chain cold so it is never rolled
       // past: fast turns off, the battle stays on screen to play manually.
-      const alertStop = r.battle?.alert?.stopChain && path === '/api/battle/wild';
+      const alertStop = (r.battle?.alert?.stopChain || r.battle?.kind === 'field-trainer') && path === '/api/battle/wild';
       if (!fromChain) {
         // Battle start preserves the scroll position — no jump to arena/top.
         // Entering a field battle with מהיר on arms the automatic chain —
@@ -1392,7 +1392,7 @@ export function BattleView({ ctx }: any) {
         if (alertStop) {
           setFast(false);
           setChainBoth({ ...freshChain(body.zone || zone, body.levelLow ?? levelLow),
-            stoppedReason: `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
+            stoppedReason: r.battle.kind === 'field-trainer' ? `השרשרת נעצרה: מאמן שדה ${r.battle.fieldTrainer?.name || ''}!` : `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
         } else if (fast && path === '/api/battle/wild')
           setChainBoth(freshChain(body.zone || zone, body.levelLow ?? levelLow));
       } else if (holdRef.current?.gen === gen) {
@@ -1401,7 +1401,7 @@ export function BattleView({ ctx }: any) {
         if (alertStop) {
           setFast(false);
           setChainBoth({ ...(chainRef.current || freshChain(body.zone || zone, body.levelLow ?? levelLow)),
-            pending: false, stoppedReason: `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
+            pending: false, stoppedReason: r.battle.kind === 'field-trainer' ? `השרשרת נעצרה: מאמן שדה ${r.battle.fieldTrainer?.name || ''}!` : `השרשרת נעצרה: הופיע ${r.battle.alert.tierHe}!` });
         } else if (chainRef.current) setChainBoth({ ...chainRef.current, pending: false });
         clearHold();
       }
@@ -1940,7 +1940,16 @@ export function BattleView({ ctx }: any) {
           {(battle.clock || boot.clock) && clock.enabled && <span className="chip">{clock.isNight ? '🌙 לילה' : '☀️ יום'} <bdi dir="ltr">{clock.label}</bdi> · תור {(battle.turn || 0) + 1}</span>}
         </div>
       </div>
-      {battle.opponentsPreview?.length > 1 && (
+      {battle.fieldTrainer ? (
+        <div className="opp-preview trainer-balls" dir="ltr" aria-label={`צוות המאמן: ${battle.opponentsLeft} מתוך ${battle.opponentsTotal} בחיים`}>
+          {(battle.opponentsPreview?.length ? battle.opponentsPreview : battle.fieldTrainer.teamSpeciesIds.map((id: number) => ({ speciesId: id, fainted: false }))).map((o: any, i: number) => (
+            <span key={i} className={`trainer-ball ${o.fainted ? 'fainted' : 'alive'} ${o.current ? 'current' : ''}`}
+              title={o.fainted ? 'הובס' : 'בחיים'}>
+              <Pokeball size={26} />
+            </span>
+          ))}
+        </div>
+      ) : battle.opponentsPreview?.length > 1 && (
         <div className="opp-preview">
           {battle.opponentsPreview.map((o: any, i: number) => (
             <span key={i} className={`opp-slot ${o.fainted ? 'fainted' : ''} ${o.current ? 'current' : ''}`} title={`${speciesName(o)} רמה ${o.level}`}>
