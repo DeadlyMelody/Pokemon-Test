@@ -72,6 +72,10 @@ export function computeStats(base: any, ivs: any, nature: string, level: number,
 export const xpForLevel = (level: number) => level * level * 10;
 // House rule (owner request): every level-up restores full HP.
 export const hpAfterLevelUp = (newMaxHp: number) => Math.max(1, Math.floor(newMaxHp) || 1);
+// Field-trainer battles: level-up must not refill HP between the
+// trainer's pokemon — current HP carries over (fainted stays fainted).
+export const hpPreservedAfterLevelUp = (currentHp: number, newMaxHp: number) =>
+  Math.max(0, Math.min(Math.max(1, Math.floor(newMaxHp) || 1), Math.floor(Number(currentHp) || 0)));
 // EXP cap for a level: the next level's threshold, but never past level 100.
 export const xpCapForLevel = (level: number) => xpForLevel(Math.min(100, level + 1));
 export const ivPercent = (ivs: any) => Math.round((STAT_KEYS.reduce((s, k) => s + (ivs[k] ?? 0), 0) / (31 * 6)) * 100);
@@ -327,7 +331,8 @@ export async function createInstance(userId: string, speciesId: number, level: n
 }
 
 // Grant XP, handle level-ups and level/happiness evolutions. Returns events.
-export async function grantXp(instanceId: string, amount: number): Promise<string[]> {
+export async function grantXp(instanceId: string, amount: number,
+  opts: { preserveHpOnLevelUp?: boolean } = {}): Promise<string[]> {
   const events: string[] = [];
   let loaded = await loadInstance(instanceId);
   if (!loaded) return events;
@@ -340,7 +345,8 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
   await run('UPDATE pokemon_instances SET xp=?, level=? WHERE id=?', [xp, level, instanceId]);
   if (level > row.level) {
     // Level-up fully restores HP (owner house rule), including a
-    // fainted pokemon that somehow gains a level.
+    // fainted pokemon that somehow gains a level — except in
+    // field-trainer battles, where HP must carry across the team.
     loaded = await loadInstance(instanceId);
     const sp = loaded!.species;
     // Keep the player's moves; only fill free slots with moves whose learn
@@ -359,8 +365,10 @@ export async function grantXp(instanceId: string, amount: number): Promise<strin
     const queue = normalizePendingMoves(parse(row.pending_moves, []));
     const fresh = crossedMoves(spForMoves.learnset, Number(row.level) || 1, level,
       parse(row.moves, []), queue);
-    const hp = hpAfterLevelUp(loaded!.pub.maxHp);
-    events.push('healed-full');
+    const hp = opts.preserveHpOnLevelUp
+      ? hpPreservedAfterLevelUp(loaded!.pub.hp, loaded!.pub.maxHp)
+      : hpAfterLevelUp(loaded!.pub.maxHp);
+    if (!opts.preserveHpOnLevelUp) events.push('healed-full');
     await run('UPDATE pokemon_instances SET pending_moves=?, hp=? WHERE id=?',
       [JSON.stringify([...queue, ...fresh]), hp, instanceId]);
     for (const f of fresh) events.push(`move-pending:${f.move}`);

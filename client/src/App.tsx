@@ -187,9 +187,9 @@ export default function App() {
   };
   const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openPokedex, openNews, openNotifications: () => setNotifOpen(true) };
 
-  const TOPNAV: any[] = [
-    ['home', 'עמוד ראשי'], ['town', 'עיר'], ['team', 'שישיה שלי'], ['shop', 'חנות המשחק'],
-  ];
+  // Top menu links removed by owner request (home/city/team/shop):
+  // routes, sidebar drawer and bottom nav still reach every page.
+  const TOPNAV: any[] = [];
   const effectiveView = view === 'battle' && battleOrigin ? battleOrigin : view;
   const topActive = (id: string) =>
     effectiveView === id || (id === 'town' && ['gyms','regions','trainers','farm','winter','news'].includes(effectiveView)) ||

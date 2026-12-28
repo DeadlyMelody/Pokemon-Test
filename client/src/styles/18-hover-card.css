@@ -25,3 +25,14 @@
 .phc-bar{height:6px;background:rgba(127,150,189,.28);border-radius:3px;overflow:hidden;display:block}
 .phc-bar i{display:block;height:100%;border-radius:3px}
 .poke-hover-card.sheet{border-radius:12px}
+
+.phc-head{align-items:flex-start}
+.phc-title>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phc-power{flex:none}
+.phc-nature{display:flex;flex-direction:column;gap:4px;align-items:flex-start;line-height:1.35}
+.phc-nature-chips{display:inline-flex;gap:5px;flex-wrap:nowrap}
+.phc-nature-chips .stat-up,.phc-nature-chips .stat-down{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;line-height:1.5;white-space:nowrap}
+.phc-nature-chips .stat-up{background:rgba(29,157,95,.16);color:#147a49}
+.phc-nature-chips .stat-down{background:rgba(224,75,58,.14);color:#c23a2a}
+:root[data-theme="dark"] .phc-nature-chips .stat-up{background:rgba(61,220,132,.2);color:#7bf0ae}
+:root[data-theme="dark"] .phc-nature-chips .stat-down{background:rgba(255,107,87,.2);color:#ffb0a3}

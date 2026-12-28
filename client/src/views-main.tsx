@@ -1153,6 +1153,14 @@ export function BattleView({ ctx }: any) {
   });
   useEffect(() => { localStorage.setItem(`battleFast:${boot.user.username}`, fast ? '1' : '0'); }, [fast]);
   const battleSpeed = fast ? 2.5 : 1;
+  // Field-battle popups are opt-in (profile/settings, default off):
+  // encounter banners/toasts and field result toasts stay silent
+  // unless the player enabled them. Errors always show.
+  const fieldPopups = boot.user.settings?.fieldBattlePopups === true;
+  const fieldSay = (...args: any[]) => {
+    const isField = battle?.kind === 'wild' || battle?.kind === 'field-trainer';
+    if (!isField || fieldPopups) (say as any)(...args);
+  };
   // Live game clock (1s tick, server-anchored): night/day + label in the
   // arena always match the toolbar clock.
   const clock = useGameClock(boot.clock || battle?.clock);
@@ -1293,7 +1301,7 @@ export function BattleView({ ctx }: any) {
     // flee + re-encounter) or battle end clears any previous banner
     // immediately — its auto-hide timer is cancelled by the cleanup
     // below, so without this it would linger over the next opponent.
-    if (!battle?.alert || battle.kind !== 'wild') { setAlertBanner(null); return; }
+    if (!fieldPopups || !battle?.alert || battle.kind !== 'wild') { setAlertBanner(null); return; }
     if (alertSeenRef.current === battle.id) return;
     alertSeenRef.current = battle.id;
     const a = battle.alert, opp = battle.opponent;
@@ -1483,23 +1491,23 @@ export function BattleView({ ctx }: any) {
         setAnim('');
         const res = { ...r, zone: battle.zone?.id || zone, _chainKey: battleId };
         if (r.result === 'fled')
-          say(r.fleeCost > 0
+          fieldSay(r.fleeCost > 0
             ? `ברחת בשלום — שילמת ${fmt(r.fleeCost)} כסף (${r.fleeCostPct}% מהכסף שלך)`
             : 'ברחת בשלום', 'warn', { key: 'flee', image: itemSprite('poke-ball') });
         // Field drops (mega stone / plate / form item / apricorn): a
         // prominent toast with the item picture — the log line alone
         // was easy to miss, especially in fast chain mode.
         for (const d of (r.drops || []))
-          say(`מצאת ${d.he}${d.qty > 1 ? ` ×${d.qty}` : ''}! נוסף לתיק`, 'success',
+          fieldSay(`מצאת ${d.he}${d.qty > 1 ? ` ×${d.qty}` : ''}! נוסף לתיק`, 'success',
             { key: `drop-${d.itemId}`, duration: 7000,
               image: d.sprite || itemImage(null, d.itemId), imageAlt: d.en || d.he });
         if (r.result === 'lost' && r.timeoutForfeit)
-          say(r.lossPenalty > 0
+          fieldSay(r.lossPenalty > 0
             ? `⏰ הפסדת בקרב בגלל חוסר פעולה — שילמת ${fmt(r.lossPenalty)} כסף`
             : '⏰ הפסדת בקרב בגלל חוסר פעולה', 'error',
             { key: 'loss-penalty', image: itemSprite('poke-ball') });
         else if (r.result === 'lost' && r.lossPenalty > 0)
-          say(`הפסדת בקרב — שילמת ${fmt(r.lossPenalty)} כסף`, 'error',
+          fieldSay(`הפסדת בקרב — שילמת ${fmt(r.lossPenalty)} כסף`, 'error',
             { key: 'loss-penalty', image: itemSprite('poke-ball') });
         // מהיר chain: advance even if no chain was armed (fast toggled
         // mid-battle / view remounted) — advanceChain synthesizes one.
@@ -1513,10 +1521,10 @@ export function BattleView({ ctx }: any) {
           // Fast mode skips the result panel, so the toast carries the
           // picture: caught Pokemon artwork / evolution / badge.
           if (r.result === 'caught' && r.caught)
-            say(`תפסת את ${pname(r.caught)}! רמה ${r.caught.level} · IV ${r.caught.ivPercent}%`,
+            fieldSay(`תפסת את ${pname(r.caught)}! רמה ${r.caught.level} · IV ${r.caught.ivPercent}%`,
               'success', { key: 'catch', image: pokemonImage(r.caught), imageAlt: pname(r.caught) });
           else if ((r.xpEvents || []).some((e: string) => e.startsWith('evolved:')))
-            say('הפוקימון שלך התפתח!', 'success',
+            fieldSay('הפוקימון שלך התפתח!', 'success',
               { key: 'evolve', image: pokemonImage(r.activeAfter) });
           // Stay in the arena: keep the finished battle on screen under the
           // summary overlay and request the next encounter right now.

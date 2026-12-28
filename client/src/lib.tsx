@@ -894,8 +894,8 @@ export function usePokemonHover(p: any) {
         <PokeImg p={p} alt="" />
         <div className="phc-title">
           <b>{pname(p)}{p.shiny ? ' ✦' : ''}</b>
-          <small>רמה {p.level} · <bdi dir="ltr">{p.natureEn || p.natureHe || ''}</bdi>
-            {p.natureUp ? <> · <span className="stat-up">+{STAT_HE[p.natureUp]}</span> / <span className="stat-down">−{STAT_HE[p.natureDown]}</span></> : ' · ניטרלי'}</small>
+          <small className="phc-nature"><span>רמה {p.level} · <bdi dir="ltr">{p.natureEn || p.natureHe || ''}</bdi></span>
+            {p.natureUp ? <span className="phc-nature-chips"><span className="stat-up">▲ +{STAT_HE[p.natureUp]}</span><span className="stat-down">▼ −{STAT_HE[p.natureDown]}</span></span> : <span>ניטרלי</span>}</small>
           <span className="row wrap tight"><TypeBadges types={p.types} /><GradeBadge grade={p.ivGrade} pct={p.ivPercent} /></span>
         </div>
         <div className="phc-power"><b dir="ltr">{fmt(power)}</b><small>עוצמה</small></div>

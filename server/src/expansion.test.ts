@@ -5,7 +5,7 @@ import { ALL_GYMS, LEAGUES, REGION_DEFS, gymsOfRegion, badgesOfRegion,
   sanitizeExpansion, DEFAULT_EXPANSION } from './expansion.js';
 import { captureBreakdown, captureForBall, statusBonusFor } from './capture.js';
 import { dailyWeather, weatherMultiplier, ZONE_WEATHER_POOLS, WEATHERS } from './weather.js';
-import { computeStats, rarityOf, hpAfterLevelUp } from './game.js';
+import { computeStats, rarityOf, hpAfterLevelUp, hpPreservedAfterLevelUp } from './game.js';
 import { catchTable } from './guide.js';
 
 test('72 gyms: 8 per region, unique ids, Kanto legacy ids kept', () => {
@@ -242,7 +242,10 @@ test('rarityOf maps capture rate / flags / override to display tiers', () => {
   assert.deepEqual(rarityOf({ captureRate: 255, rarityOverride: 'veryRare' }), { rarity: 'veryRare', rarityHe: 'כמעט אגדי' });
 });
 
-test('level-up restores full HP', () => {
+test('level-up restores full HP; field-trainer preserves HP', () => {
+  assert.equal(hpPreservedAfterLevelUp(40, 130), 40);
+  assert.equal(hpPreservedAfterLevelUp(0, 130), 0);
+  assert.equal(hpPreservedAfterLevelUp(200, 130), 130);
   assert.equal(hpAfterLevelUp(123), 123);
   assert.equal(hpAfterLevelUp(1), 1); // Shedinja
   assert.equal(hpAfterLevelUp(0), 1);

@@ -72,4 +72,8 @@ test('user settings sanitize and notification prefs enforce', () => {
   assert.equal(notifEnabled(s, 'trade'), true);
   assert.equal(notifEnabled(s, 'system'), true); // default on
   assert.equal(notifEnabled(sanitizeSettings(null), 'mentions'), true);
+  // Field-battle popups are opt-in: off by default, only explicit true.
+  assert.equal(sanitizeSettings(null).fieldBattlePopups, false);
+  assert.equal(sanitizeSettings({}).fieldBattlePopups, false);
+  assert.equal(sanitizeSettings({ fieldBattlePopups: true }).fieldBattlePopups, true);
 });

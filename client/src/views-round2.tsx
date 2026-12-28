@@ -1079,11 +1079,16 @@ export function SettingsView({ ctx }: any) {
         <section className="card" style={{ ['--set' as any]: '#ffb020', ...stagger(3) }}>
           {catHead(itemSprite('lucky-egg'), 'העדפות התראות', 'על מה לעדכן אותך')}
           <p className="muted">כיבוי סוג התראה מונע יצירת התראות מאותו סוג מרגע הכיבוי.</p>
-          <p className="muted">התראת מפגש נדיר בקרב שדה — באנר דרמטי, טוסט וצליל, והשרשרת המהירה עוצרת.</p>
+          <p className="muted">פופאפים מקרבות שדה כבויים כברירת מחדל — הפעל רק אם אתה רוצה לראות אותם.</p>
+          {toggle('🔔 פופאפים מקרבות שדה', s.fieldBattlePopups === true,
+            v => save({ settings: { fieldBattlePopups: v } },
+              v ? 'פופאפים מקרבות שדה הופעלו' : 'פופאפים מקרבות שדה כובו'),
+            'באנר מפגש נדיר, טוסטים של דרופים/תפיסה/הפסד וצליל — רק בקרבות שדה. כבוי = שקט, הכול עדיין בלוג הקרב.')}
+          <p className="muted">התראת מפגש נדיר בקרב שדה — באנר דרמטי, טוסט וצליל, והשרשרת המהירה עוצרת. חל רק כשהפופאפים מופעלים.</p>
           <label className="settings-toggle">
-            <input type="checkbox" checked disabled />
+            <input type="checkbox" checked={s.fieldBattlePopups === true} disabled />
             <span><b>👑 התראת אגדי ומיתולוגי</b>
-              <small className="muted" style={{ display: 'block' }}>חובה לכולם — אי אפשר לכבות, כדי שלא תפספס אגדי.</small></span>
+              <small className="muted" style={{ display: 'block' }}>מופיעה כשהפופאפים מקרבות שדה מופעלים.</small></span>
           </label>
           {toggle('🌟 התראת כמעט־אגדי', s.alertVeryRare !== false,
             v => save({ settings: { alertVeryRare: v } },

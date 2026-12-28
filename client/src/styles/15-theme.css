@@ -409,3 +409,8 @@ body { transition: background-color .3s, color .3s; }
   border-color: rgba(255,255,255,.3); color: var(--muted); }
 :root[data-theme="dark"] .pd-move.empty { background: rgba(255,255,255,.06); color: var(--muted); }
 :root[data-theme="dark"] .guide-move-card { color: var(--ink); }
+
+/* home stage icon buttons: readable in both themes */
+.stage-icons button{color:#10204a}
+:root[data-theme="dark"] .stage-icons button{background:rgba(10,20,52,.92);color:#ffd95e;border-color:rgba(255,217,122,.75)}
+:root[data-theme="dark"] .stage-icons button:hover{background:rgba(22,38,88,.95);color:#ffe9a8}

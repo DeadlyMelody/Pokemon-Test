@@ -35,11 +35,22 @@
   box-shadow: 0 24px 52px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.25);
 }
 
-/* Never cover page content or the floating chat / bug buttons. */
+/* Never cover page content. Bug button far right, chat far left,
+   both vertically centred on the bottom nav bar (desktop). */
 .content { padding-bottom: 132px !important; }
-.chat-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
-.bug-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
-.chat-panel { bottom: calc(172px + env(safe-area-inset-bottom, 0px)) !important; }
+.bug-fab { right: 14px !important; left: auto !important;
+  inset-inline-start: auto !important; inset-inline-end: auto !important;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important; }
+.chat-fab { left: 14px !important; right: auto !important;
+  inset-inline-start: auto !important; inset-inline-end: auto !important;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important; }
+.chat-panel { bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+  left: 14px !important; right: auto !important; }
+@media (max-width: 900px) {
+  /* bar spans the width: keep fabs above it, same sides */
+  .bug-fab, .chat-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
+  .chat-panel { bottom: calc(172px + env(safe-area-inset-bottom, 0px)) !important; }
+}
 
 @media (max-width: 640px) {
   .bottom-nav { width: calc(100vw - 12px); gap: 1px; padding: 6px 4px; border-radius: 22px; }

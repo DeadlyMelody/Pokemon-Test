@@ -68,10 +68,12 @@ export interface UserSettings {
   // mandatory for everyone — deliberately no field to turn them off.
   alertVeryRare: boolean; alertShiny: boolean;
   fieldTrainers: boolean; // random field trainer bots may ambush (default on)
+  fieldBattlePopups: boolean; // opt-in popups from field battles (default OFF)
 }
 export const DEFAULT_SETTINGS: UserSettings = {
   notifPrefs: {}, music: true, snow: true, effects: true, confirmIrreversible: true,
   messageFrom: 'all', alertVeryRare: true, alertShiny: true, fieldTrainers: true,
+  fieldBattlePopups: false,
 };
 export function sanitizeSettings(input: any): UserSettings {
   const prefs: Record<string, boolean> = {};
@@ -89,6 +91,8 @@ export function sanitizeSettings(input: any): UserSettings {
     alertVeryRare: bool(input?.alertVeryRare, true),
     alertShiny: bool(input?.alertShiny, true),
     fieldTrainers: bool(input?.fieldTrainers, true),
+    // Opt-in only: anything but explicit true stays off (new users too).
+    fieldBattlePopups: input?.fieldBattlePopups === true,
   };
 }
 export const notifEnabled = (settings: UserSettings, kind: string) =>
