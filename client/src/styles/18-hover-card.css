@@ -1,0 +1,27 @@
+/* Rich Pokemon hover preview — sharp balanced style, light + dark. */
+.poke-hover-card{position:fixed;z-index:1200;overflow:auto;pointer-events:none;background:rgba(255,255,255,.97);color:#10204a;border:1px solid rgba(16,32,74,.22);border-inline-start:3px solid var(--type,#ffb020);border-radius:10px;box-shadow:6px 6px 0 rgba(16,32,74,.18),0 18px 44px rgba(5,12,36,.28);padding:10px 12px;font-size:12.5px;animation:phc-in .14s ease-out}
+:root[data-theme="dark"] .poke-hover-card{background:rgba(10,18,44,.97);color:#eef3ff;border-color:rgba(255,255,255,.2);box-shadow:6px 6px 0 rgba(0,0,0,.35),0 18px 44px rgba(0,0,0,.5)}
+@keyframes phc-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.poke-hover-card{animation:none}}
+.phc-head{display:flex;gap:10px;align-items:center;border-bottom:1px solid rgba(127,150,189,.35);padding-bottom:7px}
+.phc-head img{width:48px;height:48px;object-fit:contain;flex:none}
+.phc-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.phc-title>b{font-size:18px;line-height:1.1}
+.phc-title small{opacity:.78}
+.phc-power{text-align:center;border:1px solid rgba(255,176,32,.65);border-radius:8px;padding:6px 9px;color:#b97a00}
+:root[data-theme="dark"] .phc-power{color:#ffb020}
+.phc-power b{display:block;font-size:20px;line-height:1}
+.phc-power small{font-size:11px}
+.phc-hp{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;margin:7px 0}
+.phc-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:7px}
+.phc-stats span{border:1px solid rgba(127,150,189,.35);border-radius:7px;padding:5px 7px;display:flex;justify-content:space-between;gap:5px}
+.phc-stats small{opacity:.75}.phc-stats .up b{color:#1d9d5f}.phc-stats .down b{color:#e04b3a}
+.phc-sec{border-top:1px solid rgba(127,150,189,.3);padding-top:6px;margin-top:6px}
+.phc-sec-head{display:flex;justify-content:space-between;margin-bottom:5px}
+.phc-sec-head b{letter-spacing:.08em}
+.phc-row{display:grid;grid-template-columns:92px 1fr 30px;gap:8px;align-items:center;padding:1px 0}
+.phc-row span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.88}
+.phc-row b{text-align:left}
+.phc-bar{height:6px;background:rgba(127,150,189,.28);border-radius:3px;overflow:hidden;display:block}
+.phc-bar i{display:block;height:100%;border-radius:3px}
+.poke-hover-card.sheet{border-radius:12px}

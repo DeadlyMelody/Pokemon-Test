@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, PlayerBattleSprite, PokeImg, pokemonImage as pokeImgUrl,
-  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID, DressedTrainer } from './lib';
+  moveHe, fmt, timeAgo, moodOf, ivJudge, evoText, TypeBadges, HpBar, ExpBar, GradeBadge, PokeCard, OriginBadge, SearchBox, FancySelect, EmptySlot, SectionTitle, Empty, Modal, Pokeball, TRAINERS, trainerSrc, bootCharacters, characterSrc, ItemIcon, fmtDate, trainerSprite, richTextOf, Icon, CurrencyIcon, itemSprite, capName, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, StatusTags, statusTagsOf, useGameClock, cleanBattleLog, isStatusMove, weatherBonusPct, zoneWeather, GenderBadge, GENDER_HE, itemImage, pokemonImage, playEncounterAlert, legendTier, LegendCrown, LegendTag, RarityTag, convertMegaStone, GENERIC_MEGA_STONE_ID, DressedTrainer, usePokemonHover } from './lib';
 import { ASSETS } from './assets';
 import { freshChain, advanceChain } from './chain';
 import { timerShouldFire } from './turn-timer-client';
@@ -23,6 +23,7 @@ export function Home({ ctx }: any) {
   const clock = useGameClock(boot.clock);
   const u = boot.user;
   const ace = [...boot.team].sort((a: any, b: any) => b.level - a.level || b.ivPercent - a.ivPercent)[0];
+  const aceHover = usePokemonHover(ace);
   const [rarity, setRarity] = useState('all');
   const [trainer, setTrainer] = useState(trainerSrc(boot));
   const [quests, setQuests] = useState<any[]>([]);
@@ -103,11 +104,11 @@ export function Home({ ctx }: any) {
             <span><Icon name="trophy" size={16} /> {fmt(u.stats.wins || 0)}<small>ניצחונות</small></span>
             <span><Icon name="target" size={16} /> {fmt(u.stats.catches || 0)}<small>תפיסות</small></span>
           </div>
-          {ace && <div className="ace-line" onClick={() => go('team')}>
+          {ace && <div className="ace-line" {...aceHover.hoverProps} onClick={() => go('team')}>
             <b><Icon name="star" size={15} /> {pname(ace)}{ace.shiny ? ' · שייני' : ''}</b>
             <span className="muted">רמה {ace.level} · מצב <bdi dir="ltr">{ace.natureEn || ace.natureHe}</bdi> · מצב רוח {moodOf(ace).label}</span>
             <HpBar hp={ace.hp} max={ace.maxHp} />
-          </div>}
+          </div>}{aceHover.hoverCard}
         </div>
         <div className="stage-pills">
           <span className="pill money"><CurrencyIcon kind="silver" size={19} /> {fmt(u.silver)}</span>

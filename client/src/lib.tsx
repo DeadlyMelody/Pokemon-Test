@@ -1,5 +1,5 @@
 // Shared helpers + UI atoms for the game client.
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ASSETS } from './assets';
 import { COSMETIC_ART } from './cosmetics-assets';
@@ -842,14 +842,88 @@ export function RarityTag({ p, hideLegend = false }: any) {
   if (hideLegend && (key === 'legendary' || key === 'special')) return null;
   return <span className={`rarity-tag rarity-${key}`} title={`נדירות: ${p.rarityHe || RARITY_HE[key]}`}>{p.rarityHe || RARITY_HE[key]}</span>;
 }
+
+// Rich hover preview for owned Pokemon cards. Desktop: hover/focus after a
+// short delay. Touch: long-press opens it (normal tap/click is unchanged).
+export function usePokemonHover(p: any) {
+  const [pos, setPos] = useState<any>(null);
+  const timer = useRef<any>(null);
+  const suppressClick = useRef(false);
+  const hide = () => { clearTimeout(timer.current); setPos(null); };
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => hide();
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hide(); };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); window.removeEventListener('keydown', key); };
+  }, [!!pos]);
+  if (!p?.stats || !p?.ivs) return { hoverProps: {}, hoverCard: null };
+  const show = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const W = 296, H = Math.min(560, window.innerHeight - 16);
+    if (window.innerWidth < 640) {
+      setPos({ left: Math.max(8, (window.innerWidth - W) / 2), top: Math.max(8, window.innerHeight - H - 84), width: W, maxHeight: H, sheet: true });
+      return;
+    }
+    const left = r.left >= W + 18 ? r.left - W - 12 : Math.min(window.innerWidth - W - 8, r.right + 12);
+    const top = Math.max(8, Math.min(r.top - 36, window.innerHeight - H - 8));
+    setPos({ left, top, width: W, maxHeight: H });
+  };
+  const hoverProps = {
+    onMouseEnter: (e: any) => { if (window.matchMedia('(hover:hover)').matches) { clearTimeout(timer.current); const el = e.currentTarget; timer.current = setTimeout(() => show(el), 260); } },
+    onMouseLeave: hide,
+    onFocus: (e: any) => show(e.currentTarget),
+    onBlur: hide,
+    onTouchStart: (e: any) => { const el = e.currentTarget; clearTimeout(timer.current); timer.current = setTimeout(() => { suppressClick.current = true; show(el); }, 480); },
+    onTouchEnd: () => clearTimeout(timer.current),
+    onTouchMove: () => clearTimeout(timer.current),
+    onClickCapture: (e: any) => { if (suppressClick.current) { suppressClick.current = false; e.preventDefault(); e.stopPropagation(); } else hide(); },
+  };
+  const keys = Object.keys(STAT_HE);
+  const power = keys.reduce((a, k) => a + Number(p.stats?.[k] || 0), 0);
+  const ivTotal = keys.reduce((a, k) => a + Number(p.ivs?.[k] || 0), 0);
+  const evTotal = p.evTotal ?? keys.reduce((a, k) => a + Number(p.evs?.[k] || 0), 0);
+  const bar = (v: number, max: number, color: string) => (
+    <span className="phc-bar"><i style={{ width: Math.min(100, max ? v / max * 100 : 0) + '%', background: color }} /></span>);
+  const hoverCard = pos ? createPortal(
+    <div className={`poke-hover-card ${pos.sheet ? 'sheet' : ''}`} role="tooltip" dir="rtl"
+      style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight, ['--type' as any]: TYPE_COLOR[(p.types || [])[0]] || '#2f7fe0' }}>
+      <div className="phc-head">
+        <PokeImg p={p} alt="" />
+        <div className="phc-title">
+          <b>{pname(p)}{p.shiny ? ' ✦' : ''}</b>
+          <small>רמה {p.level} · <bdi dir="ltr">{p.natureEn || p.natureHe || ''}</bdi>
+            {p.natureUp ? <> · <span className="stat-up">+{STAT_HE[p.natureUp]}</span> / <span className="stat-down">−{STAT_HE[p.natureDown]}</span></> : ' · ניטרלי'}</small>
+          <span className="row wrap tight"><TypeBadges types={p.types} /><GradeBadge grade={p.ivGrade} pct={p.ivPercent} /></span>
+        </div>
+        <div className="phc-power"><b dir="ltr">{fmt(power)}</b><small>עוצמה</small></div>
+      </div>
+      <div className="phc-hp"><span>HP</span><HpBar hp={p.hp} max={p.maxHp} /><b dir="ltr">{p.hp}/{p.maxHp}</b></div>
+      <div className="phc-stats">
+        {keys.map(k => <span key={k} className={k === p.natureUp ? 'up' : k === p.natureDown ? 'down' : ''}>
+          <small>{STAT_HE[k]}{k === p.natureUp ? ' ▲' : k === p.natureDown ? ' ▼' : ''}</small><b dir="ltr">{p.stats[k] ?? '—'}</b></span>)}
+      </div>
+      <div className="phc-sec"><div className="phc-sec-head"><b>IV</b><span dir="ltr">{ivTotal}/186 · {p.ivPercent}%</span></div>
+        {keys.map(k => <div key={k} className="phc-row"><span>{STAT_HE[k]}</span>{bar(p.ivs[k] || 0, 31, (p.ivs[k] || 0) >= 26 ? '#3ddc84' : (p.ivs[k] || 0) >= 15 ? '#ffb020' : '#f26430')}<b dir="ltr">{p.ivs[k] || 0}</b></div>)}
+      </div>
+      <div className="phc-sec"><div className="phc-sec-head"><b>EV</b><span dir="ltr">{evTotal}/510</span></div>
+        {keys.map(k => <div key={k} className="phc-row"><span>{STAT_HE[k]}</span>{bar(p.evs?.[k] || 0, 252, '#57b6ff')}<b dir="ltr">{p.evs?.[k] || 0}</b></div>)}
+      </div>
+    </div>, document.body) : null;
+  return { hoverProps, hoverCard };
+}
+
 export function PokeCard({ p, onClick, children, selected, dim }: any) {
   const mainType = (p.types || [])[0];
   const secondType = (p.types || [])[1];
   const c = TYPE_COLOR[mainType] || '#4da3ff';
   const c2 = TYPE_COLOR[secondType] || c;
   const tier = legendTier(p);
-  return (
-    <div className={`poke-card ${p.shiny ? 'shiny' : ''} ${tier ? `legend-frame tier-${tier}` : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
+  const { hoverProps, hoverCard } = usePokemonHover(p);
+  return (<>
+    <div {...hoverProps} tabIndex={onClick ? 0 : undefined} className={`poke-card ${p.shiny ? 'shiny' : ''} ${tier ? `legend-frame tier-${tier}` : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
       style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}
       onClick={onClick} role={onClick ? 'button' : undefined}>
       <div className="poke-art" style={{ background: `radial-gradient(90% 90% at 50% 18%, #ffffffd9, transparent 58%), linear-gradient(160deg, ${c}, ${c2}99 58%, #10204a)` }}>
@@ -880,7 +954,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
         <span className="poke-exp-row"><ExpBar p={p} /></span>
         {children}
       </div>
-    </div>
+    </div>{hoverCard}</>
   );
 }
 // Inviting empty team slot: dashed frame + ghost pokeball silhouette.
