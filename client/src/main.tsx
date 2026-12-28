@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { ASSETS } from './assets';
 import './styles.css';
+import { initialTheme, applyTheme } from './theme';
+applyTheme(initialTheme(), false);
 // Image assets are embedded data URIs (see assets.ts); expose the ones CSS needs as variables.
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--asset-sky', `url("${ASSETS.sky}")`);

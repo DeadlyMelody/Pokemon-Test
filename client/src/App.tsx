@@ -15,6 +15,7 @@ import { GuildsView } from './views-round4';
 import { WardrobeView } from './views-cosmetics';
 import { SummoningView } from './views-summoning';
 import { PageEditFab } from './page-edit';
+import { initialTheme, applyTheme, type ThemeMode } from './theme';
 import { parseRoute, routeUrl, sameRoute, emptyRoute, type GameRoute } from './routing';
 
 const NAV: any[] = [
@@ -53,7 +54,9 @@ export default function App() {
   const [newsPostId, setNewsPostId] = useState<any>(initialRoute.newsPostId);
   const [dexSpeciesId, setDexSpeciesId] = useState<any>(initialRoute.dexSpeciesId);
   const routeRef = useRef<GameRoute>(initialRoute);
-  const [viewKey, setViewKey] = useState(0); // remount page after in-page admin edit
+  const [viewKey, setViewKey] = useState(0);
+  const [theme, setTheme] = useState<ThemeMode>(() => initialTheme());
+  const toggleTheme = () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); applyTheme(next); }; // remount page after in-page admin edit
   const bootRef = useRef<any>(undefined);
   // Day/night follows the game clock everywhere, never the device clock.
   const gameClock = useGameClock(boot?.clock);
@@ -240,6 +243,10 @@ export default function App() {
                 say(next ? 'המוזיקה הופעלה' : 'המוזיקה הושתקה ונשמרה'); refresh();
               } catch (e: any) { say(e.message, 'error'); }
             }}><Icon name={u.settings?.music === false ? 'mute' : 'music'} size={18} /></button>)}
+        <button className="pill theme-toggle" title={theme === 'dark' ? 'מעבר למצב בהיר' : 'מעבר למצב כהה'}
+          aria-label="מצב בהיר או כהה" aria-pressed={theme === 'dark'} onClick={toggleTheme}>
+          <span className="tt-track"><span className="tt-knob">{theme === 'dark' ? '☾' : '☀'}</span></span>
+          <span className="search-word">{theme === 'dark' ? 'כהה' : 'בהיר'}</span></button>
         <button className="pill search-pill" title="חיפוש מהיר (Ctrl+K)" aria-label="חיפוש מהיר"
           onClick={() => setSearchOpen(true)}>
           <Icon name="search" size={18} /><span className="search-word">חיפוש</span>

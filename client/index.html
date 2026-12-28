@@ -12,6 +12,7 @@
   <meta name="application-name" content="PokeNerds" />
 </head>
 <body>
+  <script>try{var t=localStorage.getItem('pokenerds-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}</script>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
