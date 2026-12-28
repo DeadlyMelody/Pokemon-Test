@@ -94,6 +94,7 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual } from './security.js';
+import { spriteProxyHandler } from './sprite-proxy.js';
 import { DEFAULT_FIELD_TRAINERS, sanitizeFieldTrainers, scaledTeamLevel, pickFieldTrainer, shouldEncounterTrainer, rollTrainerLoot, trainerLossDrain } from './field-trainers.js';
 import { DEFAULT_BANNERS, STARTER_BASE_IDS, PSEUDO_BASE_IDS, sanitizeBanners,
   bannerActive, normalizedOdds, rollPokemon, rollItemReward, ticketDropMatches,
@@ -110,6 +111,9 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
 const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
 const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, key: (req: any) => req.user?.id || req.ip || 'unknown' });
 app.use('/api/', apiLimiter);
+// Sprite proxy+cache (own origin, long immutable cache) — see sprite-proxy.ts.
+app.get('/sprites/*', spriteProxyHandler('pokeapi'));
+app.get('/sprites-sd/*', spriteProxyHandler('showdown'));
 // gzip JSON responses (Pokedex/bootstrap payloads shrink ~85% on the wire).
 app.use((req: any, res: any, next: any) => {
   if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
@@ -287,7 +291,7 @@ async function grantSummonTickets(userId: string, bannerId: string, qty: number)
     ON CONFLICT(user_id,banner_id) DO UPDATE SET qty = summon_tickets.qty + excluded.qty`,
     [userId, bannerId, qty]);
 }
-const summonTicketSprite = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/premier-ball.png';
+const summonTicketSprite = '/sprites/items/premier-ball.png';
 // Ticket drops on a wild WIN only ("kill" — catching does not drop):
 // every published/active banner whose drop category matches the
 // defeated species (whole evolution line) rolls independently.
@@ -710,8 +714,8 @@ app.post('/api/starter', auth, wrap(async (req: any, res: any) => {
 }));
 
 // ---------- species / pokedex ----------
-const formSprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
-const formArtwork = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+const formSprite = (id: number) => `/sprites/pokemon/${id}.png`;
+const formArtwork = (id: number) => `/sprites/pokemon/other/official-artwork/${id}.png`;
 app.get('/api/species', auth, wrap(async (req: any, res: any) => {
   const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '', rarity = '', form = '', obtain = '' } = req.query;
   // Precomputed slim index (see species-index.ts) — no DB scan, no
@@ -2090,11 +2094,11 @@ async function battleActionInner(req: any, res: any) {
       const qty = typeof entry === 'string' ? 1 : entry.qty;
       const it = await getItem(id);
       items.push({ he: (entry as any).he || it?.he || id, qty });
-      if (!image) image = (entry as any).sprite || it?.sprite || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${id}.png`;
+      if (!image) image = (entry as any).sprite || it?.sprite || `/sprites/items/${id}.png`;
     }
     const body = battleRewardBody(b.kind, { ...r, items });
     if (!body) return;
-    if (!image) image = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${(r.gold || 0) > 0 ? 'star-piece' : (r.candies || 0) > 0 ? 'rare-candy' : 'nugget'}.png`;
+    if (!image) image = `/sprites/items/${(r.gold || 0) > 0 ? 'star-piece' : (r.candies || 0) > 0 ? 'rare-candy' : 'nugget'}.png`;
     await notify(req.user.id, body, battleRewardKind(b.kind), image);
   };
   // All field-battle drops are admin-editable in the "דרופים" tab
@@ -6521,8 +6525,8 @@ async function finishLive(row: any, state: any, winnerId: string, reason: string
   for (const [uid2, result, oppName] of [[winnerId, 'won', loserName], [loserId, 'lost', winnerName]] as any)
     await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), uid2, 'pvp', `PvP חי מול ${oppName}`, result, now()]);
-  await notify(winnerId, `🏆 ניצחת בקרב PvP חי מול ${loserName}! פרס: ${cfg.pvpWinSilver} כסף${cfg.pvpWinGold ? ` ו־${cfg.pvpWinGold} זהב` : ''}`, 'pvp', 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/nugget.png');
-  await notify(loserId, `⚔️ הפסדת בקרב PvP חי מול ${winnerName}. פרס ניחומים: ${cfg.pvpLoseSilver} כסף`, 'pvp', 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/nugget.png');
+  await notify(winnerId, `🏆 ניצחת בקרב PvP חי מול ${loserName}! פרס: ${cfg.pvpWinSilver} כסף${cfg.pvpWinGold ? ` ו־${cfg.pvpWinGold} זהב` : ''}`, 'pvp', '/sprites/items/nugget.png');
+  await notify(loserId, `⚔️ הפסדת בקרב PvP חי מול ${winnerName}. פרס ניחומים: ${cfg.pvpLoseSilver} כסף`, 'pvp', '/sprites/items/nugget.png');
   await systemChat(`⚔️ ${winnerName} ניצח את ${loserName} בקרב PvP חי!`).catch(() => {});
 }
 function liveCombatant(f: any): Combatant {

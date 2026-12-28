@@ -128,7 +128,14 @@ export const badgeOwned = (badges: any, ...ids: any[]) => {
   const owned = new Set((badges || []).map(norm));
   return ids.some(id => id && owned.has(norm(id)));
 };
-export const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
+// All sprite/artwork/icon images go through our own server proxy+cache
+// (/sprites/*, /sprites-sd/*) — direct raw.githubusercontent / Showdown
+// loads can hang for minutes in the browser.
+export const proxifySpriteUrl = (u: string) => String(u || '')
+  .replace('https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/', '/sprites/')
+  .replace('https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/', '/sprites/')
+  .replace('https://play.pokemonshowdown.com/sprites/', '/sprites-sd/');
+export const itemSprite = (slug: string) => `/sprites/items/${slug}.png`;
 export const ITEM_SPRITE: any = Object.fromEntries(
   ['poke-ball','great-ball','ultra-ball','master-ball','potion','super-potion','hyper-potion','max-potion','revive','max-revive',
    'antidote','awakening','burn-heal','ice-heal','paralyze-heal','full-heal','rare-candy','fire-stone','water-stone','thunder-stone',
@@ -240,9 +247,9 @@ export const fmtDateTime = (ts: any) => { const n = parseTs(ts); return n ? new 
 export const pname = (p: any) => p?.nickname || capName(p?.name || '');
 export const speciesName = (s: any) => capName(s?.name || '');
 export const sprite = (id: number, shiny = false) =>
-  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
+  `/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 export const artwork = (id: number) =>
-  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+  `/sprites/pokemon/other/official-artwork/${id}.png`;
 // Animated Showdown sprites everywhere a Pokemon is represented (chosen by
 // the owner from the reference site's showdown/93.gif style): PokeAPI's
 // other/showdown GIF set (front/back/shiny/female by numeric id, incl.
@@ -255,7 +262,7 @@ export const artwork = (id: number) =>
 // stranger's sprite.
 export const backSprite = (id: number, shiny = false) =>
   id >= 1 && id <= 1025
-    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
+    ? `/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
     : '';
 // Showdown slugs drop every hyphen (mr-mime->mrmime, tapu-koko->tapukoko,
 // walking-wake->walkingwake, chi-yu->chiyu, nidoran-f->nidoranf).
@@ -263,7 +270,7 @@ export const showdownSlug = (name: string) => String(name || '').trim().toLowerC
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/['\u2019.\s-]/g, '');
 export const showdownBackSlug = showdownSlug;
-const SD = 'https://play.pokemonshowdown.com/sprites';
+const SD = '/sprites-sd';
 export const showdownAni = (name: string, opts: { back?: boolean; shiny?: boolean; female?: boolean } = {}) => {
   const slug = showdownSlug(name);
   if (!slug) return '';
@@ -273,7 +280,7 @@ export const showdownBackSprite = (name: string, shiny = false, female = false) 
   showdownAni(name, { back: true, shiny, female });
 // PokeAPI other/showdown GIFs by id: front {id}.gif, back back/{id}.gif,
 // shiny shiny/ + back/shiny/, female female/ + back/female/ (+shiny/female).
-const POKEAPI_SHOWDOWN = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown';
+const POKEAPI_SHOWDOWN = '/sprites/pokemon/other/showdown';
 export const pokeapiShowdown = (id: number | string, opts: { back?: boolean; shiny?: boolean; female?: boolean } = {}) =>
   `${POKEAPI_SHOWDOWN}/${opts.back ? 'back/' : ''}${opts.shiny ? 'shiny/' : ''}${opts.female ? 'female/' : ''}${id}.gif`;
 const isMegaPrimal = (p: any) => /-(mega|primal)(-|$)/.test(String(p?.name || ''));
@@ -287,7 +294,7 @@ export function pokemonSpriteCandidates(p: any, back = false): string[] {
   const canonical = id >= 1 && id <= 1025;
   const form = id > 1025 && (isMegaPrimal(p) || Number(p?.formSpriteId) > 0);
   const out: string[] = [];
-  const push = (src: any) => { const u = src ? String(src).replace('https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/', 'https://raw.githubusercontent.com/PokeAPI/sprites/master/') : ''; if (u && !out.includes(u)) out.push(u); };
+  const push = (src: any) => { const u = src ? proxifySpriteUrl(String(src)) : ''; if (u && !out.includes(u)) out.push(u); };
   if (key) {
     const shiny = !!p.shiny;
     push(pokeapiShowdown(key, { back, shiny }));
@@ -307,10 +314,10 @@ export function pokemonSpriteCandidates(p: any, back = false): string[] {
     if (back && canonical) push(backSprite(id, shiny));
   }
   push(p?.artwork);
-  if (key) push(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${key}.png`);
+  if (key) push(`/sprites/pokemon/other/official-artwork/${key}.png`);
   if (canonical || form) push(artwork(id));
   push(p?.sprite);
-  if (key) push(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p?.shiny ? 'shiny/' : ''}${key}.png`);
+  if (key) push(`/sprites/pokemon/${p?.shiny ? 'shiny/' : ''}${key}.png`);
   if (canonical || form) push(sprite(id, !!p?.shiny));
   return out;
 }
@@ -516,11 +523,11 @@ export function CurrencyIcon({ kind, size = 20 }: any) {
 
 // Real theme artwork per section: item sprites, Pokemon artwork, trainers.
 export const THEME_ICON: any = {
-  home: [artwork(133), '#ffb020'], profile: ['https://play.pokemonshowdown.com/sprites/trainers/red.png', '#f26430'],
+  home: [artwork(133), '#ffb020'], profile: ['/sprites-sd/trainers/red.png', '#f26430'],
   news: [itemSprite('town-map'), '#2f7fe0'], wiki: [artwork(151), '#ff6eb4'],
   pokedex: [artwork(151), '#d63a2a'], collections: [artwork(493), '#e6a700'], town: [itemSprite('lucky-egg'), '#e2bf65'],
   winter: [artwork(225), '#57b6ff'], battle: [itemSprite('poke-ball'), '#3ddc84'],
-  gyms: [artwork(95), '#b08968'], trainers: ['https://play.pokemonshowdown.com/sprites/trainers/blue.png', '#7b5ea7'],
+  gyms: [artwork(95), '#b08968'], trainers: ['/sprites-sd/trainers/blue.png', '#7b5ea7'],
   team: [artwork(25), '#f7d02c'], bag: [itemSprite('great-ball'), '#2f7fe0'],
   shop: [itemSprite('ultra-ball'), '#f26430'], premium: [itemSprite('star-piece'), '#ffb020'],
   center: [artwork(113), '#ff6eb4'], movemaster: [itemSprite('tm-normal'), '#96d9d6'],
@@ -538,7 +545,7 @@ export function ThemeIcon({ name, size = 34, className = '' }: any) {
   const [src, color] = THEME_ICON[name] || THEME_ICON.home;
   return (
     <span className={`theme-icon ${className}`} style={{ width: size, height: size, ['--theme' as any]: color }}>
-      <img src={src} alt="" loading="lazy" onError={(e: any) => { const img=e.currentTarget; const raw=String(img.src).replace('https://raw.githubusercontent.com/PokeAPI/sprites/master/','https://raw.githubusercontent.com/PokeAPI/sprites/master/'); if(raw!==img.src) img.src=raw; else img.style.display='none'; }} />
+      <img src={src} alt="" loading="lazy" onError={(e: any) => { e.currentTarget.style.display='none'; }} />
     </span>
   );
 }
@@ -1032,7 +1039,7 @@ const TRAINER_SPRITE_SLUG: any = {
   champion: 'blue', 'larry-elite': 'larry',
 };
 export const trainerSprite = (slug: string) =>
-  `https://play.pokemonshowdown.com/sprites/trainers/${TRAINER_SPRITE_SLUG[slug] || slug}.png`;
+  `/sprites-sd/trainers/${TRAINER_SPRITE_SLUG[slug] || slug}.png`;
 // Game clock: one game day = two real hours, anchored to epoch like the
 // server (expansion.ts gameClock), so client and server always agree.
 // One game minute = 5 real seconds, so displays must tick every second

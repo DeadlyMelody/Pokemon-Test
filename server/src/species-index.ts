@@ -11,9 +11,9 @@ import { rarityKey, rarityLabel, obtainMethods } from './guide.js';
 import { SPECIAL_FORMS } from './forms.js';
 
 const formSprite = (id: number) =>
-  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+  `/sprites/pokemon/${id}.png`;
 const formArtwork = (id: number) =>
-  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+  `/sprites/pokemon/other/official-artwork/${id}.png`;
 
 // Only the fields the Pokedex grid / filters actually use. The full record
 // (learnset, evolutions, flavor…) is served by /api/species/:id.
