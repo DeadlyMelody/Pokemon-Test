@@ -1,6 +1,6 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import { useEffect, useRef, useState } from 'react';
-import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, ProfileAvatar, DressedTrainer, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
+import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, ProfileAvatar, DressedTrainer, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, preloadPokemonSprite, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
 import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
 import {
   ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
@@ -122,6 +122,15 @@ export default function App() {
     const t2 = setInterval(() => { if (bootRef.current) refresh('auto'); }, 90000);
     return () => { clearInterval(t); clearInterval(t2); window.removeEventListener('keydown', onKey); window.removeEventListener('popstate', onPop); };
   }, []);
+  // Warm own-team sprites (front+back) in idle time so battles paint instantly.
+  useEffect(() => {
+    const team = (boot as any)?.team || [];
+    if (!team.length) return;
+    const warm = () => team.forEach((p: any) => { preloadPokemonSprite(p); preloadPokemonSprite(p, true); });
+    const ric = (window as any).requestIdleCallback;
+    const id = ric ? ric(warm, { timeout: 3000 }) : setTimeout(warm, 800);
+    return () => { if (ric) (window as any).cancelIdleCallback?.(id); else clearTimeout(id); };
+  }, [(boot as any)?.team?.map((p: any) => p.id).join(',')]);
   const go = (v: string, opts: any = {}) => {
     // Starting a battle keeps the player's scroll position (no jump);
     // ordinary navigation still lands at the top.

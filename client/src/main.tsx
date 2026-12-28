@@ -11,3 +11,8 @@ rootStyle.setProperty('--asset-sky', `url("${ASSETS.sky}")`);
 rootStyle.setProperty('--asset-bg-field', `url("${ASSETS.bgField}")`);
 rootStyle.setProperty('--asset-bg-snow', `url("${ASSETS.bgSnow}")`);
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+
+// Cache-first for sprite CDNs: repeat battles paint instantly, offline-safe.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

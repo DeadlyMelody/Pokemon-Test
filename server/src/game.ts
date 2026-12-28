@@ -183,9 +183,9 @@ export function applyForm(species: any, row: any) {
   return { ...species, name: fc.formName, types: fc.types, base: fc.base,
     abilities: FORM_ABILITY_OVERRIDES[fc.formName] || species.abilities,
     bst: STAT_KEYS.reduce((sum, k) => sum + (fc.base[k] || 0), 0),
-    sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${spriteKey}.png`,
-    spriteShiny: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${spriteKey}.png`,
-    artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${spriteKey}.png`,
+    sprite: `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/${spriteKey}.png`,
+    spriteShiny: `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/shiny/${spriteKey}.png`,
+    artwork: `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/other/official-artwork/${spriteKey}.png`,
     formName: fc.formName, formKind: fc.kind,
     formSpriteId: fc.formIdKind ? 0 : ((fc as any).spriteId || fc.formId),
     formSpriteKey: spriteKey };

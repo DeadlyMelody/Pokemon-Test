@@ -128,7 +128,7 @@ export const badgeOwned = (badges: any, ...ids: any[]) => {
   const owned = new Set((badges || []).map(norm));
   return ids.some(id => id && owned.has(norm(id)));
 };
-export const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
+export const itemSprite = (slug: string) => `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/items/${slug}.png`;
 export const ITEM_SPRITE: any = Object.fromEntries(
   ['poke-ball','great-ball','ultra-ball','master-ball','potion','super-potion','hyper-potion','max-potion','revive','max-revive',
    'antidote','awakening','burn-heal','ice-heal','paralyze-heal','full-heal','rare-candy','fire-stone','water-stone','thunder-stone',
@@ -240,9 +240,9 @@ export const fmtDateTime = (ts: any) => { const n = parseTs(ts); return n ? new 
 export const pname = (p: any) => p?.nickname || capName(p?.name || '');
 export const speciesName = (s: any) => capName(s?.name || '');
 export const sprite = (id: number, shiny = false) =>
-  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
+  `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 export const artwork = (id: number) =>
-  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+  `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/other/official-artwork/${id}.png`;
 // Animated Showdown sprites everywhere a Pokemon is represented (chosen by
 // the owner from the reference site's showdown/93.gif style): PokeAPI's
 // other/showdown GIF set (front/back/shiny/female by numeric id, incl.
@@ -255,7 +255,7 @@ export const artwork = (id: number) =>
 // stranger's sprite.
 export const backSprite = (id: number, shiny = false) =>
   id >= 1 && id <= 1025
-    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
+    ? `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/back/${shiny ? 'shiny/' : ''}${id}.png`
     : '';
 // Showdown slugs drop every hyphen (mr-mime->mrmime, tapu-koko->tapukoko,
 // walking-wake->walkingwake, chi-yu->chiyu, nidoran-f->nidoranf).
@@ -273,7 +273,7 @@ export const showdownBackSprite = (name: string, shiny = false, female = false) 
   showdownAni(name, { back: true, shiny, female });
 // PokeAPI other/showdown GIFs by id: front {id}.gif, back back/{id}.gif,
 // shiny shiny/ + back/shiny/, female female/ + back/female/ (+shiny/female).
-const POKEAPI_SHOWDOWN = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown';
+const POKEAPI_SHOWDOWN = 'https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/other/showdown';
 export const pokeapiShowdown = (id: number | string, opts: { back?: boolean; shiny?: boolean; female?: boolean } = {}) =>
   `${POKEAPI_SHOWDOWN}/${opts.back ? 'back/' : ''}${opts.shiny ? 'shiny/' : ''}${opts.female ? 'female/' : ''}${id}.gif`;
 const isMegaPrimal = (p: any) => /-(mega|primal)(-|$)/.test(String(p?.name || ''));
@@ -307,10 +307,10 @@ export function pokemonSpriteCandidates(p: any, back = false): string[] {
     if (back && canonical) push(backSprite(id, shiny));
   }
   push(p?.artwork);
-  if (key) push(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${key}.png`);
+  if (key) push(`https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/other/official-artwork/${key}.png`);
   if (canonical || form) push(artwork(id));
   push(p?.sprite);
-  if (key) push(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p?.shiny ? 'shiny/' : ''}${key}.png`);
+  if (key) push(`https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/${p?.shiny ? 'shiny/' : ''}${key}.png`);
   if (canonical || form) push(sprite(id, !!p?.shiny));
   return out;
 }
@@ -356,7 +356,7 @@ export function PokeImg({ p, back = false, className = '', alt = '', loading, st
       ? prev : { src, w: img.naturalWidth, h: img.naturalHeight }));
   };
   return (
-    <img className={className} src={src} alt={alt} title={title} loading={loading} draggable={false} onClick={onClick}
+    <img className={className} src={src} alt={alt} title={title} loading={loading} decoding="async" fetchPriority={String(className).includes('battle-sprite') ? 'high' : undefined} draggable={false} onClick={onClick}
       ref={(img: any) => { if (img?.complete) measure(img); }}
       style={{ ['--nat-w' as any]: natural.w, ['--nat-h' as any]: natural.h,
         ['--back-natural-w' as any]: natural.w, ['--back-natural-h' as any]: natural.h, ...style,
