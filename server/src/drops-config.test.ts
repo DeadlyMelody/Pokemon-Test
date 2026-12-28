@@ -58,3 +58,11 @@ test('custom item drops sanitize, dedupe and roll independently', () => {
     [{ itemId: 'great-ball', chancePct: 25, qty: 3 }]);
   assert.deepEqual(rollCustomDrops(sanitizeDrops(undefined)), []);
 });
+
+test('wild silver chance defaults 100 and gates drop', () => {
+  assert.equal(sanitizeDrops({}).wildSilverChancePct, 100);
+  assert.equal(wildSilver(50, sanitizeDrops({}), () => 0.999), 400);
+  assert.equal(wildSilver(50, sanitizeDrops({ wildSilverChancePct: 0 })), 0);
+  assert.equal(wildSilver(50, sanitizeDrops({ wildSilverChancePct: 50 }), () => 0.9), 0);
+  assert.equal(wildSilver(50, sanitizeDrops({ wildSilverChancePct: 50 }), () => 0.1), 400);
+});

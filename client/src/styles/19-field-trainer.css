@@ -1,0 +1,128 @@
+/* Field trainer standing behind the opponent pokemon. */
+.battle-arena.has-field-trainer .fighter.opponent .sprite-wrap { isolation: isolate; }
+.battle-arena.has-field-trainer .fighter.opponent .battle-sprite {
+  position: relative; z-index: 3;
+}
+.battle-arena.has-field-trainer .fighter.opponent .platform { z-index: 1; }
+.field-trainer-figure {
+  position: absolute; z-index: 0; margin: 0; pointer-events: none;
+  right: -16%; bottom: 2%;
+  height: clamp(140px, 23vh, 190px); aspect-ratio: 3 / 5;
+  display: grid; place-items: end center;
+  animation: fieldTrainerIn .55s cubic-bezier(.2,.9,.25,1.2) both;
+}
+.field-trainer-figure img {
+  height: 100%; width: auto; max-width: none; object-fit: contain;
+  filter: brightness(.94) saturate(.92) drop-shadow(0 14px 14px rgba(4,10,34,.55));
+}
+.field-trainer-aura {
+  position: absolute; inset: 8% -12% 0; z-index: -1; border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 72%, rgba(47,127,224,.42), rgba(47,127,224,.10) 52%, transparent 72%);
+}
+.field-trainer-figure figcaption {
+  position: absolute; top: 15%; right: 74%; z-index: 2;
+  display: grid; gap: 0; padding: 4px 10px 5px; text-align: center;
+  color: #fff; background: rgba(10,22,64,.82); border: 1px solid rgba(255,176,32,.75);
+  border-radius: 8px; box-shadow: 0 8px 20px rgba(4,10,34,.45); white-space: nowrap;
+}
+.field-trainer-figure figcaption b { font-size: 14px; line-height: 1.2; }
+.field-trainer-figure figcaption small { font-size: 10.5px; color: #ffd75e; line-height: 1.2; }
+/* Joker: unmistakably distinct — bigger, violet/gold aura, playing cards. */
+.field-trainer-figure.joker { height: clamp(160px, 27vh, 218px); right: -19%; }
+.field-trainer-figure.joker img {
+  filter: brightness(.82) contrast(1.12) saturate(.75) hue-rotate(38deg)
+    drop-shadow(0 0 18px rgba(176,110,232,.75)) drop-shadow(0 16px 16px rgba(4,10,34,.6));
+}
+.field-trainer-figure.joker .field-trainer-aura {
+  background: radial-gradient(ellipse at 50% 68%, rgba(176,110,232,.55), rgba(255,176,32,.18) 48%, transparent 74%);
+}
+.field-trainer-figure.joker figcaption {
+  background: linear-gradient(135deg, rgba(42,10,74,.94), rgba(16,32,74,.92));
+  border-color: #ffb020; box-shadow: 0 0 22px rgba(176,110,232,.65);
+}
+.field-trainer-cards { position: absolute; inset: 0; z-index: 1; }
+.field-trainer-cards i {
+  position: absolute; display: grid; place-items: center;
+  width: 26px; height: 36px; font-style: normal; font-size: 16px;
+  color: #16213f; background: #fff8e8; border: 1px solid #ffb020; border-radius: 4px;
+  box-shadow: 0 8px 16px rgba(4,10,34,.45); animation: jokerCardFloat 2.6s ease-in-out infinite;
+}
+.field-trainer-cards i:nth-child(1) { left: -8%; top: 16%; transform: rotate(-14deg); }
+.field-trainer-cards i:nth-child(2) { right: -12%; top: 30%; color: #d63a2a; transform: rotate(12deg); animation-delay: .5s; }
+.field-trainer-cards i:nth-child(3) { left: -14%; top: 46%; transform: rotate(9deg); animation-delay: 1s; }
+@keyframes fieldTrainerIn { from { opacity: 0; transform: translateX(46px); } to { opacity: 1; transform: none; } }
+@keyframes jokerCardFloat { 0%,100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+@media (max-width: 720px) {
+  .field-trainer-figure { height: clamp(138px, 27dvh, 190px); right: -20%; bottom: 7%; }
+  .field-trainer-figure.joker { height: clamp(155px, 30dvh, 215px); right: -23%; }
+  .field-trainer-figure figcaption { padding: 3px 7px 4px; }
+  .field-trainer-figure figcaption b { font-size: 11.5px; }
+  .field-trainer-figure figcaption small { font-size: 9px; }
+  .field-trainer-cards i { width: 19px; height: 27px; font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-trainer-figure, .field-trainer-cards i { animation: none; }
+}
+
+/* Versus split-screen intro (field trainer encounters). */
+.trainer-vs-intro {
+  position: absolute; inset: 0; z-index: 30; overflow: hidden; cursor: pointer;
+  background: #081233; animation: vsReveal .35s ease-out both;
+}
+.vs-side { position: absolute; top: 0; bottom: 0; width: 70%; display: grid; place-items: end center; }
+.vs-player {
+  left: 0; clip-path: polygon(0 0, 100% 0, 72% 100%, 0 100%);
+  background: linear-gradient(160deg, #2f7fe0, #10204a 72%);
+  animation: vsSlideLeft .5s cubic-bezier(.16,.9,.24,1) both;
+}
+.vs-trainer {
+  right: 0; clip-path: polygon(28% 0, 100% 0, 100% 100%, 0 100%);
+  background: linear-gradient(200deg, #f26430, #5c1408 78%);
+  animation: vsSlideRight .5s cubic-bezier(.16,.9,.24,1) both;
+}
+.trainer-vs-intro.joker .vs-trainer { background: linear-gradient(200deg, #7b2ff7, #1c0538 78%); }
+.vs-char { position: relative; height: 80%; width: min(320px, 46%); display: grid; place-items: end center; }
+.vs-char > img { height: 100%; width: auto; max-width: 100%; object-fit: contain; object-position: bottom center;
+  filter: drop-shadow(0 18px 22px rgba(0,0,0,.55)); }
+.vs-player .vs-char { margin-right: 22%; }
+.vs-trainer .vs-char { margin-left: 22%; }
+.trainer-vs-intro.joker .vs-trainer .vs-char > img {
+  filter: brightness(.85) contrast(1.12) saturate(.75) hue-rotate(38deg)
+    drop-shadow(0 0 24px rgba(176,110,232,.8)); }
+.vs-dressed { height: 100%; width: auto; max-width: 100%; }
+.vs-name {
+  position: absolute; bottom: 7%; display: grid; padding: 6px 18px; color: #fff;
+  background: rgba(8,18,51,.85); border-top: 3px solid #ffb020; white-space: nowrap;
+}
+.vs-player .vs-name { left: 5%; text-align: right; }
+.vs-trainer .vs-name { right: 5%; text-align: right; }
+.vs-name small { color: #ffd75e; font-size: 12px; }
+.vs-name b { font-size: clamp(19px, 3.4vw, 30px); line-height: 1.15; }
+.vs-badge {
+  position: absolute; left: 50%; top: 46%; z-index: 3;
+  transform: translate(-50%,-50%) rotate(-6deg);
+  font-size: clamp(44px, 8vw, 84px); font-weight: 900; font-style: italic; color: #fff;
+  text-shadow: 0 4px 0 #b33a12, 0 10px 28px rgba(0,0,0,.65);
+  animation: vsBadgePop .45s .28s cubic-bezier(.2,1.6,.4,1) both;
+}
+.vs-speed-lines { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.vs-speed-lines i {
+  position: absolute; left: -30%; height: 3px; width: 34%;
+  top: calc(4% + var(--i) * 7%);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent);
+  animation: vsSpeed .7s linear infinite; animation-delay: calc(var(--i) * -0.09s);
+}
+.vs-skip {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 3;
+  color: rgba(255,255,255,.85); font-size: 12.5px; background: rgba(8,18,51,.6);
+  padding: 2px 12px; border-radius: 999px;
+}
+@keyframes vsSlideLeft { from { transform: translateX(-72%); } to { transform: none; } }
+@keyframes vsSlideRight { from { transform: translateX(72%); } to { transform: none; } }
+@keyframes vsBadgePop { from { opacity: 0; scale: 2.6; } to { opacity: 1; scale: 1; } }
+@keyframes vsSpeed { from { transform: translateX(0); } to { transform: translateX(430%); } }
+@keyframes vsReveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .trainer-vs-intro, .vs-side, .vs-badge, .vs-speed-lines i { animation: none; }
+  .vs-speed-lines { display: none; }
+}

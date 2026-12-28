@@ -76,7 +76,9 @@ const pctQty = (pctPath: string, qtyPath: string, label: string,
 ];
 const DROP_FIELDS: PageField[] = [
   n('config.drops.wildSilverPerLevel', 'כסף לכל רמת יריב', 'דרופים — כסף ומטבעות', 'כסף', 0, 10000, 0.5,
-    'כסף נופל בכל ניצחון: רמת היריב × הערך הזה.'),
+    'כסף נופל בניצחון לפי סיכוי הנפילה: רמת היריב × הערך הזה. בקרב פראי הכסף מובטח ב־100%.'),
+  n('config.drops.wildSilverChancePct', 'כסף — סיכוי נפילה', 'דרופים — כסף ומטבעות', '%', 0, 100, 0.5,
+    '100% = תמיד נופל כסף (כמו היום). פחות מזה = לפעמים לא נופל כסף בכלל.'),
   n('config.drops.wildSilverVariancePct', 'פיזור כסף', 'דרופים — כסף ומטבעות', '±%', 0, 100, 5),
   n('config.drops.goldChancePct', 'זהב — סיכוי', 'דרופים — כסף ומטבעות', '%', 0, 100, 0.5, '0% = כבוי.'),
   n('config.drops.goldMin', 'זהב — מינימום', 'דרופים — כסף ומטבעות', 'זהב', 0, 100000),
@@ -101,6 +103,15 @@ const DROP_FIELDS: PageField[] = [
   ...pctQty('config.drops.apricornChancePct', 'config.drops.apricornQty',
     'אפריקורן', 'דרופים — פריטים ואפריקורן'),
   n('config.drops.pvpSilver', 'פרס ניצחון PvP אסינכרוני', 'דרופים — פרסים קבועים', 'כסף', 0, 1000000),
+];
+const FIELD_TRAINER_FIELDS: PageField[] = [
+  b('config.fieldTrainers.enabled', 'מאמני שדה פעילים', 'מאמני שדה',
+    'בוטים שקופצים מדי פעם בקרבות שדה. שחקן יכול לכבות לעצמו בפרופיל/הגדרות.'),
+  n('config.fieldTrainers.encounterChancePct', 'סיכוי מאמן בכל קרב שדה', 'מאמני שדה', '%', 0, 100, 0.5),
+  n('config.fieldTrainers.jokerChancePct', 'סיכוי ג׳וקר מתוך מפגשי מאמן', 'מאמני שדה', '%', 0, 100, 0.5,
+    'הג׳וקר: צוות מלא באגדיים, ניצחון = כרטיס זימון אגדיים.'),
+  n('config.fieldTrainers.lossSilverPct', 'הפסד למאמן — אחוז כסף שנלקח', 'מאמני שדה', '%', 0, 100, 1,
+    'ברירת מחדל 10% מהכסף שברשות השחקן.'),
 ];
 const DAILY: PageField[] = [
   n('config.dailyBase', 'פרס יומי — בסיס (יום 1)', 'פרס יומי', 'כסף'),
@@ -132,7 +143,7 @@ export const PAGE_FIELDS: Record<string, PageField[]> = {
     n('config.fieldLevels.rangeWidth', 'רוחב טווח רמות', 'טווח רמות', 'רמות', 1, 20),
     n('config.fieldLevels.startLevel', 'רמת התחלה', 'טווח רמות', '', 1, 50),
     n('config.fieldLevels.maxLevel', 'רמה מקסימלית', 'טווח רמות', '', 10, 100),
-    ...DROP_FIELDS,
+    ...DROP_FIELDS, ...FIELD_TRAINER_FIELDS,
   ],
   gyms: [
     n('config.gymReward', 'פרס ניצחון מכון', 'פרסים', 'כסף'),

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, Icon, Modal, fmt, EditorSelect } from './lib';
 import { WardrobeEditor } from './views-cosmetics';
 import { SummonEditor } from './views-summoning';
+import { FieldTrainersEditor } from './views-field-trainers';
 
 // Pages with their own edit knobs (mirrors PAGE_FIELDS in
 // server/src/page-edit.ts). Every other page shows no edit button —
@@ -186,6 +187,17 @@ function PageEditModal({ view, say, refresh, onSaved, close }: any) {
           <section className="page-edit-group">
             <h4>באנרי זימון — מאגרים, סיכויים, כרטיסים ו־Pity</h4>
             <SummonEditor say={say} onSaved={() => { refresh(); onSaved?.(); }}
+              registerSaveAll={(fn: any, labels: string[]) => {
+                wardrobeSaveRef.current = fn;
+                setWardrobeDirty(prev =>
+                  JSON.stringify(prev) === JSON.stringify(labels) ? prev : labels);
+              }} />
+          </section>
+        )}
+        {view === 'battle' && (
+          <section className="page-edit-group">
+            <h4>מאמני שדה — בוטים, צוותים ושלל</h4>
+            <FieldTrainersEditor say={say} onSaved={() => { refresh(); onSaved?.(); }}
               registerSaveAll={(fn: any, labels: string[]) => {
                 wardrobeSaveRef.current = fn;
                 setWardrobeDirty(prev =>

@@ -94,6 +94,7 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual } from './security.js';
+import { DEFAULT_FIELD_TRAINERS, sanitizeFieldTrainers, scaledTeamLevel, pickFieldTrainer, shouldEncounterTrainer, rollTrainerLoot, trainerLossDrain } from './field-trainers.js';
 import { DEFAULT_BANNERS, STARTER_BASE_IDS, PSEUDO_BASE_IDS, sanitizeBanners,
   bannerActive, normalizedOdds, rollPokemon, rollItemReward, ticketDropMatches,
   ticketItemId, pityDue, pityAfter, tierAtLeast, maxTier,
@@ -1257,7 +1258,7 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   field?: FieldState; voluntarySwitch?: boolean; batonPass?: boolean;
   playerTransform?: { types: string[]; stats: any; moves: string[] } | null;
   paydaySilver?: number; phazeEnd?: boolean;
-  playerEntryOnce?: Record<string, boolean> }
+  playerEntryOnce?: Record<string, boolean>; fieldTrainer?: any }
 const battles = new Map<string, Battle>();
 // Last finished battle's result payload per user, so a client whose
 // battle was ended by the turn-timer watchdog (frozen tab, stale fast
@@ -1444,7 +1445,7 @@ async function battleView(userId: string, b: Battle) {
     playerAilments: ailmentsDetail(playerCombatant),
     opponentAilments: oppCombatant ? ailmentsDetail(oppCombatant) : [],
     inventory: inv, team,
-    log: b.log.slice(-12), canCatch: b.kind === 'wild', alert: b.alert || null,
+    log: b.log.slice(-12), canCatch: b.kind === 'wild', alert: b.alert || null, fieldTrainer: b.fieldTrainer || null,
     capture, lastCaptureAttempt: b.lastCaptureAttempt || null,
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh,
     weather: await battleWeather(b), rewardSilver: b.rewardSilver, field: ensureField(b.field),
@@ -1453,7 +1454,7 @@ async function battleView(userId: string, b: Battle) {
       timeoutsToForfeit: timerCfg.timeoutsToForfeit,
       timeoutStreak: b.timeoutStreak || 0,
       deadline: b.turnDeadlineAt || 0, serverTime: now() },
-    flee: b.kind === 'wild' && opp && oppCombatant ? await (async () => {
+    flee: (b.kind === 'wild' || b.kind === 'field-trainer') && opp && oppCombatant ? await (async () => {
       const cfg = await getFleeConfig();
       const u = await one('SELECT silver FROM users WHERE id=?', [userId]);
       const silver = Number(u?.silver) || 0;
@@ -1471,7 +1472,7 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   if (!active) return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
   const b: Battle = { id: uid(), kind, label, opponents: opponents.map(ensureFighter), idx: 0, activeId: active.id,
     playerStatus: '', playerStates: {}, playerVolatile: defaultVolatile(),
-    playerStages: defaultStages(), rewardSilver, turn: 0, field: defaultField(), log: [`קרב התחיל: ${label}`], ...extra };
+    playerStages: defaultStages(), rewardSilver, turn: 0, field: defaultField(), log: [`קרב התחיל: ${label}`, ...(extra.fieldTrainer?.intro ? [extra.fieldTrainer.intro] : []), ...(extra.fieldTrainer ? [`צוות של ${extra.fieldTrainer.teamSpeciesIds.length} ברמה ${extra.fieldTrainer.level} — ניצחון = שלל, הפסד = איבוד ${extra.fieldTrainer.lossSilverPct}% מהכסף.`] : [])], ...extra };
   await battleWeather(b); // snapshot zone+phase weather for the whole battle
   // Opening switch-in abilities (Drizzle, Intimidate, terrain surges…)
   // in speed order, so the slower weather setter wins.
@@ -1539,6 +1540,22 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const teamNow = await userPokemon(req.user.id, 'team');
   if (!teamNow.some(p => p.hp > 0))
     return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
+  // Field trainer ambush: occasionally a bot trainer jumps in instead
+  // of a wild pokemon. Team level = user's highest pokemon level.
+  const ftCfg = sanitizeFieldTrainers((await gameConfig()).fieldTrainers);
+  const userSettings = sanitizeSettings(parse(req.user.settings, {}));
+  if (shouldEncounterTrainer(ftCfg, userSettings.fieldTrainers === false)) {
+    const botCfg = pickFieldTrainer(ftCfg);
+    if (botCfg) {
+      const level = scaledTeamLevel(teamNow.map((p: any) => p.level));
+      const fighters = [];
+      for (const sid of botCfg.teamSpeciesIds) fighters.push(await makeFighter(sid, level));
+      const label = `${botCfg.joker ? '🃏 ' : ''}${botCfg.name} · ${botCfg.title}`;
+      return startBattle(req, res, 'field-trainer', label, fighters, 0,
+        { zone: zone.id, levelLow, levelHigh,
+          fieldTrainer: { ...botCfg, level, lossSilverPct: ftCfg.lossSilverPct } });
+    }
+  }
   const luck = await bumpDailyEncounters(req.user.id);
   const luckBoost = await boostMult(req.user.id, 'luck');
   const tier = rollTier(boostedRates(rates, luck.multiplier * luckBoost),
@@ -2026,13 +2043,16 @@ async function battleActionInner(req: any, res: any) {
     // default 100), capped at the balance so it never goes negative.
     // Charged here once, centrally, for every 'lost' path.
     if (result === 'lost' && extra.lossPenalty === undefined) {
-      const cfg = await getLossPenaltyConfig();
       const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
-      const charge = lossCharge(Number(u?.silver) || 0, cfg.silver);
+      const isTrainer = b.kind === 'field-trainer' && b.fieldTrainer;
+      const cfg = await getLossPenaltyConfig();
+      const charge = isTrainer
+        ? trainerLossDrain(Number(u?.silver) || 0, b.fieldTrainer.lossSilverPct ?? 10)
+        : lossCharge(Number(u?.silver) || 0, cfg.silver);
       if (charge > 0) await addCurrency(req.user.id, 'silver', -charge);
-      extra = { ...extra, lossPenalty: charge, lossPenaltyConfigured: cfg.silver };
+      extra = { ...extra, lossPenalty: charge, lossPenaltyConfigured: isTrainer ? charge : cfg.silver, ...(isTrainer ? { fieldTrainerLossPct: b.fieldTrainer.lossSilverPct ?? 10 } : {}) };
       b.log.push(charge > 0
-        ? `הפסדת בקרב — שילמת ${charge} כסף.`
+        ? (isTrainer ? `הפסדת ל${b.fieldTrainer.name} — הוא לקח ${charge} כסף (${b.fieldTrainer.lossSilverPct ?? 10}% מהכסף שלך).` : `הפסדת בקרב — שילמת ${charge} כסף.`)
         : 'הפסדת בקרב.');
     }
     await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
@@ -2052,7 +2072,7 @@ async function battleActionInner(req: any, res: any) {
       ev: b.evGained || {}, activeAfter, team: await userPokemon(req.user.id, 'team'),
       inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
       zone: b.zone, levelLow: b.levelLow,
-      fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, ...extra };
+      fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, fieldTrainer: b.fieldTrainer || null, ...extra };
     lastBattleResults.set(req.user.id, { battleId: b.id, payload, at: now() });
     res.json(payload);
   };
@@ -2173,7 +2193,7 @@ async function battleActionInner(req: any, res: any) {
   // there): the battle is lost, whatever action was attempted.
   if (startOutcome === 'lost') { b.log.push('כל הצוות התעלף…'); return finish('lost'); }
   if (action === 'run') {
-    if (b.kind !== 'wild') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
+    if (b.kind !== 'wild' && b.kind !== 'field-trainer') return res.status(400).json({ error: 'אי אפשר לברוח מהקרב הזה' });
     const runVol = ensureVolatile(b.playerVolatile);
     if (runVol.trapTurns > 0 || runVol.ingrain || runVol.trappedBy)
       return res.status(400).json({ error: runVol.ingrain ? 'הפוקימון מושרש ולא יכול לברוח' : 'הפוקימון לכוד ולא יכול לברוח',
@@ -2438,8 +2458,22 @@ async function battleActionInner(req: any, res: any) {
     if (xpEvents.some(e => e.startsWith('evo-pending'))) b.log.push(`✨ ${displayName(activeNow)} רוצה להתפתח!`);
     b.idx++;
     if (b.idx >= b.opponents.length) {
-      const rewardSilver = Math.round(b.rewardSilver * await boostMult(req.user.id, 'money'));
-      await addCurrency(req.user.id, 'silver', rewardSilver);
+      const trainerLoot = b.kind === 'field-trainer' && b.fieldTrainer
+        ? rollTrainerLoot(b.fieldTrainer, b.fieldTrainer.level) : null;
+      const rewardSilver = Math.round((trainerLoot ? trainerLoot.silver : b.rewardSilver) * await boostMult(req.user.id, 'money'));
+      if (rewardSilver > 0) await addCurrency(req.user.id, 'silver', rewardSilver);
+      if (trainerLoot && trainerLoot.gold > 0) { await addCurrency(req.user.id, 'gold', trainerLoot.gold); b.log.push(`⭐ ${b.fieldTrainer.name} הפיל ${trainerLoot.gold} זהב!`); }
+      const trainerTicketDrops: any[] = [];
+      if (trainerLoot && trainerLoot.ticketBannerId && trainerLoot.ticketQty > 0) {
+        const banners = await loadSummonBanners();
+        const banner = banners.find((x: any) => x.id === trainerLoot.ticketBannerId);
+        if (banner) {
+          await grantSummonTickets(req.user.id, banner.id, trainerLoot.ticketQty);
+          trainerTicketDrops.push({ itemId: ticketItemId(banner.id), qty: trainerLoot.ticketQty, bannerId: banner.id,
+            he: `כרטיס זימון — ${banner.title}`, en: `Summon Ticket (${banner.id})`, kind: 'summon-ticket', sprite: summonTicketSprite });
+          b.log.push(`🎟️ קיבלת כרטיס זימון — ${banner.title}!`);
+        }
+      }
       await bumpStat(req.user.id, 'wins', 1);
       if (b.kind === 'pvp') { await bumpStat(req.user.id, 'pvpWins', 1); if (b.opponentUserId) await notify(b.opponentUserId, `${req.user.trainer_name} ניצח את הצוות שלך ב־PvP אסינכרוני.`, 'pvp'); }
       let badge = null;
@@ -2468,12 +2502,13 @@ async function battleActionInner(req: any, res: any) {
       const sDrops = b.kind === 'wild'
         ? await summonTicketDrops(req.user.id, opp).catch(() => []) : [];
       for (const d of sDrops) b.log.push(`🎟️ מצאת ${d.he} אחרי הקרב!`);
-      await notifyBattleRewards({ silver: rewardSilver, gold: cur.gold, candies: cur.candies,
+      await notifyBattleRewards({ silver: rewardSilver, gold: cur.gold + (trainerLoot?.gold || 0), candies: cur.candies,
         itemIds: [fDrop, drop, rDrop, ...cDrops,
+          ...trainerTicketDrops.map((d: any) => ({ id: d.itemId, qty: d.qty, he: d.he, sprite: d.sprite })),
           ...sDrops.map((d: any) => ({ id: d.itemId, qty: d.qty, he: d.he, sprite: d.sprite }))], badge });
-      return finish('won', { rewardSilver, rewardGold: cur.gold, rewardCandies: cur.candies,
+      return finish('won', { rewardSilver, rewardGold: cur.gold + (trainerLoot?.gold || 0), rewardCandies: cur.candies, fieldTrainer: b.fieldTrainer || null,
         badge, xpEvents, xpGain, apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
-        drops: [...await dropDetail([fDrop, drop, rDrop, ...cDrops]), ...sDrops],
+        drops: [...await dropDetail([fDrop, drop, rDrop, ...cDrops]), ...trainerTicketDrops, ...sDrops],
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
     }
@@ -3203,6 +3238,7 @@ const DEFAULT_CONFIG: any = {
   drops: { ...DEFAULT_DROPS },
   evTrain: { gainPerSession: 4, silverPerSession: 160, resetGold: 15, resetStatGold: 5 },
   profile: { genderChangeGold: 100 },
+  fieldTrainers: structuredClone(DEFAULT_FIELD_TRAINERS),
 };
 function sanitizeFieldLevels(v: any) {
   const d = DEFAULT_CONFIG.fieldLevels;
@@ -3252,7 +3288,8 @@ async function gameConfig() {
     expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
     round3: sanitizeRound3(saved.round3), round4: sanitizeRound4(saved.round4),
     drops: sanitizeDrops(saved.drops, saved.round3), evTrain: sanitizeEvTrain(saved.evTrain),
-    profile: { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(saved.profile?.genderChangeGold) || 100))) } };
+    profile: { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(saved.profile?.genderChangeGold) || 100))) },
+    fieldTrainers: sanitizeFieldTrainers(saved.fieldTrainers) };
 }
 app.post('/api/chat', auth, chatLimiter, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
@@ -5265,6 +5302,8 @@ app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
     next.profile = { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(req.body.profile.genderChangeGold) || 0))) };
   if (req.body.drops && typeof req.body.drops === 'object')
     next.drops = sanitizeDrops({ ...cur.drops, ...req.body.drops }, cur.round3);
+  if (req.body.fieldTrainers && typeof req.body.fieldTrainers === 'object')
+    next.fieldTrainers = sanitizeFieldTrainers(req.body.fieldTrainers);
   if (req.body.questRewards && typeof req.body.questRewards === 'object') {
     next.questRewards = {};
     for (const qst of QUESTS)
@@ -5364,6 +5403,7 @@ app.put('/api/admin/page-edit/:view', ...admin, wrap(async (req: any, res: any) 
   cfg.fieldLevels = sanitizeFieldLevels(cfg.fieldLevels);
   cfg.evTrain = sanitizeEvTrain(cfg.evTrain);
   cfg.drops = sanitizeDrops(cfg.drops, cfg.round3);
+  cfg.fieldTrainers = sanitizeFieldTrainers(cfg.fieldTrainers);
   if (pageHasDrops(view) && req.body?.customDrops !== undefined) {
     if (!Array.isArray(req.body.customDrops))
       return res.status(400).json({ error: 'רשימת דרופים לא תקינה' });
@@ -5909,6 +5949,30 @@ app.put('/api/admin/summon/banners', ...admin, wrap(async (req: any, res: any) =
   await adminLog(req, 'summon.banners.update', 'summon',
     banners.map(b => `${b.id}${b.published ? '' : ' (מוסתר)'}`).join(', '));
   res.json({ ok: true, banners, defaults: DEFAULT_BANNERS });
+}));
+
+// Field trainer bots editor (admin critical only).
+app.get('/api/admin/field-trainers', ...admin, wrap(async (_req: any, res: any) => {
+  const cfg = await gameConfig();
+  const species = (await getSpeciesIndex()).all.map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew || '', sprite: sp.sprite, legendary: !!sp.legendary, mythical: !!sp.mythical }));
+  res.json({ fieldTrainers: sanitizeFieldTrainers(cfg.fieldTrainers), defaults: DEFAULT_FIELD_TRAINERS, species,
+    banners: (await loadSummonBanners()).map((b: any) => ({ id: b.id, title: b.title })) });
+}));
+app.put('/api/admin/field-trainers', ...admin, wrap(async (req: any, res: any) => {
+  const cfg = await gameConfig();
+  cfg.fieldTrainers = req.body?.reset ? structuredClone(DEFAULT_FIELD_TRAINERS)
+    : sanitizeFieldTrainers(req.body?.fieldTrainers);
+  // Team species must exist.
+  const known = new Set((await getSpeciesIndex()).all.map((sp: any) => Number(sp.id)));
+  for (const b of cfg.fieldTrainers.bots)
+    for (const sid of b.teamSpeciesIds)
+      if (!known.has(sid)) return res.status(400).json({ error: `מין ${sid} בבוט "${b.name}" לא קיים` });
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify(cfg), now()]);
+  await adminLog(req, 'field_trainers.update', 'field-trainers',
+    `סיכוי=${cfg.fieldTrainers.encounterChancePct}% ג׳וקר=${cfg.fieldTrainers.jokerChancePct}% הפסד=${cfg.fieldTrainers.lossSilverPct}% בוטים=${cfg.fieldTrainers.bots.map((b: any) => b.id).join(',')}`);
+  res.json({ ok: true, fieldTrainers: cfg.fieldTrainers, defaults: DEFAULT_FIELD_TRAINERS });
 }));
 
 app.post('/api/profile/:id/gift', auth, wrap(async (req: any, res: any) => {

@@ -1108,6 +1108,10 @@ export function SettingsView({ ctx }: any) {
             v => save({ settings: { snow: v } }))}
           {toggle('אפקטים חזותיים', s.effects !== false,
             v => save({ settings: { effects: v } }))}
+          {toggle('מאמני שדה אקראיים', s.fieldTrainers !== false,
+            v => save({ settings: { fieldTrainers: v } },
+              v ? 'מאמני שדה הופעלו' : 'מאמני שדה כובו'),
+            'מאמנים יכולים לקפוץ בקרבות שדה. ניצחון = שלל כסף/זהב לפי חוזק המאמן, הפסד = איבוד 10% מהכסף. כיבוי עוצר אותם לגמרי.')}
           {toggle('אזהרה לפני פעולות בלתי הפיכות', s.confirmIrreversible !== false,
             v => save({ settings: { confirmIrreversible: v } }),
             'אישור נוסף לפני שחרור פוקימון או מחיקה')}

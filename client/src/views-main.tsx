@@ -1024,6 +1024,55 @@ export function PendingMovePrompt({ pokemon, onDecide, busy }: any) {
   );
 }
 
+const fieldTrainerSrc = (trainer: any) => {
+  const joker = !!trainer?.joker || trainer?.avatar === 'joker';
+  const n = Number(String(trainer?.avatar || '').split('-')[1]) || (joker ? 4 : 1);
+  return (TRAINERS.find((t: any) => t.id === n) || TRAINERS[0]).src;
+};
+// Versus split-screen intro for field-trainer encounters: trainer vs the
+// player's dressed character, speed lines, then reveal. Click/key skips.
+function TrainerVsIntro({ boot, trainer, onSkip }: any) {
+  const joker = !!trainer?.joker || trainer?.avatar === 'joker';
+  useEffect(() => {
+    const skip = () => onSkip();
+    window.addEventListener('keydown', skip);
+    return () => window.removeEventListener('keydown', skip);
+  }, [onSkip]);
+  return (
+    <div className={`trainer-vs-intro ${joker ? 'joker' : ''}`} dir="ltr" role="status"
+      aria-label={`קרב מול ${trainer.name}`} onClick={onSkip} title="לחץ לדילוג">
+      <span className="vs-speed-lines" aria-hidden>{Array.from({ length: 14 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}</span>
+      <div className="vs-side vs-player">
+        <span className="vs-char"><DressedTrainer boot={boot} user={boot.user} className="vs-dressed" /></span>
+        <span className="vs-name" dir="rtl"><small>אתה</small><b>{boot.user.trainerName || boot.user.username}</b></span>
+      </div>
+      <div className="vs-side vs-trainer">
+        <span className="vs-char"><img src={fieldTrainerSrc(trainer)} alt="" draggable={false} />
+          {joker && <span className="field-trainer-cards" aria-hidden><i>♠</i><i>♥</i><i>♣</i></span>}</span>
+        <span className="vs-name" dir="rtl"><small>{trainer.title || 'מאמן שדה'}</small><b>{joker ? '🃏 ' : ''}{trainer.name}</b></span>
+      </div>
+      <span className="vs-badge" aria-hidden>VS</span>
+      <span className="vs-skip" dir="rtl">לחץ לדילוג</span>
+    </div>
+  );
+}
+
+// Field-trainer figure standing BEHIND the opponent pokemon, so the
+// encounter reads as a trainer battle, not a wild pokemon with a label.
+function FieldTrainerFigure({ trainer }: any) {
+  if (!trainer) return null;
+  const joker = !!trainer.joker || trainer.avatar === 'joker';
+  const src = fieldTrainerSrc(trainer);
+  return (
+    <figure className={`field-trainer-figure ${joker ? 'joker' : ''}`} aria-label={`${trainer.name} — ${trainer.title || 'מאמן שדה'}`}>
+      <span className="field-trainer-aura" aria-hidden />
+      {joker && <span className="field-trainer-cards" aria-hidden><i>♠</i><i>♥</i><i>♣</i></span>}
+      <img src={src} alt="" draggable={false} />
+      <figcaption dir="rtl"><b>{joker ? '🃏 ' : ''}{trainer.name}</b>{trainer.title && <small>{trainer.title}</small>}</figcaption>
+    </figure>
+  );
+}
+
 export function BattleView({ ctx }: any) {
   const { boot, battle, setBattle, say, refresh, go } = ctx;
   const [zone, setZone] = useState(boot.zones[0].id);
@@ -1229,8 +1278,10 @@ export function BattleView({ ctx }: any) {
     if (introKey.current === key) return;
     introKey.current = key;
     if (skipIntro) { setIntro(''); return; }
-    setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.label);
-    const t = setTimeout(() => setIntro(''), 1050 / battleSpeed);
+    setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.kind === 'field-trainer' ? `מאמן שדה קפץ עליך! ${battle.fieldTrainer?.name || battle.label}` : battle.label);
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const ms = battle.kind === 'field-trainer' ? (reduced ? 700 : 2100) : 1050;
+    const t = setTimeout(() => setIntro(''), ms / battleSpeed);
     return () => clearTimeout(t);
   }, [battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
   // Legendary/mythical/very-rare/shiny encounter alert: dramatic banner,
@@ -1883,6 +1934,7 @@ export function BattleView({ ctx }: any) {
           {battle.opponentsTotal > 1 && <span className="chip">יריבים שנותרו: {battle.opponentsLeft}/{battle.opponentsTotal}</span>}
           {battle.weather && <span className="chip">{battle.weather.icon} {battle.weather.he} · {TYPE_HE[battle.weather.bonusType || battle.weather.type]} <bdi dir="ltr">+{weatherBonusPct(battle.weather)}%</bdi></span>}
           {battle.rewardSilver > 0 && <span className="chip">פרס: {fmt(battle.rewardSilver)} כסף</span>}
+          {battle.fieldTrainer && <span className="chip legendary-chip">{battle.fieldTrainer.joker ? '🃏 ג׳וקר · ' : 'מאמן שדה · '}צוות {battle.fieldTrainer.teamSpeciesIds.length} ברמה {battle.fieldTrainer.level} · שלל לפי חוזק · הפסד = −{battle.fieldTrainer.lossSilverPct}% כסף</span>}
           {battle.fieldBattleNumber && <span className="chip">⚔️ קרב שדה #{fmt(battle.fieldBattleNumber)}</span>}
           {battle.alert && <span className="chip legendary-chip">👑 {battle.alert.tierHe}{battle.alert.shiny && battle.alert.tier !== 'shiny' ? ' שייני' : ''}</span>}
           {(battle.clock || boot.clock) && clock.enabled && <span className="chip">{clock.isNight ? '🌙 לילה' : '☀️ יום'} <bdi dir="ltr">{clock.label}</bdi> · תור {(battle.turn || 0) + 1}</span>}
@@ -1897,14 +1949,16 @@ export function BattleView({ ctx }: any) {
           ))}
         </div>
       )}
-      <section className="battle-arena" style={zoneBg} dir="ltr">
+      <section className={`battle-arena ${battle.fieldTrainer ? 'has-field-trainer' : ''} ${battle.fieldTrainer?.joker ? 'joker-encounter' : ''}`} style={zoneBg} dir="ltr">
         <div className="arena-rays" aria-hidden />
         <div className="arena-horizon" aria-hidden />
         <div className="arena-particles" aria-hidden>
           {Array.from({ length: 20 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}
         </div>
         <div className="arena-floor" aria-hidden />
-        {intro && (
+        {intro && battle.fieldTrainer ? (
+          <TrainerVsIntro boot={boot} trainer={battle.fieldTrainer} onSkip={() => setIntro('')} />
+        ) : intro && (
           <div className="battle-intro" dir="rtl" role="status">
             <span className="battle-intro-flash" aria-hidden />
             <Pokeball size={58} spinning />
@@ -1986,6 +2040,7 @@ export function BattleView({ ctx }: any) {
             {(opp.volatile?.reflectTurns > 0 || opp.volatile?.lightScreenTurns > 0) && (
               <span className={`screen-shield ${opp.volatile?.reflectTurns > 0 ? 'reflect' : ''} ${opp.volatile?.lightScreenTurns > 0 ? 'light' : ''}`}
                 title="מסך מגן פעיל" aria-hidden />)}
+            {battle.fieldTrainer && <FieldTrainerFigure trainer={battle.fieldTrainer} />}
             <PokeImg p={opp} className={`battle-sprite ${opp.ivPercent >= 85 ? 'aura' : ''} ${battle.alert ? 'legendary-glow' : ''} ${['catching', 'catch-wiggle', 'catch-success'].includes(anim) ? 'sucked' : ''} ${anim === 'catch-fail' ? 'breakout' : ''}`}
               style={anim === 'catching' ? { animationDuration: `${catchMs.throw}ms` }
                 : anim === 'catch-fail' ? { animationDuration: `${catchMs.fail}ms` } : undefined}
@@ -2016,7 +2071,7 @@ export function BattleView({ ctx }: any) {
             <span className="tab-ico switch"><Icon name="swap" size={19} /></span>
             <span className="tab-txt"><b>החלפה</b><small>{needSwitch ? 'בחר מחליף!' : 'החלף לוחם'}</small></span>
           </button>
-          {battle.canCatch && (
+          {(battle.canCatch || battle.flee) && (
             <button className="run-btn" disabled={busy || needSwitch} onClick={async () => {
               const f = battle.flee;
               const ok = await confirmDialog(f

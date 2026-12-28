@@ -67,10 +67,11 @@ export interface UserSettings {
   // Personal encounter-alert opt-outs. Legendary/mythical alerts are
   // mandatory for everyone — deliberately no field to turn them off.
   alertVeryRare: boolean; alertShiny: boolean;
+  fieldTrainers: boolean; // random field trainer bots may ambush (default on)
 }
 export const DEFAULT_SETTINGS: UserSettings = {
   notifPrefs: {}, music: true, snow: true, effects: true, confirmIrreversible: true,
-  messageFrom: 'all', alertVeryRare: true, alertShiny: true,
+  messageFrom: 'all', alertVeryRare: true, alertShiny: true, fieldTrainers: true,
 };
 export function sanitizeSettings(input: any): UserSettings {
   const prefs: Record<string, boolean> = {};
@@ -87,6 +88,7 @@ export function sanitizeSettings(input: any): UserSettings {
       ? input.messageFrom : 'all',
     alertVeryRare: bool(input?.alertVeryRare, true),
     alertShiny: bool(input?.alertShiny, true),
+    fieldTrainers: bool(input?.fieldTrainers, true),
   };
 }
 export const notifEnabled = (settings: UserSettings, kind: string) =>

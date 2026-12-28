@@ -11,6 +11,7 @@ export interface CustomDropItem {
 }
 export interface DropsConfig {
   wildSilverPerLevel: number;   // field-battle silver = foe level x this
+  wildSilverChancePct: number;  // chance silver drops at all (100 = always, legacy)
   wildSilverVariancePct: number; // ± random spread around that amount
   pvpSilver: number;             // async PvP win silver
   goldChancePct: number; goldMin: number; goldMax: number;
@@ -25,7 +26,7 @@ export interface DropsConfig {
   customItems: CustomDropItem[];
 }
 export const DEFAULT_DROPS: DropsConfig = {
-  wildSilverPerLevel: 8, wildSilverVariancePct: 0, pvpSilver: 1000,
+  wildSilverPerLevel: 8, wildSilverChancePct: 100, wildSilverVariancePct: 0, pvpSilver: 1000,
   goldChancePct: 5, goldMin: 1, goldMax: 2,
   candiesChancePct: 5, candiesMin: 1, candiesMax: 3,
   regularItemChancePct: 8, regularItemQty: 1,
@@ -79,6 +80,7 @@ export function sanitizeDrops(input: any, legacyRound3?: any): DropsConfig {
   const candies = range('candiesMin', 'candiesMax');
   return {
     wildSilverPerLevel: num(src.wildSilverPerLevel, 0, 10000, d.wildSilverPerLevel),
+    wildSilverChancePct: num(src.wildSilverChancePct, 0, 100, d.wildSilverChancePct),
     wildSilverVariancePct: num(src.wildSilverVariancePct, 0, 100, d.wildSilverVariancePct),
     pvpSilver: Math.round(num(src.pvpSilver, 0, 1000000, d.pvpSilver)),
     goldChancePct: pct('goldChancePct'), goldMin: gold.min, goldMax: gold.max,
@@ -95,6 +97,8 @@ export function sanitizeDrops(input: any, legacyRound3?: any): DropsConfig {
 }
 // Field-battle silver for a foe of this level, with optional ± variance.
 export function wildSilver(level: number, cfg: DropsConfig, rand = Math.random): number {
+  const chance = cfg.wildSilverChancePct ?? 100;
+  if (chance <= 0 || (chance < 100 && rand() * 100 >= chance)) return 0;
   const base = Math.max(0, level) * cfg.wildSilverPerLevel;
   if (!cfg.wildSilverVariancePct) return Math.round(base);
   const spread = base * cfg.wildSilverVariancePct / 100;

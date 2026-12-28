@@ -1,6 +1,7 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
+import { FieldTrainersEditor } from './views-field-trainers';
 import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser, cosmeticLayerSrc } from './lib';
 
 // Living nav cards + hero per tab (same language as the guide redesign):
@@ -18,6 +19,8 @@ const TABS: any[] = [
     note: 'משקלי הופעה במפגשי שדה, שייני ו־Luck Boost יומי — נכנס לתוקף מיד.' },
   { id: 'drops', he: 'דרופים', sub: 'כל מה שנופל בקרבות', item: 'nugget', color: '#d4a017',
     note: 'כסף, זהב, ממתקים, אבני מגה, לוחות, חפצי צורה והתפתחות, אפריקורן ופריטים — סיכויים וכמויות.' },
+  { id: 'field-trainers', he: 'מאמני שדה', sub: 'בוטים ושלל', art: 150, color: '#f26430',
+    note: 'בוטי מאמן שקופצים בקרבות שדה — צוותים, סיכויים, שלל כסף/זהב והג׳וקר האגדי.' },
   { id: 'characters', he: 'דמויות', sub: 'מאמנים לבחירה', art: 133, color: '#b06ee8',
     note: 'דמויות המאמן שהשחקנים בוחרים בפרופיל שלהם.' },
   { id: 'cosmetics', he: 'קוסמטיקס', sub: 'בגדי מאמן ובונוסים', item: 'lucky-egg', color: '#e64980',
@@ -87,7 +90,7 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 // Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
 // settings/economy, and the species/item catalogs (appearance + prices).
 // The server enforces the same split on every endpoint (roles.ts).
-const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics'];
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   const myRole = roleOfUser(ctx.boot.user);
@@ -118,6 +121,7 @@ export function AdminView({ ctx }: any) {
       {activeTab === 'grant' && <Grant ctx={ctx} />}
       {activeTab === 'rates' && <Rates ctx={ctx} />}
       {activeTab === 'drops' && <DropsAdmin ctx={ctx} />}
+      {activeTab === 'field-trainers' && <FieldTrainersEditor say={ctx.say} />}
       {activeTab === 'characters' && <Characters ctx={ctx} />}
       {activeTab === 'cosmetics' && <CosmeticsAdmin ctx={ctx} />}
       {activeTab === 'users' && <Users ctx={ctx} />}
@@ -1424,12 +1428,13 @@ function DropsAdmin({ ctx }: any) {
       <section className="card" style={{ border: '2px solid #d4a017', boxShadow: '0 0 0 3px rgba(212,160,23,.18)' }}>
         <SectionTitle icon="crown">כסף ומטבעות מקרבות שדה</SectionTitle>
         <p className="muted" style={EXPLAIN}>
-          כסף נופל בכל ניצחון בקרב שדה: רמת היריב × הכסף־לרמה, עם פיזור אקראי
+          כסף נופל בניצחון בקרב שדה לפי סיכוי הנפילה (100% = תמיד, כמו היום): רמת היריב × הכסף־לרמה, עם פיזור אקראי
           אופציונלי של ± אחוזים. זהב וממתקים נופלים לפי סיכוי, בטווח כמות.
           0% = כבוי. הכול נכנס להתראות הדרופים של השחקן.
         </p>
         <div className="row wrap" style={{ gap: 18 }}>
           {field('wildSilverPerLevel', '🪙 כסף לכל רמת יריב', { step: 0.5 })}
+          {field('wildSilverChancePct', '🪙 סיכוי נפילת כסף %', { max: 100, step: 0.5 })}
           {field('wildSilverVariancePct', '🪙 פיזור כסף ±%', { max: 100, step: 5 })}
         </div>
         <div className="row wrap" style={{ gap: 18, marginTop: 12 }}>
