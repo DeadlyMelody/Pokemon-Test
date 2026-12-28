@@ -322,3 +322,55 @@ body { transition: background-color .3s, color .3s; }
 :root[data-theme="dark"] .summon-info-new .summon-pool-mon {
   background: var(--surface); color: var(--ink); border-color: rgba(255,255,255,.14);
 }
+
+/* theme audit 2026-12-28: --panel was never re-tokened, so every .card
+   stayed white in dark mode (private messages screenshot). */
+:root[data-theme="dark"] {
+  --panel: linear-gradient(160deg, rgba(24,42,88,.97), rgba(13,25,58,.95));
+  --panel-dark: linear-gradient(135deg, #0a173e, #14305f 62%, #1d4e8a);
+  --ink-soft: #c3d4f2;
+  --ring: 0 0 0 1.5px rgba(255,255,255,.16), 0 18px 38px rgba(0,0,0,.45);
+}
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .empty,
+:root[data-theme="dark"] .shop-controls,
+:root[data-theme="dark"] .rte-toolbar,
+:root[data-theme="dark"] .wallet-row,
+:root[data-theme="dark"] .tile,
+:root[data-theme="dark"] .gym-card,
+:root[data-theme="dark"] .pd-panel,
+:root[data-theme="dark"] .content > div > p.muted,
+:root[data-theme="dark"] .content > div > .muted,
+:root[data-theme="dark"] .content > p.muted,
+:root[data-theme="dark"] .content > div > .chips,
+:root[data-theme="dark"] .content > .chips {
+  background: var(--panel); color: var(--ink); border-color: rgba(255,255,255,.14);
+}
+:root[data-theme="dark"] .center-scene {
+  background: linear-gradient(rgba(8,17,44,.82), rgba(8,17,44,.92)), var(--asset-center, none) center/cover;
+  color: var(--ink);
+}
+:root[data-theme="dark"] .town-stage { background: var(--panel); color: var(--ink); }
+:root[data-theme="dark"] .celeb-body { background: linear-gradient(180deg,#14265a,#0a173e); color: var(--ink); }
+:root[data-theme="dark"] .celeb-sacrifice { background: linear-gradient(180deg,rgba(242,100,48,.18),rgba(242,100,48,.1)); color: var(--ink); }
+:root[data-theme="dark"] .celeb-warn { background: linear-gradient(135deg,rgba(255,176,32,.16),rgba(242,100,48,.12)); color: var(--ink); }
+:root[data-theme="dark"] .ach-reward { background: linear-gradient(120deg,rgba(255,176,32,.22),rgba(255,176,32,.12)); color: var(--ink); }
+:root[data-theme="dark"] .achievement-card.ready { background: rgba(255,176,32,.14); color: var(--ink); }
+:root[data-theme="dark"] .admin-page .check-label:has(input:checked) { background: linear-gradient(150deg,rgba(47,191,113,.2),rgba(47,191,113,.1)); color: var(--ink); }
+:root[data-theme="dark"] .berry-choice.selected,
+:root[data-theme="dark"] .chain-item.current { background: rgba(242,100,48,.16); color: var(--ink); }
+:root[data-theme="dark"] .chat-row.mine .chat-bubble { background: linear-gradient(140deg,rgba(242,100,48,.3),rgba(242,100,48,.18)); color: var(--ink); }
+:root[data-theme="dark"] .chat-row.mentioned .chat-bubble { background: linear-gradient(140deg,rgba(255,176,32,.3),rgba(255,176,32,.16)); color: var(--ink); }
+:root[data-theme="dark"] .battle-result-log,
+:root[data-theme="dark"] .battle-ui-v5 .move-stats { background: rgba(255,255,255,.08); color: var(--ink); }
+:root[data-theme="dark"] .nature-note { background: rgba(47,191,113,.16); color: var(--ink); border-color: rgba(47,191,113,.45); }
+:root[data-theme="dark"] .daily-day.next { background: linear-gradient(160deg,rgba(255,176,32,.3),rgba(255,176,32,.14)); color: var(--ink); }
+:root[data-theme="dark"] .daily-day.done { background: linear-gradient(160deg,rgba(47,191,113,.28),rgba(47,191,113,.12)); color: #b9f4d2; }
+:root[data-theme="dark"] .qty-tag { background: #10204a; color: #ffd166; }
+:root[data-theme="dark"] .region-here { color: #10204a; }
+:root[data-theme="dark"] .stage-status-chip,
+:root[data-theme="dark"] .r4-math-net,
+:root[data-theme="dark"] .r3-recipe-stage,
+:root[data-theme="dark"] .detail-side.r3-calc-stage,
+:root[data-theme="dark"] .wardrobe-pedestal { background: var(--surface); color: var(--ink); border-color: rgba(255,255,255,.14); }
+:root[data-theme="dark"] .summon-cine-event { color: #10204a; }
