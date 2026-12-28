@@ -97,7 +97,7 @@ import { requireStrongSecret, rateLimit, securityHeaders, safeEqual } from './se
 import { DEFAULT_BANNERS, STARTER_BASE_IDS, PSEUDO_BASE_IDS, sanitizeBanners,
   bannerActive, normalizedOdds, rollPokemon, rollItemReward, ticketDropMatches,
   ticketItemId, pityDue, pityAfter, tierAtLeast, maxTier,
-  type SummonBanner, type SummonTier } from './summon.js';
+  type SummonBanner, type SummonTier, resolveFeaturedIds, summonWeekEndsAt } from './summon.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -5696,11 +5696,16 @@ async function summonPayload(user: any) {
   const pity = Object.fromEntries(pityRows.map((r: any) => [r.banner_id,
     { count: Math.max(0, Number(r.count || 0)), guaranteedFeatured: !!Number(r.guaranteed_featured) }]));
   const titleOf = (id: string) => banners.find(b => b.id === id)?.title || id;
-  const pub = banners.filter(b => bannerActive(b, now())).map(b => {
-    const poolIds = b.kind === 'pokemon' ? summonPoolIds(b, all) : [];
+  const pub = banners.filter(b => bannerActive(b, now())).map(rawB => {
+    const poolIds = rawB.kind === 'pokemon' ? summonPoolIds(rawB, all) : [];
+    const featuredIds = resolveFeaturedIds(rawB, poolIds, now());
+    const b = { ...rawB, featuredSpeciesIds: featuredIds };
     const weightTotal = b.itemRewards.reduce((sum, r) => sum + r.weight, 0) || 1;
     return {
-      ...b, ticketItemId: ticketItemId(b.id), ticketSprite: summonTicketSprite,
+      ...b, ticketItemId: ticketItemId(b.id),
+      ticketSprite: b.ticketIconUrl || summonTicketSprite,
+      featuredInfo: { mode: b.featuredMode, count: b.featuredCount,
+        nextRotationAt: b.featuredMode === 'weekly' ? summonWeekEndsAt(now()) : 0 },
       odds: normalizedOdds(b), tickets: tickets[b.id] || 0,
       pity: { count: pity[b.id]?.count || 0, every: b.pityEvery, tier: b.pityTier,
         guaranteedFeatured: !!pity[b.id]?.guaranteedFeatured },
@@ -5727,21 +5732,26 @@ async function summonPayload(user: any) {
       tier: h.tier, ivPercent: Number(h.iv_percent || 0),
       shiny: !!Number(h.shiny), createdAt: Number(h.created_at) };
   });
-  return { banners: pub, history, gold: Number(user.gold || 0), silver: Number(user.silver || 0) };
+  return { banners: pub, history, trainerName: user.trainer_name || user.username || '',
+    gold: Number(user.gold || 0), silver: Number(user.silver || 0) };
 }
 app.get('/api/summon', auth, wrap(async (req: any, res: any) => {
   res.json(await summonPayload(req.user));
 }));
 app.post('/api/summon/pull', auth, wrap(async (req: any, res: any) => {
   const bannerId = String(req.body?.bannerId || '');
-  const count = Number(req.body?.count) === 10 ? 10 : Number(req.body?.count) === 1 ? 1 : 0;
-  if (!count) return res.status(400).json({ error: 'אפשר לזמן ×1 או ×10' });
-  const banner = (await loadSummonBanners()).find(b => b.id === bannerId);
-  if (!banner || !bannerActive(banner, now()))
+  const count = Math.round(Number(req.body?.count) || 0);
+  const rawBanner = (await loadSummonBanners()).find(b => b.id === bannerId);
+  if (!rawBanner || !bannerActive(rawBanner, now()))
     return res.status(404).json({ error: 'הבאנר לא פעיל כרגע' });
+  const allowedCounts = (rawBanner.pullButtons || []).filter(x => x.enabled).map(x => x.count);
+  if (!count || !(allowedCounts.length ? allowedCounts : [1, 10]).includes(count))
+    return res.status(400).json({ error: 'כמות זימון לא מוגדרת בבאנר הזה' });
   const all = await loadAllSpecies();
   const byId = new Map(all.map((sp: any) => [Number(sp.id), sp]));
-  const poolIds = banner.kind === 'pokemon' ? summonPoolIds(banner, all) : [];
+  const poolIds = rawBanner.kind === 'pokemon' ? summonPoolIds(rawBanner, all) : [];
+  const banner = { ...rawBanner,
+    featuredSpeciesIds: resolveFeaturedIds(rawBanner, poolIds, now()) };
   if (banner.kind === 'pokemon' && !poolIds.length)
     return res.status(400).json({ error: 'מאגר הבאנר ריק — פנה לאדמין' });
   if (banner.kind !== 'pokemon' && !banner.itemRewards.length)
@@ -5783,7 +5793,7 @@ app.post('/api/summon/pull', auth, wrap(async (req: any, res: any) => {
       for (let i = 0; i < count; i++) {
         let minTier: SummonTier | undefined =
           pityDue(banner, pityCount) ? banner.pityTier : undefined;
-        if (count === 10 && i === count - 1 && !tenMet)
+        if (count >= 10 && i === count - 1 && !tenMet)
           minTier = minTier ? maxTier(minTier, banner.tenGuaranteeTier) : banner.tenGuaranteeTier;
         if (banner.kind === 'pokemon') {
           const roll = rollPokemon(banner, poolIds, Math.random, minTier)!;

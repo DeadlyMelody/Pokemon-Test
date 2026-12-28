@@ -29,6 +29,7 @@ export type PoolCategory = 'starter' | 'pseudo' | 'legendary' | 'mythical' | 'cu
 export type DropCategory = 'starter' | 'pseudo' | 'legendary' | 'mythical' | 'any' | 'none';
 
 export interface SummonItemReward { itemId: string; qty: number; weight: number; tier: SummonTier }
+export interface SummonPullButton { id: string; label: string; count: number; enabled: boolean; style: 'light'|'gold'|'accent' }
 export interface SummonBanner {
   id: string;
   title: string;
@@ -59,6 +60,30 @@ export interface SummonBanner {
   pityEvery: number; // 0 = pity off
   pityTier: SummonTier;
   tenGuaranteeTier: SummonTier;
+  // Rate-Up rotation: manual featured list, or weekly deterministic
+  // pick of featuredCount species from the pool (seed editable).
+  featuredMode: 'manual' | 'weekly';
+  featuredCount: number;
+  featuredSeed: number;
+  // Page design / copy — everything on the summon page is admin-editable.
+  kicker: string;
+  accent2: string;
+  bgImageUrl: string;
+  heroScale: number; // %
+  heroOffsetX: number; heroOffsetY: number;
+  eventLabel: string;
+  ticketIconUrl: string;
+  infoTitle: string;
+  infoText: string;
+  guaranteeText: string; // {count} {tier}
+  pityText: string; // {tier} {left} {count} {every}
+  weeklyText: string;
+  buyLabel: string;
+  buyQuantities: number[];
+  showBuyGold: boolean; showBuySilver: boolean;
+  showWallet: boolean; showRateUp: boolean; showPityBar: boolean;
+  showDesc: boolean; showChips: boolean; showNameplate: boolean;
+  pullButtons: SummonPullButton[];
 }
 export const ticketItemId = (bannerId: string) => `summon-ticket-${bannerId}`;
 
@@ -128,6 +153,22 @@ const base = (over: Partial<SummonBanner>): SummonBanner => ({
   ticketGoldPrice: 0, ticketSilverPrice: 0,
   startsAt: 0, endsAt: 0, published: true, sort: 0, accent: '#ffb020',
   pityEvery: 50, pityTier: 'A', tenGuaranteeTier: 'B',
+  featuredMode: 'manual', featuredCount: 3, featuredSeed: 1,
+  kicker: '', accent2: '#f26430', bgImageUrl: '',
+  heroScale: 100, heroOffsetX: 0, heroOffsetY: 0,
+  eventLabel: 'EVENT', ticketIconUrl: '',
+  infoTitle: '', infoText: '',
+  guaranteeText: 'כל זימון ×{count} מבטיח לפחות תוצאה אחת בדרגה {tier} ומעלה.',
+  pityText: 'דרגה {tier} ומעלה מובטחת תוך {left} זימונים ({count}/{every}).',
+  weeklyText: 'Rate-Up שבועי — המובלטים מתחלפים בכל שבוע',
+  buyLabel: 'קניית כרטיסים', buyQuantities: [1, 10],
+  showBuyGold: true, showBuySilver: true,
+  showWallet: true, showRateUp: true, showPityBar: true,
+  showDesc: true, showChips: true, showNameplate: true,
+  pullButtons: [
+    { id: 'pull-1', label: 'זימון', count: 1, enabled: true, style: 'light' },
+    { id: 'pull-10', label: 'זימון', count: 10, enabled: true, style: 'gold' },
+  ],
   ...over,
 });
 
@@ -153,9 +194,9 @@ export const DEFAULT_BANNERS: SummonBanner[] = [
   }),
   base({
     id: 'legendary', title: 'זימון אגדיים', subtitle: 'האגדיים של כל המחוזות',
-    desc: 'פוקימונים אגדיים מכל הדורות, עם Rate-Up ל־Mewtwo, Lugia ו־Rayquaza. כרטיס נופל מניצחון על אגדי, או נקנה בזהב.',
+    desc: 'פוקימונים אגדיים מכל הדורות, עם Rate-Up שבועי מתחלף. כרטיס נופל מניצחון על אגדי, או נקנה בזהב.',
     poolCategory: 'legendary', speciesIds: [],
-    featuredSpeciesIds: [150, 249, 384], featuredRatePct: 15,
+    featuredSpeciesIds: [150, 249, 384], featuredRatePct: 15, featuredMode: 'weekly', featuredCount: 3,
     tierOdds: odds(0.8, 6, 28, 40, 25.2), level: 30,
     ticketDropCategory: 'legendary', ticketDropChancePct: 25,
     ticketGoldPrice: 50,
@@ -257,6 +298,44 @@ export function sanitizeBanner(input: any, fallback?: SummonBanner): SummonBanne
     pityEvery: clampInt(b.pityEvery, 0, 10000, f.pityEvery),
     pityTier: cleanTier(b.pityTier, f.pityTier),
     tenGuaranteeTier: cleanTier(b.tenGuaranteeTier, f.tenGuaranteeTier),
+    featuredMode: b.featuredMode === 'weekly' ? 'weekly' : b.featuredMode === 'manual' ? 'manual' : f.featuredMode,
+    featuredCount: clampInt(b.featuredCount, 1, 10, f.featuredCount),
+    featuredSeed: clampInt(b.featuredSeed, -1000000000, 1000000000, f.featuredSeed),
+    kicker: String(b.kicker ?? f.kicker).slice(0, 120),
+    accent2: /^#[0-9a-fA-F]{6}$/.test(String(b.accent2 || '')) ? String(b.accent2) : f.accent2,
+    bgImageUrl: /^https?:\/\/[^\s"'<>]+$/.test(String(b.bgImageUrl || '')) ? String(b.bgImageUrl).slice(0, 500) : '',
+    heroScale: clampInt(b.heroScale, 40, 160, f.heroScale),
+    heroOffsetX: clampInt(b.heroOffsetX, -300, 300, f.heroOffsetX),
+    heroOffsetY: clampInt(b.heroOffsetY, -300, 300, f.heroOffsetY),
+    eventLabel: String(b.eventLabel ?? f.eventLabel).slice(0, 24),
+    ticketIconUrl: /^https?:\/\/[^\s"'<>]+$/.test(String(b.ticketIconUrl || '')) ? String(b.ticketIconUrl).slice(0, 500) : '',
+    infoTitle: String(b.infoTitle ?? f.infoTitle).slice(0, 120),
+    infoText: String(b.infoText ?? f.infoText).slice(0, 1200),
+    guaranteeText: String(b.guaranteeText ?? f.guaranteeText).slice(0, 300),
+    pityText: String(b.pityText ?? f.pityText).slice(0, 300),
+    weeklyText: String(b.weeklyText ?? f.weeklyText).slice(0, 200),
+    buyLabel: String(b.buyLabel ?? f.buyLabel).slice(0, 60),
+    buyQuantities: ((): number[] => {
+      const qs = [...new Set<number>((Array.isArray(b.buyQuantities) ? b.buyQuantities : f.buyQuantities)
+        .map((x: any) => Math.round(Number(x))).filter((x: number) => x >= 1 && x <= 100))].slice(0, 4);
+      return qs.length ? qs : [1, 10];
+    })(),
+    showBuyGold: b.showBuyGold !== undefined ? !!b.showBuyGold : f.showBuyGold,
+    showBuySilver: b.showBuySilver !== undefined ? !!b.showBuySilver : f.showBuySilver,
+    showWallet: b.showWallet !== undefined ? !!b.showWallet : f.showWallet,
+    showRateUp: b.showRateUp !== undefined ? !!b.showRateUp : f.showRateUp,
+    showPityBar: b.showPityBar !== undefined ? !!b.showPityBar : f.showPityBar,
+    showDesc: b.showDesc !== undefined ? !!b.showDesc : f.showDesc,
+    showChips: b.showChips !== undefined ? !!b.showChips : f.showChips,
+    showNameplate: b.showNameplate !== undefined ? !!b.showNameplate : f.showNameplate,
+    pullButtons: (Array.isArray(b.pullButtons) && b.pullButtons.length ? b.pullButtons : f.pullButtons)
+      .slice(0, 6).map((x: any, i: number) => ({
+        id: String(x?.id || `pull-${i + 1}`).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 40) || `pull-${i + 1}`,
+        label: String(x?.label ?? 'זימון').slice(0, 40) || 'זימון',
+        count: clampInt(x?.count, 1, 100, i === 0 ? 1 : 10),
+        enabled: x?.enabled !== false,
+        style: ['light', 'gold', 'accent'].includes(x?.style) ? x.style : (i === 0 ? 'light' : 'gold'),
+      })),
   };
 }
 
@@ -374,3 +453,41 @@ export const pityDue = (b: SummonBanner, count: number) =>
   b.pityEvery > 0 && count + 1 >= b.pityEvery;
 export const pityAfter = (b: SummonBanner, count: number, tier: SummonTier) =>
   tierAtLeast(tier, b.pityTier) ? 0 : count + 1;
+
+// Weekly Rate-Up rotation. Deterministic for everyone: same banner +
+// seed + ISO-ish week (Monday-start UTC) always picks the same set,
+// next week a different random-looking set. Admin can switch to manual,
+// change count/seed, or edit the manual list.
+export const summonWeekIndex = (atMs: number) =>
+  Math.floor((Math.floor(atMs / 86400000) + 3) / 7);
+export const summonWeekEndsAt = (atMs: number) =>
+  ((summonWeekIndex(atMs) + 1) * 7 - 3) * 86400000;
+function hashSeed(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+export function resolveFeaturedIds(
+  b: SummonBanner, poolIds: number[], atMs: number,
+): number[] {
+  const pool = [...new Set(poolIds)].filter(id => id > 0);
+  if (b.featuredMode !== 'weekly')
+    return b.featuredSpeciesIds.filter(id => pool.includes(id));
+  if (!pool.length) return [];
+  let state = hashSeed(`${b.id}:${b.featuredSeed}:${summonWeekIndex(atMs)}`) || 1;
+  const rng = () => { // mulberry32
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const shuffled = [...pool];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled.slice(0, Math.min(b.featuredCount || 3, pool.length));
+}
+export const effectiveBanner = (b: SummonBanner, poolIds: number[], atMs: number): SummonBanner =>
+  ({ ...b, featuredSpeciesIds: resolveFeaturedIds(b, poolIds, atMs) });

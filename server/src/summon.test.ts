@@ -4,7 +4,8 @@ import {
   DEFAULT_BANNERS, STARTER_BASE_IDS, PSEUDO_BASE_IDS, sanitizeBanners,
   sanitizeBanner, bannerActive, normalizedOdds, rollTier, ivsForPercent,
   ivPercentOf, rollPokemon, rollItemReward, speciesDropCategories,
-  ticketDropMatches, pityDue, pityAfter, ticketItemId,
+  ticketDropMatches, pityDue, pityAfter, ticketItemId, resolveFeaturedIds,
+  summonWeekIndex, summonWeekEndsAt,
 } from './summon.js';
 
 // Deterministic rng cycling through fixed values.
@@ -155,4 +156,42 @@ test('pity due/after bookkeeping', () => {
   assert.equal(pityAfter(b, 49, 'A'), 0);
   assert.equal(pityAfter(b, 3, 'S'), 0);
   assert.equal(pityDue({ ...b, pityEvery: 0 }, 999), false);
+});
+
+test('weekly rate-up: deterministic 3, rotates next week, manual untouched', () => {
+  const legendary = DEFAULT_BANNERS.find(b => b.id === 'legendary')!;
+  assert.equal(legendary.featuredMode, 'weekly');
+  const pool = Array.from({ length: 71 }, (_, i) => i + 1);
+  const t = Date.UTC(2026, 11, 28, 12); // Monday
+  const a = resolveFeaturedIds(legendary, pool, t);
+  assert.equal(a.length, 3);
+  assert.equal(new Set(a).size, 3);
+  assert.deepEqual(resolveFeaturedIds(legendary, pool, t + 3600000), a); // same week
+  const next = resolveFeaturedIds(legendary, pool, summonWeekEndsAt(t) + 1000);
+  assert.equal(next.length, 3);
+  assert.notDeepEqual(next, a); // rotated
+  assert.ok(summonWeekEndsAt(t) > t);
+  assert.equal(summonWeekIndex(summonWeekEndsAt(t) + 1000), summonWeekIndex(t) + 1);
+  const manual = sanitizeBanner({ id: 'm', featuredMode: 'manual',
+    featuredSpeciesIds: [150, 249, 999] });
+  assert.deepEqual(resolveFeaturedIds(manual, [150, 249, 384], t), [150, 249]);
+  const seeded = sanitizeBanner({ ...legendary, featuredSeed: 99 });
+  assert.notDeepEqual(resolveFeaturedIds(seeded, pool, t), a);
+});
+
+test('design fields sanitize: buttons, toggles, urls, hero scale', () => {
+  const b = sanitizeBanner({ id: 'd', heroScale: 999, bgImageUrl: 'javascript:alert(1)',
+    ticketIconUrl: 'https://example.com/t.png', showWallet: false,
+    buyQuantities: [5, 5, 0, 20],
+    pullButtons: [{ label: 'זמן!', count: 5, style: 'accent' },
+      { label: '', count: 0, enabled: false, style: 'nope' }] });
+  assert.equal(b.heroScale, 160);
+  assert.equal(b.bgImageUrl, '');
+  assert.equal(b.ticketIconUrl, 'https://example.com/t.png');
+  assert.equal(b.showWallet, false);
+  assert.deepEqual(b.buyQuantities, [5, 20]);
+  assert.equal(b.pullButtons.length, 2);
+  assert.equal(b.pullButtons[0].count, 5);
+  assert.equal(b.pullButtons[1].enabled, false);
+  assert.equal(b.pullButtons[1].label, 'זימון');
 });

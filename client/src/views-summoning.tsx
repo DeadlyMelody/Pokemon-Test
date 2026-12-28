@@ -16,6 +16,8 @@ const DROP_HE: any = {
   any: 'כל ניצחון בקרב שדה',
   none: 'לא נופל מקרבות',
 };
+const fillText = (tpl: string, vars: any) => String(tpl || '')
+  .replace(/\{(\w+)\}/g, (_m, k) => vars[k] ?? `{${k}}`);
 const bestTierOf = (results: any[]) =>
   results.reduce((best, r) => TIER_RANK[r.tier] > TIER_RANK[best] ? r.tier : best, 'D');
 
@@ -33,7 +35,7 @@ function countdownText(endsAt: number, nowMs: number) {
 function ResultCard({ r, big }: any) {
   return (
     <div className={`summon-result tier-${r.tier} ${big ? 'big' : ''} ${r.shiny ? 'shiny' : ''}`}>
-      <span className="summon-result-glow" aria-hidden />
+      <span className="summon-result-glow" aria-hidden /><span className="summon-history-frame" aria-hidden /><span className="summon-history-shine" aria-hidden />
       {r.isNew && <span className="summon-new-badge">חדש!</span>}
       {r.featured && <span className="summon-featured-badge">Rate-Up</span>}
       <span className={`summon-tier-badge tier-${r.tier}`}>{r.tier}</span>
@@ -215,8 +217,15 @@ export function SummoningView({ ctx }: any) {
 
   return (
     <div className="summon-page">
-      <section className="summon-cine" style={{ ['--accent' as any]: banner.accent }}>
-        <span className="summon-cine-bg" aria-hidden />
+      <section className="summon-cine" style={{ ['--accent' as any]: banner.accent,
+        ['--accent2' as any]: banner.accent2 || '#f26430',
+        ['--hero-scale' as any]: (banner.heroScale || 100) / 100,
+        ['--hero-x' as any]: `${banner.heroOffsetX || 0}px`,
+        ['--hero-y' as any]: `${banner.heroOffsetY || 0}px` }}>
+        <span className="summon-cine-bg" aria-hidden
+          style={banner.bgImageUrl ? { backgroundImage:
+            `linear-gradient(100deg, rgba(4,8,22,.88), rgba(10,20,48,.35)), url(${banner.bgImageUrl})`,
+            backgroundSize: 'cover', backgroundPosition: 'center' } : undefined} />
         <span className="summon-cine-word" aria-hidden dir="ltr">{heroWord}</span>
         <span className="summon-stage-stars" aria-hidden>
           {STARS.slice(0, 46).map((s, i) => (
@@ -249,7 +258,7 @@ export function SummoningView({ ctx }: any) {
             <span className="summon-cine-floor" />
           </div>
         )}
-        {heroMain && (
+        {heroMain && banner.showNameplate !== false && (
           <div className="summon-cine-nameplate">
             <span className="summon-cine-name-icon">✦</span>
             <span className="summon-cine-name-text">
@@ -262,7 +271,7 @@ export function SummoningView({ ctx }: any) {
 
         <div className="summon-cine-top">
           <span className="summon-cine-brand">✦ זימון</span>
-          <span className="summon-cine-wallet">
+          {banner.showWallet !== false && <span className="summon-cine-wallet">
             <span className="summon-cine-pill">
               <CurrencyIcon kind="gold" size={18} /><b dir="ltr">{fmt(data.gold)}</b>
             </span>
@@ -272,7 +281,7 @@ export function SummoningView({ ctx }: any) {
             <span className="summon-cine-pill tickets">
               <img src={banner.ticketSprite} alt="" /><b dir="ltr">×{fmt(banner.tickets)}</b>
             </span>
-          </span>
+          </span>}
         </div>
 
         <nav className="summon-cine-rail" aria-label="באנרים">
@@ -288,7 +297,7 @@ export function SummoningView({ ctx }: any) {
                 {art && <img src={art} alt="" loading="lazy"
                   onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />}
                 <span className="summon-cine-thumb-shade" aria-hidden />
-                {b.endsAt > 0 && <span className="summon-cine-event">EVENT</span>}
+                {b.endsAt > 0 && b.eventLabel && <span className="summon-cine-event">{b.eventLabel}</span>}
                 <span className="summon-cine-thumb-text">
                   <b>{b.title}</b>
                   <small><img src={b.ticketSprite} alt="" /> ×{fmt(b.tickets)}</small>
@@ -299,8 +308,8 @@ export function SummoningView({ ctx }: any) {
 
         <div className="summon-cine-content">
           <span className="summon-cine-kicker">
-            {banner.kind === 'pokemon'
-              ? `באנר פוקימונים מובלט · Lv.${banner.level}` : 'באנר כדורים ופריטים מובלט'}
+            {banner.kicker || (banner.kind === 'pokemon'
+              ? `באנר פוקימונים מובלט · Lv.${banner.level}` : 'באנר כדורים ופריטים מובלט')}
             {featured.length > 0 && banner.featuredRatePct > 0
               ? ` · Rate-Up ${banner.featuredRatePct}%` : ''}
           </span>
@@ -309,30 +318,42 @@ export function SummoningView({ ctx }: any) {
           {banner.endsAt > 0 && (
             <p className="summon-cine-countdown">◷ {countdownText(banner.endsAt, nowMs)}</p>)}
           <div className="summon-cine-guarantees">
-            <p>כל זימון <b dir="ltr">×10</b> מבטיח לפחות תוצאה אחת בדרגה <b>{banner.tenGuaranteeTier}</b> ומעלה.</p>
+            <p>{fillText(banner.guaranteeText, { count: 10, tier: banner.tenGuaranteeTier })}</p>
             {pity.every > 0 && (
-              <p>דרגה <b>{pity.tier}</b> ומעלה מובטחת תוך <b>{pityLeft}</b> זימונים
-                {' '}<span dir="ltr">({pity.count}/{pity.every})</span>.</p>)}
+              <p>{fillText(banner.pityText, { tier: pity.tier, left: pityLeft,
+                count: pity.count, every: pity.every })}</p>)}
+            {banner.featuredMode === 'weekly' && (
+              <p className="summon-cine-weekly">↻ {banner.weeklyText}
+                {banner.featuredInfo?.nextRotationAt > 0
+                  ? ` · ${countdownText(banner.featuredInfo.nextRotationAt, nowMs).replace('נותרו', 'מתחלף בעוד')}` : ''}</p>)}
           </div>
-          <p className="summon-cine-desc">{banner.desc}</p>
-          <div className="summon-cine-chips">
+          {banner.showDesc !== false && <p className="summon-cine-desc">{banner.desc}</p>}
+          {banner.showChips !== false && <div className="summon-cine-chips">
             <span className="summon-chip">
               🎟️ {DROP_HE[banner.ticketDropCategory]}
               {banner.ticketDropChancePct > 0 ? ` (${banner.ticketDropChancePct}%)` : ''}
             </span>
             {banner.kind === 'pokemon' && banner.shinyChancePct > 0 && (
               <span className="summon-chip">✨ שייני {banner.shinyChancePct}%</span>)}
-          </div>
-          {pity.every > 0 && (
-            <div className="summon-cine-pity" aria-hidden>
-              <i style={{ width: `${Math.min(100, (pity.count / pity.every) * 100)}%` }} />
+          </div>}
+          {pity.every > 0 && banner.showPityBar !== false && (
+            <div className="summon-pity-labeled">
+              <span className="summon-pity-label">
+                <b>Pity:</b> עוד {pityLeft} זימונים מובטח {pity.tier} ומעלה
+                {' '}<span dir="ltr">({pity.count}/{pity.every})</span>
+              </span>
+              <div className="summon-cine-pity" role="progressbar"
+                aria-valuenow={pity.count} aria-valuemin={0} aria-valuemax={pity.every}
+                aria-label={`Pity: עוד ${pityLeft} זימונים מובטח ${pity.tier} ומעלה`}>
+                <i style={{ width: `${Math.min(100, (pity.count / pity.every) * 100)}%` }} />
+              </div>
             </div>
           )}
         </div>
 
         <div className="summon-cine-bottom">
           <div className="summon-cine-rateup">
-            {heroPool.length > 0 && <>
+            {heroPool.length > 0 && banner.showRateUp !== false && <>
               <small>{featured.length ? 'מובלטי Rate-Up' : 'מהמאגר'}</small>
               <span className="summon-cine-portraits">
                 {heroPool.slice(0, 3).map((p: any) => (
@@ -353,33 +374,43 @@ export function SummoningView({ ctx }: any) {
           </div>
 
           <div className="summon-cine-actions">
-            {(banner.ticketGoldPrice > 0 || banner.ticketSilverPrice > 0) && (
-              <span className="summon-cine-buy">
-                {banner.ticketGoldPrice > 0 && <>
-                  <button disabled={!!busy} onClick={() => buyTicket('gold', 1)}>
-                    כרטיס ×1 · {fmt(banner.ticketGoldPrice)} זהב</button>
-                  <button disabled={!!busy} onClick={() => buyTicket('gold', 10)}>
-                    ×10 · {fmt(banner.ticketGoldPrice * 10)} זהב</button>
-                </>}
-                {banner.ticketSilverPrice > 0 && <>
-                  <button disabled={!!busy} onClick={() => buyTicket('silver', 1)}>
-                    כרטיס ×1 · {fmt(banner.ticketSilverPrice)} כסף</button>
-                  <button disabled={!!busy} onClick={() => buyTicket('silver', 10)}>
-                    ×10 · {fmt(banner.ticketSilverPrice * 10)} כסף</button>
-                </>}
-              </span>
+            {((banner.ticketGoldPrice > 0 && banner.showBuyGold !== false)
+              || (banner.ticketSilverPrice > 0 && banner.showBuySilver !== false)) && (
+              <div className="summon-ticket-shop">
+                <span className="summon-ticket-shop-head">
+                  <img src={banner.ticketSprite} alt="" /> {banner.buyLabel || 'קניית כרטיסים'}
+                </span>
+                {banner.ticketGoldPrice > 0 && banner.showBuyGold !== false && (
+                  <span className="summon-ticket-row gold">
+                    <CurrencyIcon kind="gold" size={20} />
+                    {(banner.buyQuantities?.length ? banner.buyQuantities : [1, 10]).map((qty: number) => (
+                      <button key={qty} disabled={!!busy} onClick={() => buyTicket('gold', qty)}>
+                        <b dir="ltr">×{qty}</b><small>{fmt(banner.ticketGoldPrice * qty)} זהב</small>
+                      </button>))}
+                  </span>)}
+                {banner.ticketSilverPrice > 0 && banner.showBuySilver !== false && (
+                  <span className="summon-ticket-row silver">
+                    <CurrencyIcon kind="silver" size={20} />
+                    {(banner.buyQuantities?.length ? banner.buyQuantities : [1, 10]).map((qty: number) => (
+                      <button key={qty} disabled={!!busy} onClick={() => buyTicket('silver', qty)}>
+                        <b dir="ltr">×{qty}</b><small>{fmt(banner.ticketSilverPrice * qty)} כסף</small>
+                      </button>))}
+                  </span>)}
+              </div>
             )}
-            <button className="summon-cine-pull" disabled={!!busy || banner.tickets < 1}
-              onClick={() => doPull(1)}>
-              <img src={banner.ticketSprite} alt="" />
-              <span><b dir="ltr">×1</b> זימון</span>
-            </button>
-            <button className="summon-cine-pull ten" disabled={!!busy || banner.tickets < 10}
-              onClick={() => doPull(10)}>
-              <img src={banner.ticketSprite} alt="" />
-              <span><b dir="ltr">×10</b> זימון</span>
-              <small>מובטח {banner.tenGuaranteeTier}+</small>
-            </button>
+            {(banner.pullButtons?.length ? banner.pullButtons
+              : [{ id: 'a', label: 'זימון', count: 1, enabled: true, style: 'light' },
+                 { id: 'b', label: 'זימון', count: 10, enabled: true, style: 'gold' }])
+              .filter((btn: any) => btn.enabled !== false)
+              .map((btn: any) => (
+                <button key={btn.id}
+                  className={`summon-cine-pull ${btn.style === 'gold' ? 'ten' : btn.style === 'accent' ? 'accent' : ''}`}
+                  disabled={!!busy || banner.tickets < btn.count}
+                  onClick={() => doPull(btn.count)}>
+                  <img src={banner.ticketSprite} alt="" />
+                  <span><b dir="ltr">×{btn.count}</b> {btn.label}</span>
+                  {btn.count >= 10 && <small>מובטח {banner.tenGuaranteeTier}+</small>}
+                </button>))}
           </div>
         </div>
 
@@ -395,23 +426,31 @@ export function SummoningView({ ctx }: any) {
       </section>
 
       {infoOpen && (
-        <Modal wide title={`סיכויים ומאגר — ${banner.title}`} onClose={() => setInfoOpen(false)}>
-          <div className="summon-info">
+        <Modal wide title={banner.infoTitle || `סיכויים ומאגר — ${banner.title}`} onClose={() => setInfoOpen(false)}>
+          <div className="summon-info summon-info-new" style={{ ['--accent' as any]: banner.accent,
+            ['--accent2' as any]: banner.accent2 || '#f26430' }}>
+            <div className="summon-info-hero">
+              <span className="summon-info-hero-text">
+                <small>{banner.subtitle}</small>
+                <b>{banner.title}</b>
+                <span>{banner.infoText || banner.desc}</span>
+                {banner.featuredMode === 'weekly' && <em>↻ {banner.weeklyText}</em>}
+              </span>
+              {heroMain
+                ? <img src={heroMain.artwork} alt="" onError={(e: any) => { e.currentTarget.src = heroMain.sprite; }} />
+                : <img className="item" src={banner.itemRewards?.[0]?.sprite || banner.ticketSprite} alt="" />}
+            </div>
             {banner.kind === 'pokemon' ? <>
-              <h4>דרגות IV</h4>
-              <table className="summon-odds-table">
-                <thead><tr><th>דרגה</th><th>סיכוי</th><th>טווח IV</th><th>צבע האור</th></tr></thead>
-                <tbody>
-                  {TIERS.map(t => (
-                    <tr key={t}>
-                      <td><span className={`summon-tier-badge inline tier-${t}`}>{t}</span></td>
-                      <td dir="ltr">{banner.odds?.[t] ?? 0}%</td>
-                      <td dir="ltr">{banner.ivRanges[t].min}–{banner.ivRanges[t].max}%</td>
-                      <td>{t === 'S' ? 'זהב־כתום קשת' : t === 'A' ? 'זהב'
-                        : t === 'B' ? 'סגול' : 'כחול'}</td>
-                    </tr>))}
-                </tbody>
-              </table>
+              <h4>דרגות IV וסיכויים</h4>
+              <div className="summon-tier-cards">
+                {TIERS.map(t => (
+                  <span key={t} className={`summon-tier-card tier-${t}`}>
+                    <span className={`summon-tier-badge tier-${t}`}>{t}</span>
+                    <b dir="ltr">{banner.odds?.[t] ?? 0}%</b>
+                    <small dir="ltr">IV {banner.ivRanges[t].min}–{banner.ivRanges[t].max}%</small>
+                    <i style={{ width: `${Math.min(100, (banner.odds?.[t] ?? 0) * 2.4)}%` }} />
+                  </span>))}
+              </div>
               <p className="muted">
                 רמת הפוקימון: {banner.level} · שייני: {banner.shinyChancePct}%
                 {featured.length > 0 && banner.featuredRatePct > 0
@@ -465,19 +504,31 @@ export function SummoningView({ ctx }: any) {
         <Modal wide title="היסטוריית זימונים" onClose={() => setHistoryOpen(false)}>
           {!(data.history || []).length
             ? <p className="muted center">עוד לא זימנת כלום — הזימון הראשון מחכה.</p>
-            : <div className="summon-history">
+            : <div className="summon-history-grid">
                 {data.history.map((h: any) => (
-                  <div key={h.id} className="summon-history-row">
-                    <img src={h.kind === 'pokemon' ? h.artwork
-                      : h.itemSprite || itemSprite(h.itemId)} alt="" loading="lazy" />
-                    <span className="summon-history-main">
-                      <b>{h.kind === 'pokemon' ? capName(h.name)
-                        : `${h.itemHe}${h.qty > 1 ? ` ×${h.qty}` : ''}`}{h.shiny ? ' ✨' : ''}</b>
-                      <small>{h.bannerTitle} · {fmtDateTime(h.createdAt)}</small>
+                  <article key={h.id} className={`summon-history-card tier-${h.tier}`}>
+                    <span className="summon-history-frame" aria-hidden />
+                    <span className="summon-history-shine" aria-hidden />
+                    <span className={`summon-tier-badge tier-${h.tier}`}>{h.tier}</span>
+                    {h.shiny && <span className="summon-history-shiny">✨ שייני</span>}
+                    <img className={h.kind === 'pokemon' ? '' : 'item'}
+                      src={h.kind === 'pokemon' ? h.artwork
+                        : h.itemSprite || itemSprite(h.itemId)} alt="" loading="lazy"
+                      onError={(e: any) => { e.currentTarget.src = itemSprite('poke-ball'); }} />
+                    <b className="summon-history-name">
+                      {h.kind === 'pokemon' ? capName(h.name)
+                        : `${h.itemHe}${h.qty > 1 ? ` ×${h.qty}` : ''}`}
+                    </b>
+                    {h.kind === 'pokemon' && (
+                      <span className="summon-history-iv">
+                        <GradeBadge grade={h.tier} pct={h.ivPercent} />
+                      </span>)}
+                    <span className="summon-history-meta">
+                      <small>מאמן: {data.trainerName || '—'}</small>
+                      <small>{h.bannerTitle}</small>
+                      <small dir="ltr">{fmtDateTime(h.createdAt)}</small>
                     </span>
-                    <span className={`summon-tier-badge inline tier-${h.tier}`}>{h.tier}</span>
-                    {h.kind === 'pokemon' && <GradeBadge grade={h.tier} pct={h.ivPercent} />}
-                  </div>))}
+                  </article>))}
               </div>}
         </Modal>
       )}
@@ -567,6 +618,20 @@ export function SummonEditor({ say, onSaved, registerSaveAll }: any) {
       startsAt: 0, endsAt: 0, published: false,
       sort: (banners.length + 1) * 10, accent: '#ffb020',
       pityEvery: 50, pityTier: 'A', tenGuaranteeTier: 'B',
+      featuredMode: 'manual', featuredCount: 3, featuredSeed: 1,
+      kicker: '', accent2: '#f26430', bgImageUrl: '', heroScale: 100,
+      heroOffsetX: 0, heroOffsetY: 0, eventLabel: 'EVENT', ticketIconUrl: '',
+      infoTitle: '', infoText: '',
+      guaranteeText: 'כל זימון ×{count} מבטיח לפחות תוצאה אחת בדרגה {tier} ומעלה.',
+      pityText: 'דרגה {tier} ומעלה מובטחת תוך {left} זימונים ({count}/{every}).',
+      weeklyText: 'Rate-Up שבועי — המובלטים מתחלפים בכל שבוע',
+      buyLabel: 'קניית כרטיסים', buyQuantities: [1, 10],
+      showBuyGold: true, showBuySilver: true, showWallet: true,
+      showRateUp: true, showPityBar: true, showDesc: true,
+      showChips: true, showNameplate: true,
+      pullButtons: [
+        { id: 'pull-1', label: 'זימון', count: 1, enabled: true, style: 'light' },
+        { id: 'pull-10', label: 'זימון', count: 10, enabled: true, style: 'gold' }],
     };
     const list = [...banners, fresh];
     setBanners(list); setSel(list.length - 1); syncTexts(fresh);
@@ -764,6 +829,105 @@ export function SummonEditor({ say, onSaved, registerSaveAll }: any) {
                 onChange={(v: string) => patch({ tenGuaranteeTier: v })}
                 options={TIERS.map(t => ({ value: t, label: `לפחות אחד ${t}+` }))} />
             </label>
+          </div>
+
+          <h5>Rate-Up — ידני או שבועי מתחלף</h5>
+          <div className="page-edit-fields">
+            <label className="page-edit-field"><span>מצב Rate-Up</span>
+              <EditorSelect value={b.featuredMode || 'manual'}
+                onChange={(v: string) => patch({ featuredMode: v })}
+                options={[{ value: 'manual', label: 'ידני — הרשימה שלמעלה' },
+                  { value: 'weekly', label: 'שבועי — מתחלף אוטומטית כל שבוע' }]} />
+              <small>בשבועי נבחרים אקראית מהמאגר בכל שבוע (אותו סט לכולם).</small>
+            </label>
+            {numField('כמה מובלטים בשבוע', b.featuredCount ?? 3,
+              v => patch({ featuredCount: v }), 1, 'למשל 3 אגדיים')}
+            {numField('Seed רוטציה', b.featuredSeed ?? 1,
+              v => patch({ featuredSeed: v }), 1, 'שינוי seed = סט שבועי אחר מיד')}
+          </div>
+          <h5>עיצוב העמוד — הכול ניתן לעריכה</h5>
+          <div className="page-edit-fields">
+            {textField('כותרת קטנה (kicker)', b.kicker, v => patch({ kicker: v }),
+              'ריק = ברירת מחדל לפי סוג')}
+            <label className="page-edit-field"><span>צבע הדגשה שני</span>
+              <input type="color" value={b.accent2 || '#f26430'}
+                onChange={e => patch({ accent2: e.target.value })} />
+            </label>
+            {textField('תמונת רקע (URL)', b.bgImageUrl, v => patch({ bgImageUrl: v }),
+              'ריק = רקע צבעוני מהצבעים', true)}
+            {textField('אייקון כרטיס (URL)', b.ticketIconUrl,
+              v => patch({ ticketIconUrl: v }), 'ריק = Premier Ball', true)}
+            {textField('תג אירוע', b.eventLabel, v => patch({ eventLabel: v }),
+              'למשל EVENT, ריק = בלי תג')}
+            {numField('גודל גיבור %', b.heroScale ?? 100,
+              v => patch({ heroScale: v }), 5, '100 = רגיל, 70 = קטן')}
+            {numField('הזזת גיבור X', b.heroOffsetX ?? 0,
+              v => patch({ heroOffsetX: v }), 5)}
+            {numField('הזזת גיבור Y', b.heroOffsetY ?? 0,
+              v => patch({ heroOffsetY: v }), 5)}
+          </div>
+          <div className="summon-editor-toggles">
+            {[['showWallet', 'ארנק למעלה'], ['showRateUp', 'פורטרטי Rate-Up'],
+              ['showPityBar', 'פס Pity'], ['showDesc', 'תיאור'],
+              ['showChips', 'צ׳יפי מידע'], ['showNameplate', 'לוחית שם גיבור'],
+              ['showBuyGold', 'קנייה בזהב'], ['showBuySilver', 'קנייה בכסף']]
+              .map(([key, label]: any) => (
+                <label key={key} className="page-edit-bool">
+                  <input type="checkbox" checked={b[key] !== false}
+                    onChange={e => patch({ [key]: e.target.checked })} />
+                  <span>{label}</span>
+                </label>))}
+          </div>
+          <h5>טקסטים וחלונית מידע</h5>
+          <div className="page-edit-fields">
+            {textField('כותרת חלונית מידע', b.infoTitle,
+              v => patch({ infoTitle: v }), 'ריק = סיכויים ומאגר — שם הבאנר')}
+            {textField('טקסט הבטחת ×10', b.guaranteeText,
+              v => patch({ guaranteeText: v }), 'משתנים: {count} {tier}')}
+            {textField('טקסט Pity', b.pityText, v => patch({ pityText: v }),
+              'משתנים: {tier} {left} {count} {every}')}
+            {textField('טקסט שבועי', b.weeklyText, v => patch({ weeklyText: v }))}
+            {textField('כותרת קניית כרטיסים', b.buyLabel,
+              v => patch({ buyLabel: v }))}
+            {textField('כמויות קנייה', (b.buyQuantities || [1, 10]).join(', '),
+              v => patch({ buyQuantities: parseIds(v) }), 'למשל 1, 10')}
+          </div>
+          <label className="page-edit-field summon-editor-wide">
+            <span>טקסט חלונית מידע</span>
+            <textarea rows={3} value={b.infoText || ''}
+              onChange={e => patch({ infoText: e.target.value })} />
+            <small>ריק = תיאור הבאנר</small>
+          </label>
+          <h5>כפתורי זימון</h5>
+          <div className="summon-editor-buttons">
+            {(b.pullButtons || []).map((btn: any, i: number) => (
+              <div key={btn.id + i} className="summon-editor-button-row">
+                <input value={btn.label} aria-label="תווית כפתור"
+                  onChange={e => patch({ pullButtons: b.pullButtons.map((x: any, j: number) =>
+                    j === i ? { ...x, label: e.target.value } : x) })} />
+                <input type="number" dir="ltr" value={btn.count} aria-label="כמות"
+                  onChange={e => patch({ pullButtons: b.pullButtons.map((x: any, j: number) =>
+                    j === i ? { ...x, count: Number(e.target.value) || 1 } : x) })} />
+                <EditorSelect value={btn.style}
+                  onChange={(v: string) => patch({ pullButtons: b.pullButtons.map((x: any, j: number) =>
+                    j === i ? { ...x, style: v } : x) })}
+                  options={[{ value: 'light', label: 'בהיר' },
+                    { value: 'gold', label: 'זהב' }, { value: 'accent', label: 'צבע באנר' }]} />
+                <label className="page-edit-bool">
+                  <input type="checkbox" checked={btn.enabled !== false}
+                    onChange={e => patch({ pullButtons: b.pullButtons.map((x: any, j: number) =>
+                      j === i ? { ...x, enabled: e.target.checked } : x) })} />
+                  <span>פעיל</span>
+                </label>
+                <button className="btn small ghost danger"
+                  onClick={() => patch({ pullButtons: b.pullButtons.filter((_: any, j: number) => j !== i) })}>
+                  מחק</button>
+              </div>))}
+            <button className="btn small" onClick={() => patch({
+              pullButtons: [...(b.pullButtons || []),
+                { id: `pull-${Date.now().toString(36)}`, label: 'זימון',
+                  count: 5, enabled: true, style: 'accent' }] })}>
+              + הוסף כפתור זימון</button>
           </div>
           <h5>תאריכים</h5>
           <div className="page-edit-fields">
