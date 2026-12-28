@@ -374,3 +374,38 @@ body { transition: background-color .3s, color .3s; }
 :root[data-theme="dark"] .detail-side.r3-calc-stage,
 :root[data-theme="dark"] .wardrobe-pedestal { background: var(--surface); color: var(--ink); border-color: rgba(255,255,255,.14); }
 :root[data-theme="dark"] .summon-cine-event { color: #10204a; }
+
+/* move-card contrast 2026-12-28: sacrifice cards went dark but their
+   inner text kept light-mode navy (#12224a on navy = invisible). */
+:root[data-theme="dark"] .celeb-grid .celeb-move {
+  background: linear-gradient(165deg, rgba(28,48,98,.97),
+    color-mix(in srgb, var(--move) 22%, #0e1e46));
+  border-color: color-mix(in srgb, var(--move) 55%, rgba(255,255,255,.25));
+  border-top: 7px solid var(--move); color: var(--ink);
+}
+:root[data-theme="dark"] .celeb-grid .celeb-move-top b { color: #fff; }
+:root[data-theme="dark"] .celeb-grid .celeb-cls {
+  background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.4); color: #fff; }
+:root[data-theme="dark"] .celeb-grid .celeb-stat {
+  background: rgba(8,18,44,.55); border-color: rgba(255,255,255,.28); }
+:root[data-theme="dark"] .celeb-grid .celeb-stat small { color: #bcd2f5; }
+:root[data-theme="dark"] .celeb-grid .celeb-stat b { color: #fff; }
+:root[data-theme="dark"] .celeb-grid .celeb-move-desc { color: #dbe8ff; }
+:root[data-theme="dark"] .celeb-grid .celeb-power { background: rgba(255,255,255,.16); }
+:root[data-theme="dark"] .celeb-grid .celeb-tag {
+  background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.4); color: #fff; }
+:root[data-theme="dark"] .celeb-grid .celeb-tag.hot { color: #5b3a00; }
+:root[data-theme="dark"] .celeb-section { color: var(--ink); }
+:root[data-theme="dark"] .celeb-note { color: #c3d4f2; }
+:root[data-theme="dark"] .celeb-sacrifice:hover:not(:disabled) {
+  background: linear-gradient(180deg,rgba(242,100,48,.32),rgba(242,100,48,.2)); color: #fff; }
+/* similar move surfaces: master, pokedex, guide, battle */
+:root[data-theme="dark"] .mm-move-head b,
+:root[data-theme="dark"] .mm-stats b,
+:root[data-theme="dark"] .mm-team-pick b,
+:root[data-theme="dark"] .pd-move-top b { color: var(--ink); }
+:root[data-theme="dark"] .mm-stats i { background: rgba(255,255,255,.16); }
+:root[data-theme="dark"] .mm-slot.empty { background: rgba(255,255,255,.06);
+  border-color: rgba(255,255,255,.3); color: var(--muted); }
+:root[data-theme="dark"] .pd-move.empty { background: rgba(255,255,255,.06); color: var(--muted); }
+:root[data-theme="dark"] .guide-move-card { color: var(--ink); }
