@@ -207,141 +207,192 @@ export function SummoningView({ ctx }: any) {
   };
   const closePull = () => { setPull(null); load(); refresh(); };
 
+  const heroMain = banner.kind === 'pokemon'
+    ? (heroPool[1] || heroPool[0]) : null;
+  const heroSide = banner.kind === 'pokemon'
+    ? heroPool.filter((p: any) => p !== heroMain) : [];
+  const heroWord = heroMain ? capName(heroMain.name) : banner.title;
+
   return (
     <div className="summon-page">
-      <PageHead theme="summoning" title="זימון"
-        sub="באנרים, כרטיסים ו־IV — כל זימון מגלגל דרגת IV, והאור מספר את הסיפור"
-        action={<button className="btn" onClick={() => setHistoryOpen(true)}>
-          <Icon name="list" size={16} /> היסטוריית זימונים</button>} />
-      <div className="summon-layout">
-        <aside className="summon-banner-list" aria-label="באנרים">
+      <section className="summon-cine" style={{ ['--accent' as any]: banner.accent }}>
+        <span className="summon-cine-bg" aria-hidden />
+        <span className="summon-cine-word" aria-hidden dir="ltr">{heroWord}</span>
+        <span className="summon-stage-stars" aria-hidden>
+          {STARS.slice(0, 46).map((s, i) => (
+            <i key={i} style={{ left: `${s.left}%`, top: `${s.top}%`,
+              width: s.size, height: s.size, animationDelay: `${s.delay}s` }} />))}
+        </span>
+        <span className="summon-cine-petals" aria-hidden>
+          {STARS.slice(0, 18).map((s, i) => (
+            <i key={i} style={{ left: `${(s.left * 1.7) % 100}%`,
+              animationDelay: `${(i % 9) * 1.3}s`,
+              animationDuration: `${9 + (i % 5) * 2}s` }} />))}
+        </span>
+
+        {banner.kind === 'pokemon' ? (
+          <div className="summon-cine-hero" aria-hidden>
+            {heroSide.map((p: any, i: number) => (
+              <img key={p.speciesId} className={`summon-cine-side s${i}`}
+                src={p.artwork} alt="" loading="lazy"
+                onError={(e: any) => { e.currentTarget.src = p.sprite; }} />))}
+            {heroMain && (
+              <img className="summon-cine-main" src={heroMain.artwork} alt=""
+                onError={(e: any) => { e.currentTarget.src = heroMain.sprite; }} />)}
+            <span className="summon-cine-floor" />
+          </div>
+        ) : (
+          <div className="summon-cine-hero items" aria-hidden>
+            {(banner.itemRewards || []).slice(0, 3).map((r: any, i: number) => (
+              <img key={r.itemId} className={`summon-cine-item s${i}`}
+                src={r.sprite || itemSprite(r.itemId)} alt="" loading="lazy" />))}
+            <span className="summon-cine-floor" />
+          </div>
+        )}
+        {heroMain && (
+          <div className="summon-cine-nameplate">
+            <span className="summon-cine-name-icon">✦</span>
+            <span className="summon-cine-name-text">
+              <b dir="ltr">{capName(heroMain.name)}</b>
+              <small>{heroMain.featured ? 'Rate-Up ★★★★★' : `Lv.${banner.level} · ${banner.subtitle}`}</small>
+            </span>
+            {heroMain.featured && <span className="summon-cine-up">UP!</span>}
+          </div>
+        )}
+
+        <div className="summon-cine-top">
+          <span className="summon-cine-brand">✦ זימון</span>
+          <span className="summon-cine-wallet">
+            <span className="summon-cine-pill">
+              <CurrencyIcon kind="gold" size={18} /><b dir="ltr">{fmt(data.gold)}</b>
+            </span>
+            <span className="summon-cine-pill">
+              <CurrencyIcon kind="silver" size={18} /><b dir="ltr">{fmt(data.silver)}</b>
+            </span>
+            <span className="summon-cine-pill tickets">
+              <img src={banner.ticketSprite} alt="" /><b dir="ltr">×{fmt(banner.tickets)}</b>
+            </span>
+          </span>
+        </div>
+
+        <nav className="summon-cine-rail" aria-label="באנרים">
           {data.banners.map((b: any) => {
             const art = (b.pool || []).find((p: any) => p.featured)?.artwork
-              || b.pool?.[0]?.artwork || b.itemRewards?.[0]?.sprite;
+              || b.pool?.[1]?.artwork || b.pool?.[0]?.artwork
+              || b.itemRewards?.[0]?.sprite;
             return (
-              <button key={b.id} className={`summon-banner-tab ${b.id === banner.id ? 'active' : ''}`}
+              <button key={b.id}
+                className={`summon-cine-thumb ${b.id === banner.id ? 'active' : ''}`}
                 style={{ ['--accent' as any]: b.accent }}
-                onClick={() => setSelectedId(b.id)}>
+                onClick={() => setSelectedId(b.id)} title={b.title}>
                 {art && <img src={art} alt="" loading="lazy"
                   onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />}
-                <span className="summon-banner-tab-text">
-                  <b>{b.title}</b><small>{b.subtitle}</small>
-                </span>
-                <span className="summon-ticket-count" title="כרטיסי זימון לבאנר">
-                  <img src={b.ticketSprite} alt="" /> ×{fmt(b.tickets)}
+                <span className="summon-cine-thumb-shade" aria-hidden />
+                {b.endsAt > 0 && <span className="summon-cine-event">EVENT</span>}
+                <span className="summon-cine-thumb-text">
+                  <b>{b.title}</b>
+                  <small><img src={b.ticketSprite} alt="" /> ×{fmt(b.tickets)}</small>
                 </span>
               </button>);
           })}
-          <div className="summon-wallet card">
-            <span><CurrencyIcon kind="gold" size={20} /> <b dir="ltr">{fmt(data.gold)}</b> זהב</span>
-            <span><CurrencyIcon kind="silver" size={20} /> <b dir="ltr">{fmt(data.silver)}</b> כסף</span>
-          </div>
-        </aside>
+        </nav>
 
-        <section className="summon-stage" style={{ ['--accent' as any]: banner.accent }}>
-          <span className="summon-stage-stars" aria-hidden>
-            {STARS.slice(0, 36).map((s, i) => (
-              <i key={i} style={{ left: `${s.left}%`, top: `${s.top}%`,
-                width: s.size, height: s.size, animationDelay: `${s.delay}s` }} />))}
+        <div className="summon-cine-content">
+          <span className="summon-cine-kicker">
+            {banner.kind === 'pokemon'
+              ? `באנר פוקימונים מובלט · Lv.${banner.level}` : 'באנר כדורים ופריטים מובלט'}
+            {featured.length > 0 && banner.featuredRatePct > 0
+              ? ` · Rate-Up ${banner.featuredRatePct}%` : ''}
           </span>
-          <div className="summon-stage-head">
-            <div>
-              <span className="summon-kicker">
-                {banner.kind === 'pokemon'
-                  ? `באנר פוקימונים · Lv.${banner.level}` : 'באנר כדורים ופריטים'}
-                {featured.length > 0 && banner.featuredRatePct > 0
-                  ? ` · Rate-Up ${banner.featuredRatePct}%` : ''}
-              </span>
-              <h3>{banner.title}</h3>
-              <p className="summon-subtitle">{banner.subtitle}</p>
-            </div>
-            {banner.endsAt > 0 && (
-              <span className="summon-countdown">⏳ {countdownText(banner.endsAt, nowMs)}</span>)}
+          <h3 className="summon-cine-title">{banner.title}</h3>
+          <p className="summon-cine-subtitle">{banner.subtitle}</p>
+          {banner.endsAt > 0 && (
+            <p className="summon-cine-countdown">◷ {countdownText(banner.endsAt, nowMs)}</p>)}
+          <div className="summon-cine-guarantees">
+            <p>כל זימון <b dir="ltr">×10</b> מבטיח לפחות תוצאה אחת בדרגה <b>{banner.tenGuaranteeTier}</b> ומעלה.</p>
+            {pity.every > 0 && (
+              <p>דרגה <b>{pity.tier}</b> ומעלה מובטחת תוך <b>{pityLeft}</b> זימונים
+                {' '}<span dir="ltr">({pity.count}/{pity.every})</span>.</p>)}
           </div>
-          <div className="summon-hero-art">
-            {banner.kind === 'pokemon' ? heroPool.map((p: any, i: number) => (
-              <figure key={p.speciesId} className={`summon-hero-mon h${i}`}>
-                <img src={p.artwork} alt={capName(p.name)} loading="lazy"
-                  onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
-                <figcaption>{capName(p.name)}{p.featured ? ' ★' : ''}</figcaption>
-              </figure>
-            )) : (banner.itemRewards || []).slice(0, 4).map((r: any, i: number) => (
-              <figure key={r.itemId} className={`summon-hero-mon item h${i}`}>
-                <img src={r.sprite || itemSprite(r.itemId)} alt={r.he} loading="lazy" />
-                <figcaption>{r.he} ×{r.qty}</figcaption>
-              </figure>
-            ))}
-          </div>
-          <p className="summon-desc">{banner.desc}</p>
-          <div className="summon-meta">
+          <p className="summon-cine-desc">{banner.desc}</p>
+          <div className="summon-cine-chips">
             <span className="summon-chip">
-              <img src={banner.ticketSprite} alt="" /> כרטיסים: <b>×{fmt(banner.tickets)}</b>
-            </span>
-            <span className="summon-chip">
-              🎟️ איך משיגים כרטיס: {DROP_HE[banner.ticketDropCategory]}
-              {banner.ticketDropChancePct > 0
-                ? ` (${banner.ticketDropChancePct}% סיכוי)` : ''}
+              🎟️ {DROP_HE[banner.ticketDropCategory]}
+              {banner.ticketDropChancePct > 0 ? ` (${banner.ticketDropChancePct}%)` : ''}
             </span>
             {banner.kind === 'pokemon' && banner.shinyChancePct > 0 && (
-              <span className="summon-chip">✨ שייני: {banner.shinyChancePct}%</span>)}
+              <span className="summon-chip">✨ שייני {banner.shinyChancePct}%</span>)}
           </div>
           {pity.every > 0 && (
-            <div className="summon-pity">
-              <div className="summon-pity-head">
-                <span>🛡️ Pity: דרגה {pity.tier} ומעלה מובטחת תוך {pityLeft} זימונים</span>
-                <span dir="ltr">{pity.count} / {pity.every}</span>
-              </div>
-              <div className="summon-pity-bar">
-                <i style={{ width: `${Math.min(100, (pity.count / pity.every) * 100)}%` }} />
-              </div>
-              <small>זימון ×10 מבטיח לפחות תוצאה אחת בדרגה {banner.tenGuaranteeTier} ומעלה.</small>
+            <div className="summon-cine-pity" aria-hidden>
+              <i style={{ width: `${Math.min(100, (pity.count / pity.every) * 100)}%` }} />
             </div>
           )}
-          <div className="summon-actions">
-            <button className="btn summon-pull-btn" disabled={!!busy || banner.tickets < 1}
+        </div>
+
+        <div className="summon-cine-bottom">
+          <div className="summon-cine-rateup">
+            {heroPool.length > 0 && <>
+              <small>{featured.length ? 'מובלטי Rate-Up' : 'מהמאגר'}</small>
+              <span className="summon-cine-portraits">
+                {heroPool.slice(0, 3).map((p: any) => (
+                  <span key={p.speciesId} className="summon-cine-portrait"
+                    title={capName(p.name)}>
+                    <img src={p.artwork} alt={capName(p.name)} loading="lazy"
+                      onError={(e: any) => { e.currentTarget.src = p.sprite; }} />
+                    {p.featured && <em>UP!</em>}
+                  </span>))}
+              </span>
+            </>}
+            <span className="summon-cine-icons">
+              <button className="summon-cine-icon" title="סיכויים ומאגר"
+                onClick={() => setInfoOpen(true)}><Icon name="info" size={19} /></button>
+              <button className="summon-cine-icon" title="היסטוריית זימונים"
+                onClick={() => setHistoryOpen(true)}><Icon name="list" size={19} /></button>
+            </span>
+          </div>
+
+          <div className="summon-cine-actions">
+            {(banner.ticketGoldPrice > 0 || banner.ticketSilverPrice > 0) && (
+              <span className="summon-cine-buy">
+                {banner.ticketGoldPrice > 0 && <>
+                  <button disabled={!!busy} onClick={() => buyTicket('gold', 1)}>
+                    כרטיס ×1 · {fmt(banner.ticketGoldPrice)} זהב</button>
+                  <button disabled={!!busy} onClick={() => buyTicket('gold', 10)}>
+                    ×10 · {fmt(banner.ticketGoldPrice * 10)} זהב</button>
+                </>}
+                {banner.ticketSilverPrice > 0 && <>
+                  <button disabled={!!busy} onClick={() => buyTicket('silver', 1)}>
+                    כרטיס ×1 · {fmt(banner.ticketSilverPrice)} כסף</button>
+                  <button disabled={!!busy} onClick={() => buyTicket('silver', 10)}>
+                    ×10 · {fmt(banner.ticketSilverPrice * 10)} כסף</button>
+                </>}
+              </span>
+            )}
+            <button className="summon-cine-pull" disabled={!!busy || banner.tickets < 1}
               onClick={() => doPull(1)}>
-              🎟️ זימון ×1<small>כרטיס אחד</small>
+              <img src={banner.ticketSprite} alt="" />
+              <span><b dir="ltr">×1</b> זימון</span>
             </button>
-            <button className="btn gold-btn summon-pull-btn ten"
-              disabled={!!busy || banner.tickets < 10} onClick={() => doPull(10)}>
-              🎟️ זימון ×10<small>10 כרטיסים · מובטח {banner.tenGuaranteeTier}+</small>
-            </button>
-            <button className="btn ghost summon-info-btn" onClick={() => setInfoOpen(true)}>
-              <Icon name="info" size={17} /> סיכויים ומאגר
+            <button className="summon-cine-pull ten" disabled={!!busy || banner.tickets < 10}
+              onClick={() => doPull(10)}>
+              <img src={banner.ticketSprite} alt="" />
+              <span><b dir="ltr">×10</b> זימון</span>
+              <small>מובטח {banner.tenGuaranteeTier}+</small>
             </button>
           </div>
-          {(banner.ticketGoldPrice > 0 || banner.ticketSilverPrice > 0) && (
-            <div className="summon-buy">
-              <span>קניית כרטיסים:</span>
-              {banner.ticketGoldPrice > 0 && <>
-                <button className="btn small" disabled={!!busy}
-                  onClick={() => buyTicket('gold', 1)}>
-                  ×1 · {fmt(banner.ticketGoldPrice)} זהב</button>
-                <button className="btn small" disabled={!!busy}
-                  onClick={() => buyTicket('gold', 10)}>
-                  ×10 · {fmt(banner.ticketGoldPrice * 10)} זהב</button>
-              </>}
-              {banner.ticketSilverPrice > 0 && <>
-                <button className="btn small" disabled={!!busy}
-                  onClick={() => buyTicket('silver', 1)}>
-                  ×1 · {fmt(banner.ticketSilverPrice)} כסף</button>
-                <button className="btn small" disabled={!!busy}
-                  onClick={() => buyTicket('silver', 10)}>
-                  ×10 · {fmt(banner.ticketSilverPrice * 10)} כסף</button>
-              </>}
-            </div>
-          )}
-          {banner.tickets < 1 && (
-            <p className="summon-no-tickets">
-              אין כרטיסים לבאנר הזה. {banner.ticketDropChancePct > 0
-                ? <>צא ל<a href="#" onClick={(e: any) => { e.preventDefault(); go('battle'); }}>
-                    קרבות שדה</a> — {DROP_HE[banner.ticketDropCategory]}
-                    {' '}({banner.ticketDropChancePct}% סיכוי לכרטיס).</>
-                : 'כרטיסים לבאנר הזה נקנים בלבד.'}
-            </p>
-          )}
-        </section>
-      </div>
+        </div>
+
+        {banner.tickets < 1 && (
+          <p className="summon-cine-notickets">
+            אין כרטיסים לבאנר הזה. {banner.ticketDropChancePct > 0
+              ? <>צא ל<a href="#" onClick={(e: any) => { e.preventDefault(); go('battle'); }}>
+                  קרבות שדה</a> — {DROP_HE[banner.ticketDropCategory]}
+                  {' '}({banner.ticketDropChancePct}% סיכוי לכרטיס).</>
+              : 'כרטיסים לבאנר הזה נקנים בלבד.'}
+          </p>
+        )}
+      </section>
 
       {infoOpen && (
         <Modal wide title={`סיכויים ומאגר — ${banner.title}`} onClose={() => setInfoOpen(false)}>
