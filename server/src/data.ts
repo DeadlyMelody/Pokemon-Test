@@ -95,7 +95,7 @@ export const TYPE_MOVES: Record<string, string[]> = {
 };
 
 export interface ItemDef { he: string; en: string; sprite: string; price: number; gold?: number; kind: string; power?: number; desc: string; cure?: string; move?: string; reusable?: boolean; evStat?: string; machine?: string; hidden?: boolean }
-const itemSprite = (slug: string) => `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/items/${slug}.png`;
+const itemSprite = (slug: string) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
 const I = (he: string, en: string, slug: string, price: number, kind: string, desc: string, extra: any = {}): ItemDef =>
   ({ he, en, sprite: itemSprite(slug), price, kind, desc, ...extra });
 export const ITEMS: Record<string, ItemDef> = {
@@ -527,6 +527,6 @@ export function learnsetFor(types: string[]): { level: number; move: string }[] 
   return [...new Set(pool)].slice(0, 10).map((move, i) => ({ level: levels[i] ?? 45, move }));
 }
 export const spriteUrl = (id: number, shiny = false) =>
-  `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
+  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 export const artworkUrl = (id: number, shiny = false) =>
-  `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/other/official-artwork/${shiny ? 'shiny/' : ''}${id}.png`;
+  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${shiny ? 'shiny/' : ''}${id}.png`;
