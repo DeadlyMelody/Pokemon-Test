@@ -1083,13 +1083,12 @@ export function SettingsView({ ctx }: any) {
           {toggle('🔔 פופאפים מקרבות שדה', s.fieldBattlePopups === true,
             v => save({ settings: { fieldBattlePopups: v } },
               v ? 'פופאפים מקרבות שדה הופעלו' : 'פופאפים מקרבות שדה כובו'),
-            'באנר מפגש נדיר, טוסטים של דרופים/תפיסה/הפסד וצליל — רק בקרבות שדה. כבוי = שקט, הכול עדיין בלוג הקרב.')}
-          <p className="muted">התראת מפגש נדיר בקרב שדה — באנר דרמטי, טוסט וצליל, והשרשרת המהירה עוצרת. חל רק כשהפופאפים מופעלים.</p>
-          <label className="settings-toggle">
-            <input type="checkbox" checked={s.fieldBattlePopups === true} disabled />
-            <span><b>👑 התראת אגדי ומיתולוגי</b>
-              <small className="muted" style={{ display: 'block' }}>מופיעה כשהפופאפים מקרבות שדה מופעלים.</small></span>
-          </label>
+            'טוסטים של דרופים/תפיסה/הפסד, באנר כמעט־אגדי/שייני וצליל — רק בקרבות שדה. כבוי = שקט, הכול עדיין בלוג הקרב. פופאפ אגדי נפרד למטה.')}
+          <p className="muted">התראת אגדי/מיתולוגי נפרדת מפופאפי קרבות השדה ופעילה כברירת מחדל.</p>
+          {toggle('👑 פופאפ אגדי ומיתולוגי', s.alertLegendary !== false,
+            v => save({ settings: { alertLegendary: v } },
+              v ? 'פופאפ אגדי הופעל' : 'פופאפ אגדי כובה'),
+            'באנר דרמטי, טוסט וצליל כשאגדי או מיתולוגי מופיע בקרב שדה, ועצירת השרשרת המהירה. לא תלוי בפופאפים מקרבות שדה.')}
           {toggle('🌟 התראת כמעט־אגדי', s.alertVeryRare !== false,
             v => save({ settings: { alertVeryRare: v } },
               v ? 'התראת כמעט־אגדי הופעלה' : 'התראת כמעט־אגדי כובתה'))}

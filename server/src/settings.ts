@@ -325,14 +325,14 @@ export async function setLegendaryAlertConfig(cfg: LegendaryAlertConfig) {
 // Highest-priority alert tier for an encounter, or null. A shiny legendary
 // reports as legendary with shiny=true so the banner can say both.
 export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfig,
-  userPrefs?: { alertVeryRare?: boolean; alertShiny?: boolean }):
+  userPrefs?: { alertLegendary?: boolean; alertVeryRare?: boolean; alertShiny?: boolean }):
   { tier: AlertTier; tierHe: string; shiny: boolean; sound: boolean; stopChain: boolean } | null {
   if (!cfg.enabled || !sp) return null;
-  // Personal opt-outs cover very-rare and shiny only. Legendary/mythical
-  // alerts are mandatory — no user setting can silence them.
+  // Legendary/mythical popup has its own user toggle (default on),
+  // independent of the field-battle popups opt-in.
   let tier: AlertTier | null = null;
-  if (sp.legendary && cfg.tiers.legendary) tier = 'legendary';
-  else if (sp.mythical && cfg.tiers.mythical) tier = 'mythical';
+  if (sp.legendary && cfg.tiers.legendary && userPrefs?.alertLegendary !== false) tier = 'legendary';
+  else if (sp.mythical && cfg.tiers.mythical && userPrefs?.alertLegendary !== false) tier = 'mythical';
   else if (shiny && cfg.tiers.shiny && userPrefs?.alertShiny !== false) tier = 'shiny';
   else if (rarityTier(sp) === 'veryRare' && cfg.tiers.veryRare && userPrefs?.alertVeryRare !== false) tier = 'veryRare';
   if (!tier) return null;

@@ -76,4 +76,8 @@ test('user settings sanitize and notification prefs enforce', () => {
   assert.equal(sanitizeSettings(null).fieldBattlePopups, false);
   assert.equal(sanitizeSettings({}).fieldBattlePopups, false);
   assert.equal(sanitizeSettings({ fieldBattlePopups: true }).fieldBattlePopups, true);
+  // Legendary popup: separate toggle, default ON.
+  assert.equal(sanitizeSettings(null).alertLegendary, true);
+  assert.equal(sanitizeSettings({}).alertLegendary, true);
+  assert.equal(sanitizeSettings({ alertLegendary: false }).alertLegendary, false);
 });

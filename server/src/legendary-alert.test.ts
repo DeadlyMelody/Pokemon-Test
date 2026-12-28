@@ -33,14 +33,18 @@ test('sanitize defaults everything on', () => {
   assert.deepEqual(sanitizeLegendaryAlert({}), DEFAULT_LEGENDARY_ALERT);
 });
 
-test('personal opt-outs: very-rare/shiny only, legendary mandatory', () => {
+test('personal opt-outs: legendary has own toggle, default on', () => {
   const off = { alertVeryRare: false, alertShiny: false };
   assert.equal(encounterAlert(sp(), true, cfg, off), null);
   assert.equal(encounterAlert(sp({ captureRate: 10 }), false, cfg, off), null);
-  // Legendary/mythical ignore every personal opt-out.
+  // Legendary/mythical ignore very-rare/shiny opt-outs (default on),
+  // but their own toggle silences them (falling back to shiny if kept).
   assert.equal(encounterAlert(sp({ legendary: true }), false, cfg, off)?.tier, 'legendary');
   assert.equal(encounterAlert(sp({ mythical: true }), true, cfg, off)?.tier, 'mythical');
   assert.equal(encounterAlert(sp({ legendary: true }), true, cfg, off)?.shiny, true);
+  assert.equal(encounterAlert(sp({ legendary: true }), false, cfg, { alertLegendary: false }), null);
+  assert.equal(encounterAlert(sp({ mythical: true }), false, cfg, { alertLegendary: false }), null);
+  assert.equal(encounterAlert(sp({ legendary: true }), true, cfg, { alertLegendary: false })?.tier, 'shiny');
   // Shiny very-rare falls back to whichever tier the player kept on.
   assert.equal(encounterAlert(sp({ captureRate: 10 }), true, cfg, { alertShiny: false })?.tier, 'veryRare');
   assert.equal(encounterAlert(sp({ captureRate: 10 }), true, cfg, { alertVeryRare: false })?.tier, 'shiny');

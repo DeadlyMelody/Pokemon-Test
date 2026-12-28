@@ -1034,9 +1034,11 @@ const fieldTrainerSrc = (trainer: any) => {
 function TrainerVsIntro({ boot, trainer, onSkip }: any) {
   const joker = !!trainer?.joker || trainer?.avatar === 'joker';
   useEffect(() => {
-    const skip = () => onSkip();
-    window.addEventListener('keydown', skip);
-    return () => window.removeEventListener('keydown', skip);
+    // Capture phase + preventDefault: the keypress that skips the intro
+    // must never also activate a focused move/run button underneath.
+    const skip = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); onSkip(); };
+    window.addEventListener('keydown', skip, true);
+    return () => window.removeEventListener('keydown', skip, true);
   }, [onSkip]);
   return (
     <div className={`trainer-vs-intro ${joker ? 'joker' : ''}`} dir="ltr" role="status"
@@ -1143,6 +1145,26 @@ export function BattleView({ ctx }: any) {
   const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
   const [tip, setTip] = useState<any>(null);
   const [intro, setIntro] = useState('');
+  // VS intro lock: from the first frame of a field-trainer battle until
+  // the intro ends AND the pokemon have appeared, no battle action may
+  // fire — moves, balls, items, switch, run, keys or the turn timer.
+  const [finishedIntroKey, setFinishedIntroKey] = useState('');
+  const [pokemonReveal, setPokemonReveal] = useState(false);
+  const revealTimerRef = useRef<any>(null);
+  const trainerIntroKey = battle?.kind === 'field-trainer' ? `trainer|${battle.id}` : '';
+  const introLocked = !!battle && ((!!trainerIntroKey && finishedIntroKey !== trainerIntroKey) || pokemonReveal);
+  const introLockedRef = useRef(false);
+  introLockedRef.current = introLocked;
+  const finishIntro = (trainer: boolean, key = '') => {
+    setIntro('');
+    if (!trainer) return;
+    setFinishedIntroKey(key || trainerIntroKey);
+    // Brief reveal beat: pokemon pop in, controls stay locked.
+    setPokemonReveal(true);
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    clearTimeout(revealTimerRef.current);
+    revealTimerRef.current = setTimeout(() => setPokemonReveal(false), reduced ? 160 : 520);
+  };
   const [searching, setSearching] = useState(false);
   // Single "מהיר" toggle: faster animations + automatic field-battle chain
   // (next battle in the same zone/range starts by itself when one ends).
@@ -1157,6 +1179,9 @@ export function BattleView({ ctx }: any) {
   // encounter banners/toasts and field result toasts stay silent
   // unless the player enabled them. Errors always show.
   const fieldPopups = boot.user.settings?.fieldBattlePopups === true;
+  // Legendary/mythical popup is independent of field-battle popups:
+  // its own toggle, default ON.
+  const legendaryPopups = boot.user.settings?.alertLegendary !== false;
   const fieldSay = (...args: any[]) => {
     const isField = battle?.kind === 'wild' || battle?.kind === 'field-trainer';
     if (!isField || fieldPopups) (say as any)(...args);
@@ -1259,7 +1284,7 @@ export function BattleView({ ctx }: any) {
       setChainBoth(freshChain(battle.zone?.id || zone, battle.levelLow ?? levelLow));
   }, [fast, battle?.kind]);
   const speedButton = (className = '') => (
-    <button type="button" className={`battle-speed-btn speed-${fast ? 2 : 1} ${fast ? 'fast-on' : ''} ${zap ? 'zap' : ''} ${className}`} onClick={toggleFast}
+    <button type="button" disabled={introLocked} className={`battle-speed-btn speed-${fast ? 2 : 1} ${fast ? 'fast-on' : ''} ${zap ? 'zap' : ''} ${className}`} onClick={toggleFast}
       aria-pressed={fast}
       aria-label={fast ? 'מצב מהיר פעיל — לחיצה עוצרת את שרשרת הקרבות' : 'הפעל מצב מהיר ושרשרת קרבות שדה'}
       title={fast ? 'מהיר פעיל: קרב הבא מתחיל אוטומטית. לחיצה לעצירה' : 'מהיר: אנימציות מהירות ושרשרת קרבות שדה אוטומטית'}>
@@ -1289,7 +1314,7 @@ export function BattleView({ ctx }: any) {
     setIntro(battle.kind === 'wild' ? `פוקימון פראי הופיע! ${pname(battle.opponent)}` : battle.kind === 'field-trainer' ? `מאמן שדה קפץ עליך! ${battle.fieldTrainer?.name || battle.label}` : battle.label);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const ms = battle.kind === 'field-trainer' ? (reduced ? 700 : 2100) : 1050;
-    const t = setTimeout(() => setIntro(''), ms / battleSpeed);
+    const t = setTimeout(() => finishIntro(battle.kind === 'field-trainer', key), ms / battleSpeed);
     return () => clearTimeout(t);
   }, [battle?.id, battle?.kind, battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
   // Legendary/mythical/very-rare/shiny encounter alert: dramatic banner,
@@ -1301,7 +1326,9 @@ export function BattleView({ ctx }: any) {
     // flee + re-encounter) or battle end clears any previous banner
     // immediately — its auto-hide timer is cancelled by the cleanup
     // below, so without this it would linger over the next opponent.
-    if (!fieldPopups || !battle?.alert || battle.kind !== 'wild') { setAlertBanner(null); return; }
+    const tier = battle?.alert?.tier;
+    const popupAllowed = tier === 'legendary' || tier === 'mythical' ? legendaryPopups : fieldPopups;
+    if (!popupAllowed || !battle?.alert || battle.kind !== 'wild') { setAlertBanner(null); return; }
     if (alertSeenRef.current === battle.id) return;
     alertSeenRef.current = battle.id;
     const a = battle.alert, opp = battle.opponent;
@@ -1435,7 +1462,7 @@ export function BattleView({ ctx }: any) {
   };
   startRef.current = start;
   const act = async (body: any) => {
-    if (busyRef.current || !battle) return;
+    if (busyRef.current || !battle || introLockedRef.current) return;
     const battleId = battle.id;
     const scrollY = window.scrollY;
     let rolling = false; // chain takes over busy; don't clear it below
@@ -1589,6 +1616,7 @@ export function BattleView({ ctx }: any) {
   const timerRemain = turnTimer?.enabled && turnTimer?.deadline
     ? Math.max(0, Math.ceil((turnTimer.deadline - timerNow) / 1000)) : null;
   useEffect(() => {
+    if (introLocked) return; // VS intro: timer must not auto-act
     // NOTE: no `result` guard — in fast chain mode a stale result from
     // the previous battle used to block this effect forever, freezing
     // the countdown at 0. Only an open decision modal pauses expiry.
@@ -1643,7 +1671,7 @@ export function BattleView({ ctx }: any) {
       move: pickFrom.length ? pickFrom[Math.floor(Math.random() * pickFrom.length)].name : 'struggle',
       timeout: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timerNow, busy, searching, battle?.id, turnTimer?.deadline,
+  }, [timerNow, busy, searching, battle?.id, turnTimer?.deadline, introLocked,
     movePokemon?.id, evoPokemon?.id]);
 
   // Resync watchdog (client side): if the deadline passed a while ago
@@ -1653,7 +1681,7 @@ export function BattleView({ ctx }: any) {
   // says instead of sitting frozen at 0.
   const resyncRef = useRef(0);
   useEffect(() => {
-    if (!battle || busy || searching || movePokemon || evoPokemon) return;
+    if (!battle || busy || searching || movePokemon || evoPokemon || introLocked) return;
     if (!turnTimer?.enabled || !turnTimer?.deadline) return;
     if (Date.now() < turnTimer.deadline + 4000) return;
     if (Date.now() - resyncRef.current < 2000) return;
@@ -1679,7 +1707,7 @@ export function BattleView({ ctx }: any) {
       }
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timerNow, busy, searching, battle?.id, turnTimer?.deadline]);
+  }, [timerNow, busy, searching, battle?.id, turnTimer?.deadline, introLocked]);
 
   if (!battle) {
     const badges = boot.user.badges.length;
@@ -1933,7 +1961,7 @@ export function BattleView({ ctx }: any) {
   const logNames = [pname(active), pname(opp), active.name, opp.name,
     ...teamNow.map((x: any) => x.name)].filter(Boolean);
   return (
-    <div className="battle-speed-scope battle-v3" style={{ ['--battle-speed' as any]: battleSpeed }}>
+    <div className={`battle-speed-scope battle-v3 ${introLocked ? 'intro-locked' : ''}`} style={{ ['--battle-speed' as any]: battleSpeed }}>
       {movePokemon && <PendingMovePrompt pokemon={movePokemon} busy={moveBusy} onDecide={decideMove} />}
       {evoPokemon && <EvolutionPrompt pokemon={evoPokemon} busy={evoBusy} onDecide={decideEvolution} />}
       <div className="row-between wrap battle-head">
@@ -1948,16 +1976,7 @@ export function BattleView({ ctx }: any) {
           {(battle.clock || boot.clock) && clock.enabled && <span className="chip">{clock.isNight ? '🌙 לילה' : '☀️ יום'} <bdi dir="ltr">{clock.label}</bdi> · תור {(battle.turn || 0) + 1}</span>}
         </div>
       </div>
-      {battle.fieldTrainer ? (
-        <div className="opp-preview trainer-balls" dir="ltr" aria-label={`צוות המאמן: ${battle.opponentsLeft} מתוך ${battle.opponentsTotal} בחיים`}>
-          {(battle.opponentsPreview?.length ? battle.opponentsPreview : battle.fieldTrainer.teamSpeciesIds.map((id: number) => ({ speciesId: id, fainted: false }))).map((o: any, i: number) => (
-            <span key={i} className={`trainer-ball ${o.fainted ? 'fainted' : 'alive'} ${o.current ? 'current' : ''}`}
-              title={o.fainted ? 'הובס' : 'בחיים'}>
-              <Pokeball size={26} />
-            </span>
-          ))}
-        </div>
-      ) : battle.opponentsPreview?.length > 1 && (
+      {!battle.fieldTrainer && battle.opponentsPreview?.length > 1 && (
         <div className="opp-preview">
           {battle.opponentsPreview.map((o: any, i: number) => (
             <span key={i} className={`opp-slot ${o.fainted ? 'fainted' : ''} ${o.current ? 'current' : ''}`} title={`${speciesName(o)} רמה ${o.level}`}>
@@ -1966,7 +1985,7 @@ export function BattleView({ ctx }: any) {
           ))}
         </div>
       )}
-      <section className={`battle-arena ${battle.fieldTrainer ? 'has-field-trainer' : ''} ${battle.fieldTrainer?.joker ? 'joker-encounter' : ''}`} style={zoneBg} dir="ltr">
+      <section className={`battle-arena ${battle.fieldTrainer ? 'has-field-trainer' : ''} ${battle.fieldTrainer?.joker ? 'joker-encounter' : ''} ${introLocked ? 'intro-locked' : ''} ${pokemonReveal ? 'pokemon-reveal' : ''}`} style={zoneBg} dir="ltr">
         <div className="arena-rays" aria-hidden />
         <div className="arena-horizon" aria-hidden />
         <div className="arena-particles" aria-hidden>
@@ -1974,7 +1993,7 @@ export function BattleView({ ctx }: any) {
         </div>
         <div className="arena-floor" aria-hidden />
         {intro && battle.fieldTrainer ? (
-          <TrainerVsIntro boot={boot} trainer={battle.fieldTrainer} onSkip={() => setIntro('')} />
+          <TrainerVsIntro boot={boot} trainer={battle.fieldTrainer} onSkip={() => finishIntro(true, trainerIntroKey)} />
         ) : intro && (
           <div className="battle-intro" dir="rtl" role="status">
             <span className="battle-intro-flash" aria-hidden />
@@ -2035,6 +2054,16 @@ export function BattleView({ ctx }: any) {
               <AilmentChips fighter={opp} battle={battle} side="opponent" />
             </div>
             <HpBar hp={opp.hp} max={opp.maxHp} big />
+            {battle.fieldTrainer && (
+              <div className="trainer-balls in-card" dir="ltr" aria-label={`צוות המאמן: ${battle.opponentsLeft} מתוך ${battle.opponentsTotal} בחיים`}>
+                {(battle.opponentsPreview?.length ? battle.opponentsPreview : battle.fieldTrainer.teamSpeciesIds.map((id: number) => ({ speciesId: id, fainted: false }))).map((o: any, i: number) => (
+                  <span key={i} className={`trainer-ball ${o.fainted ? 'fainted' : 'alive'} ${o.current ? 'current' : ''}`}
+                    title={o.fainted ? 'הובס' : 'בחיים'}>
+                    <Pokeball size={18} />
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className={`sprite-wrap ${anim === 'hurt-opp' ? 'hurt' : ''} ${anim === 'hurt-player' ? 'lunge-opp' : ''}`}>
             {anim === 'hurt-opp' && <span className="impact-burst foe" aria-hidden />}
@@ -2067,29 +2096,29 @@ export function BattleView({ ctx }: any) {
         </div>
       </section>
 
-      <section className="card battle-controls battle-ui-v5">
+      <section className="card battle-controls battle-ui-v5" aria-disabled={introLocked || undefined}>
         <div className="battle-tabs" role="tablist" aria-label="פעולות קרב">
-          <button role="tab" aria-selected={tab === 'moves'} disabled={needSwitch} className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>
+          <button role="tab" aria-selected={tab === 'moves'} disabled={needSwitch || introLocked} className={tab === 'moves' ? 'active' : ''} onClick={() => setTab('moves')}>
             <span className="tab-ico moves"><Icon name="sword" size={19} /></span>
             <span className="tab-txt"><b>מהלכים</b><small>בחר מתקפה</small></span>
           </button>
           {battle.canCatch && (
-            <button role="tab" aria-selected={tab === 'balls'} disabled={needSwitch} className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>
+            <button role="tab" aria-selected={tab === 'balls'} disabled={needSwitch || introLocked} className={tab === 'balls' ? 'active' : ''} onClick={() => setTab('balls')}>
               <span className="tab-ico balls"><img src={itemSprite('poke-ball')} alt="" /></span>
               <span className="tab-txt"><b>כדורים</b><small>נסה לתפוס</small></span>
               <span className="tab-count" dir="ltr">×{balls.reduce((s: number, b: any) => s + (b.qty || 0), 0)}</span>
             </button>)}
-          <button role="tab" aria-selected={tab === 'items'} disabled={needSwitch} className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>
+          <button role="tab" aria-selected={tab === 'items'} disabled={needSwitch || introLocked} className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>
             <span className="tab-ico items"><Icon name="bag" size={19} /></span>
             <span className="tab-txt"><b>פריטים</b><small>ריפוי ותמיכה</small></span>
             <span className="tab-count" dir="ltr">×{items.reduce((s: number, b: any) => s + (b.qty || 0), 0)}</span>
           </button>
-          <button role="tab" aria-selected={tab === 'switch'} className={tab === 'switch' ? 'active' : ''} onClick={() => setTab('switch')}>
+          <button role="tab" aria-selected={tab === 'switch'} disabled={introLocked} className={tab === 'switch' ? 'active' : ''} onClick={() => setTab('switch')}>
             <span className="tab-ico switch"><Icon name="swap" size={19} /></span>
             <span className="tab-txt"><b>החלפה</b><small>{needSwitch ? 'בחר מחליף!' : 'החלף לוחם'}</small></span>
           </button>
           {(battle.canCatch || battle.flee) && (
-            <button className="run-btn" disabled={busy || needSwitch} onClick={async () => {
+            <button className="run-btn" disabled={busy || needSwitch || introLocked} onClick={async () => {
               const f = battle.flee;
               const ok = await confirmDialog(f
                 ? `לברוח מהקרב?\nסיכויי בריחה: ${f.chance}% (לפי מהירות ורמה${f.attempts ? `, אחרי ${f.attempts} ניסיונות` : ''}).\nעלות בריחה מוצלחת: ${fmt(f.costSilver)} כסף (${f.costPct}% מה־${fmt(f.silver)} כסף שיש לך).\nאם הבריחה תיכשל — התור יאבד והיריב יתקוף.`
@@ -2105,7 +2134,7 @@ export function BattleView({ ctx }: any) {
           <div className="move-grid">
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
               <div key={m.name} className="move-wrap">
-                <button className={`move-btn ${m.pp === 0 ? 'pp-empty' : ''}`} disabled={busy || needSwitch || m.pp === 0}
+                <button className={`move-btn ${m.pp === 0 ? 'pp-empty' : ''}`} disabled={busy || needSwitch || introLocked || m.pp === 0}
                   style={{ ['--move' as any]: TYPE_COLOR[m.type] || '#888',
                     background: `linear-gradient(120deg, ${(TYPE_COLOR[m.type] || '#888')}38, #ffffff 55%, ${(TYPE_COLOR[m.type] || '#888')}22)` }}
                   onMouseEnter={(e: any) => { if (!tip?.pinned) showTip(e, m); }}
@@ -2154,7 +2183,7 @@ export function BattleView({ ctx }: any) {
                     </span>
                   </span>
                 </button>
-                <button type="button" className="move-info" aria-label={`מידע על ${moveHe(m.name)}`}
+                <button type="button" disabled={introLocked} className="move-info" aria-label={`מידע על ${moveHe(m.name)}`}
                   onClick={(e: any) => {
                     e.stopPropagation();
                     if (tip?.pinned && tip.m.name === m.name) setTip(null);
@@ -2168,7 +2197,7 @@ export function BattleView({ ctx }: any) {
           <div className="battle-panel">
             <div className="battle-item-grid">
               {balls.map((b: any) => (
-                <button key={b.itemId} className="battle-item-card ball" disabled={busy || needSwitch} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
+                <button key={b.itemId} className="battle-item-card ball" disabled={busy || needSwitch || introLocked} onClick={() => act({ action: 'catch', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
                   <span className="battle-item-txt"><b>{b.he}</b><small dir="ltr">{b.en}</small>
                     <small className="ball-desc">{b.desc}</small></span>
@@ -2184,7 +2213,7 @@ export function BattleView({ ctx }: any) {
             <p className="battle-panel-hint"><Icon name="heart" size={16} /> שימוש בפריט צורך תור — היריב יתקוף אחריך.</p>
             <div className="battle-item-grid">
               {items.map((b: any) => (
-                <button key={b.itemId} className="battle-item-card item" disabled={busy || needSwitch || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
+                <button key={b.itemId} className="battle-item-card item" disabled={busy || needSwitch || introLocked || b.kind === 'revive'} onClick={() => act({ action: 'item', itemId: b.itemId })}>
                   <span className="battle-item-disc"><ItemIcon item={b} size={46} /></span>
                   <span className="battle-item-txt"><b>{b.he}</b><small>{b.desc || b.en}</small></span>
                   <span className="battle-item-qty" dir="ltr">×{b.qty}</span>
@@ -2211,7 +2240,7 @@ export function BattleView({ ctx }: any) {
                     {p.id === active.id && <span className="battle-switch-tag active-tag">בזירה עכשיו</span>}
                     {p.hp <= 0 && <span className="battle-switch-tag fainted-tag">מעולף</span>}
                     <PokeCard p={cappedXp(p)} dim={p.hp <= 0 || p.id === active.id}
-                      onClick={p.hp > 0 && p.id !== active.id && !busy ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
+                      onClick={p.hp > 0 && p.id !== active.id && !busy && !introLocked ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
                   </div>
                 );
               })}
