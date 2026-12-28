@@ -361,16 +361,20 @@ export default function App() {
       {roleOfUser(u) === 'admin' && (
         <PageEditFab view={view} say={say} refresh={refresh}
           onSaved={() => setViewKey(k => k + 1)} />)}
-      <nav className="dock r5-dock" aria-label="ניווט מהיר">
-        {[['home','בית'],['battle','שדה'],['team','צוות'],['center','מרכז']].map(([id, label]: any) => (
-          <button key={id} className={view === id ? 'active' : ''}
-            aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}>
-            <ThemeIcon name={id} size={36} className="dock-theme" /><span>{label}</span><i className="dock-dot" aria-hidden />
-          </button>
-        ))}
-        <button className={chatOpen ? 'active' : ''} onClick={() => setChatOpen(!chatOpen)}>
-          <ThemeIcon name="chat" size={36} className="dock-theme" /><span>צ׳אט</span><i className="dock-dot" aria-hidden />
-        </button>
+      <nav className="dock r5-dock bottom-nav" aria-label="תפריט תחתון — ניווט מהיר">
+        {[['home','בית'],['battle','קרבות שדה'],['town','עירייה'],['center','פוקי־סנטר'],
+          ['shop','חנות'],['team','צוות'],['summoning','זימון']].map(([id, label]: any) => {
+          const active = effectiveView === id
+            || (id === 'shop' && ['premium','market','trade','bag'].includes(effectiveView));
+          return (
+          <button key={id} className={`${active ? 'active' : ''} ${id === 'center' ? 'dock-center' : ''}`} title={label}
+            aria-current={active ? 'page' : undefined} onClick={() => go(id)}>
+            {id === 'center'
+              ? <span className="dock-ball" aria-hidden><Pokeball size={38} /></span>
+              : <ThemeIcon name={id} size={36} className="dock-theme" />}
+            <span className="dock-label">{label}</span><i className="dock-dot" aria-hidden />
+            {id === 'town' && boot.dailyAvailable && <em className="count-tag dock-badge" aria-label="פרס יומי ממתין">!</em>}
+          </button>); })}
       </nav>
       <button className={`chat-fab r5-chat-fab ${chatOpen ? 'open' : ''}`} onClick={() => setChatOpen(!chatOpen)}
         title="צ׳אט מאמנים" aria-label="צ׳אט מאמנים" aria-expanded={chatOpen}>

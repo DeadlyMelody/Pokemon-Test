@@ -1,0 +1,55 @@
+/* Bottom navigation dock — visible on desktop and mobile, both themes. */
+.bottom-nav {
+  display: flex !important;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 16px);
+  z-index: 64;
+}
+.bottom-nav button { min-width: 72px; }
+.bottom-nav .dock-label { font-size: 12px; line-height: 1.15; white-space: nowrap; }
+.bottom-nav .dock-badge {
+  position: absolute; top: 2px; inset-inline-end: 6px;
+  min-width: 18px; height: 18px; padding: 0 4px;
+  display: grid; place-items: center; border-radius: 999px;
+  background: #f2498b; color: #fff; font-size: 11px; font-style: normal;
+  box-shadow: 0 4px 10px rgba(242,73,139,.55); border: 1.5px solid #fff;
+}
+.bottom-nav button:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+
+/* Light theme: bright glass dock. Dark theme keeps the navy dock. */
+:root:not([data-theme="dark"]) .bottom-nav {
+  background:
+    radial-gradient(60% 160% at 88% -40%, rgba(255,176,32,.35), transparent 62%),
+    linear-gradient(120deg, rgba(255,255,255,.96), rgba(232,242,255,.94) 60%, rgba(214,232,255,.94));
+  border: 1.5px solid rgba(255,176,32,.75);
+  box-shadow: 0 24px 52px rgba(16,32,74,.30), inset 0 1px 0 rgba(255,255,255,.9);
+}
+:root:not([data-theme="dark"]) .bottom-nav button { color: #24406e; }
+:root:not([data-theme="dark"]) .bottom-nav button:hover { background: rgba(47,127,224,.12); color: #10204a; }
+:root:not([data-theme="dark"]) .bottom-nav button.active { color: #fff; }
+:root[data-theme="dark"] .bottom-nav {
+  background:
+    radial-gradient(60% 160% at 88% -40%, rgba(255,138,60,.40), transparent 62%),
+    linear-gradient(120deg, rgba(6,13,36,.97), rgba(13,30,74,.95) 60%, rgba(20,58,112,.95));
+  border: 1.5px solid rgba(255,201,92,.65);
+  box-shadow: 0 24px 52px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.25);
+}
+
+/* Never cover page content or the floating chat / bug buttons. */
+.content { padding-bottom: 132px !important; }
+.chat-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
+.bug-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
+.chat-panel { bottom: calc(172px + env(safe-area-inset-bottom, 0px)) !important; }
+
+@media (max-width: 640px) {
+  .bottom-nav { width: calc(100vw - 12px); gap: 1px; padding: 6px 4px; border-radius: 22px; }
+  .bottom-nav button { flex: 1 1 0; min-width: 0; padding: 4px 1px 5px; border-radius: 15px; }
+  .bottom-nav .dock-theme { width: 30px !important; height: 30px !important; }
+  .bottom-nav .dock-label { font-size: 10.5px; }
+  .bottom-nav .dock-badge { top: 0; inset-inline-end: 2px; min-width: 16px; height: 16px; }
+  .content { padding-bottom: 124px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav button, .bottom-nav .dock-theme { transition: none !important; }
+  .bottom-nav button:hover { transform: none; }
+}

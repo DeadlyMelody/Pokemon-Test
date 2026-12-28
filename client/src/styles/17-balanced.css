@@ -1,0 +1,129 @@
+/* Balanced redesign preview (local): keep PokeNerds identity —
+   navy / gold / orange, character centre — but sharper game-panel feel:
+   small radii, thin borders, crisp offset shadows, thin colour edge on
+   cards, crisper text. Inspired by reference dashboard style, not a copy. */
+:root {
+  --radius: 10px;
+  --shadow: 0 2px 0 rgba(16,32,74,.14), 0 10px 24px rgba(20,70,140,.13);
+  --shadow-sm: 0 1px 0 rgba(16,32,74,.12), 0 6px 16px rgba(20,70,140,.11);
+  --line: rgba(16,32,74,.16);
+  --edge: var(--gold);
+}
+:root[data-theme="dark"] {
+  --shadow: 0 2px 0 rgba(0,0,0,.45), 0 12px 26px rgba(0,0,0,.42);
+  --shadow-sm: 0 1px 0 rgba(0,0,0,.4), 0 6px 16px rgba(0,0,0,.35);
+  --line: rgba(160,190,255,.20);
+}
+body { letter-spacing: -.1px; }
+h2 { text-shadow: none; letter-spacing: -.4px; }
+h3 { letter-spacing: -.2px; }
+
+/* ---- cards & panels: thin border + thin colour edge ---- */
+.card, .tile, .gym-card, .wandering-card, .pvp-hero, .profile-hero,
+.drawer-head, .home-news-item, .modal, .empty {
+  border-radius: 10px !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+.card { border-inline-start: 3px solid var(--edge) !important; }
+.tile { border-inline-start: 3px solid var(--blue) !important; transition: transform .12s, border-color .12s; }
+.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow) !important; }
+.tiles .tile:nth-child(4n+1) { border-inline-start-color: var(--accent) !important; }
+.tiles .tile:nth-child(4n+2) { border-inline-start-color: var(--green) !important; }
+.tiles .tile:nth-child(4n+3) { border-inline-start-color: #9b6dd6 !important; }
+.tiles .tile:nth-child(4n)   { border-inline-start-color: var(--gold) !important; }
+.tile b { font-size: 16.5px; letter-spacing: -.2px; }
+/* generic game cards across pages */
+[class$="-card"], [class*="-card "], .dex-card2, .guide-panel, .chat-panel, .auth-card {
+  border-radius: 10px !important;
+}
+.stat-card, .home-stat, .shop-card, .item-card { border-radius: 10px !important; }
+.tile-icon { border-radius: 8px !important; }
+.page-hero, .field-hero, .home-scene, .town-hero { border-radius: 12px !important; }
+.page-hero-icon { border-radius: 9px !important; }
+.daily-banner { border-radius: 9px !important; box-shadow: 0 2px 0 rgba(92,58,0,.35) !important; animation: none; }
+
+/* ---- buttons / chips / inputs: crisper, less pill ---- */
+.btn { border-radius: 8px !important; border-width: 1px !important;
+  box-shadow: 0 2px 0 rgba(16,32,74,.18) !important; }
+.btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 0 rgba(16,32,74,.18) !important; }
+.btn.primary { box-shadow: 0 3px 0 #b23c14 !important; }
+.btn.gold-btn { box-shadow: 0 3px 0 #c07f00 !important; }
+.btn.small, .big-btn { border-radius: 8px !important; }
+.chip, .town-hero-chips span { border-radius: 7px !important; border-width: 1px !important; }
+input, select, textarea { border-radius: 8px !important; border-width: 1px !important; }
+.progress, .hpbar, .xpbar { border-radius: 4px !important; }
+.progress i, .hpbar-fill, .xpbar i { border-radius: 4px !important; }
+.type, .status-tag { border-radius: 5px !important; }
+.pill { border-radius: 8px !important; }
+
+/* ---- top nav & drawer: flat panel, gold tick instead of pill ---- */
+.topnav { box-shadow: 0 1px 0 rgba(255,176,32,.55), 0 8px 20px rgba(10,22,64,.30) !important; }
+.topnav-links button { border-radius: 7px !important; }
+.topnav-links button.active { background: rgba(255,255,255,.10) !important;
+  box-shadow: inset 0 -3px 0 var(--gold) !important; }
+.burger { border-radius: 8px !important; }
+.drawer { box-shadow: 12px 0 34px rgba(10,22,64,.32) !important; }
+.nav-item { border-radius: 8px !important; border-width: 1px !important;
+  border-inline-start: 3px solid transparent !important; }
+.nav-item:hover { transform: none; border-inline-start-color: var(--gold) !important; }
+.nav-item.active { border-inline-start-color: #fff !important; box-shadow: none !important; }
+.nav-icon { border-radius: 6px !important; }
+.nav-group-title { text-transform: none; letter-spacing: .6px; }
+
+/* ---- bottom nav: dark game bar, raised pokeball centre ---- */
+.bottom-nav {
+  width: min(880px, calc(100vw - 16px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 10px 7px !important;
+  border-radius: 14px !important;
+  gap: 2px;
+  background: linear-gradient(180deg, rgba(13,26,64,.98), rgba(7,14,38,.98)) !important;
+  border: 1px solid rgba(255,176,32,.45) !important;
+  border-top: 2px solid var(--accent) !important;
+  box-shadow: 0 3px 0 rgba(0,0,0,.35), 0 18px 38px rgba(4,10,32,.5) !important;
+  overflow: visible;
+}
+:root:not([data-theme="dark"]) .bottom-nav { /* navy bar in light too: identity anchor */
+  background: linear-gradient(180deg, rgba(16,32,74,.98), rgba(9,18,48,.98)) !important;
+}
+.bottom-nav button {
+  flex: 1 1 0; min-width: 0; overflow: visible;
+  position: relative; border-radius: 9px !important; padding: 5px 4px 4px;
+  color: #a9bde0 !important; background: none !important; box-shadow: none !important;
+}
+.bottom-nav button:hover { color: #fff !important; background: rgba(255,255,255,.07) !important; }
+.bottom-nav button.active { color: #ffd166 !important; background: rgba(255,176,32,.10) !important; }
+.bottom-nav button.active::before {
+  content: ''; position: absolute; top: -9px; inset-inline: 22%; height: 3px;
+  background: var(--gold); border-radius: 0 0 3px 3px;
+}
+.bottom-nav .dock-theme { width: 32px !important; height: 32px !important; border-radius: 8px !important; }
+.bottom-nav button.active .dock-theme { box-shadow: 0 0 0 1.5px var(--gold) !important; transform: none !important; }
+.bottom-nav .dock-dot { display: none; }
+.bottom-nav .dock-label { font-weight: 800; }
+
+/* centre: pokeball focal, raised above the bar */
+.bottom-nav button.dock-center { color: #e8efff !important; }
+.bottom-nav button.dock-center .dock-ball {
+  display: grid; place-items: center; width: 56px; height: 56px; margin-top: -30px;
+  border-radius: 50%; background: radial-gradient(circle at 50% 38%, #1c3570, #0a173c 72%);
+  border: 2px solid var(--gold);
+  box-shadow: 0 3px 0 rgba(0,0,0,.4), 0 12px 24px rgba(0,0,0,.5), 0 0 0 5px rgba(255,176,32,.14);
+  transition: transform .15s;
+}
+.bottom-nav button.dock-center:hover .dock-ball { transform: translateY(-3px); }
+.bottom-nav button.dock-center.active .dock-ball {
+  border-color: #ffd166; box-shadow: 0 3px 0 rgba(0,0,0,.4), 0 12px 26px rgba(242,100,48,.55), 0 0 0 6px rgba(255,176,32,.22);
+}
+.bottom-nav button.dock-center.active::before { display: none; }
+.bottom-nav .dock-badge { border-radius: 6px !important; box-shadow: none; }
+
+@media (max-width: 640px) {
+  .bottom-nav { width: calc(100vw - 10px); padding: 7px 4px 6px !important; border-radius: 12px !important; }
+  .bottom-nav button.dock-center .dock-ball { width: 48px; height: 48px; margin-top: -24px; }
+  .bottom-nav .dock-theme { width: 28px !important; height: 28px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav button.dock-center .dock-ball, .tile { transition: none !important; }
+}
