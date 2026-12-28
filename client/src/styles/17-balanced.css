@@ -89,7 +89,7 @@ input, select, textarea { border-radius: 8px !important; border-width: 1px !impo
 }
 .bottom-nav button {
   flex: 1 1 0; min-width: 0; overflow: visible;
-  position: relative; border-radius: 9px !important; padding: 5px 4px 4px;
+  position: relative; border-radius: 9px !important; padding: 5px 4px 8px;
   color: #a9bde0 !important; background: none !important; box-shadow: none !important;
 }
 .bottom-nav button:hover { color: #fff !important; background: rgba(255,255,255,.07) !important; }
@@ -97,6 +97,12 @@ input, select, textarea { border-radius: 8px !important; border-width: 1px !impo
 .bottom-nav button.active::before {
   content: ''; position: absolute; top: -9px; inset-inline: 22%; height: 3px;
   background: var(--gold); border-radius: 0 0 3px 3px;
+}
+/* same gold beam as the active top-nav pill (.topnav-beam) */
+.bottom-nav button.active::after {
+  content: ''; position: absolute; inset-inline: 18px; bottom: 2px; height: 3px;
+  border-radius: 99px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #ffe9a8, transparent);
 }
 .bottom-nav .dock-theme { width: 32px !important; height: 32px !important; border-radius: 8px !important; }
 .bottom-nav button.active .dock-theme { box-shadow: 0 0 0 1.5px var(--gold) !important; transform: none !important; }
