@@ -38,12 +38,15 @@
 /* Never cover page content. Bug button far right, chat far left,
    both vertically centred on the bottom nav bar (desktop). */
 .content { padding-bottom: 132px !important; }
-.bug-fab { right: 14px !important; left: auto !important;
-  inset-inline-start: auto !important; inset-inline-end: auto !important;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important; }
-.chat-fab { left: 14px !important; right: auto !important;
-  inset-inline-start: auto !important; inset-inline-end: auto !important;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important; }
+/* Physical sides must come AFTER clearing logical insets: in RTL
+   inset-inline-end maps to left, so a later logical `auto` would
+   override the physical left/right and strand the FAB. */
+.bug-fab { inset-inline-start: auto !important; inset-inline-end: auto !important;
+  right: 14px !important; left: auto !important; z-index: 72;
+  bottom: calc(32px + env(safe-area-inset-bottom, 0px)) !important; }
+.chat-fab { inset-inline-start: auto !important; inset-inline-end: auto !important;
+  left: 14px !important; right: auto !important; z-index: 72;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important; }
 .chat-panel { bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
   left: 14px !important; right: auto !important; }
 @media (max-width: 900px) {
