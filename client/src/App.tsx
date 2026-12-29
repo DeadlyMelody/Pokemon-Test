@@ -171,7 +171,7 @@ export default function App() {
           <span className="loading-disc"><Pokeball size={72} spinning /></span>
           <p>טוען את העולם…</p>
           <span className="loading-bar" aria-hidden><i /></span>
-          <small>אם השרת החינמי נרדם, זה יכול לקחת עד דקה</small>
+          <small>רגע אחד, מכינים את האזור שלך…</small>
         </div>
       </div>
     </>);
