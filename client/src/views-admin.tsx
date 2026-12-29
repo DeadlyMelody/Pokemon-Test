@@ -500,7 +500,7 @@ function BoostsAdmin({ ctx }: any) {
             const enc = pick('encounters', (r: any) =>
               !r.label.startsWith('משקל מפגש'));
             const drops = pick('drops', (r: any) =>
-              String(r.total).trim().endsWith('%'));
+              String(r.total).includes('%'));
             const trainers = pick('field-trainers', (r: any) =>
               r.label.startsWith('מפגש מאמן') || r.label.startsWith('ג׳וקר'));
             const short = (label: string) => label
@@ -512,8 +512,12 @@ function BoostsAdmin({ ctx }: any) {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
                   {rows.map((r: any, i: number) => (
                     <span key={i} className="pill"
-                      style={{ padding: '6px 12px', fontSize: 14 }}>
-                      {short(r.label)}: <b dir="ltr">{r.total}</b>
+                      style={{ padding: '6px 12px', fontSize: 14,
+                        background: '#10204a', color: '#eaf2ff',
+                        border: '1px solid rgba(255,176,32,.55)',
+                        borderRadius: 999 }}>
+                      {short(r.label)}: <b dir="ltr">
+                        {String(r.total).match(/[\d.]+%/)?.[0] || r.total}</b>
                     </span>))}
                 </div>
               </div>);
