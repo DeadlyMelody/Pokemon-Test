@@ -9,8 +9,7 @@ import { freshChain, advanceChain } from './chain';
 import { timerShouldFire } from './turn-timer-client';
 import { visibleAlertBanner } from './alert-banner';
 import { moveDescription } from './move-desc';
-import { OnboardingPanel, GuidePager } from './views-round2';
-import { Pager } from './views-admin';
+import { OnboardingPanel, GuidePager, Pager } from './shared-views';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
 const cappedXp = (p: any) => {

@@ -4,8 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID, RoleTag, isStaffUser } from './lib';
 import { ASSETS } from './assets';
-import { Pager } from './views-admin';
-import { NEWS_CAT_HE, GuidePager } from './views-round2';
+import { Pager, NEWS_CAT_HE, GuidePager } from './shared-views';
 
 // ---------------- Shop / Bag / Premium ----------------
 const SHOP_CAT_COLOR: any = {

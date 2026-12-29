@@ -1,6 +1,6 @@
 // Market, trade, PvP, leaderboard, forum, messages, profile, chat.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { NOTIF_KIND_HE, GuidePager } from './views-round2';
+import { NOTIF_KIND_HE, GuidePager } from './shared-views';
 import { isNearBottom, lastMessageId, unseenMessages, messageIdSet, chatScrollAction } from './chat-scroll';
 import {
   api, TYPE_HE, pname, fmt, timeAgo,

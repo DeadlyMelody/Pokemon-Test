@@ -7,7 +7,7 @@ import {
   api, fmt, timeAgo, Empty, ProfileAvatar, confirmDialog, PageHero, HeroChip,
   Icon, CurrencyIcon, itemSprite, artwork,
 } from './lib';
-import { GuidePager } from './views-round2';
+import { GuidePager } from './shared-views';
 import {
   BannerDisc, bannerMeta, BANNER_META, Head, PriceTag, DeviceChip, usePaged,
 } from './views-community';

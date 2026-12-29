@@ -2,6 +2,7 @@
 // this view only renders for admins.
 import React, { useEffect, useState } from 'react';
 import { FieldTrainersEditor } from './views-field-trainers';
+import { Pager } from './shared-views';
 import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser, cosmeticLayerSrc } from './lib';
 
 // Living nav cards + hero per tab (same language as the guide redesign):
@@ -843,36 +844,6 @@ function Logs({ ctx }: any) {
     </section>
   );
 }
-
-export function Pager({ page, pages, total, perPage, setPage }: any) {
-  if (total === 0) return <p className="muted pager-line">אין פריטים להצגה</p>;
-  const from = (page - 1) * perPage + 1;
-  const to = Math.min(total, page * perPage);
-  const nums = [...new Set([1, 2, page - 1, page, page + 1, pages - 1, pages]
-    .filter(n => n >= 1 && n <= pages))].sort((a, b) => a - b);
-  return (
-    <div className="pager">
-      <span className="muted">מציג <b dir="ltr">{from}–{to}</b> מתוך <b>{fmt(total)}</b>
-        {pages > 1 && <> · עמוד {page}/{pages}</>}</span>
-      <span className="pager-btns">
-        <button className="btn small ghost" disabled={page <= 1}
-          onClick={() => setPage(1)} title="עמוד ראשון">⏮</button>
-        <button className="btn small ghost" disabled={page <= 1}
-          onClick={() => setPage(page - 1)}>› הקודם</button>
-        {nums.map((n, i) => (
-          <span key={n}>{i > 0 && nums[i - 1] < n - 1 && <span className="muted">…</span>}
-            <button className={`btn small ${n === page ? 'primary' : 'ghost'}`}
-              onClick={() => setPage(n)}>{n}</button></span>
-        ))}
-        <button className="btn small ghost" disabled={page >= pages}
-          onClick={() => setPage(page + 1)}>הבא ‹</button>
-        <button className="btn small ghost" disabled={page >= pages}
-          onClick={() => setPage(pages)} title="עמוד אחרון">⏭</button>
-      </span>
-    </div>
-  );
-}
-
 
 // ----- species management: location/rarity/stats edits + custom species -----
 const STAT_HE: any = { hp: 'HP', atk: 'התקפה', def: 'הגנה', spa: 'התקפה מיוחדת', spd: 'הגנה מיוחדת', spe: 'מהירות' };

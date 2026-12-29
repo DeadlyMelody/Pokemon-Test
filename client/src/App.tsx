@@ -1,20 +1,89 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, ProfileAvatar, DressedTrainer, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, preloadPokemonSprite, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
-import { Home, BattleView, TeamView, CenterView, EvTrainingView } from './views-main';
-import {
-  ShopView, GymsView, RegionsView, TrainersView, PokedexView, FarmView, TownView,
-  NewsView, WinterView, MoveMasterView, PowerCalcView, WorkshopView, CollectionBookView,
-} from './views-world';
-import {
-  MarketView, TradeView, PvpView, LeaderboardView, ForumView, MessagesView, ProfileView, PublicProfileView, ChatPanel, NotificationsView,
-} from './views-community';
-import { AdminView } from './views-admin';
-import { GuideView, SettingsView, AchievementsView, LegalView, BugReportFab, MusicEngine, SnowOverlay } from './views-round2';
-import { GuildsView } from './views-round4';
-import { WardrobeView } from './views-cosmetics';
-import { SummoningView } from './views-summoning';
-import { PageEditFab } from './page-edit';
+// Page chunks load on demand (React.lazy) so first paint only downloads the
+// shell + lib; the landing chunk is preloaded in parallel with bootstrap
+// and the rest warm up in idle time (immutable-cached after first fetch).
+const chunkLoaders: Record<string, () => Promise<any>> = {
+  main: () => import('./views-main'),
+  world: () => import('./views-world'),
+  community: () => import('./views-community'),
+  admin: () => import('./views-admin'),
+  round2: () => import('./views-round2'),
+  round4: () => import('./views-round4'),
+  cosmetics: () => import('./views-cosmetics'),
+  summoning: () => import('./views-summoning'),
+  pageEdit: () => import('./page-edit'),
+};
+const lazyView = (chunk: string, name: string): any => lazy(async () => {
+  try {
+    const m = await chunkLoaders[chunk]();
+    sessionStorage.removeItem('pn-chunk-reload');
+    return { default: m[name] };
+  } catch (e) {
+    // A tab left open across a deploy may ask for a chunk that no longer
+    // exists; reload once to pick up the fresh index instead of blanking.
+    if (!sessionStorage.getItem('pn-chunk-reload')) {
+      sessionStorage.setItem('pn-chunk-reload', '1');
+      location.reload();
+      return { default: () => null };
+    }
+    throw e;
+  }
+});
+const Home = lazyView('main', 'Home');
+const BattleView = lazyView('main', 'BattleView');
+const TeamView = lazyView('main', 'TeamView');
+const CenterView = lazyView('main', 'CenterView');
+const EvTrainingView = lazyView('main', 'EvTrainingView');
+const ShopView = lazyView('world', 'ShopView');
+const GymsView = lazyView('world', 'GymsView');
+const RegionsView = lazyView('world', 'RegionsView');
+const TrainersView = lazyView('world', 'TrainersView');
+const PokedexView = lazyView('world', 'PokedexView');
+const FarmView = lazyView('world', 'FarmView');
+const TownView = lazyView('world', 'TownView');
+const NewsView = lazyView('world', 'NewsView');
+const WinterView = lazyView('world', 'WinterView');
+const MoveMasterView = lazyView('world', 'MoveMasterView');
+const PowerCalcView = lazyView('world', 'PowerCalcView');
+const WorkshopView = lazyView('world', 'WorkshopView');
+const CollectionBookView = lazyView('world', 'CollectionBookView');
+const MarketView = lazyView('community', 'MarketView');
+const TradeView = lazyView('community', 'TradeView');
+const PvpView = lazyView('community', 'PvpView');
+const LeaderboardView = lazyView('community', 'LeaderboardView');
+const ForumView = lazyView('community', 'ForumView');
+const MessagesView = lazyView('community', 'MessagesView');
+const ProfileView = lazyView('community', 'ProfileView');
+const PublicProfileView = lazyView('community', 'PublicProfileView');
+const ChatPanel = lazyView('community', 'ChatPanel');
+const NotificationsView = lazyView('community', 'NotificationsView');
+const AdminView = lazyView('admin', 'AdminView');
+const GuideView = lazyView('round2', 'GuideView');
+const SettingsView = lazyView('round2', 'SettingsView');
+const AchievementsView = lazyView('round2', 'AchievementsView');
+const LegalView = lazyView('round2', 'LegalView');
+const BugReportFab = lazyView('round2', 'BugReportFab');
+const MusicEngine = lazyView('round2', 'MusicEngine');
+const SnowOverlay = lazyView('round2', 'SnowOverlay');
+const GuildsView = lazyView('round4', 'GuildsView');
+const WardrobeView = lazyView('cosmetics', 'WardrobeView');
+const SummoningView = lazyView('summoning', 'SummoningView');
+const PageEditFab = lazyView('pageEdit', 'PageEditFab');
+// Which chunk serves a route, for preloading the landing page.
+const chunkForView = (view: string): string =>
+  ['battle', 'team', 'center', 'evtraining'].includes(view) ? 'main'
+  : ['shop', 'bag', 'premium', 'gyms', 'regions', 'trainers', 'pokedex', 'collections',
+     'farm', 'town', 'news', 'winter', 'movemaster', 'powercalc', 'workshop'].includes(view) ? 'world'
+  : ['market', 'trade', 'pvp', 'leaderboard', 'forum', 'messages', 'profile',
+     'public-profile', 'notifications'].includes(view) ? 'community'
+  : view === 'admin' ? 'admin'
+  : ['wiki', 'settings', 'achievements'].includes(view) || view.startsWith('legal-') ? 'round2'
+  : view === 'guilds' ? 'round4'
+  : view === 'wardrobe' ? 'cosmetics'
+  : view === 'summoning' ? 'summoning'
+  : 'main';
 import { initialTheme, applyTheme, type ThemeMode } from './theme';
 import { parseRoute, routeUrl, sameRoute, emptyRoute, type GameRoute } from './routing';
 
@@ -109,6 +178,12 @@ export default function App() {
       if (bootRef.current) refresh('nav');
     };
     window.addEventListener('popstate', onPop);
+    chunkLoaders[chunkForView(initialRoute.view)]().catch(() => {});
+    chunkLoaders.round2().catch(() => {});
+    const warmChunks = () => ['main', 'world', 'community', 'round4', 'cosmetics', 'summoning']
+      .forEach(c => chunkLoaders[c]().catch(() => {}));
+    const ric = (window as any).requestIdleCallback;
+    if (ric) ric(warmChunks, { timeout: 8000 }); else setTimeout(warmChunks, 4000);
     refresh();
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -207,9 +282,11 @@ export default function App() {
   return (
     <div className="shell">
       <div className="bg-scene" aria-hidden />
-      <SnowOverlay enabled={boot.round2?.snowEnabled !== false
-        && u.settings?.snow !== false && u.settings?.effects !== false} />
-      <MusicEngine enabled={boot.round2?.musicEnabled !== false && u.settings?.music !== false} />
+      <Suspense fallback={null}>
+        <SnowOverlay enabled={boot.round2?.snowEnabled !== false
+          && u.settings?.snow !== false && u.settings?.effects !== false} />
+        <MusicEngine enabled={boot.round2?.musicEnabled !== false && u.settings?.music !== false} />
+      </Suspense>
       <header className="topnav r5-topnav">
         <span className="topnav-sparkles" aria-hidden><i /><i /><i /><i /></span>
         <button className="logo r5-logo" onClick={() => go('home')} aria-label="PokeNerds — עמוד ראשי">
@@ -368,8 +445,10 @@ export default function App() {
           dexSpeciesId={dexSpeciesId} clearDexSpecies={() => setDexSpeciesId(null)} />
       </main>
       {roleOfUser(u) === 'admin' && (
-        <PageEditFab view={view} say={say} refresh={refresh}
-          onSaved={() => setViewKey(k => k + 1)} />)}
+        <Suspense fallback={null}>
+          <PageEditFab view={view} say={say} refresh={refresh}
+            onSaved={() => setViewKey(k => k + 1)} />
+        </Suspense>)}
       <nav className="dock r5-dock bottom-nav" aria-label="תפריט תחתון — ניווט מהיר">
         {[['home','בית'],['battle','קרבות שדה'],['town','עירייה'],['center','פוקי־סנטר'],
           ['shop','חנות'],['team','צוות'],['summoning','זימון']].map(([id, label]: any) => {
@@ -390,8 +469,11 @@ export default function App() {
         <ThemeIcon name="chat" size={42} className="chat-fab-art" />
         <span className="chat-fab-label">צ׳אט</span>
       </button>
-      <BugReportFab ctx={ctx} view={view} />
-      {chatOpen && <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />}
+      <Suspense fallback={null}><BugReportFab ctx={ctx} view={view} /></Suspense>
+      {chatOpen && (
+        <Suspense fallback={null}>
+          <ChatPanel ctx={ctx} close={() => setChatOpen(false)} />
+        </Suspense>)}
       {notifOpen && <NotificationsPop ctx={ctx} close={() => setNotifOpen(false)} />}
       {searchOpen && <GlobalSearch ctx={ctx} close={() => setSearchOpen(false)} />}
       <PromptHost />
@@ -539,7 +621,7 @@ function NotificationsPop({ ctx, close }: any) {
   );
 }
 
-function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSpeciesId, clearDexSpecies }: any) {
+function ViewsInner({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSpeciesId, clearDexSpecies }: any) {
   switch (view) {
     case 'home': return <Home ctx={ctx} />;
     case 'battle': return <BattleView ctx={ctx} />;
@@ -580,6 +662,19 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSpecies
       return <Home ctx={ctx} />;
     case 'admin': return hasPanelUser(ctx.boot.user) ? <AdminView ctx={ctx} /> : <Home ctx={ctx} />;
   }
+}
+
+
+function Views(props: any) {
+  return (
+    <Suspense fallback={(
+      <div className="loading-card">
+        <span className="loading-disc"><Pokeball size={48} spinning /></span>
+        <p>טוען…</p>
+      </div>)}>
+      <ViewsInner {...props} />
+    </Suspense>
+  );
 }
 
 function AuthScreen({ onDone, say }: any) {
