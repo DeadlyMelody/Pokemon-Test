@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_STORE_PACKAGES, sanitizeStorePackages, savingsPct,
-  grantLines, verifyCapture, canGrant } from './store.js';
+  grantLines, verifyCapture, canGrant, validateCheckoutInput,
+  scalePackage, discountPct, MAX_QTY } from './store.js';
 import { paypalConfig, PayPalClient, resolvePayPalConfig,
   publicPayPalStatus, sanitizePayPalInput, configFromInput } from './paypal.js';
 import { encryptSecret, decryptSecret } from './auth-security.js';
@@ -192,4 +193,87 @@ test('paypal connect endpoints are critical-only (manager/moderator/player denie
   assert.equal(canRole('manager', 'critical'), false);
   assert.equal(canRole('moderator', 'critical'), false);
   assert.equal(canRole('player', 'critical'), false);
+});
+
+test('checkout input: qty bounds, terms mandatory, gift name trimmed', () => {
+  assert.equal(validateCheckoutInput({ termsAccepted: true }).ok, true);
+  assert.equal(validateCheckoutInput({ qty: 3, termsAccepted: true }).ok, true);
+  assert.equal(validateCheckoutInput({ qty: MAX_QTY, termsAccepted: true }).ok, true);
+  assert.equal(validateCheckoutInput({ qty: 0, termsAccepted: true }).ok, false);
+  assert.equal(validateCheckoutInput({ qty: MAX_QTY + 1, termsAccepted: true }).ok, false);
+  assert.equal(validateCheckoutInput({ qty: 1.5, termsAccepted: true }).ok, false);
+  assert.equal(validateCheckoutInput({ qty: 'x', termsAccepted: true }).ok, false);
+  // No terms = no order, whatever else is valid.
+  assert.equal(validateCheckoutInput({ qty: 1 }).ok, false);
+  assert.equal(validateCheckoutInput({ qty: 1, termsAccepted: 'yes' }).ok, false);
+  const gift = validateCheckoutInput(
+    { qty: 2, termsAccepted: true, giftUsername: '  Friend1 ' });
+  assert.equal(gift.ok && gift.input.giftUsername, 'Friend1');
+});
+
+test('scalePackage: price and contents multiply together (server truth)', () => {
+  const combo = DEFAULT_STORE_PACKAGES.find(x => x.id === 'combo-mega')!;
+  const scaled = scalePackage(combo, 3);
+  assert.equal(scaled.priceIls, 299.7);
+  assert.equal(scaled.gold, 2100);
+  assert.equal(scaled.silver, 2100000);
+  assert.equal(scaled.premiumDays, 90);
+  assert.equal(scaled.tickets[0].qty, 15);
+  assert.equal(scalePackage(combo, 99).gold, combo.gold * MAX_QTY);
+  // Capture must match the scaled amount, not the single price.
+  assert.equal(verifyCapture(captureOk('299.70'),
+    { amountIls: scaled.priceIls, currency: 'ILS', orderId: 'order-1' }).ok, true);
+  assert.equal(verifyCapture(captureOk('99.90'),
+    { amountIls: scaled.priceIls, currency: 'ILS', orderId: 'order-1' }).ok, false);
+});
+
+test('priceBefore: only a real higher price survives sanitize + discount', () => {
+  const out = sanitizeStorePackages([
+    { id: 'a', category: 'gold', title: 'a', priceIls: 45, priceBefore: 50, gold: 5 },
+    { id: 'b', category: 'gold', title: 'b', priceIls: 45, priceBefore: 45, gold: 5 },
+    { id: 'c', category: 'gold', title: 'c', priceIls: 45, priceBefore: 10, gold: 5 },
+    { id: 'd', category: 'gold', title: 'd', priceIls: 45, gold: 5 },
+  ]);
+  assert.equal(out.find(x => x.id === 'a')!.priceBefore, 50);
+  assert.equal(discountPct(out.find(x => x.id === 'a')!), 10);
+  for (const id of ['b', 'c', 'd']) {
+    assert.equal(out.find(x => x.id === id)!.priceBefore, 0, id);
+    assert.equal(discountPct(out.find(x => x.id === id)!), 0, id);
+  }
+  assert.equal(scalePackage(out[0], 2).priceBefore, 100);
+});
+
+test('paypal redirect: return/cancel urls sent, approval url returned', async () => {
+  const calls: any[] = [];
+  const fakeFetch = async (url: string, init: any) => {
+    calls.push({ url, init });
+    const reply = (data: any) => ({ ok: true, status: 200, json: async () => data });
+    if (url.endsWith('/v1/oauth2/token'))
+      return reply({ access_token: 'tok', expires_in: 3600 });
+    if (url.endsWith('/v2/checkout/orders')) return reply({
+      id: 'PP-2', status: 'CREATED',
+      links: [{ rel: 'self', href: 'https://api/self' },
+        { rel: 'approve', href: 'https://www.paypal.com/checkoutnow?token=PP-2' }] });
+    throw new Error('unexpected ' + url);
+  };
+  const client = new PayPalClient(
+    paypalConfig({ PAYPAL_CLIENT_ID: 'cid', PAYPAL_CLIENT_SECRET: 'sec' }), fakeFetch);
+  const created = await client.createOrder({ orderId: 'order-9', amountIls: 49.8,
+    title: 'x ×2', returnUrl: 'https://game/store?paypal=return&order=order-9',
+    cancelUrl: 'https://game/store?paypal=cancel&order=order-9' });
+  assert.equal(created.approvalUrl, 'https://www.paypal.com/checkoutnow?token=PP-2');
+  const body = JSON.parse(calls.find(c => c.url.endsWith('/v2/checkout/orders')).init.body);
+  assert.equal(body.application_context.return_url,
+    'https://game/store?paypal=return&order=order-9');
+  assert.equal(body.application_context.cancel_url,
+    'https://game/store?paypal=cancel&order=order-9');
+  assert.equal(body.purchase_units[0].amount.value, '49.80');
+});
+
+test('return capture replay: granted order can never grant again', () => {
+  // The DB transition is conditional on created/approved; after the
+  // first capture grants, a replayed return finds status granted.
+  assert.equal(canGrant('approved'), true);
+  assert.equal(canGrant('granted'), false);
+  assert.equal(canGrant('cancelled'), false);
 });

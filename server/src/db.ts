@@ -390,7 +390,9 @@ CREATE TABLE IF NOT EXISTS store_orders (
   currency TEXT NOT NULL DEFAULT 'ILS', status TEXT NOT NULL DEFAULT 'created',
   paypal_order_id TEXT DEFAULT '', paypal_capture_id TEXT DEFAULT '',
   payer_email TEXT DEFAULT '', created_at BIGINT NOT NULL,
-  updated_at BIGINT NOT NULL, granted_at BIGINT DEFAULT 0
+  updated_at BIGINT NOT NULL, granted_at BIGINT DEFAULT 0,
+  qty INTEGER DEFAULT 1, gift_user_id TEXT DEFAULT '',
+  gift_username TEXT DEFAULT '', terms_accepted_at BIGINT DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_store_orders_user ON store_orders(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_store_orders_paypal ON store_orders(paypal_order_id);
@@ -545,6 +547,10 @@ export async function migrate() {
     ['trades', 'to_confirmed', 'INTEGER DEFAULT 0'],
     ['market_listings', 'qty', 'INTEGER DEFAULT 1'],
     ['market_listings', 'fee', 'INTEGER DEFAULT 0'],
+    ['store_orders', 'qty', 'INTEGER DEFAULT 1'],
+    ['store_orders', 'gift_user_id', "TEXT DEFAULT ''"],
+    ['store_orders', 'gift_username', "TEXT DEFAULT ''"],
+    ['store_orders', 'terms_accepted_at', 'BIGINT DEFAULT 0'],
     ['gift_log', 'tax', 'INTEGER DEFAULT 0'],
     ['gift_log', 'net', 'INTEGER DEFAULT 0'],
   ];

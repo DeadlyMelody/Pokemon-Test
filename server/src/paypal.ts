@@ -139,7 +139,8 @@ export class PayPalClient {
   }
 
   // Amount comes from the server-side package row — never the client.
-  async createOrder(input: { orderId: string; amountIls: number; title: string }) {
+  async createOrder(input: { orderId: string; amountIls: number; title: string;
+    returnUrl?: string; cancelUrl?: string }) {
     const { ok, status, data } = await this.call('/v2/checkout/orders', {
       intent: 'CAPTURE',
       purchase_units: [{
@@ -151,10 +152,17 @@ export class PayPalClient {
           value: input.amountIls.toFixed(2) },
       }],
       application_context: { brand_name: 'PokeNerds', user_action: 'PAY_NOW',
-        shipping_preference: 'NO_SHIPPING' },
+        shipping_preference: 'NO_SHIPPING',
+        ...(input.returnUrl ? { return_url: input.returnUrl } : {}),
+        ...(input.cancelUrl ? { cancel_url: input.cancelUrl } : {}) },
     }, `create-${input.orderId}`);
     if (!ok || !data.id) throw new Error(`paypal_create_${status}`);
-    return { paypalOrderId: String(data.id), status: String(data.status || '') };
+    // Redirect checkout: our own designed button sends the player to
+    // PayPal's approval page; capture happens server-side on return.
+    const approvalUrl = String((Array.isArray(data.links) ? data.links : [])
+      .find((l: any) => l?.rel === 'approve' || l?.rel === 'payer-action')?.href || '');
+    return { paypalOrderId: String(data.id), status: String(data.status || ''),
+      approvalUrl };
   }
 
   // Capture is idempotent on PayPal's side via PayPal-Request-Id; our DB
