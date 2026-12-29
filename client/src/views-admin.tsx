@@ -1,6 +1,6 @@
 // Admin panel (owner tools). Server verifies is_admin on every endpoint;
 // this view only renders for admins.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FieldTrainersEditor } from './views-field-trainers';
 import { Pager } from './shared-views';
 import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser, cosmeticLayerSrc } from './lib';
@@ -148,7 +148,10 @@ export function AdminView({ ctx }: any) {
 function useLoad(path: string, deps: any[] = []) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
-  const load = () => api(path).then(setData).catch((e: any) => setError(e.message));
+  const seq = useRef(0);
+  const load = () => { const mine = ++seq.current; setError(''); return api(path)
+    .then((d: any) => { if (seq.current === mine) { setData(d); setError(''); } })
+    .catch((e: any) => { if (seq.current === mine) setError(e.message); }); };
   useEffect(() => { load(); }, deps);
   return { data, error, load };
 }
