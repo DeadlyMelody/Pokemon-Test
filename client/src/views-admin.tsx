@@ -491,6 +491,38 @@ function BoostsAdmin({ ctx }: any) {
             {data.user.trainerName} <span dir="ltr">@{data.user.username}</span>
             {' '}· דרגה {data.user.level}
           </h3>
+          {(() => {
+            // Summary strip: final totals only (after every boost) for
+            // encounters + drops, before the full breakdown tables.
+            const pick = (catId: string, keep: (r: any) => boolean) =>
+              (data.categories.find((c: any) => c.id === catId)?.rows || [])
+                .filter(keep);
+            const enc = pick('encounters', (r: any) =>
+              !r.label.startsWith('משקל מפגש'));
+            const drops = pick('drops', (r: any) =>
+              String(r.total).trim().endsWith('%'));
+            const trainers = pick('field-trainers', (r: any) =>
+              r.label.startsWith('מפגש מאמן') || r.label.startsWith('ג׳וקר'));
+            const short = (label: string) => label
+              .replace(/^מפגש /, '').replace(/ בקרב שדה.*$/, '')
+              .replace(/ — סיכוי נפילה$/, '');
+            const group = (title: string, rows: any[]) => rows.length > 0 && (
+              <div style={{ marginTop: 10 }}>
+                <b>{title}</b>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                  {rows.map((r: any, i: number) => (
+                    <span key={i} className="pill"
+                      style={{ padding: '6px 12px', fontSize: 14 }}>
+                      {short(r.label)}: <b dir="ltr">{r.total}</b>
+                    </span>))}
+                </div>
+              </div>);
+            return (
+              <div style={{ marginTop: 8 }}>
+                {group('סיכויי מפגש — סך הכול אחרי כל הבוסטים', [...enc, ...trainers])}
+                {group('סיכויי דרופ — סך הכול אחרי כל הבוסטים', drops)}
+              </div>);
+          })()}
           {data.categories.map((cat: any) => (
             <div key={cat.id} style={{ marginTop: 18 }}>
               <SectionTitle icon="bolt">{cat.he}</SectionTitle>
