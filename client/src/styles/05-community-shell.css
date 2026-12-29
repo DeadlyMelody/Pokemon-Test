@@ -90,7 +90,7 @@ button.pill:hover { transform: translateY(-1px); background: linear-gradient(150
 .money .currency-sprite { animation: guide-float 3.4s ease-in-out infinite; }
 .money.gold .currency-sprite { animation-delay: .8s; }
 
-.online-pill { padding-inline: 12px; }
+.online-pill { padding-inline: 12px; color: #eaf2ff; }
 .online-pill b { font-size: 14.5px; }
 
 .search-pill { padding-inline: 13px 8px; color: #dbe7ff; }
