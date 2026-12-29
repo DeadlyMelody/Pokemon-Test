@@ -47,7 +47,7 @@ import { SPECIAL_FORMS } from './forms.js';
 import { FORM_CHANGES, formChangesForItem, GENERIC_MEGA_STONE_ID, MEGA_STONES, megaStoneConversion } from './form-changes.js';
 import { buildCollections } from './collections.js';
 import { cosmeticCatalog, cosmeticById, cosmeticsPayload, ownedCosmeticIds, equippedCosmetics,
-  cosmeticBonusMult, isCosmeticBase, getCosmeticOverrides, setCosmeticOverrides,
+  cosmeticBonusMult, cosmeticFullSets, isCosmeticBase, getCosmeticOverrides, setCosmeticOverrides,
   validateCosmeticItem, isValidCosmeticArt, isStaticCosmetic,
   cosmeticSets, cosmeticSetById, validateCosmeticSet, isStaticCosmeticSet,
   cosmeticVariantForGender, COSMETIC_SLOTS, cosmeticCollections, magazineSettings,
@@ -93,6 +93,7 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
   pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
+import { buildAdminBoosts } from './admin-boosts.js';
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual, parseAllowedOrigins,
   corsMiddleware, csrfProtection, sensitiveRateLimit, suspiciousAccessMonitor,
   createSecurityEventLog, eventFromReq, publicError } from './security.js';
@@ -5071,6 +5072,72 @@ app.get('/api/admin/users/:id', ...panel, wrap(async (req: any, res: any) => {
     q('SELECT * FROM chat_messages WHERE user_id=? ORDER BY created_at DESC LIMIT 15', [u.id]),
   ]);
   res.json({ user: adminUserView(u), team, pc, inventory: inv, history, chat });
+}));
+// Admin boosts breakdown (critical/admin only): every per-user
+// percentage and multiplier with base + each source, computed with the
+// same formulas the game rolls with (see admin-boosts.ts).
+app.get('/api/admin/users/:id/boosts', ...admin, wrap(async (req: any, res: any) => {
+  const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);
+  if (!u) return res.status(404).json({ error: 'משתמש לא נמצא' });
+  const cfg = await gameConfig();
+  const [rates, luck, boostRows, banners, pityRows, ticketRows, items,
+    fleeCfg, lossCfg] = await Promise.all([
+    getRates(), luckState(u.id),
+    q('SELECT kind, expires_at FROM user_boosts WHERE user_id=?', [u.id]).catch(() => []),
+    loadSummonBanners(),
+    q('SELECT banner_id, count, guaranteed_featured FROM summon_pity WHERE user_id=?', [u.id]).catch(() => []),
+    q('SELECT banner_id, qty FROM summon_tickets WHERE user_id=?', [u.id]).catch(() => []),
+    getItems(), getFleeConfig(), getLossPenaltyConfig(),
+  ]);
+  const equipped = equippedCosmetics(u);
+  const slotHe = Object.fromEntries(COSMETIC_SLOTS.map(s => [s.id, s.he]));
+  const pity = Object.fromEntries(pityRows.map((r: any) => [r.banner_id, r]));
+  const tickets = Object.fromEntries(ticketRows.map((r: any) => [r.banner_id, Number(r.qty || 0)]));
+  const categories = buildAdminBoosts({
+    now: now(),
+    user: { username: u.username, trainerName: u.trainer_name || '',
+      level: Number(u.level || 1), silver: Number(u.silver || 0),
+      premiumUntil: Number(u.premium_until || 0),
+      fieldTrainersEnabled: sanitizeSettings(parse(u.settings, {})).fieldTrainers !== false,
+      farmFastGrowth: !!Number(u.farm_fast_growth),
+      farmDoubleYield: !!Number(u.farm_double_yield),
+      farmHelperUntil: Number(u.farm_helper_until || 0),
+      workshopLevel: Number(u.workshop_level || 0) },
+    rates,
+    luck: { enabled: luck.enabled, countToday: luck.countToday,
+      multiplier: luck.multiplier, resetsAt: luck.resetsAt, tiers: luck.tiers },
+    shopBoosts: boostRows.map((r: any) => ({ kind: r.kind,
+      he: BOOST_HE[r.kind] || r.kind, expiresAt: Number(r.expires_at) })),
+    boostMultiplier: cfg.expansion.boostMultiplier,
+    equipped: Object.entries(equipped).flatMap(([slot, id]) => {
+      const item = id ? cosmeticById(id) : null;
+      return item ? [{ he: item.he, slotHe: slotHe[slot] || slot,
+        bonusKind: item.bonusKind, bonusPct: item.bonusPct }] : [];
+    }),
+    fullSets: cosmeticFullSets(u).map(s => ({ he: s.he,
+      bonusKind: s.bonusKind, bonusPct: s.bonusPct })),
+    drops: cfg.drops,
+    customDropNames: Object.fromEntries(cfg.drops.customItems
+      .map((c: any) => [c.itemId, items[c.itemId]?.he || c.itemId])),
+    fieldTrainers: cfg.fieldTrainers,
+    banners: banners.map(banner => ({ banner,
+      active: bannerActive(banner, now()),
+      pityCount: Number(pity[banner.id]?.count || 0),
+      guaranteedFeatured: !!Number(pity[banner.id]?.guaranteed_featured),
+      tickets: tickets[banner.id] || 0 })),
+    premium: { dailySilver: cfg.expansion.premiumDailySilver,
+      dailyGold: cfg.expansion.premiumDailyGold },
+    farm: { fastGrowthMult: cfg.round3.farmFastGrowthMult,
+      helperYieldBonusPct: cfg.round3.farmHelperYieldBonusPct,
+      cropSellMult: cfg.round3.cropSellMult,
+      workshopTimeMult: cfg.round3.workshopTimeMult },
+    economy: { marketFeePct: cfg.round4.marketFeePct,
+      transferTaxPct: cfg.round4.transferTaxPct },
+    battle: { fleeCostPct: fleeCfg.costPct, lossSilver: lossCfg.silver,
+      legendaryMinTrainer: LEGENDARY_MIN_TRAINER },
+  });
+  res.json({ user: { id: u.id, username: u.username,
+    trainerName: u.trainer_name || '', level: Number(u.level || 1) }, categories });
 }));
 app.put('/api/admin/users/:id', ...panel, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.params.id]);

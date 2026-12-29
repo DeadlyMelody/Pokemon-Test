@@ -28,6 +28,8 @@ const TABS: any[] = [
     note: 'קטלוג הבגדים, כמה שחקנים מחזיקים כל פריט, והענקה ידנית.' },
   { id: 'users', he: 'משתמשים', sub: 'חשבונות וצוותים', art: 448, color: '#4da3ff',
     note: 'חיפוש, עריכת מטבעות ודרגה, הענקות, חסימה, השתקה ומחיקה.' },
+  { id: 'boosts', he: 'בוסטים', sub: 'אחוזים לכל משתמש', item: 'lucky-egg', color: '#ffb020',
+    note: 'כל אחוז ומכפיל של משתמש נבחר — בייס, כל מקור בוסט בנפרד, וסך הכול. לאדמין בלבד.' },
   { id: 'chat', he: 'צ׳אט', sub: 'הודעות חיות', art: 39, color: '#ff9ec7',
     note: 'ההודעות האחרונות בצ׳אט הכללי — מחיקה, השתקה וניקוי מלא.' },
   { id: 'moderation', he: 'מודרציה', sub: 'צנזורה אוטומטית', item: 'kings-rock', color: '#e64980',
@@ -93,7 +95,7 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 // Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
 // settings/economy, and the species/item catalogs (appearance + prices).
 // The server enforces the same split on every endpoint (roles.ts).
-const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers', 'security'];
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers', 'security', 'boosts'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   const myRole = roleOfUser(ctx.boot.user);
@@ -128,6 +130,7 @@ export function AdminView({ ctx }: any) {
       {activeTab === 'characters' && <Characters ctx={ctx} />}
       {activeTab === 'cosmetics' && <CosmeticsAdmin ctx={ctx} />}
       {activeTab === 'users' && <Users ctx={ctx} />}
+      {activeTab === 'boosts' && <BoostsAdmin ctx={ctx} />}
       {activeTab === 'chat' && <ChatModeration ctx={ctx} />}
       {activeTab === 'moderation' && <Moderation ctx={ctx} />}
       {activeTab === 'settings' && <GameSettings ctx={ctx} />}
@@ -435,6 +438,79 @@ function Characters({ ctx }: any) {
             <button className="btn ghost" onClick={() => setForm(null)}>ביטול</button>
           </div>
         </Modal>
+      )}
+    </section>
+  );
+}
+
+// Per-user boosts breakdown (admin only): search a user, then every
+// percentage/multiplier with base + each source + total, grouped.
+function BoostsAdmin({ ctx }: any) {
+  const [search, setSearch] = useState('');
+  const { data: list, error: listError } = useLoad(
+    '/api/admin/users?search=' + encodeURIComponent(search), [search]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const users: any[] = list?.users || [];
+  const activeId = selected && users.some(u => u.id === selected)
+    ? selected : (users.find(u => u.username === 'Melody')?.id || users[0]?.id || null);
+  const { data, error } = useLoad(
+    activeId ? `/api/admin/users/${activeId}/boosts` : '/api/admin/users/__none__/boosts',
+    [activeId]);
+  if (listError) return <section className="card"><Empty icon="alert" text={listError} /></section>;
+  return (
+    <section className="card">
+      <SectionTitle icon="sparkle">בוסטים לכל משתמש</SectionTitle>
+      <p className="muted" style={EXPLAIN}>
+        כל שורה: בייס, כל מקור בוסט בנפרד, וסך הכול — באותן נוסחאות שהמשחק עצמו מגלגל.
+      </p>
+      <div className="admin-filter-row">
+        <SearchBox value={search} placeholder="חיפוש לפי שם משתמש / שם מאמן…"
+          onChange={(v: string) => { setSearch(v); setSelected(null); }} />
+      </div>
+      {!list ? 'טוען…' : users.length === 0 ? (
+        <Empty icon="team" text="לא נמצא משתמש כזה" />
+      ) : (
+        <div className="admin-filter-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {users.slice(0, 24).map((u: any) => (
+            <button key={u.id}
+              className={`btn small ${u.id === activeId ? 'primary' : ''}`}
+              onClick={() => setSelected(u.id)}>
+              {u.trainerName} <span dir="ltr">@{u.username}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {error && activeId ? <Empty icon="alert" text={error} /> : !data || data.user?.id !== activeId ? (
+        activeId ? <p className="muted">טוען בוסטים…</p> : null
+      ) : (
+        <>
+          <h3 style={{ margin: '14px 0 4px' }}>
+            {data.user.trainerName} <span dir="ltr">@{data.user.username}</span>
+            {' '}· דרגה {data.user.level}
+          </h3>
+          {data.categories.map((cat: any) => (
+            <div key={cat.id} style={{ marginTop: 18 }}>
+              <SectionTitle icon="bolt">{cat.he}</SectionTitle>
+              <div className="admin-table-wrap"><table className="admin-table">
+                <thead><tr><th>מה</th><th>בייס</th><th>מקורות בוסט</th><th>סך הכול</th></tr></thead>
+                <tbody>
+                  {cat.rows.map((r: any, i: number) => (
+                    <tr key={i}>
+                      <td><b>{r.label}</b>
+                        {r.note && <small className="muted block">{r.note}</small>}</td>
+                      <td dir="ltr" style={{ textAlign: 'end' }}>{r.base}</td>
+                      <td>{r.sources.length === 0
+                        ? <span className="muted">—</span>
+                        : r.sources.map((s: any, j: number) => (
+                          <div key={j}>{s.label}: <b dir="ltr">{s.value}</b></div>))}</td>
+                      <td dir="ltr" style={{ textAlign: 'end' }}><b>{r.total}</b></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+          ))}
+        </>
       )}
     </section>
   );

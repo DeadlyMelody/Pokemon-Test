@@ -747,14 +747,15 @@ export function equippedCosmetics(u: any): Partial<Record<CosmeticSlot, string>>
   return out;
 }
 
-// Full-set bonus: every defined piece of the set equipped (either
-// gender variant). Sets with an empty slot (piece not designed yet)
-// count only their defined pieces.
-export function cosmeticSetBonusPct(u: any, kind: CosmeticBonusKind): number {
+// Full sets currently worn: every defined piece of the set equipped
+// (either gender variant). Sets with an empty slot (piece not designed
+// yet) count only their defined pieces. Shared by the set-bonus math
+// and the admin boosts breakdown so they can never diverge.
+export function cosmeticFullSets(u: any): CosmeticSet[] {
   const equipped = equippedCosmetics(u);
-  let sum = 0;
+  const out: CosmeticSet[] = [];
   for (const set of cosmeticSets()) {
-    if (set.disabled || set.bonusKind !== kind || set.bonusPct <= 0) continue;
+    if (set.disabled || set.bonusPct <= 0) continue;
     const slots = COSMETIC_SLOTS.map(s => s.id).filter(slot => set.pieces[slot]);
     if (!slots.length) continue;
     const full = slots.every(slot => {
@@ -764,9 +765,16 @@ export function cosmeticSetBonusPct(u: any, kind: CosmeticBonusKind): number {
         resolveSetPiece(piece, 'female').item?.id];
       return !!equipped[slot] && ids.includes(equipped[slot]);
     });
-    if (full) sum += set.bonusPct;
+    if (full) out.push(set);
   }
-  return sum;
+  return out;
+}
+
+// Full-set bonus for one kind, on top of the piece bonuses.
+export function cosmeticSetBonusPct(u: any, kind: CosmeticBonusKind): number {
+  return cosmeticFullSets(u)
+    .filter(set => set.bonusKind === kind)
+    .reduce((sum, set) => sum + set.bonusPct, 0);
 }
 
 export function cosmeticBonusPct(u: any, kind: CosmeticBonusKind): number {
