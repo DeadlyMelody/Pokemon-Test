@@ -10,6 +10,17 @@ const BADGE_HE: any = { popular: 'הכי פופולרי', best: 'הכי משתל
 const STATUS_HE: any = { created: 'נפתחה', approved: 'ממתינה לתשלום',
   granted: 'הושלמה', failed: 'נכשלה', cancelled: 'בוטלה' };
 const ils = (n: number) => `₪${Number(n).toFixed(2).replace(/\.00$/, '')}`;
+// Category identity: icon + accent class per store category.
+const CAT_META: any = {
+  all: { icon: 'sparkle' }, premium: { icon: 'crown' },
+  gold: { icon: 'trophy' }, silver: { icon: 'star' },
+  combo: { icon: 'gift' }, tickets: { icon: 'egg' },
+};
+// Deterministic sparkle field for the banner (no layout shift, no JS loop).
+const SPARKS = Array.from({ length: 30 }, (_, i) => ({
+  left: (i * 37 + 11) % 100, top: (i * 53 + 7) % 92,
+  size: 2 + (i % 4), delay: (i % 9) * 0.37, dur: 2.2 + (i % 5) * 0.55,
+}));
 
 // Load the PayPal JS SDK once (only when the server says payments are
 // configured — otherwise no third-party script ever loads).
@@ -47,24 +58,46 @@ export function StoreView({ ctx }: any) {
       {/* Big banner (reference-inspired, game theme): premium hero art,
           balance strip and the recommended package as the call to action. */}
       <section className="store-banner">
+        <span className="store-banner-rays" aria-hidden />
+        <span className="store-sparks" aria-hidden>
+          {SPARKS.map((s, i) => (
+            <i key={i} style={{ left: `${s.left}%`, top: `${s.top}%`,
+              width: s.size, height: s.size,
+              animationDelay: `${s.delay}s`, animationDuration: `${s.dur}s` }} />))}
+        </span>
         <span className="store-banner-ghost" aria-hidden>
           <img src={artwork(384)} alt="" /></span>
+        <span className="store-float f1" aria-hidden>
+          <img src={itemSprite('nugget')} alt="" /></span>
+        <span className="store-float f2" aria-hidden>
+          <img src={itemSprite('master-ball')} alt="" /></span>
+        <span className="store-float f3" aria-hidden>
+          <img src={itemSprite('rare-candy')} alt="" /></span>
+        <span className="store-float f4" aria-hidden>
+          <img src={itemSprite('star-piece')} alt="" /></span>
+        <span className="store-float f5" aria-hidden>
+          <img src={itemSprite('gold-bottle-cap')} alt="" /></span>
         <div className="store-banner-text">
-          <span className="store-kicker">חנות PokeNerds</span>
-          <h2>שדרג את ההרפתקה שלך</h2>
+          <span className="store-kicker">
+            <Icon name="sparkle" size={14} /> חנות PokeNerds</span>
+          <h2>שדרג את <em>ההרפתקה</em> שלך</h2>
           <p>פרימיום, זהב, כסף וכרטיסי זימון — תשלום מאובטח ב־PayPal,
             והכול נכנס לחשבון מיד אחרי התשלום.</p>
           {recommended && (
             <button className="btn gold-btn store-banner-cta"
               disabled={!data.paypal.enabled}
               onClick={() => setConfirm(recommended)}>
+              <Icon name="crown" size={19} />
               {data.paypal.enabled
                 ? <>{recommended.title} · <Ltr>{ils(recommended.priceIls)}</Ltr></>
                 : 'התשלום ייפתח בקרוב'}
             </button>)}
         </div>
         <span className="store-banner-art" aria-hidden>
-          <img src={artwork(384)} alt="" /></span>
+          <span className="store-banner-halo" />
+          <img className="store-banner-main" src={artwork(384)} alt="" />
+          <img className="store-banner-side" src={artwork(151)} alt="" />
+        </span>
         <div className="store-balance" aria-label="היתרה שלך">
           <span><CurrencyIcon kind="gold" size={20} /> <b>{fmt(bal.gold)}</b> זהב</span>
           <span><CurrencyIcon kind="silver" size={20} /> <b>{fmt(bal.silver)}</b> כסף</span>
@@ -82,33 +115,62 @@ export function StoreView({ ctx }: any) {
           ברגע שהחנות תחובר ל־PayPal.
         </p>)}
 
+      <div className="store-trust" aria-label="למה לקנות כאן">
+        <span><Icon name="shield" size={19} /> תשלום מאובטח ב־PayPal</span>
+        <span><Icon name="bolt" size={19} /> הענקה מיידית לחשבון</span>
+        <span><Icon name="check" size={19} /> בלי פרטי אשראי במשחק</span>
+        <span><Icon name="list" size={19} /> היסטוריית רכישות מלאה</span>
+      </div>
+
       <nav className="store-cats" aria-label="קטגוריות חנות">
         {data.categories.map((c: any) => (
-          <button key={c.id} className={`store-cat ${cat === c.id ? 'active' : ''}`}
-            onClick={() => setCat(c.id)}>{c.he}</button>))}
+          <button key={c.id}
+            className={`store-cat cat-${c.id} ${cat === c.id ? 'active' : ''}`}
+            onClick={() => setCat(c.id)}>
+            <Icon name={CAT_META[c.id]?.icon || 'sparkle'} size={18} />
+            {c.he}
+          </button>))}
       </nav>
 
       <div className="store-grid">
-        {shown.map((pkg: any) => (
+        {shown.map((pkg: any, idx: number) => (
           <article key={pkg.id}
-            className={`store-card ${pkg.badge === 'popular' ? 'featured' : ''}`}>
+            style={{ animationDelay: `${Math.min(idx, 11) * 70}ms` }}
+            className={`store-card cat-${pkg.category} `
+              + `${pkg.badge === 'popular' ? 'featured' : ''} `
+              + `${pkg.badge === 'best' ? 'best-card' : ''}`}>
+            <span className="store-card-shine" aria-hidden />
             {pkg.badge && <span className={`store-badge ${pkg.badge}`}>
+              <Icon name={pkg.badge === 'best' ? 'trophy' : 'flame'} size={14} />
               {BADGE_HE[pkg.badge]}</span>}
             {pkg.savingsPct > 0 && <span className="store-save">
               חיסכון <Ltr>{pkg.savingsPct}%</Ltr></span>}
             <span className="store-card-art">
-              <img src={artwork(pkg.art)} alt="" loading="lazy"
+              <span className="store-card-ring" aria-hidden />
+              <img className="store-card-ghost" src={artwork(pkg.art)} alt=""
+                aria-hidden loading="lazy" />
+              <img className="store-card-main" src={artwork(pkg.art)} alt=""
+                loading="lazy"
                 onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+              <span className="store-card-coin" aria-hidden>
+                {pkg.category === 'silver'
+                  ? <CurrencyIcon kind="silver" size={30} />
+                  : pkg.category === 'tickets'
+                    ? <img src={itemSprite('master-ball')} alt="" />
+                    : <CurrencyIcon kind="gold" size={30} />}
+              </span>
             </span>
             <h3>{pkg.title}</h3>
             <p className="store-card-desc">{pkg.desc}</p>
             <ul className="store-lines">
-              {pkg.lines.map((l: string, i: number) => <li key={i}>{l}</li>)}
+              {pkg.lines.map((l: string, i: number) => (
+                <li key={i}><Icon name="check" size={15} /> {l}</li>))}
             </ul>
             <div className="store-price"><Ltr>{ils(pkg.priceIls)}</Ltr></div>
             <button className="btn primary store-buy"
               disabled={!data.paypal.enabled}
               onClick={() => setConfirm(pkg)}>
+              <Icon name="cart" size={18} />
               {data.paypal.enabled ? 'רכישה ב־PayPal' : 'התשלום ייפתח בקרוב'}
             </button>
           </article>))}
