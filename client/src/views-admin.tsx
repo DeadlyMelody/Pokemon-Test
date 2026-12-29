@@ -2,6 +2,7 @@
 // this view only renders for admins.
 import React, { useEffect, useRef, useState } from 'react';
 import { FieldTrainersEditor } from './views-field-trainers';
+import { StoreEditor } from './views-store';
 import { Pager } from './shared-views';
 import { api, fmt, fmtDecimal, fmtPercent, timeAgo, pname, ItemIcon, characterSrc, SectionTitle, Empty, Modal, fmtDateTime, RichEditor, RichBody, richTextOf, PageHead, TYPE_HE, TYPE_COLOR, TypeBadges, confirmDialog, promptDialog, SearchBox, FancySelect, OriginBadge, ORIGIN_OPTIONS, Icon, CurrencyIcon, itemSprite, artwork, itemImage, RoleTag, ROLE_HE, roleOfUser, cosmeticLayerSrc } from './lib';
 
@@ -30,6 +31,8 @@ const TABS: any[] = [
     note: 'חיפוש, עריכת מטבעות ודרגה, הענקות, חסימה, השתקה ומחיקה.' },
   { id: 'boosts', he: 'בוסטים', sub: 'אחוזים לכל משתמש', item: 'lucky-egg', color: '#ffb020',
     note: 'כל אחוז ומכפיל של משתמש נבחר — בייס, כל מקור בוסט בנפרד, וסך הכול. לאדמין בלבד.' },
+  { id: 'store', he: 'עמוד רכישה', sub: 'חבילות ו־PayPal', item: 'star-piece', color: '#ffb020',
+    note: 'חבילות כסף אמיתי: מחירים, תוכן, פעיל/כבוי והזמנות אחרונות. לאדמין בלבד.' },
   { id: 'chat', he: 'צ׳אט', sub: 'הודעות חיות', art: 39, color: '#ff9ec7',
     note: 'ההודעות האחרונות בצ׳אט הכללי — מחיקה, השתקה וניקוי מלא.' },
   { id: 'moderation', he: 'מודרציה', sub: 'צנזורה אוטומטית', item: 'kings-rock', color: '#e64980',
@@ -95,7 +98,7 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 // Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
 // settings/economy, and the species/item catalogs (appearance + prices).
 // The server enforces the same split on every endpoint (roles.ts).
-const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers', 'security', 'boosts'];
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers', 'security', 'boosts', 'store'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   const myRole = roleOfUser(ctx.boot.user);
@@ -131,6 +134,8 @@ export function AdminView({ ctx }: any) {
       {activeTab === 'cosmetics' && <CosmeticsAdmin ctx={ctx} />}
       {activeTab === 'users' && <Users ctx={ctx} />}
       {activeTab === 'boosts' && <BoostsAdmin ctx={ctx} />}
+      {activeTab === 'store' && (
+        <section className="card"><StoreEditor say={ctx.say} /></section>)}
       {activeTab === 'chat' && <ChatModeration ctx={ctx} />}
       {activeTab === 'moderation' && <Moderation ctx={ctx} />}
       {activeTab === 'settings' && <GameSettings ctx={ctx} />}

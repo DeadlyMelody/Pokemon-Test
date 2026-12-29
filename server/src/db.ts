@@ -380,6 +380,20 @@ CREATE TABLE IF NOT EXISTS summon_history (
   created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_summon_history_user ON summon_history(user_id, created_at);
+-- Real-money store orders (PayPal). One row per checkout attempt, the
+-- package snapshot + amount are frozen at creation so later price edits
+-- never change what a paid order grants. Status is one of created,
+-- approved, granted, failed, cancelled. Granting is conditional.
+CREATE TABLE IF NOT EXISTS store_orders (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, package_id TEXT NOT NULL,
+  package_json TEXT NOT NULL, amount_ils REAL NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'ILS', status TEXT NOT NULL DEFAULT 'created',
+  paypal_order_id TEXT DEFAULT '', paypal_capture_id TEXT DEFAULT '',
+  payer_email TEXT DEFAULT '', created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL, granted_at BIGINT DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_store_orders_user ON store_orders(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_store_orders_paypal ON store_orders(paypal_order_id);
 CREATE TABLE IF NOT EXISTS guild_donations (
   id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
   currency TEXT NOT NULL, amount INTEGER NOT NULL, created_at BIGINT NOT NULL

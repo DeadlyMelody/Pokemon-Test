@@ -94,6 +94,9 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
 import { buildAdminBoosts } from './admin-boosts.js';
+import { DEFAULT_STORE_PACKAGES, STORE_CATEGORIES, sanitizeStorePackages,
+  grantLines, savingsPct, verifyCapture, canGrant, type StorePackage } from './store.js';
+import { paypalConfig, PayPalClient } from './paypal.js';
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual, parseAllowedOrigins,
   corsMiddleware, csrfProtection, sensitiveRateLimit, suspiciousAccessMonitor,
   createSecurityEventLog, eventFromReq, publicError } from './security.js';
@@ -157,6 +160,8 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, name: 'auth:r
 const emailLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600, name: 'api', onLimit: limitEvent });
 const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, name: 'chat:route', onLimit: limitEvent, key: (req: any) => req.user?.id || req.ip || 'unknown' });
+// Real-money checkout: tight per-user bucket (order create + capture).
+const storeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, name: 'store:route', onLimit: limitEvent, key: (req: any) => req.user?.id || req.ip || 'unknown' });
 app.use('/api/', apiLimiter);
 // Sprite proxy+cache (own origin, long immutable cache) — see sprite-proxy.ts.
 app.get('/sprites/*', spriteProxyHandler('pokeapi'));
@@ -3099,6 +3104,203 @@ app.post('/api/travel/fly', auth, wrap(async (req: any, res: any) => {
   await run('UPDATE users SET region=? WHERE id=?', [dest.id, req.user.id]);
   await bumpStat(req.user.id, 'flights', 1);
   res.json({ ok: true, from, region: dest.id, price: cfg.flightPrice, silver: Number(u.silver) - cfg.flightPrice });
+}));
+
+// ---------- real-money store (עמוד רכישה, PayPal) ----------
+// Packages persist as one JSON blob in game_settings ('store_packages'),
+// same pattern as summon_overrides. Prices are server-side truth: the
+// client sends only a package id. PayPal credentials come from env only
+// (paypal.ts); without them checkout reports not-configured and the UI
+// shows "התשלום ייפתח בקרוב" — no invented account, no fake charge.
+async function loadStorePackages(): Promise<StorePackage[]> {
+  const row = await one("SELECT value FROM game_settings WHERE key='store_packages'").catch(() => null);
+  return sanitizeStorePackages(row ? parse(row.value, null) : null);
+}
+async function saveStorePackages(packages: StorePackage[]) {
+  await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('store_packages',?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+    [JSON.stringify({ packages }), now()]);
+}
+const paypalCfg = paypalConfig();
+const paypal = new PayPalClient(paypalCfg);
+async function storePayload(userId: string) {
+  const [packages, banners, u, orders] = await Promise.all([
+    loadStorePackages(), loadSummonBanners(),
+    one('SELECT silver,gold,premium_until FROM users WHERE id=?', [userId]),
+    q(`SELECT id,package_id,package_json,amount_ils,currency,status,created_at,granted_at
+       FROM store_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 20`, [userId]).catch(() => []),
+  ]);
+  const titleOf = (id: string) => banners.find(b => b.id === id)?.title || id;
+  const view = (pkg: StorePackage) => ({ ...pkg,
+    lines: grantLines(pkg, titleOf), savingsPct: savingsPct(pkg, packages) });
+  return {
+    categories: STORE_CATEGORIES,
+    packages: packages.filter(x => x.active).map(view),
+    paypal: { enabled: paypalCfg.configured,
+      clientId: paypalCfg.configured ? paypalCfg.clientId : '',
+      currency: paypalCfg.currency, env: paypalCfg.env },
+    balance: { silver: Number(u?.silver || 0), gold: Number(u?.gold || 0),
+      premiumUntil: Number(u?.premium_until || 0),
+      isPremium: Number(u?.premium_until || 0) > now() },
+    history: orders.map((o: any) => {
+      const pkg = parse(o.package_json, {}) as StorePackage;
+      return { id: o.id, packageId: o.package_id, title: pkg.title || o.package_id,
+        lines: pkg.id ? grantLines(pkg, titleOf) : [],
+        amountIls: Number(o.amount_ils), currency: o.currency, status: o.status,
+        createdAt: Number(o.created_at), grantedAt: Number(o.granted_at || 0) };
+    }),
+  };
+}
+app.get('/api/store', auth, wrap(async (req: any, res: any) => {
+  res.json(await storePayload(req.user.id));
+}));
+app.post('/api/store/orders', auth, storeLimiter, wrap(async (req: any, res: any) => {
+  if (!paypalCfg.configured) return res.status(503).json({
+    code: 'payments_not_configured',
+    error: 'התשלום ייפתח בקרוב — החנות עוד לא מחוברת ל־PayPal' });
+  const packageId = String(req.body?.packageId || '');
+  const pkg = (await loadStorePackages()).find(x => x.id === packageId && x.active);
+  if (!pkg) return res.status(404).json({ error: 'החבילה לא נמצאה או כבר לא פעילה' });
+  const orderId = uid();
+  // Snapshot the package + amount NOW: later price edits never change
+  // what this order grants or what capture must match.
+  await run(`INSERT INTO store_orders
+    (id,user_id,package_id,package_json,amount_ils,currency,status,created_at,updated_at)
+    VALUES (?,?,?,?,?,?, 'created',?,?)`,
+    [orderId, req.user.id, pkg.id, JSON.stringify(pkg), pkg.priceIls,
+     paypalCfg.currency, now(), now()]);
+  try {
+    const created = await paypal.createOrder(
+      { orderId, amountIls: pkg.priceIls, title: pkg.title });
+    await run(`UPDATE store_orders SET paypal_order_id=?, status='approved', updated_at=?
+      WHERE id=?`, [created.paypalOrderId, now(), orderId]);
+    onSecurityEvent(req, 'store_order_created', 'low',
+      `package=${pkg.id} amount=${pkg.priceIls}${paypalCfg.currency}`);
+    res.json({ ok: true, orderId, paypalOrderId: created.paypalOrderId });
+  } catch (e: any) {
+    await run(`UPDATE store_orders SET status='failed', updated_at=? WHERE id=?`,
+      [now(), orderId]).catch(() => {});
+    onSecurityEvent(req, 'store_order_failed', 'medium', String(e?.message || e).slice(0, 160));
+    res.status(502).json({ error: 'לא הצלחנו לפתוח תשלום ב־PayPal — נסה שוב בעוד רגע' });
+  }
+}));
+// Grant exactly once: the status transition is conditional inside the
+// transaction, so a replayed/double capture finds status='granted' and
+// returns the same success without granting again.
+async function grantStoreOrder(order: any): Promise<boolean> {
+  const pkg = parse(order.package_json, null) as StorePackage | null;
+  if (!pkg) return false;
+  return tx(async () => {
+    const moved = await q(`UPDATE store_orders
+      SET status='granted', granted_at=?, updated_at=?
+      WHERE id=? AND status IN ('created','approved') RETURNING id`,
+      [now(), now(), order.id]);
+    if (!moved.length) return false;
+    if (pkg.gold) await addCurrency(order.user_id, 'gold', pkg.gold);
+    if (pkg.silver) await addCurrency(order.user_id, 'silver', pkg.silver);
+    if (pkg.premiumDays) {
+      const u = await one('SELECT premium_until,owned_frames FROM users WHERE id=?', [order.user_id]);
+      const until = Math.max(now(), Number(u?.premium_until || 0))
+        + pkg.premiumDays * 24 * 3600 * 1000;
+      const owned = new Set(parse(u?.owned_frames, [])); owned.add('gold');
+      await run('UPDATE users SET premium_until=?, owned_frames=? WHERE id=?',
+        [until, JSON.stringify([...owned]), order.user_id]);
+    }
+    for (const t of pkg.tickets) await grantSummonTickets(order.user_id, t.bannerId, t.qty);
+    return true;
+  });
+}
+app.post('/api/store/orders/:id/capture', auth, storeLimiter, wrap(async (req: any, res: any) => {
+  const order = await one('SELECT * FROM store_orders WHERE id=?', [String(req.params.id || '')]);
+  if (!order || order.user_id !== req.user.id)
+    return res.status(404).json({ error: 'ההזמנה לא נמצאה' });
+  const pkg = parse(order.package_json, {}) as StorePackage;
+  const banners = await loadSummonBanners();
+  const lines = pkg.id ? grantLines(pkg,
+    id => banners.find(b => b.id === id)?.title || id) : [];
+  if (order.status === 'granted')
+    return res.json({ ok: true, alreadyGranted: true, lines, title: pkg.title });
+  if (!canGrant(order.status))
+    return res.status(409).json({ error: 'ההזמנה הזו כבר לא פעילה — פתח רכישה חדשה' });
+  if (!paypalCfg.configured || !order.paypal_order_id)
+    return res.status(503).json({ code: 'payments_not_configured',
+      error: 'התשלום ייפתח בקרוב — החנות עוד לא מחוברת ל־PayPal' });
+  let capture: any;
+  try {
+    capture = await paypal.captureOrder(order.paypal_order_id, order.id);
+  } catch (e: any) {
+    // ORDER_ALREADY_CAPTURED: money already moved (e.g. double click /
+    // retry after a timeout) — fall through to granting via verification
+    // of the stored state is impossible, so treat as success only when
+    // PayPal says it was captured; the conditional grant keeps it once.
+    if (String(e?.paypalIssue || '').includes('ORDER_ALREADY_CAPTURED')) {
+      const granted = await grantStoreOrder(order);
+      onSecurityEvent(req, 'store_capture_replay', 'low', `order=${order.id} granted=${granted}`);
+      return res.json({ ok: true, alreadyGranted: !granted, lines, title: pkg.title });
+    }
+    onSecurityEvent(req, 'store_capture_failed', 'medium',
+      `order=${order.id} ${String(e?.message || e).slice(0, 140)}`);
+    return res.status(502).json({
+      error: 'התשלום לא הושלם ב־PayPal — לא חויבת. נסה שוב או בחר חבילה אחרת' });
+  }
+  const check = verifyCapture(capture, { amountIls: Number(order.amount_ils),
+    currency: order.currency, orderId: order.id });
+  if (!check.ok) {
+    await run(`UPDATE store_orders SET status='failed', paypal_capture_id=?, updated_at=?
+      WHERE id=?`, [check.captureId, now(), order.id]).catch(() => {});
+    onSecurityEvent(req, 'store_capture_mismatch', 'high',
+      `order=${order.id} reason=${check.reason}`);
+    return res.status(400).json({
+      error: 'פרטי התשלום לא תואמים להזמנה — ההענקה נעצרה. פנה למנהל המשחק עם מספר ההזמנה' });
+  }
+  await run(`UPDATE store_orders SET paypal_capture_id=?,
+    payer_email=?, updated_at=? WHERE id=?`,
+    [check.captureId, String(capture?.payer?.email_address || '').slice(0, 160),
+     now(), order.id]);
+  const granted = await grantStoreOrder(order);
+  onSecurityEvent(req, 'store_purchase_granted', 'low',
+    `package=${order.package_id} amount=${order.amount_ils}${order.currency} granted=${granted}`);
+  if (granted) await notify(req.user.id,
+    `🛒 הרכישה הושלמה: ${pkg.title} — ${lines.join(' · ')} נוספו לחשבון שלך!`);
+  res.json({ ok: true, alreadyGranted: !granted, lines, title: pkg.title });
+}));
+app.post('/api/store/orders/:id/cancel', auth, storeLimiter, wrap(async (req: any, res: any) => {
+  await run(`UPDATE store_orders SET status='cancelled', updated_at=?
+    WHERE id=? AND user_id=? AND status IN ('created','approved')`,
+    [now(), String(req.params.id || ''), req.user.id]);
+  res.json({ ok: true });
+}));
+// Package editing: ADMIN ONLY ('critical'), same guard as page-edit —
+// managers/moderators are rejected server-side. Used by ערוך עמוד on the
+// store page and by the admin panel store tab.
+app.get('/api/admin/store/packages', auth, adminOnly, wrap(async (_req: any, res: any) => {
+  const banners = await loadSummonBanners();
+  res.json({ packages: await loadStorePackages(),
+    categories: STORE_CATEGORIES,
+    banners: banners.map(b => ({ id: b.id, title: b.title })),
+    paypal: { enabled: paypalCfg.configured, env: paypalCfg.env,
+      currency: paypalCfg.currency } });
+}));
+app.put('/api/admin/store/packages', auth, adminOnly, wrap(async (req: any, res: any) => {
+  if (!Array.isArray(req.body?.packages))
+    return res.status(400).json({ error: 'רשימת חבילות לא תקינה' });
+  const packages = sanitizeStorePackages(req.body.packages);
+  await saveStorePackages(packages);
+  await adminLog(req, 'store.packages', 'store',
+    packages.map(x => `${x.id}=₪${x.priceIls}${x.active ? '' : ' (כבוי)'}`).join(' · '));
+  res.json({ ok: true, packages });
+}));
+app.get('/api/admin/store/orders', auth, adminOnly, wrap(async (_req: any, res: any) => {
+  const rows = await q(`SELECT o.*, u.username FROM store_orders o
+    LEFT JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 100`).catch(() => []);
+  res.json({ orders: rows.map((o: any) => {
+    const pkg = parse(o.package_json, {}) as StorePackage;
+    return { id: o.id, username: o.username || '', packageId: o.package_id,
+      title: pkg.title || o.package_id, amountIls: Number(o.amount_ils),
+      currency: o.currency, status: o.status,
+      paypalOrderId: o.paypal_order_id, paypalCaptureId: o.paypal_capture_id,
+      createdAt: Number(o.created_at), grantedAt: Number(o.granted_at || 0) };
+  }) });
 }));
 
 // ---------- shop services: expansions, boosts, premium, exchange ----------

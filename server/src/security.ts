@@ -253,11 +253,14 @@ export function csrfProtection(opts: {
 export const THEME_SCRIPT_HASH = "'sha256-FE4EMSdZPFOx7FdK9BS6eKIUFkiZ7LSMQM8LQnqs+vo='";
 export const CSP = [
   "default-src 'self'",
-  `script-src 'self' ${THEME_SCRIPT_HASH}`,
+  // PayPal JS SDK (store checkout) loads from paypal.com and renders its
+  // buttons in a paypal.com iframe; everything else stays 'self'.
+  `script-src 'self' ${THEME_SCRIPT_HASH} https://www.paypal.com https://www.sandbox.paypal.com`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://cdn.jsdelivr.net https://play.pokemonshowdown.com https://raw.githubusercontent.com",
+  "connect-src 'self' https://cdn.jsdelivr.net https://play.pokemonshowdown.com https://raw.githubusercontent.com https://www.paypal.com https://www.sandbox.paypal.com",
+  "frame-src https://www.paypal.com https://www.sandbox.paypal.com",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "manifest-src 'self'",

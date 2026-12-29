@@ -13,6 +13,7 @@ const chunkLoaders: Record<string, () => Promise<any>> = {
   round4: () => import('./views-round4'),
   cosmetics: () => import('./views-cosmetics'),
   summoning: () => import('./views-summoning'),
+  store: () => import('./views-store'),
   pageEdit: () => import('./page-edit'),
 };
 const lazyView = (chunk: string, name: string): any => lazy(async () => {
@@ -70,6 +71,7 @@ const SnowOverlay = lazyView('round2', 'SnowOverlay');
 const GuildsView = lazyView('round4', 'GuildsView');
 const WardrobeView = lazyView('cosmetics', 'WardrobeView');
 const SummoningView = lazyView('summoning', 'SummoningView');
+const StoreView = lazyView('store', 'StoreView');
 const PageEditFab = lazyView('pageEdit', 'PageEditFab');
 // Which chunk serves a route, for preloading the landing page.
 const chunkForView = (view: string): string =>
@@ -83,6 +85,7 @@ const chunkForView = (view: string): string =>
   : view === 'guilds' ? 'round4'
   : view === 'wardrobe' ? 'cosmetics'
   : view === 'summoning' ? 'summoning'
+  : view === 'store' ? 'store'
   : 'main';
 import { initialTheme, applyTheme, type ThemeMode } from './theme';
 import { parseRoute, routeUrl, sameRoute, emptyRoute, type GameRoute } from './routing';
@@ -92,7 +95,7 @@ const NAV: any[] = [
   { group: 'אירוע חורף 2026', items: [['winter','snow','אירוע החורף']] },
   { group: 'הרפתקה', items: [['battle','grass','קרבות שדה'],['regions','regions','מסוף טיסות'],['gyms','badge','מכונים וליגה'],['trainers','trainer','זירת מאמנים']] },
   { group: 'הפוקימונים שלי', items: [
-    ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],
+    ['team','team','צוות ו-PC'],['bag','bag','תיק'],['shop','cart','פוקי־מארט'],['premium','star','חנות הפרמיום'],['store','star','עמוד רכישה'],
     ['center','center','פוקי־סנטר'],['pokedex','book','פוקידקס'],['collections','book','ספר אוספים'],['movemaster','cap','מאסטר המהלכים'],
     ['powercalc','calc','מחשבון עוצמה'],['evtraining','evtraining','אימון EV'],['workshop','hammer','הסדנה'],['farm','sprout','החווה'],
   ] },
@@ -654,6 +657,7 @@ function ViewsInner({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSp
     case 'profile': return <ProfileView ctx={ctx} />;
     case 'wardrobe': return <WardrobeView ctx={ctx} />;
     case 'summoning': return <SummoningView ctx={ctx} />;
+    case 'store': return <StoreView ctx={ctx} />;
     case 'public-profile': return <PublicProfileView ctx={ctx} username={profileTarget} />;
     case 'notifications': return <NotificationsView ctx={ctx} />;
     case 'credits': return <CreditsView />;

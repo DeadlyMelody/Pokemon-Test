@@ -592,6 +592,7 @@ export const THEME_ICON: any = {
   chat: [artwork(39), '#ff9ec7'], settings: [itemSprite('metal-coat'), '#54709e'],
   regions: [artwork(279), '#4da3ff'], services: [itemSprite('exp-share'), '#e6a700'],
   summoning: [itemSprite('master-ball'), '#ffb020'],
+  store: [itemSprite('star-piece'), '#ffb020'],
 };
 export function ThemeIcon({ name, size = 34, className = '' }: any) {
   const [src, color] = THEME_ICON[name] || THEME_ICON.home;

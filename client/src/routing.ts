@@ -16,7 +16,7 @@ export const VIEWS = new Set([
   'collections', 'farm', 'town', 'news', 'winter', 'movemaster',
   'evtraining', 'powercalc', 'workshop', 'market', 'trade', 'pvp',
   'leaderboard', 'forum', 'guilds', 'messages', 'profile', 'wardrobe',
-  'summoning', 'public-profile', 'notifications', 'credits', 'admin',
+  'summoning', 'public-profile', 'notifications', 'credits', 'admin', 'store',
 ]);
 
 export const emptyRoute = (view = 'home'): GameRoute =>

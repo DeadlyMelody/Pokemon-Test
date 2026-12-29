@@ -129,6 +129,7 @@ export const PAGE_LABELS: Record<string, string> = {
   leaderboard: 'לוחות מובילים', pvp: 'PvP', trade: 'מסחר', market: 'שוק ובסטות',
   guilds: 'קבוצות', messages: 'הודעות', forum: 'פורום', settings: 'הגדרות',
   admin: 'פאנל אדמין', notifications: 'התראות', credits: 'קרדיטים', summoning: 'זימון',
+  store: 'עמוד רכישה',
   'public-profile': 'פרופיל שחקן',
 };
 
@@ -265,7 +266,8 @@ export const pageFields = (view: string): PageField[] =>
 // Pages that show the edit button: any with fields, plus wardrobe and
 // summoning (their editors are dedicated sections, not scalar fields).
 export const pageEditable = (view: string) =>
-  view === 'wardrobe' || view === 'summoning' || pageFields(view).length > 0;
+  view === 'wardrobe' || view === 'summoning' || view === 'store'
+  || pageFields(view).length > 0;
 // Shop-like pages also edit the item catalog itself (price / gold /
 // availability / name / description) from the page.
 export const pageHasItems = (view: string) =>
