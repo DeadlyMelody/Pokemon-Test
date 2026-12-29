@@ -1,0 +1,308 @@
+/* ============================================================
+   Responsive pass 2 (2026-12-29): full audit at 360/768/1024/1440
+   of every main page. Desktop (>=1280) is untouched — every rule
+   below is capped at 1279px. Fixes found by the audit:
+   chat panel overflowing 360, summoning cinematic overlaps at
+   <=980, battle cards/tabs clipped at 360, dock labels cut,
+   starter names cut, magazine pieces overflowing their page,
+   drawer labels ellipsized, FABs sitting on the dock at
+   901-1279, admin boost pills wider than the screen, gym
+   region chips squeezed, tutorial skip over the progress bar.
+   ============================================================ */
+
+/* ---- FABs vs dock: between 901-1279 the dock spans almost the
+   full width, so chat/bug must float above it like on mobile ---- */
+@media (min-width: 901px) and (max-width: 1279px) {
+  .bug-fab, .chat-fab { bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
+  .bug-fab { left: 82px !important; }
+  .chat-panel { bottom: calc(172px + env(safe-area-inset-bottom, 0px)) !important; }
+}
+
+/* ---- chat panel: 16-bottom-nav pins left:14px, so width:auto
+   shrink-wrapped past the right edge at 360 (374px). Cap it. ---- */
+@media (max-width: 900px) {
+  .chat-panel { width: min(420px, calc(100vw - 28px)) !important;
+    max-width: calc(100vw - 28px); }
+  .chat-panel.expanded { width: min(560px, calc(100vw - 28px)) !important; }
+}
+@media (max-width: 540px) {
+  .chat-panel { width: calc(100vw - 28px) !important;
+    height: min(76dvh, 640px); border-radius: 26px; }
+}
+
+/* ---- bottom dock labels: "קרבות שדה" was clipped at 360 ---- */
+@media (max-width: 640px) {
+  .bottom-nav { gap: 0; padding-inline: 2px; }
+  .bottom-nav button { padding-inline: 0; }
+  .bottom-nav .dock-label { font-size: 9.5px; white-space: normal;
+    line-height: 1.05; overflow-wrap: break-word; }
+}
+
+/* ---- drawer: labels ellipsized at 360; smaller icon + font ---- */
+@media (max-width: 640px) {
+  .r5-drawer .nav-item { font-size: 13px; padding: 6px 7px; gap: 6px;
+    min-height: 48px; }
+  .r5-drawer .nav-item .theme-icon, .r5-drawer .nav-theme {
+    width: 32px !important; height: 32px !important; flex: none; }
+  .r5-drawer .nav-item > span:not(.theme-icon):not(.nav-theme) {
+    min-width: 0; overflow-wrap: break-word; }
+}
+
+/* ---- admin edit FABs: at 641-1279 they covered the daily
+   banner's claim button; move to the free bottom-inline-end
+   corner above the dock (admin only, desktop unchanged) ---- */
+@media (max-width: 1279px) {
+  .page-edit-fab { top: auto; left: auto; right: 14px;
+    bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .wardrobe-tuning-fab { top: auto; left: auto; right: 14px;
+    bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---- starter select: names clipped ("harmander") at 360 ---- */
+@media (max-width: 640px) {
+  .r5-starter .starter-card { padding: 12px 5px 10px; }
+  .r5-starter .starter-card b { font-size: 13.5px; display: block;
+    overflow-wrap: anywhere; line-height: 1.15; }
+  .starter-card-art { width: min(112px, 94%); }
+  .starter-confirm { max-width: calc(100vw - 16px); }
+}
+
+/* ---- tutorial: skip link sat on the progress bar at 360 ---- */
+@media (max-width: 640px) {
+  .tut-card { padding-top: 38px; }
+  .tut-skip { top: 12px; }
+  .tut-guide-name { white-space: nowrap; font-size: 11px; }
+  .tut-nav { gap: 10px; }
+  .tut-nav button { min-height: 44px; }
+}
+
+/* ---- summoning cinematic: absolute layout overlapped itself
+   at <=980 (rail over title, portraits over ticket text).
+   Switch to a stacked flow; art stays as a backdrop. ---- */
+@media (max-width: 980px) {
+  .summon-cine { height: auto; min-height: 0;
+    display: flex; flex-direction: column; }
+  .summon-cine-top { position: relative; order: 1;
+    flex-wrap: wrap; gap: 8px; padding: 14px 16px 4px; }
+  .summon-cine-wallet { flex-wrap: wrap; }
+  .summon-cine-pill { font-size: 15px; padding: 4px 12px 4px 7px; }
+  .summon-cine-rail { position: relative; order: 2;
+    top: auto; left: auto; right: auto; width: auto;
+    flex-direction: row; overflow-x: auto; padding: 10px 14px 6px;
+    -webkit-overflow-scrolling: touch; }
+  .summon-cine-thumb { flex: 0 0 168px; height: 72px; }
+  .summon-cine-content { position: relative; order: 3;
+    top: auto; left: auto; right: auto; width: auto;
+    margin: 8px 20px 0; }
+  .summon-cine-hero { opacity: .38; }
+  .summon-cine-notickets { position: relative; order: 4;
+    bottom: auto; right: auto; max-width: none;
+    margin: 14px 20px 0; }
+  .summon-cine-bottom { position: relative; order: 5;
+    flex-direction: column; align-items: stretch; gap: 14px;
+    padding: 16px 20px 20px; }
+  .summon-cine-rateup { flex-wrap: wrap; }
+  .summon-cine-rateup > small { position: static; }
+  .summon-cine-portraits { flex-wrap: wrap; }
+  .summon-cine-actions { flex-wrap: wrap; align-items: stretch; }
+  .summon-cine-pull { flex: 1 1 150px; justify-content: center;
+    padding: 14px 26px; font-size: 19px; }
+  .summon-cine-pull.ten { padding-inline: 26px; }
+  .summon-ticket-shop { max-width: 100%; }
+  .summon-history-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+}
+@media (max-width: 640px) {
+  .summon-cine-title { font-size: 31px; overflow-wrap: break-word; }
+  .summon-cine-subtitle { font-size: 16.5px; }
+  .summon-cine-guarantees { font-size: 15px; }
+  .summon-cine-content { margin-inline: 16px; }
+  .summon-cine-bottom { padding-inline: 16px; }
+  .summon-cine-portrait { width: 64px; height: 64px; }
+  .summon-cine-nameplate { display: none; }
+  .summon-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summon-grid.single { grid-template-columns: minmax(0, 340px); }
+}
+
+/* ---- battle arena at phone widths: fighter cards, tabs,
+   move names and the timer were clipped/squeezed ---- */
+@media (max-width: 860px) {
+  .battle-v3 .fighter { width: min(320px, 49%); }
+  .battle-turn-timer { max-width: 52vw; text-align: center;
+    white-space: normal; line-height: 1.15; }
+}
+@media (max-width: 640px) {
+  .battle-v3 .fighter-info { padding: 8px 9px 9px; }
+  .battle-v3 .fighter-info b { font-size: 13px; letter-spacing: 0; }
+  .battle-v3 .fighter-info .type-chip, .battle-v3 .fighter-info .chip {
+    font-size: 10.5px; padding: 2px 7px; }
+  .battle-v3 .battle-tabs { display: grid; gap: 7px;
+    grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .battle-v3 .battle-tabs button { flex: none; min-width: 0;
+    flex-direction: column; gap: 3px; padding: 8px 2px;
+    justify-content: center; text-align: center; }
+  .battle-v3 .battle-tabs .tab-ico { width: 28px; height: 28px; }
+  .battle-v3 .battle-tabs .tab-txt { font-size: 11.5px; line-height: 1.1; }
+  .battle-v3 .move-card { padding: 10px; min-width: 0; }
+  .battle-v3 .move-name, .battle-v3 .move-card b {
+    font-size: 14px; overflow-wrap: anywhere; }
+  .battle-log-pill { max-width: calc(100% - 16px); }
+  .legendary-alert { flex-wrap: wrap; }
+}
+/* battle lobby stat pills overlapped their numbers at 360 */
+@media (max-width: 640px) {
+  .field-hero-chips { flex-wrap: wrap; }
+  .field-hero-chips > span {
+    white-space: normal; line-height: 1.35; text-align: center; }
+}
+
+/* ---- wardrobe magazine: pieces grid overflowed the page
+   (1fr = minmax(auto,1fr) with wide art) and text was cut ---- */
+@media (max-width: 900px) {
+  .magazine-pieces { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .magazine-issue { padding-inline-end: 0; }
+  .magazine-masthead { flex-wrap: wrap; }
+}
+@media (max-width: 640px) {
+  .magazine-pieces { grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px; }
+  .magazine-page { padding: 18px 16px 16px; }
+  .magazine-headline h3 { font-size: clamp(26px, 8.5vw, 34px);
+    overflow-wrap: break-word; }
+  .magazine-piece { padding: 24px 6px 10px; }
+  .magazine-piece b, .magazine-piece .magazine-piece-bonus {
+    overflow-wrap: anywhere; }
+  .magazine-logo { font-size: 21px; }
+  .wardrobe-grid { grid-template-columns: minmax(0, 1fr); }
+  .wardrobe-mode-toggle { flex-wrap: wrap; }
+}
+
+/* ---- gyms region chips: text spilled out at 360-1024 ---- */
+@media (max-width: 1024px) {
+  .region-chip { flex: 1 1 128px; justify-content: center; }
+}
+@media (max-width: 640px) {
+  .region-chip { flex-basis: calc(50% - 6px); font-size: 13px;
+    padding: 5px 8px; gap: 5px; }
+  .region-chip img { width: 24px; height: 24px; }
+  .region-chip span, .region-chip small { white-space: normal;
+    text-align: center; line-height: 1.15; }
+}
+
+/* ---- generic pill rows (admin boosts, pokemon detail):
+   long pills wider than the screen / clipped at the edges ---- */
+@media (max-width: 900px) {
+  .pill { max-width: 100%; white-space: normal;
+    overflow-wrap: anywhere; }
+  .admin-table-wrap, .table-wrap { overflow-x: auto;
+    max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .admin-table { min-width: 520px; }
+}
+@media (max-width: 640px) {
+  .modal .pill-row, .poke-detail-modal .pill-row,
+  .modal-body .row, .modal-body .row-between {
+    flex-wrap: wrap; justify-content: center; }
+}
+
+/* ---- store banner title clipped at 360 ---- */
+@media (max-width: 640px) {
+  .store-banner { padding: 24px 16px 16px; }
+  .store-banner h2 { font-size: clamp(30px, 9.5vw, 38px);
+    overflow-wrap: break-word; }
+  .store-banner p { font-size: 15.5px; }
+  .store-banner-cta { font-size: 16px; padding: 13px 20px;
+    max-width: 100%; white-space: normal; text-align: center; }
+  .store-trust { grid-template-columns: 1fr; }
+  .store-cat { padding: 10px 14px; font-size: 14.5px; }
+  .store-section-head { padding: 10px 14px; }
+  .store-section-head h3 { font-size: 20px; }
+  .store-buy.join { white-space: normal; }
+  .store-checkout-hero { flex-wrap: wrap; }
+}
+
+/* ---- home hero at 360: wallet pills + icon row squeezed
+   over the character; let them wrap on a solid row ---- */
+@media (max-width: 640px) {
+  .stage-pills { flex-wrap: wrap; row-gap: 8px; }
+  .stage-icons { flex-wrap: wrap; }
+  .stage-status-chip { max-width: 100%; }
+  .home-meta-chips { flex-wrap: wrap; }
+  .stat-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ace-line { flex-wrap: wrap; }
+}
+
+/* ---- page heads: subtitle ran under the ghost art ---- */
+@media (max-width: 640px) {
+  .page-head p, .page-head .page-head-sub {
+    position: relative; z-index: 1; max-width: 100%;
+    overflow-wrap: break-word; }
+  .page-head-deco { opacity: .35; }
+  .page-head h1, .page-head h2 { overflow-wrap: break-word; }
+}
+
+/* ---- modals / editors / forms at phone widths ---- */
+@media (max-width: 640px) {
+  .modal, .modal.wide, .poke-detail-modal, .page-edit-modal {
+    width: calc(100vw - 14px); max-width: calc(100vw - 14px); }
+  .modal-body { padding-inline: 14px; overflow-x: hidden; }
+  .page-edit-fields, .page-edit-grid, .summon-editor-tiers,
+  .store-edit-card {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+  .editor-row, .summon-editor-button-row { flex-wrap: wrap; }
+  .editor-row > *, .summon-editor-button-row > * { min-width: 0; }
+  input, select, textarea { max-width: 100%; }
+  .row, .row-between { flex-wrap: wrap; }
+  .btn { white-space: normal; }
+}
+
+/* ---- grids that could still exceed a 360 container ---- */
+@media (max-width: 640px) {
+  .guide-nav, .admin-nav, .legal-nav, .news-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-quest-grid, .mm-stats, .species-stats, .move-tip-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .luck-chances { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .starter-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .team-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dex-grid, .dex-grid2, .poke-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shop-wallet { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .r3-calc-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .celeb-grid .celeb-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .daily-path { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .guide-nav, .admin-nav, .legal-nav {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+}
+
+/* ---- pokemon detail modal facts clipped at 360 ---- */
+@media (max-width: 640px) {
+  .pd-facts, .pd-hero-top { flex-wrap: wrap; justify-content: center; }
+  .pd-facts > span { max-width: 100%; white-space: normal;
+    text-align: center; }
+  .pd-nickname { flex-wrap: wrap; }
+  .pd-nickname input { flex: 1 1 140px; min-width: 0; }
+  .pd-name { overflow-wrap: anywhere; }
+}
+@media (max-width: 480px) {
+  .r5-drawer .nav-item { font-size: 12px; }
+  .r5-drawer .nav-item .theme-icon, .r5-drawer .nav-theme {
+    width: 28px !important; height: 28px !important; }
+}
+
+/* ---- final phone polish from screenshot review ---- */
+@media (max-width: 640px) {
+  .chat-compose input { min-width: 0; }
+  .chat-compose .btn { flex: none; padding: 10px 15px; }
+  .starter-card-art { overflow: hidden; }
+  .starter-card-art img { width: 100% !important; height: 100% !important;
+    max-width: 100%; }
+  .battle-v3 .fighter-info b { font-size: 12.5px; }
+  .battle-v3 .move-card b { white-space: normal; line-height: 1.15; }
+}
+@media (max-width: 640px) {
+  .stage-pills .pill.money { background: rgba(10,20,48,.88);
+    position: relative; z-index: 2; }
+}
