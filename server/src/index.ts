@@ -7902,7 +7902,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = [path.resolve(__dirname, '../dist-client'), path.resolve(process.cwd(), 'dist-client')]
   .find(p => fs.existsSync(path.join(p, 'index.html')));
 if (clientDir) {
-  app.use(express.static(clientDir));
+  app.use(express.static(clientDir, {
+    setHeaders: (res: any, filePath: string) => {
+      // Hashed build assets never change under the same name: let the
+      // browser keep them for a year so repeat visits start instantly.
+      if (filePath.includes(`${path.sep}assets${path.sep}`))
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else if (filePath.endsWith('index.html'))
+        res.setHeader('Cache-Control', 'no-cache');
+    },
+  }));
   app.get('*', (req: any, res: any) => {
     if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'not found' });
     res.sendFile(path.join(clientDir, 'index.html'));
