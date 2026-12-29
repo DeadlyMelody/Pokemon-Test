@@ -1,11 +1,11 @@
 // PayPal Orders API v2 client (server-side only).
-// Credentials come from environment variables ONLY — never from the DB,
-// the admin panel or chat:
-//   PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET
-//   PAYPAL_ENV=sandbox|live   (default: sandbox unless 'live')
-//   PAYPAL_CURRENCY=ILS       (default ILS)
-// Without both credentials the store reports payments as not configured
-// and no order can be created — we never invent an account.
+// Credentials come from environment variables when present
+// (PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_ENV, PAYPAL_CURRENCY),
+// otherwise from the admin panel connection stored encrypted in the DB
+// (see resolvePayPalConfig) — never from chat, and the secret is never
+// returned to any client. Without both credentials the store reports
+// payments as not configured and no order can be created — we never
+// invent an account.
 // fetch is injectable so the whole flow is unit-tested with a fake PayPal.
 export interface PayPalConfig {
   clientId: string; secret: string; env: 'sandbox' | 'live';
@@ -22,6 +22,72 @@ export function paypalConfig(env: Record<string, string | undefined> = process.e
     base: live ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com',
     configured: !!(clientId && secret),
   };
+}
+
+// ---- admin-panel connection (stored encrypted, secret write-only) ----
+export interface StoredPayPalCredentials {
+  clientId: string; secretEnc: string; env: 'sandbox' | 'live';
+}
+export type PayPalSource = 'env' | 'db' | 'none';
+export interface ResolvedPayPal { cfg: PayPalConfig; source: PayPalSource }
+
+// Env wins over DB so an operator override always takes precedence;
+// the DB row is what the admin panel form saves.
+export function resolvePayPalConfig(
+  env: Record<string, string | undefined>,
+  stored: StoredPayPalCredentials | null,
+  decrypt: (enc: string) => string,
+): ResolvedPayPal {
+  const fromEnv = paypalConfig(env);
+  if (fromEnv.configured) return { cfg: fromEnv, source: 'env' };
+  if (stored?.clientId && stored?.secretEnc) {
+    try {
+      const secret = decrypt(stored.secretEnc);
+      if (secret) {
+        const live = stored.env === 'live';
+        return { source: 'db', cfg: {
+          clientId: stored.clientId, secret,
+          env: live ? 'live' : 'sandbox',
+          currency: fromEnv.currency,
+          base: live ? 'https://api-m.paypal.com'
+            : 'https://api-m.sandbox.paypal.com',
+          configured: true } };
+      }
+    } catch { /* undecryptable (key rotated): treat as not connected */ }
+  }
+  return { cfg: fromEnv, source: 'none' };
+}
+
+export const maskClientId = (id: string): string =>
+  id.length <= 8 ? '••••' : `${id.slice(0, 4)}••••${id.slice(-4)}`;
+
+// What the admin UI may see: status + masked id. NEVER the secret.
+export function publicPayPalStatus(r: ResolvedPayPal) {
+  return { enabled: r.cfg.configured, env: r.cfg.env,
+    currency: r.cfg.currency, source: r.source,
+    clientIdMasked: r.cfg.configured ? maskClientId(r.cfg.clientId) : '' };
+}
+
+export function sanitizePayPalInput(body: any):
+  { clientId: string; secret: string; env: 'sandbox' | 'live' } | null {
+  const clientId = String(body?.clientId || '').trim();
+  const secret = String(body?.secret || '').trim();
+  if (clientId.length < 10 || clientId.length > 200) return null;
+  if (secret.length < 10 || secret.length > 200) return null;
+  if (/[\s]/.test(clientId) || /[\s]/.test(secret)) return null;
+  return { clientId, secret,
+    env: String(body?.env || '').toLowerCase() === 'live' ? 'live' : 'sandbox' };
+}
+
+export function configFromInput(
+  input: { clientId: string; secret: string; env: 'sandbox' | 'live' },
+  currency = 'ILS',
+): PayPalConfig {
+  const live = input.env === 'live';
+  return { clientId: input.clientId, secret: input.secret, env: input.env,
+    currency, configured: true,
+    base: live ? 'https://api-m.paypal.com'
+      : 'https://api-m.sandbox.paypal.com' };
 }
 
 type FetchFn = (url: string, init?: any) => Promise<any>;
@@ -46,6 +112,17 @@ export class PayPalClient {
     this.token = data.access_token;
     this.tokenExp = Date.now() + Number(data.expires_in || 3600) * 1000;
     return this.token;
+  }
+
+  // Connection test for the admin panel: OAuth token only, no payment.
+  // Always a fresh token so a stale cache can't mask bad credentials.
+  async testConnection(): Promise<{ ok: boolean; status: number }> {
+    this.token = ''; this.tokenExp = 0;
+    try { await this.accessToken(); return { ok: true, status: 200 }; }
+    catch (e: any) {
+      const m = /paypal_auth_(\d+)/.exec(String(e?.message || ''));
+      return { ok: false, status: m ? Number(m[1]) : 0 };
+    }
   }
 
   private async call(path: string, body: any, requestId?: string) {

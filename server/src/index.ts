@@ -96,7 +96,8 @@ import { normalizeError } from './error-log.js';
 import { buildAdminBoosts } from './admin-boosts.js';
 import { DEFAULT_STORE_PACKAGES, STORE_CATEGORIES, sanitizeStorePackages,
   grantLines, savingsPct, verifyCapture, canGrant, type StorePackage } from './store.js';
-import { paypalConfig, PayPalClient } from './paypal.js';
+import { PayPalClient, resolvePayPalConfig, publicPayPalStatus,
+  sanitizePayPalInput, configFromInput } from './paypal.js';
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual, parseAllowedOrigins,
   corsMiddleware, csrfProtection, sensitiveRateLimit, suspiciousAccessMonitor,
   createSecurityEventLog, eventFromReq, publicError } from './security.js';
@@ -3109,9 +3110,12 @@ app.post('/api/travel/fly', auth, wrap(async (req: any, res: any) => {
 // ---------- real-money store (עמוד רכישה, PayPal) ----------
 // Packages persist as one JSON blob in game_settings ('store_packages'),
 // same pattern as summon_overrides. Prices are server-side truth: the
-// client sends only a package id. PayPal credentials come from env only
-// (paypal.ts); without them checkout reports not-configured and the UI
-// shows "התשלום ייפתח בקרוב" — no invented account, no fake charge.
+// client sends only a package id. PayPal credentials come from env when
+// present, else from the admin-panel connection stored encrypted in
+// game_settings ('paypal_credentials', AES-256-GCM via encryptSecret);
+// without them checkout reports not-configured and the UI shows
+// "התשלום ייפתח בקרוב" — no invented account, no fake charge. The
+// secret is write-only: it is never returned to any client or logged.
 async function loadStorePackages(): Promise<StorePackage[]> {
   const row = await one("SELECT value FROM game_settings WHERE key='store_packages'").catch(() => null);
   return sanitizeStorePackages(row ? parse(row.value, null) : null);
@@ -3121,8 +3125,19 @@ async function saveStorePackages(packages: StorePackage[]) {
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
     [JSON.stringify({ packages }), now()]);
 }
-const paypalCfg = paypalConfig();
-const paypal = new PayPalClient(paypalCfg);
+let paypalCache: { cfg: any; source: string; client: PayPalClient } | null = null;
+async function getPayPal() {
+  if (paypalCache) return paypalCache;
+  const row = await one(
+    "SELECT value FROM game_settings WHERE key='paypal_credentials'")
+    .catch(() => null);
+  const stored = row ? parse(row.value, null) : null;
+  const resolved = resolvePayPalConfig(process.env, stored,
+    enc => decryptSecret(enc, AUTH_KEY));
+  paypalCache = { cfg: resolved.cfg, source: resolved.source,
+    client: new PayPalClient(resolved.cfg) };
+  return paypalCache;
+}
 async function storePayload(userId: string) {
   const [packages, banners, u, orders] = await Promise.all([
     loadStorePackages(), loadSummonBanners(),
@@ -3130,15 +3145,16 @@ async function storePayload(userId: string) {
     q(`SELECT id,package_id,package_json,amount_ils,currency,status,created_at,granted_at
        FROM store_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 20`, [userId]).catch(() => []),
   ]);
+  const pp = await getPayPal();
   const titleOf = (id: string) => banners.find(b => b.id === id)?.title || id;
   const view = (pkg: StorePackage) => ({ ...pkg,
     lines: grantLines(pkg, titleOf), savingsPct: savingsPct(pkg, packages) });
   return {
     categories: STORE_CATEGORIES,
     packages: packages.filter(x => x.active).map(view),
-    paypal: { enabled: paypalCfg.configured,
-      clientId: paypalCfg.configured ? paypalCfg.clientId : '',
-      currency: paypalCfg.currency, env: paypalCfg.env },
+    paypal: { enabled: pp.cfg.configured,
+      clientId: pp.cfg.configured ? pp.cfg.clientId : '',
+      currency: pp.cfg.currency, env: pp.cfg.env },
     balance: { silver: Number(u?.silver || 0), gold: Number(u?.gold || 0),
       premiumUntil: Number(u?.premium_until || 0),
       isPremium: Number(u?.premium_until || 0) > now() },
@@ -3155,7 +3171,8 @@ app.get('/api/store', auth, wrap(async (req: any, res: any) => {
   res.json(await storePayload(req.user.id));
 }));
 app.post('/api/store/orders', auth, storeLimiter, wrap(async (req: any, res: any) => {
-  if (!paypalCfg.configured) return res.status(503).json({
+  const pp = await getPayPal();
+  if (!pp.cfg.configured) return res.status(503).json({
     code: 'payments_not_configured',
     error: 'התשלום ייפתח בקרוב — החנות עוד לא מחוברת ל־PayPal' });
   const packageId = String(req.body?.packageId || '');
@@ -3168,14 +3185,14 @@ app.post('/api/store/orders', auth, storeLimiter, wrap(async (req: any, res: any
     (id,user_id,package_id,package_json,amount_ils,currency,status,created_at,updated_at)
     VALUES (?,?,?,?,?,?, 'created',?,?)`,
     [orderId, req.user.id, pkg.id, JSON.stringify(pkg), pkg.priceIls,
-     paypalCfg.currency, now(), now()]);
+     pp.cfg.currency, now(), now()]);
   try {
-    const created = await paypal.createOrder(
+    const created = await pp.client.createOrder(
       { orderId, amountIls: pkg.priceIls, title: pkg.title });
     await run(`UPDATE store_orders SET paypal_order_id=?, status='approved', updated_at=?
       WHERE id=?`, [created.paypalOrderId, now(), orderId]);
     onSecurityEvent(req, 'store_order_created', 'low',
-      `package=${pkg.id} amount=${pkg.priceIls}${paypalCfg.currency}`);
+      `package=${pkg.id} amount=${pkg.priceIls}${pp.cfg.currency}`);
     res.json({ ok: true, orderId, paypalOrderId: created.paypalOrderId });
   } catch (e: any) {
     await run(`UPDATE store_orders SET status='failed', updated_at=? WHERE id=?`,
@@ -3222,12 +3239,13 @@ app.post('/api/store/orders/:id/capture', auth, storeLimiter, wrap(async (req: a
     return res.json({ ok: true, alreadyGranted: true, lines, title: pkg.title });
   if (!canGrant(order.status))
     return res.status(409).json({ error: 'ההזמנה הזו כבר לא פעילה — פתח רכישה חדשה' });
-  if (!paypalCfg.configured || !order.paypal_order_id)
+  const pp = await getPayPal();
+  if (!pp.cfg.configured || !order.paypal_order_id)
     return res.status(503).json({ code: 'payments_not_configured',
       error: 'התשלום ייפתח בקרוב — החנות עוד לא מחוברת ל־PayPal' });
   let capture: any;
   try {
-    capture = await paypal.captureOrder(order.paypal_order_id, order.id);
+    capture = await pp.client.captureOrder(order.paypal_order_id, order.id);
   } catch (e: any) {
     // ORDER_ALREADY_CAPTURED: money already moved (e.g. double click /
     // retry after a timeout) — fall through to granting via verification
@@ -3275,12 +3293,78 @@ app.post('/api/store/orders/:id/cancel', auth, storeLimiter, wrap(async (req: an
 // store page and by the admin panel store tab.
 app.get('/api/admin/store/packages', auth, adminOnly, wrap(async (_req: any, res: any) => {
   const banners = await loadSummonBanners();
+  const pp = await getPayPal();
   res.json({ packages: await loadStorePackages(),
     categories: STORE_CATEGORIES,
     banners: banners.map(b => ({ id: b.id, title: b.title })),
-    paypal: { enabled: paypalCfg.configured, env: paypalCfg.env,
-      currency: paypalCfg.currency } });
+    paypal: publicPayPalStatus({ cfg: pp.cfg, source: pp.source as any }) });
 }));
+// PayPal connection from the admin panel: ADMIN ONLY ('critical').
+// The secret is encrypted at rest and write-only — status returns a
+// masked client id and never the secret. Env credentials, when set,
+// take precedence and the form is refused so nothing is silently
+// shadowed.
+app.get('/api/admin/store/paypal', auth, adminOnly, storeLimiter,
+  wrap(async (_req: any, res: any) => {
+    const pp = await getPayPal();
+    res.json({ paypal: publicPayPalStatus(
+      { cfg: pp.cfg, source: pp.source as any }) });
+  }));
+app.put('/api/admin/store/paypal', auth, adminOnly, storeLimiter,
+  wrap(async (req: any, res: any) => {
+    const pp = await getPayPal();
+    if (pp.source === 'env') return res.status(409).json({
+      error: 'PayPal כבר מחובר ממשתני השרת — הם גוברים על הטופס. כדי לנהל מהפאנל, הסר אותם מהשרת קודם.' });
+    const input = sanitizePayPalInput(req.body);
+    if (!input) return res.status(400).json({
+      error: 'פרטים לא תקינים — בדוק שהעתקת Client ID וסוד מלאים, בלי רווחים.' });
+    await run(`INSERT INTO game_settings (key,value,updated_at)
+      VALUES ('paypal_credentials',?,?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,
+        updated_at=excluded.updated_at`,
+      [JSON.stringify({ clientId: input.clientId,
+        secretEnc: encryptSecret(input.secret, AUTH_KEY),
+        env: input.env }), now()]);
+    paypalCache = null;
+    onSecurityEvent(req, 'store_paypal_connected', 'medium',
+      `env=${input.env}`);
+    const fresh = await getPayPal();
+    res.json({ ok: true, paypal: publicPayPalStatus(
+      { cfg: fresh.cfg, source: fresh.source as any }) });
+  }));
+app.post('/api/admin/store/paypal/test', auth, adminOnly, storeLimiter,
+  wrap(async (req: any, res: any) => {
+    // Test the typed-but-unsaved credentials when provided, else the
+    // currently resolved connection. OAuth token only, no payment.
+    const input = req.body?.clientId || req.body?.secret
+      ? sanitizePayPalInput(req.body) : null;
+    if ((req.body?.clientId || req.body?.secret) && !input)
+      return res.status(400).json({
+        error: 'פרטים לא תקינים — בדוק שהעתקת Client ID וסוד מלאים, בלי רווחים.' });
+    const pp = await getPayPal();
+    const cfg = input ? configFromInput(input, pp.cfg.currency) : pp.cfg;
+    if (!cfg.configured) return res.status(400).json({
+      error: 'אין פרטי PayPal לבדיקה — הזן Client ID וסוד קודם.' });
+    const result = await new PayPalClient(cfg).testConnection();
+    onSecurityEvent(req, 'store_paypal_test',
+      result.ok ? 'low' : 'medium',
+      `env=${cfg.env} ok=${result.ok} status=${result.status}`);
+    res.json({ ok: result.ok, env: cfg.env,
+      message: result.ok
+        ? `החיבור תקין — PayPal אישר את הפרטים במצב ${cfg.env === 'live' ? 'Live (כסף אמיתי)' : 'Sandbox (בדיקה)'}.`
+        : result.status === 401
+          ? 'PayPal דחה את הפרטים — בדוק שה־Client ID והסוד שייכים לאותה אפליקציה ולאותו מצב (Sandbox/Live).'
+          : 'לא הצלחנו להגיע ל־PayPal כרגע — נסה שוב בעוד רגע.' });
+  }));
+app.delete('/api/admin/store/paypal', auth, adminOnly, storeLimiter,
+  wrap(async (req: any, res: any) => {
+    await run("DELETE FROM game_settings WHERE key='paypal_credentials'");
+    paypalCache = null;
+    onSecurityEvent(req, 'store_paypal_disconnected', 'medium', '');
+    const fresh = await getPayPal();
+    res.json({ ok: true, paypal: publicPayPalStatus(
+      { cfg: fresh.cfg, source: fresh.source as any }) });
+  }));
 app.put('/api/admin/store/packages', auth, adminOnly, wrap(async (req: any, res: any) => {
   if (!Array.isArray(req.body?.packages))
     return res.status(400).json({ error: 'רשימת חבילות לא תקינה' });

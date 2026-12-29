@@ -285,3 +285,5 @@
     animation: none !important; }
   .store-card, .store-cat, .store-card-shine { transition: none; }
 }
+.store-paypal-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+.store-paypal-actions { display: flex; gap: 8px; flex-wrap: wrap; }

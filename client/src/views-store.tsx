@@ -296,6 +296,84 @@ function CheckoutModal({ pkg, paypal, balance, close, onDone }: any) {
   );
 }
 
+// ---- PayPal connection form (admin only; secret is write-only) ----
+function PayPalConnect({ say }: any) {
+  const [status, setStatus] = useState<any>(null);
+  const [clientId, setClientId] = useState('');
+  const [secret, setSecret] = useState('');
+  const [env, setEnv] = useState('sandbox');
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const load = () => api('/api/admin/store/paypal')
+    .then((r: any) => { setStatus(r.paypal);
+      if (r.paypal?.env) setEnv(r.paypal.env); })
+    .catch((e: any) => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+  const act = async (kind: string, fn: () => Promise<any>) => {
+    setBusy(kind); setMsg('');
+    try { await fn(); } catch (e: any) { setMsg(e.message); }
+    setBusy('');
+  };
+  const save = () => act('save', async () => {
+    const r = await api('/api/admin/store/paypal',
+      { method: 'PUT', body: { clientId, secret, env } });
+    setStatus(r.paypal); setSecret('');
+    say('PayPal חובר — כפתורי הרכישה פתוחים', 'success');
+    setMsg('נשמר. מומלץ ללחוץ "בדיקת חיבור" לוודא שהפרטים נכונים.');
+  });
+  const test = () => act('test', async () => {
+    const body = clientId || secret ? { clientId, secret, env } : {};
+    const r = await api('/api/admin/store/paypal/test', { body });
+    setMsg(r.message);
+  });
+  const disconnect = () => act('disconnect', async () => {
+    const r = await api('/api/admin/store/paypal', { method: 'DELETE' });
+    setStatus(r.paypal); setClientId(''); setSecret('');
+    say('PayPal נותק — הרכישה סגורה לשחקנים', 'success');
+  });
+  return (
+    <fieldset className="store-edit-card store-paypal-connect">
+      <legend>חיבור PayPal</legend>
+      <p className="muted">
+        {status?.enabled
+          ? <>מחובר במצב <b>{status.env === 'live' ? 'Live — כסף אמיתי' : 'Sandbox — בדיקה'}</b>
+            {' '}· Client ID: <span dir="ltr">{status.clientIdMasked}</span>
+            {status.source === 'env' ? ' · מוגדר בשרת' : ''}</>
+          : 'עדיין לא מחובר — כפתורי הרכישה סגורים לשחקנים.'}
+      </p>
+      <ol className="muted store-paypal-steps">
+        <li>נכנסים ל־<span dir="ltr">developer.paypal.com</span> עם חשבון ה־PayPal העסקי.</li>
+        <li>Apps &amp; Credentials ← Create App בשם PokeNerds.</li>
+        <li>מעתיקים את ה־Client ID וה־Secret לכאן. מתחילים במצב Sandbox לבדיקה,
+          ואחרי רכישת בדיקה מוצלחת עוברים ל־Live עם הפרטים של לשונית Live.</li>
+      </ol>
+      <label>Client ID
+        <input dir="ltr" autoComplete="off" value={clientId}
+          placeholder={status?.enabled ? status.clientIdMasked : ''}
+          onChange={e => setClientId(e.target.value)} /></label>
+      <label>Secret (לא מוצג אחרי שמירה)
+        <input dir="ltr" type="password" autoComplete="new-password"
+          value={secret} onChange={e => setSecret(e.target.value)} /></label>
+      <label>מצב
+        <select value={env} onChange={e => setEnv(e.target.value)}>
+          <option value="sandbox">Sandbox — בדיקה, בלי כסף אמיתי</option>
+          <option value="live">Live — כסף אמיתי</option>
+        </select></label>
+      <div className="store-paypal-actions">
+        <button type="button" className="btn primary"
+          disabled={!!busy || !clientId || !secret} onClick={save}>
+          {busy === 'save' ? 'שומר…' : 'שמור וחבר'}</button>
+        <button type="button" className="btn" disabled={!!busy} onClick={test}>
+          {busy === 'test' ? 'בודק…' : 'בדיקת חיבור'}</button>
+        {status?.enabled && status.source === 'db' && (
+          <button type="button" className="btn ghost"
+            disabled={!!busy} onClick={disconnect}>ניתוק</button>)}
+      </div>
+      {msg && <p className="muted">{msg}</p>}
+    </fieldset>
+  );
+}
+
 // ---- Admin package editor (ערוך עמוד של החנות + טאב אדמין) ----
 export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
   const [packages, setPackages] = useState<any[] | null>(null);
@@ -331,12 +409,10 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
   const num = (v: string) => Number(v) || 0;
   return (
     <div className="store-editor">
+      <PayPalConnect say={say} />
       <p className="muted">
         מחירים בשקלים. חבילה כבויה לא מוצגת לשחקנים. ההענקה והמחיר
         נקבעים בשרת בלבד — שינוי כאן חל על רכישות חדשות.
-        {paypal && (paypal.enabled
-          ? ` PayPal מחובר (${paypal.env === 'live' ? 'חי' : 'Sandbox'}, ${paypal.currency}).`
-          : ' PayPal עדיין לא מחובר — הרכישה סגורה לשחקנים עד שיוגדרו פרטי החשבון בשרת.')}
       </p>
       {packages.map((pkg, i) => (
         <fieldset key={pkg.id} className="store-edit-card">

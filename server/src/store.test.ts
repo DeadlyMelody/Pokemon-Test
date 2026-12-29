@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_STORE_PACKAGES, sanitizeStorePackages, savingsPct,
   grantLines, verifyCapture, canGrant } from './store.js';
-import { paypalConfig, PayPalClient } from './paypal.js';
+import { paypalConfig, PayPalClient, resolvePayPalConfig,
+  publicPayPalStatus, sanitizePayPalInput, configFromInput } from './paypal.js';
+import { encryptSecret, decryptSecret } from './auth-security.js';
 import { canRole } from './roles.js';
 
 test('default catalog: every category present, prices positive', () => {
@@ -122,4 +124,72 @@ test('paypal client: order amount from server, capture verified end to end', asy
   // Idempotency keys ride along on both calls.
   assert.ok(calls.some(c => c.init.headers?.['PayPal-Request-Id'] === 'create-order-1'));
   assert.ok(calls.some(c => c.init.headers?.['PayPal-Request-Id'] === 'capture-order-1'));
+});
+
+test('paypal admin connect: secret encrypted at rest, never in status', () => {
+  const key = 'test-server-secret-material';
+  const enc = encryptSecret('super-secret-value-123', key);
+  assert.ok(!enc.includes('super-secret-value-123'));
+  assert.equal(decryptSecret(enc, key), 'super-secret-value-123');
+  // Random IV: same secret encrypts differently each save.
+  assert.notEqual(encryptSecret('super-secret-value-123', key), enc);
+  const resolved = resolvePayPalConfig({}, {
+    clientId: 'AbCd1234EfGh5678', secretEnc: enc, env: 'sandbox',
+  }, e => decryptSecret(e, key));
+  assert.equal(resolved.source, 'db');
+  assert.equal(resolved.cfg.configured, true);
+  assert.equal(resolved.cfg.env, 'sandbox');
+  const status = publicPayPalStatus(resolved);
+  assert.equal(status.clientIdMasked, 'AbCd••••5678');
+  assert.ok(!JSON.stringify(status).includes('super-secret'));
+  assert.ok(!JSON.stringify(status).includes('AbCd1234EfGh5678'));
+});
+
+test('paypal resolve: env wins over DB, live switch, bad blob disconnected', () => {
+  const key = 'k2';
+  const stored = { clientId: 'DbClientId123456',
+    secretEnc: encryptSecret('db-secret-123456', key), env: 'live' as const };
+  const dec = (e: string) => decryptSecret(e, key);
+  const dbOnly = resolvePayPalConfig({}, stored, dec);
+  assert.equal(dbOnly.cfg.env, 'live');
+  assert.equal(dbOnly.cfg.base, 'https://api-m.paypal.com');
+  const envWins = resolvePayPalConfig(
+    { PAYPAL_CLIENT_ID: 'env-id', PAYPAL_CLIENT_SECRET: 'env-secret' },
+    stored, dec);
+  assert.equal(envWins.source, 'env');
+  assert.equal(envWins.cfg.clientId, 'env-id');
+  const broken = resolvePayPalConfig({}, { ...stored, secretEnc: 'v1.bad.bad.bad' }, dec);
+  assert.equal(broken.source, 'none');
+  assert.equal(broken.cfg.configured, false);
+});
+
+test('paypal input sanitize: junk rejected, env normalized', () => {
+  assert.equal(sanitizePayPalInput({ clientId: 'short', secret: 'x' }), null);
+  assert.equal(sanitizePayPalInput(
+    { clientId: 'has space in it ok', secret: 'long-enough-secret' }), null);
+  const ok = sanitizePayPalInput({ clientId: 'ClientId1234567890',
+    secret: 'Secret1234567890', env: 'LIVE' });
+  assert.equal(ok?.env, 'live');
+  assert.equal(sanitizePayPalInput({ clientId: 'ClientId1234567890',
+    secret: 'Secret1234567890', env: 'whatever' })?.env, 'sandbox');
+});
+
+test('paypal test connection: fake success and 401 failure', async () => {
+  const cfg = configFromInput({ clientId: 'ClientId1234567890',
+    secret: 'Secret1234567890', env: 'sandbox' });
+  const okFetch = async () => ({ ok: true, status: 200,
+    json: async () => ({ access_token: 'tok', expires_in: 3600 }) });
+  assert.deepEqual(await new PayPalClient(cfg, okFetch as any).testConnection(),
+    { ok: true, status: 200 });
+  const badFetch = async () => ({ ok: false, status: 401,
+    json: async () => ({ error: 'invalid_client' }) });
+  assert.deepEqual(await new PayPalClient(cfg, badFetch as any).testConnection(),
+    { ok: false, status: 401 });
+});
+
+test('paypal connect endpoints are critical-only (manager/moderator/player denied)', () => {
+  assert.equal(canRole('admin', 'critical'), true);
+  assert.equal(canRole('manager', 'critical'), false);
+  assert.equal(canRole('moderator', 'critical'), false);
+  assert.equal(canRole('player', 'critical'), false);
 });
