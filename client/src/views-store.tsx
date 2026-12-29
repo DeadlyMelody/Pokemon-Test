@@ -56,8 +56,11 @@ export function StoreView({ ctx }: any) {
             והכול נכנס לחשבון מיד אחרי התשלום.</p>
           {recommended && (
             <button className="btn gold-btn store-banner-cta"
+              disabled={!data.paypal.enabled}
               onClick={() => setConfirm(recommended)}>
-              {recommended.title} · <Ltr>{ils(recommended.priceIls)}</Ltr>
+              {data.paypal.enabled
+                ? <>{recommended.title} · <Ltr>{ils(recommended.priceIls)}</Ltr></>
+                : 'התשלום ייפתח בקרוב'}
             </button>)}
         </div>
         <span className="store-banner-art" aria-hidden>
