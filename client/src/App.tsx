@@ -551,7 +551,7 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSpecies
     case 'trainers': return <TrainersView ctx={ctx} />;
     case 'pokedex': return <PokedexView ctx={ctx} initialSpeciesId={dexSpeciesId} onInitialConsumed={clearDexSpecies} />;
     case 'wiki': return <GuideView ctx={ctx} />;
-    case 'settings': return <SettingsView ctx={ctx} />;
+    case 'settings': return <><SettingsView ctx={ctx} /><AuthSecurityPanel say={ctx.say} /></>;
     case 'achievements': return <AchievementsView ctx={ctx} />;
     case 'collections': return <CollectionBookView ctx={ctx} />;
     case 'farm': return <FarmView ctx={ctx} />;
@@ -583,17 +583,83 @@ function Views({ view, ctx, profileTarget, newsPostId, clearNewsPost, dexSpecies
 }
 
 function AuthScreen({ onDone, say }: any) {
-  const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ username: '', password: '', trainerName: '', gender: '' });
+  // Email action links land here as /?auth_action=verify|reset&token=...
+  // Read synchronously on first render, before routing normalizes the URL.
+  // The token is only consumed on an explicit button press, so mail-scanner
+  // prefetching cannot burn a single-use link.
+  const [link] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    const action = params.get('auth_action');
+    return { action: action === 'verify' || action === 'reset' ? action : '',
+      token: params.get('token') || '' };
+  });
+  const [mode, setMode] = useState(link.action === 'verify' ? 'verify'
+    : link.action === 'reset' ? 'reset' : 'login');
+  const [form, setForm] = useState({ username: '', password: '', trainerName: '', gender: '', email: '' });
+  const [totpCode, setTotpCode] = useState('');
+  const [needTotp, setNeedTotp] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [config, setConfig] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api('/api/auth/config').then(setConfig).catch(() => setConfig(null));
+  }, []);
+  const clearLinkFromUrl = () => history.replaceState(null, '', '/');
   const submit = async () => {
-    setBusy(true);
+    setBusy(true); setNotice('');
     try {
-      await api(`/api/auth/${mode}`, { body: form });
-      say(mode === 'login' ? 'ברוך שובך!' : (form.gender === 'female' ? 'ברוכה הבאה לעולם, מאמנת!' : 'ברוך הבא לעולם, מאמן!'));
-      onDone();
-    } catch (e: any) { say(e.message, 'error'); }
+      if (mode === 'login') {
+        await api('/api/auth/login', { body: { username: form.username,
+          password: form.password, totpCode: totpCode || undefined } });
+        say('ברוך שובך!'); onDone();
+      } else if (mode === 'register') {
+        const r = await api('/api/auth/register', { body: form });
+        if (r.verificationRequired) {
+          setNotice('נשלח קישור אימות לכתובת האימייל שלך. פתחו אותו כדי להשלים את ההרשמה, ואז התחברו.');
+          setMode('verify-sent');
+        } else {
+          say(form.gender === 'female' ? 'ברוכה הבאה לעולם, מאמנת!' : 'ברוך הבא לעולם, מאמן!');
+          onDone();
+        }
+      } else if (mode === 'forgot') {
+        const r = await api('/api/auth/forgot-password', { body: { email: form.email } });
+        setNotice(r.message || 'אם קיים חשבון עם כתובת זו, נשלח אליה אימייל');
+      } else if (mode === 'reset') {
+        await api('/api/auth/reset-password',
+          { body: { token: link.token, newPassword: form.password } });
+        clearLinkFromUrl();
+        setForm({ ...form, password: '' });
+        setNotice('הסיסמה עודכנה וכל החיבורים הקיימים נותקו. התחברו עם הסיסמה החדשה.');
+        setMode('login');
+      } else if (mode === 'verify') {
+        await api('/api/auth/verify-email', { body: { token: link.token } });
+        clearLinkFromUrl();
+        setNotice('כתובת האימייל אומתה. אפשר להתחבר.');
+        setMode('login');
+      } else if (mode === 'verify-sent') {
+        const r = await api('/api/auth/resend-verification', { body: { email: form.email } });
+        setNotice(r.message || 'אם קיים חשבון עם כתובת זו, נשלח אליה אימייל');
+      }
+    } catch (e: any) {
+      if (e.code === 'totp_required') { setNeedTotp(true); say(e.message, 'error'); }
+      else if (e.code === 'email_verification_required') {
+        if (e.data?.email) setForm({ ...form, email: e.data.email });
+        setNotice(e.message); setMode('verify-sent');
+      } else say(e.message, 'error');
+    }
     setBusy(false);
+  };
+  const headings: any = {
+    login: ['התחברות', 'הצוות שלך מחכה לך בדיוק איפה שעזבת אותו.'],
+    register: ['הרשמה', 'דקה אחת — ואתה בוחר את הפוקימון הראשון שלך.'],
+    forgot: ['שכחתי סיסמה', 'נשלח קישור לאיפוס הסיסמה לכתובת האימייל המאומתת של החשבון.'],
+    reset: ['בחירת סיסמה חדשה', 'לפחות 10 תווים. לאחר האיפוס כל החיבורים הקיימים ינותקו.'],
+    verify: ['אימות אימייל', 'לחצו לאימות כתובת האימייל של החשבון.'],
+    'verify-sent': ['אימות אימייל', 'החשבון ממתין לאימות כתובת האימייל.'],
+  };
+  const submitLabel: any = {
+    login: 'היכנס לעולם', register: 'צור חשבון והתחל', forgot: 'שלח קישור איפוס',
+    reset: 'עדכן סיסמה', verify: 'אמת את האימייל', 'verify-sent': 'שלח קישור אימות שוב',
   };
   return (
     <div className="auth-wrap r5-auth">
@@ -622,14 +688,17 @@ function AuthScreen({ onDone, say }: any) {
         </div>
         <div className="auth-card">
           <span className="auth-card-ball" aria-hidden><Pokeball size={54} /></span>
-          <h2>{mode === 'login' ? 'התחברות' : 'הרשמה'}</h2>
-          <p className="auth-card-sub">{mode === 'login' ? 'הצוות שלך מחכה לך בדיוק איפה שעזבת אותו.' : 'דקה אחת — ואתה בוחר את הפוקימון הראשון שלך.'}</p>
-          <div className="auth-tabs" role="tablist" aria-label="התחברות או הרשמה">
-            <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''}
-              onClick={() => setMode('login')}><Icon name="profile" size={16} /> התחברות</button>
-            <button role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''}
-              onClick={() => setMode('register')}><Icon name="sparkle" size={16} /> הרשמה</button>
-          </div>
+          <h2>{headings[mode][0]}</h2>
+          <p className="auth-card-sub">{headings[mode][1]}</p>
+          {(mode === 'login' || mode === 'register') && (
+            <div className="auth-tabs" role="tablist" aria-label="התחברות או הרשמה">
+              <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''}
+                onClick={() => setMode('login')}><Icon name="profile" size={16} /> התחברות</button>
+              <button role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''}
+                onClick={() => setMode('register')}><Icon name="sparkle" size={16} /> הרשמה</button>
+            </div>
+          )}
+          {notice && <p className="auth-card-sub" role="status">{notice}</p>}
           {mode === 'register' && (<>
             <label className="auth-field"><span><Icon name="trainer" size={15} /> שם מאמן/מאמנת</span>
               <input placeholder="שם לתצוגה (עברית/אנגלית)" value={form.trainerName}
@@ -645,24 +714,153 @@ function AuthScreen({ onDone, say }: any) {
               </div>
             </div>
           </>)}
-          <label className="auth-field"><span><Icon name="profile" size={15} /> שם משתמש</span>
-            <input placeholder="אנגלית, 3 עד 20 תווים" value={form.username} autoComplete="username"
-              onChange={e => setForm({ ...form, username: e.target.value })} /></label>
-          <label className="auth-field"><span><Icon name="lock" size={15} /> סיסמה</span>
-            <input type="password" placeholder="לפחות 6 תווים" value={form.password}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              onChange={e => setForm({ ...form, password: e.target.value })}
-              onKeyDown={e => e.key === 'Enter' && submit()} /></label>
-          <button className="btn primary big-btn auth-submit" disabled={busy || (mode === 'register' && !form.gender)} onClick={submit}>
-            {busy ? 'רגע…' : <><Pokeball size={22} /> {mode === 'login' ? 'היכנס לעולם' : 'צור חשבון והתחל'}</>}
+          {(mode === 'login' || mode === 'register') && (
+            <label className="auth-field"><span><Icon name="profile" size={15} /> שם משתמש</span>
+              <input placeholder="אנגלית, 3 עד 20 תווים" value={form.username} autoComplete="username"
+                onChange={e => setForm({ ...form, username: e.target.value })} /></label>
+          )}
+          {(mode === 'register' || mode === 'forgot' || mode === 'verify-sent') && (
+            <label className="auth-field"><span><Icon name="mail" size={15} /> אימייל
+              {mode === 'register' && !config?.emailVerificationRequired ? ' (רשות, לאיפוס סיסמה)' : ''}</span>
+              <input type="email" dir="ltr" placeholder="you@example.com" value={form.email}
+                autoComplete="email"
+                onChange={e => setForm({ ...form, email: e.target.value })}
+                onKeyDown={e => e.key === 'Enter' && submit()} /></label>
+          )}
+          {(mode === 'login' || mode === 'register' || mode === 'reset') && (
+            <label className="auth-field"><span><Icon name="lock" size={15} /> {mode === 'reset' ? 'סיסמה חדשה' : 'סיסמה'}</span>
+              <input type="password"
+                placeholder={mode === 'login' ? 'הסיסמה שלך' : 'לפחות 10 תווים'}
+                value={form.password}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                onChange={e => setForm({ ...form, password: e.target.value })}
+                onKeyDown={e => e.key === 'Enter' && submit()} /></label>
+          )}
+          {mode === 'login' && needTotp && (
+            <label className="auth-field"><span><Icon name="shield" size={15} /> קוד אימות דו־שלבי</span>
+              <input dir="ltr" inputMode="numeric" autoComplete="one-time-code"
+                placeholder="123456 או קוד שחזור" value={totpCode} autoFocus
+                onChange={e => setTotpCode(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && submit()} /></label>
+          )}
+          <button className="btn primary big-btn auth-submit"
+            disabled={busy || (mode === 'register' && !form.gender)} onClick={submit}>
+            {busy ? 'רגע…' : <><Pokeball size={22} /> {submitLabel[mode]}</>}
           </button>
-          <button className="link-btn" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
-            {mode === 'login' ? 'אין לך חשבון? הירשם בחינם' : 'כבר יש חשבון? התחבר'}
-          </button>
+          {mode === 'login' && (
+            <button className="link-btn" onClick={() => { setNotice(''); setMode('forgot'); }}>
+              שכחתי סיסמה
+            </button>
+          )}
+          {(mode === 'login' || mode === 'register') ? (
+            <button className="link-btn" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+              {mode === 'login' ? 'אין לך חשבון? הירשם בחינם' : 'כבר יש חשבון? התחבר'}
+            </button>
+          ) : (
+            <button className="link-btn" onClick={() => { setNotice(''); setMode('login'); }}>
+              חזרה להתחברות
+            </button>
+          )}
           <p className="tiny muted auth-legal">משחק מעריצים לא־מסחרי.<br /><span dir="ltr">Pokémon © Nintendo / Game Freak / Creatures Inc.</span><br />נתוני מינים: <span dir="ltr">PokeAPI</span>.</p>
         </div>
       </div>
     </div>
+  );
+}
+
+// Account-security panel shown under Settings: email + verification state,
+// optional TOTP 2FA enrollment/disable with one-time recovery codes.
+function AuthSecurityPanel({ say }: any) {
+  const [status, setStatus] = useState<any>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [setup, setSetup] = useState<any>(null);
+  const [code, setCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const load = () => api('/api/auth/security').then((s: any) => {
+    setStatus(s); setEmail(s.email || '');
+  }).catch((e: any) => say(e.message, 'error'));
+  useEffect(() => { load(); }, []);
+  const act = async (fn: () => Promise<any>, done?: (r: any) => void) => {
+    setBusy(true);
+    try { const r = await fn(); done?.(r); await load(); }
+    catch (e: any) { say(e.message, 'error'); }
+    setBusy(false);
+  };
+  if (!status) return null;
+  return (
+    <section className="card" style={{ marginTop: 16, padding: 16 }}>
+      <h3><Icon name="shield" size={16} /> אבטחת חשבון</h3>
+      <p className="muted">
+        אימייל: {status.email
+          ? <><span dir="ltr">{status.email}</span> — {status.emailVerified ? 'מאומת' : 'טרם אומת'}</>
+          : 'לא הוגדר'}
+        {!status.emailConfigured && ' · שירות האימייל אינו מוגדר בשרת, לכן לא ניתן לשלוח קישורי אימות/איפוס כרגע'}
+        {status.email && !status.emailVerified && status.emailVerificationRequired
+          && ' · עד לאימות, ההתחברות הבאה תיחסם'}
+      </p>
+      <label className="auth-field"><span>כתובת אימייל</span>
+        <input type="email" dir="ltr" placeholder="you@example.com" value={email}
+          autoComplete="email" onChange={e => setEmail(e.target.value)} /></label>
+      <label className="auth-field"><span>סיסמה נוכחית (לאישור שינויים)</span>
+        <input type="password" value={password} autoComplete="current-password"
+          onChange={e => setPassword(e.target.value)} /></label>
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <button className="btn" disabled={busy || !email || !password}
+          onClick={() => act(() => api('/api/auth/email', { body: { email, password } }),
+            r => say(r.verificationSent
+              ? 'נשלח קישור אימות לכתובת החדשה'
+              : 'הכתובת נשמרה; שירות האימייל אינו מוגדר בשרת'))}>
+          שמור אימייל ושלח אימות
+        </button>
+        {status.email && !status.emailVerified && (
+          <button className="btn" disabled={busy}
+            onClick={() => act(() => api('/api/auth/email/resend', { body: {} }),
+              () => say('קישור אימות נשלח שוב'))}>
+            שלח קישור אימות שוב
+          </button>
+        )}
+      </div>
+      <hr />
+      <p className="muted">אימות דו־שלבי (TOTP): {status.totpEnabled ? 'מופעל' : 'כבוי'}</p>
+      {!status.totpEnabled && !setup && (
+        <button className="btn" disabled={busy || !password}
+          onClick={() => act(() => api('/api/auth/2fa/setup', { body: { password } }),
+            r => setSetup(r))}>
+          הפעל אימות דו־שלבי
+        </button>
+      )}
+      {!status.totpEnabled && setup && (<>
+        <p className="muted">הוסיפו את המפתח לאפליקציית האימות (Google Authenticator וכדומה),
+          ואז הזינו את הקוד שהיא מציגה:</p>
+        <p dir="ltr" style={{ wordBreak: 'break-all' }}><code>{setup.secret}</code></p>
+        <p><a href={setup.otpauthUrl}>פתחו באפליקציית האימות</a></p>
+        <label className="auth-field"><span>קוד מהאפליקציה</span>
+          <input dir="ltr" inputMode="numeric" autoComplete="one-time-code"
+            placeholder="123456" value={code} onChange={e => setCode(e.target.value)} /></label>
+        <button className="btn primary" disabled={busy || !code}
+          onClick={() => act(() => api('/api/auth/2fa/enable', { body: { code } }),
+            r => { setSetup(null); setCode(''); setRecoveryCodes(r.recoveryCodes || []);
+              say('אימות דו־שלבי הופעל'); })}>
+          אשר והפעל
+        </button>
+      </>)}
+      {recoveryCodes.length > 0 && (<>
+        <p><strong>קודי שחזור — שמרו במקום בטוח, הם מוצגים פעם אחת:</strong></p>
+        <ul dir="ltr">{recoveryCodes.map(c => <li key={c}><code>{c}</code></li>)}</ul>
+      </>)}
+      {status.totpEnabled && (<>
+        <label className="auth-field"><span>קוד אימות או קוד שחזור (לכיבוי)</span>
+          <input dir="ltr" autoComplete="one-time-code" placeholder="123456"
+            value={code} onChange={e => setCode(e.target.value)} /></label>
+        <button className="btn" disabled={busy || !password || !code}
+          onClick={() => act(() => api('/api/auth/2fa/disable', { body: { password, code } }),
+            () => { setCode(''); setRecoveryCodes([]); say('אימות דו־שלבי כובה'); })}>
+          כבה אימות דו־שלבי
+        </button>
+      </>)}
+    </section>
   );
 }
 

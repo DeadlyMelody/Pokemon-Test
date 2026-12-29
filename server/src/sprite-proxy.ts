@@ -46,10 +46,63 @@ export function validateSpritePath(kind: 'pokeapi' | 'showdown', raw: string): s
 const CACHE_DIR = process.env.SPRITE_CACHE_DIR
   || path.join(process.cwd(), 'data', 'sprite-cache');
 const MEM_MAX_BYTES = 64 * 1024 * 1024;
+const DISK_MAX_BYTES = 512 * 1024 * 1024;
+const NEGATIVE_MAX = 5000;
+const MAX_INFLIGHT_UPSTREAM = 32; // concurrent cache-miss fetches
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_PER_IP = 1200; // a Pokedex page legitimately loads 100s
 const mem = new Map<string, { buf: Buffer; type: string; etag: string }>();
 let memBytes = 0;
 const negative = new Map<string, number>(); // key -> expiry (404s)
 const inflight = new Map<string, Promise<any>>();
+const ipHits = new Map<string, { count: number; resetAt: number }>();
+
+export function spriteRateOk(ip: string, nowMs = Date.now()): boolean {
+  let b = ipHits.get(ip);
+  if (!b || b.resetAt <= nowMs) {
+    if (!b && ipHits.size >= 10_000) ipHits.clear();
+    b = { count: 0, resetAt: nowMs + RATE_WINDOW_MS };
+    ipHits.set(ip, b);
+  }
+  return ++b.count <= RATE_MAX_PER_IP;
+}
+function negativeSet(key: string) {
+  if (negative.size >= NEGATIVE_MAX) {
+    const t = Date.now();
+    for (const [k, exp] of negative) if (exp <= t) negative.delete(k);
+    while (negative.size >= NEGATIVE_MAX)
+      negative.delete(negative.keys().next().value as string);
+  }
+  negative.set(key, Date.now() + 10 * 60 * 1000);
+}
+// Only serve bytes that really are PNG/GIF, whatever upstream returned.
+export function isImageBytes(buf: Buffer, rel: string): boolean {
+  if (rel.toLowerCase().endsWith('.gif'))
+    return buf.length > 6 && buf.toString('ascii', 0, 6).startsWith('GIF8');
+  return buf.length > 8 && buf[0] === 0x89 && buf.toString('ascii', 1, 4) === 'PNG';
+}
+// Disk cache cap: every 200 writes, prune oldest files past the budget.
+let diskWrites = 0;
+async function pruneDiskCache() {
+  try {
+    const files: { p: string; size: number; mtime: number }[] = [];
+    for (const sub of await fs.promises.readdir(CACHE_DIR).catch(() => [])) {
+      const dir = path.join(CACHE_DIR, sub);
+      for (const name of await fs.promises.readdir(dir).catch(() => [])) {
+        const p = path.join(dir, name);
+        const st = await fs.promises.stat(p).catch(() => null);
+        if (st?.isFile()) files.push({ p, size: st.size, mtime: st.mtimeMs });
+      }
+    }
+    let total = files.reduce((s, f) => s + f.size, 0);
+    files.sort((a, b) => a.mtime - b.mtime);
+    for (const f of files) {
+      if (total <= DISK_MAX_BYTES) break;
+      await fs.promises.unlink(f.p).catch(() => {});
+      total -= f.size;
+    }
+  } catch { /* cache housekeeping must never break serving */ }
+}
 
 function memSet(key: string, entry: { buf: Buffer; type: string; etag: string }) {
   const old = mem.get(key);
@@ -80,7 +133,8 @@ async function fetchUpstream(kind: 'pokeapi' | 'showdown', rel: string) {
     if (res.status === 404) throw Object.assign(new Error('404'), { notFound: true });
     if (!res.ok) throw new Error(String(res.status));
     const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > 4 * 1024 * 1024) throw new Error('bad body');
+    if (!buf.length || buf.length > 4 * 1024 * 1024 || !isImageBytes(buf, rel))
+      throw new Error('bad body');
     return { buf, type: rel.toLowerCase().endsWith('.gif') ? 'image/gif' : 'image/png' };
   });
   try { return await Promise.any(attempts); }
@@ -108,13 +162,16 @@ async function loadSprite(kind: 'pokeapi' | 'showdown', rel: string) {
         return { ...entry, cache: 'disk' };
       }
     } catch { /* miss */ }
+    if (inflight.size > MAX_INFLIGHT_UPSTREAM) return null; // upstream flood cap
     const got = await fetchUpstream(kind, rel);
-    if (got === 'not-found') { negative.set(key, Date.now() + 10 * 60 * 1000); return got; }
+    if (got === 'not-found') { negativeSet(key); return got; }
     if (!got) return null;
     const entry = { ...got, etag: `"${crypto.createHash('sha256').update(got.buf).digest('hex').slice(0, 32)}"` };
     memSet(key, entry);
     fs.promises.mkdir(path.dirname(diskPath(key)), { recursive: true })
-      .then(() => fs.promises.writeFile(diskPath(key), got.buf)).catch(() => {});
+      .then(() => fs.promises.writeFile(diskPath(key), got.buf))
+      .then(() => { if (++diskWrites % 200 === 0) void pruneDiskCache(); })
+      .catch(() => {});
     return { ...entry, cache: 'upstream' };
   })();
   inflight.set(key, job);
@@ -123,6 +180,11 @@ async function loadSprite(kind: 'pokeapi' | 'showdown', rel: string) {
 
 export function spriteProxyHandler(kind: 'pokeapi' | 'showdown') {
   return async (req: any, res: any) => {
+    try {
+    if (!spriteRateOk(String(req.ip || req.socket?.remoteAddress || 'unknown'))) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).end();
+    }
     const rel = validateSpritePath(kind, req.params[0] || '');
     if (!rel) return res.status(400).json({ error: 'bad sprite path' });
     const got: any = await loadSprite(kind, rel);
@@ -137,5 +199,8 @@ export function spriteProxyHandler(kind: 'pokeapi' | 'showdown') {
     res.setHeader('X-Sprite-Cache', got.cache);
     if (req.headers['if-none-match'] === got.etag) return res.status(304).end();
     return res.send(got.buf);
+    } catch { // never leak internals / hang on an async throw (Express 4)
+      if (!res.headersSent) return res.status(502).end();
+    }
   };
 }

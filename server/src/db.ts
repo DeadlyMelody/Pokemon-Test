@@ -39,7 +39,12 @@ async function init() {
     initPromise = (async () => {
       if (usingPostgres) {
         const pg = await import('pg');
-        pool = new pg.default.Pool({ connectionString: DATABASE_URL, ssl: /sslmode=require/.test(DATABASE_URL) ? { rejectUnauthorized: false } : undefined });
+        const dbHost = (() => { try { return new URL(DATABASE_URL).hostname; } catch { return ''; } })();
+        const internalDb = ['db','localhost','127.0.0.1','::1'].includes(dbHost);
+        const wantSsl = /sslmode=(require|verify-ca|verify-full)/.test(DATABASE_URL) || (!internalDb && process.env.NODE_ENV === 'production');
+        // Verify certificates by default; DATABASE_SSL_INSECURE=1 is an explicit
+        // escape hatch for providers with self-signed chains (documented risk).
+        pool = new pg.default.Pool({ connectionString: DATABASE_URL, max: 10, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000, ssl: wantSsl ? { rejectUnauthorized: process.env.DATABASE_SSL_INSECURE !== '1', ca: process.env.DATABASE_CA_CERT || undefined } : undefined });
       } else {
         const { DatabaseSync } = await import('node:sqlite' as any);
         const file = process.env.SQLITE_PATH || './data/game.db';
@@ -379,6 +384,15 @@ CREATE TABLE IF NOT EXISTS guild_donations (
   id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
   currency TEXT NOT NULL, amount INTEGER NOT NULL, created_at BIGINT NOT NULL
 );
+-- Email verification / password reset: only the SHA-256 hash of each
+-- opaque token is stored. Rows are consumed atomically (used_at) and
+-- expire (expires_at). See auth-security.ts.
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, purpose TEXT NOT NULL,
+  token_hash TEXT UNIQUE NOT NULL, expires_at BIGINT NOT NULL,
+  used_at BIGINT DEFAULT 0, created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose);
 `;
 
 const USER_COLUMNS: [string, string][] = [
@@ -429,6 +443,18 @@ const USER_COLUMNS: [string, string][] = [
   ['owned_cosmetics', "TEXT DEFAULT '[]'"],
   ['equipped_cosmetics', "TEXT DEFAULT '{}'"],
   ['cosmetic_snapshot', "TEXT DEFAULT ''"],
+  // Account security. email_verified defaults to 1 so every pre-existing
+  // account is grandfathered as verified and gameplay is untouched; new
+  // registrations explicitly store 0 when an email must be verified.
+  // totp_secret_enc / totp_pending_enc hold AES-256-GCM ciphertext (never
+  // plaintext, never a hash — codes must be recomputed server-side).
+  ['email', "TEXT DEFAULT ''"],
+  ['email_verified', 'INTEGER DEFAULT 1'],
+  ['totp_secret_enc', "TEXT DEFAULT ''"],
+  ['totp_pending_enc', "TEXT DEFAULT ''"],
+  ['totp_enabled', 'INTEGER DEFAULT 0'],
+  ['totp_last_counter', 'BIGINT DEFAULT -1'],
+  ['totp_recovery_hashes', "TEXT DEFAULT '[]'"],
 ];
 
 export async function migrate() {
@@ -520,6 +546,8 @@ export async function migrate() {
       if (!/duplicate column|already exists/i.test(String(e?.message || e))) throw e;
     }
   }
+  // One account per email (case-insensitive); legacy rows with '' excluded.
+  await q("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(lower(email)) WHERE email <> ''");
   // Roles backfill: legacy admins become role='admin' (Melody included),
   // then is_admin is re-synced from the role so the two never disagree.
   await q("UPDATE users SET role='admin' WHERE is_admin=1 AND (role IS NULL OR role='')");

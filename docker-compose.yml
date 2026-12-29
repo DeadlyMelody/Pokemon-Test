@@ -1,13 +1,20 @@
 services:
   app:
     build: .
+    # Localhost only: the reverse proxy (Caddy) is the public entry point.
+    # Never publish 3000 on all interfaces - that would bypass the proxy
+    # (and its TLS) and expose the app directly.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       NODE_ENV: production
       PORT: 3000
-      SESSION_SECRET: ${SESSION_SECRET:-change-me-in-env}
-      DATABASE_URL: postgres://pokemon:pokemon@db:5432/pokemon_battle
+      # Required, no fallback: set both in a .env file next to this
+      # compose file (docker compose reads it automatically). A known
+      # placeholder here would let anyone forge session cookies.
+      # Generate: openssl rand -hex 32
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      DATABASE_URL: postgres://pokemon:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/pokemon_battle
       SYNC_ON_START: "true"
     depends_on:
       db:
@@ -15,9 +22,12 @@ services:
     restart: unless-stopped
   db:
     image: postgres:16-alpine
+    # No published port: reachable only from the app on the compose network.
+    # NOTE: POSTGRES_PASSWORD only applies when the pgdata volume is first
+    # initialized; changing it later requires ALTER USER inside the DB too.
     environment:
       POSTGRES_USER: pokemon
-      POSTGRES_PASSWORD: pokemon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: pokemon_battle
     volumes:
       - pgdata:/var/lib/postgresql/data

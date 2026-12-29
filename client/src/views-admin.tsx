@@ -45,6 +45,8 @@ const TABS: any[] = [
     note: 'פעולות אדמין, צ׳אט, פורום, שוק, מסחר וקרבות.' },
   { id: 'debug', he: 'דיבאג', sub: 'שגיאות וסיבות', item: 'scope-lens', color: '#e03131',
     note: 'כל שגיאת שרת ולקוח עם סיבה, stack, endpoint ומשתמש — לאדמין בלבד.' },
+  { id: 'security', he: 'אבטחה', sub: 'גישות חשודות', item: 'metal-coat', color: '#e03131',
+    note: 'חסימות CSRF/CORS, חריגות קצב, כשלונות התחברות, ניסיונות גישה לאדמין וסריקות — לאדמין בלבד.' },
 ];
 const tabMeta = (id: string) => TABS.find(t => t.id === id) || TABS[0];
 const stagger = (i: number) => ({ ['--i' as any]: Math.min(i, 24) });
@@ -90,7 +92,7 @@ const STICKY_ACTIONS: React.CSSProperties = { position: 'sticky', bottom: 0, zIn
 // Tabs a manager (מנהל ראשי) never sees: encounter rates, drops, game
 // settings/economy, and the species/item catalogs (appearance + prices).
 // The server enforces the same split on every endpoint (roles.ts).
-const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers'];
+const MANAGER_HIDDEN_TABS = ['rates', 'drops', 'settings', 'species', 'items', 'debug', 'cosmetics', 'field-trainers', 'security'];
 export function AdminView({ ctx }: any) {
   const [tab, setTab] = useState('overview');
   const myRole = roleOfUser(ctx.boot.user);
@@ -134,6 +136,7 @@ export function AdminView({ ctx }: any) {
       {activeTab === 'collections' && <CollectionsAdmin ctx={ctx} />}
       {activeTab === 'logs' && <Logs ctx={ctx} />}
       {activeTab === 'debug' && <DebugErrors ctx={ctx} />}
+      {activeTab === 'security' && <SecurityEvents ctx={ctx} />}
     </div>
   );
 }
@@ -731,6 +734,63 @@ function DebugErrors({ ctx }: any) {
                 {open === r.id ? 'סגור' : 'פירוט'}</button>
             </span>
           </div>))}
+    </section>
+  );
+}
+
+const SECURITY_TYPE_HE: any = {
+  csrf_blocked: 'חסימת CSRF', cors_blocked: 'חסימת CORS', rate_limited: 'חריגת קצב',
+  auth_failed: 'כשלון התחברות', admin_forbidden: 'גישה לאדמין נדחתה',
+  suspicious_burst: 'פרץ בקשות חשוד', scanner_probe: 'סריקת קבצים',
+};
+function SecurityEvents({ ctx }: any) {
+  const { say } = ctx;
+  const [type, setType] = useState('');
+  const { data, error, load } = useLoad(
+    '/api/admin/security/events' + (type ? '?type=' + type : ''), [type]);
+  const clear = async () => {
+    if (!await confirmDialog('לנקות את לוג האבטחה?', { confirmText: 'נקה' })) return;
+    try { await api('/api/admin/security/events', { method: 'DELETE' }); say('לוג האבטחה נוקה'); load(); }
+    catch (e: any) { say(e.message, 'error'); }
+  };
+  const s = data?.summary;
+  return (
+    <section className="card">
+      <SectionTitle icon="alert">אבטחה — גישות חשודות</SectionTitle>
+      <p className="muted">ב־24 השעות האחרונות (מאז הפעלת השרת): {s?.total24h || 0} אירועים
+        {s?.byType && Object.entries(s.byType).map(([t, c]: any) =>
+          ` · ${SECURITY_TYPE_HE[t] || t}: ${c}`).join('')}.
+        {data && !data.persisted ? ' הלוג נשמר כרגע בזיכרון בלבד.' : ''}
+        {data?.allowedOrigins?.length
+          ? ` מקורות חיצוניים מורשים: ${data.allowedOrigins.join(', ')}`
+          : ' אין מקורות חיצוניים מורשים (רק האתר עצמו).'}</p>
+      {!!s?.topIps?.length && <p className="muted">כתובות בולטות:{' '}
+        {s.topIps.map((t: any) => `${t.ip} (${t.hits})`).join(' · ')}</p>}
+      <div className="chips">
+        {[['', 'הכול'], ...Object.entries(SECURITY_TYPE_HE)].map(([id, label]: any) => (
+          <button key={id} className={`chip btn-chip ${type === id ? 'active' : ''}`}
+            onClick={() => setType(id)}>{label}</button>
+        ))}
+        <button className="chip btn-chip" onClick={load}>↻ רענן</button>
+        <button className="chip btn-chip" onClick={clear}>נקה לוג</button>
+      </div>
+      {error ? <Empty icon="alert" text={error} /> : !data ? 'טוען…'
+        : data.rows.length === 0 ? <Empty icon="check" text="אין אירועי אבטחה. הכול שקט." />
+        : data.rows.map((r: any) => (
+          <div key={r.id} className="admin-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <span style={ROW_TEXT}>
+              <Chip kind={r.severity === 'high' ? 'bad' : r.severity === 'medium' ? 'warn' : 'off'}>
+                {SECURITY_TYPE_HE[r.type] || r.type}</Chip>{' '}
+              {r.hits > 1 && <b>×{r.hits} </b>}
+              <span className="muted" dir="ltr">{r.method} {r.path}</span>
+              <span className="muted"> · {r.username || 'אורח'} · </span>
+              <span className="muted" dir="ltr">{r.ip}</span>
+              {r.origin && <span className="muted" dir="ltr"> · {r.origin}</span>}
+              {r.details && <><br /><small className="muted" dir="ltr">{r.details}</small></>}
+            </span>
+            <small className="muted" dir="ltr" style={TIME_CELL}>{dt(r.lastAt)}</small>
+          </div>
+        ))}
     </section>
   );
 }

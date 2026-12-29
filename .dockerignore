@@ -1,0 +1,15 @@
+# Keep secrets and local state out of the image build context.
+# (Dockerfile does COPY . . in the build stage.)
+.git
+.env
+.env.*
+!.env.example
+node_modules
+dist-client
+dist-server
+data
+preview
+*.db
+*.log
+*.sqlite
+docker-compose.yml

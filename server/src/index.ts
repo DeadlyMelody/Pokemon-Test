@@ -93,8 +93,16 @@ import { pageLabel, pageFieldValues, applyPageFields, pageHasItems, pageHasWheel
   pageHasDrops, sanitizeItemEdit, sanitizeWheelEdit } from './page-edit.js';
 import zlib from 'node:zlib';
 import { normalizeError } from './error-log.js';
-import { requireStrongSecret, rateLimit, securityHeaders, safeEqual } from './security.js';
+import { requireStrongSecret, rateLimit, securityHeaders, safeEqual, parseAllowedOrigins,
+  corsMiddleware, csrfProtection, sensitiveRateLimit, suspiciousAccessMonitor,
+  createSecurityEventLog, eventFromReq, publicError } from './security.js';
 import { spriteProxyHandler } from './sprite-proxy.js';
+import { normalizeEmail, isValidEmail, generateOpaqueToken, hashToken,
+  VERIFY_TOKEN_TTL_MS, RESET_TOKEN_TTL_MS, generateTotpSecret, verifyTotp,
+  totpOtpauthUrl, encryptSecret, decryptSecret, generateRecoveryCodes,
+  hashRecoveryCode, looksLikeRecoveryCode, emailVerificationMode,
+  authActionLink, authEmailContent, sendMail, validateNewPassword,
+  type AuthTokenPurpose } from './auth-security.js';
 import { DEFAULT_FIELD_TRAINERS, sanitizeFieldTrainers, scaledTeamLevel, pickFieldTrainer, shouldEncounterTrainer, rollTrainerLoot, trainerLossDrain } from './field-trainers.js';
 import { DEFAULT_BANNERS, STARTER_BASE_IDS, PSEUDO_BASE_IDS, sanitizeBanners,
   bannerActive, normalizedOdds, rollPokemon, rollItemReward, ticketDropMatches,
@@ -106,10 +114,48 @@ app.disable('x-powered-by');
 // Only trust X-Forwarded-For from the local/private reverse proxy (Caddy on the docker network).
 app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
 const IS_PROD = process.env.NODE_ENV === 'production';
+// --- security layer (see security.ts): strict CORS allowlist + CSRF
+// origin check for the cookie session, rate limits, and a suspicious-
+// access event log (memory ring + security_events table, admin-only view).
+const ALLOWED_ORIGINS = parseAllowedOrigins(process.env.ALLOWED_ORIGINS, process.env.SITE_URL);
+let securityTableReady: Promise<void> | null = null;
+let securityWrites = 0;
+const persistSecurityEvent = (ev: any) => {
+  if (!securityTableReady) securityTableReady = (async () => {
+    await run(`CREATE TABLE IF NOT EXISTS security_events (
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, severity TEXT DEFAULT 'low',
+      ip TEXT DEFAULT '', method TEXT DEFAULT '', path TEXT DEFAULT '',
+      origin TEXT DEFAULT '', username TEXT DEFAULT '', user_id TEXT DEFAULT '',
+      details TEXT DEFAULT '', user_agent TEXT DEFAULT '', hits INTEGER DEFAULT 1,
+      created_at BIGINT NOT NULL, last_at BIGINT NOT NULL)`);
+    await run('CREATE INDEX IF NOT EXISTS idx_security_events_time ON security_events(last_at)');
+  })().catch(e => { securityTableReady = null; throw e; });
+  securityTableReady.then(async () => {
+    await run(`INSERT INTO security_events (id,type,severity,ip,method,path,origin,
+        username,user_id,details,user_agent,hits,created_at,last_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET hits=excluded.hits, last_at=excluded.last_at`,
+      [ev.id, ev.type, ev.severity, ev.ip, ev.method, ev.path, ev.origin,
+       ev.username, ev.userId, ev.details, ev.userAgent, ev.hits, ev.createdAt, ev.lastAt]);
+    if (++securityWrites % 50 === 0) { // bounded: 90 days / 5000 rows
+      await run('DELETE FROM security_events WHERE last_at<?', [now() - 90 * 24 * 3600 * 1000]).catch(() => {});
+      await run(`DELETE FROM security_events WHERE id NOT IN
+        (SELECT id FROM security_events ORDER BY last_at DESC LIMIT 5000)`).catch(() => {});
+    }
+  }).catch(e => console.error('[security-log]', e?.message || e));
+};
+const securityEvents = createSecurityEventLog({ sink: persistSecurityEvent });
+const onSecurityEvent = (req: any, type: any, severity: any, details = '') =>
+  securityEvents.record(eventFromReq(req, type, severity, details));
 app.use(securityHeaders(IS_PROD));
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
-const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, key: (req: any) => req.user?.id || req.ip || 'unknown' });
+app.use(corsMiddleware({ allowedOrigins: ALLOWED_ORIGINS, isProd: IS_PROD, onEvent: onSecurityEvent }));
+app.use(csrfProtection({ allowedOrigins: ALLOWED_ORIGINS, isProd: IS_PROD, onEvent: onSecurityEvent }));
+const limitEvent = (req: any, name: string) => onSecurityEvent(req, 'rate_limited', 'medium', `limiter=${name}`);
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, name: 'auth:route', onLimit: limitEvent });
+// Stricter bucket for mail-sending / token endpoints (per IP).
+const emailLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600, name: 'api', onLimit: limitEvent });
+const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, name: 'chat:route', onLimit: limitEvent, key: (req: any) => req.user?.id || req.ip || 'unknown' });
 app.use('/api/', apiLimiter);
 // Sprite proxy+cache (own origin, long immutable cache) — see sprite-proxy.ts.
 app.get('/sprites/*', spriteProxyHandler('pokeapi'));
@@ -130,6 +176,18 @@ app.use((req: any, res: any, next: any) => {
   next();
 });
 app.use(express.json({ limit: '2.5mb' })); // rich posts may carry one compressed image
+// Malformed/oversized JSON: generic Hebrew error, no body-parser internals.
+app.use((err: any, _req: any, res: any, next: any) => {
+  if (!err) return next();
+  const status = err.type === 'entity.too.large' ? 413 : 400;
+  res.status(status).json({ error: status === 413
+    ? 'הבקשה גדולה מדי' : 'בקשה לא תקינה' });
+});
+// After JSON parsing (account identifier is in the body): per-IP +
+// per-account limits for auth/reset/2FA/chat/forum writes, and the
+// suspicious-access monitor (auth failures, admin 403s, probe bursts).
+app.use(sensitiveRateLimit({ onEvent: onSecurityEvent }));
+app.use(suspiciousAccessMonitor({ onEvent: onSecurityEvent }));
 const SECRET = requireStrongSecret(process.env.SESSION_SECRET, IS_PROD);
 const PORT = Number(process.env.PORT || 3000);
 
@@ -169,8 +227,99 @@ async function auth(req: any, res: any, next: any) {
   req.user = user;
   next();
 }
-const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'Melody').toLowerCase();
-const isBootstrapAdmin = (username: string) => (username || '').toLowerCase() === ADMIN_USERNAME;
+// ---------- account security: email verification, reset, TOTP 2FA ----------
+// Existing accounts are grandfathered email_verified=1 (db.ts default) and
+// are never gated. Verification is enforced for new accounts only when SMTP
+// is actually configured (see emailVerificationMode); with no SMTP the game
+// behaves exactly as before and mail endpoints report not-configured.
+const AUTH_KEY = process.env.AUTH_ENCRYPTION_KEY || SECRET;
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
+const devLogTokens = () => !IS_PROD && process.env.AUTH_DEV_LOG_TOKENS === '1';
+const setSessionCookie = (res: any, userId: string, tokenVersion: number) =>
+  res.cookie('session', signToken(userId, tokenVersion),
+    { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 3600 * 1000 });
+const emailNotConfigured = (res: any) => res.status(503).json({
+  code: 'email_not_configured',
+  error: 'שירות האימייל אינו מוגדר בשרת — פנו למנהל המשחק' });
+
+async function issueAuthToken(userId: string, purpose: AuthTokenPurpose): Promise<string> {
+  const token = generateOpaqueToken();
+  const ttl = purpose === 'verify_email' ? VERIFY_TOKEN_TTL_MS : RESET_TOKEN_TTL_MS;
+  await tx(async () => {
+    // A fresh link invalidates every earlier unused link of the same kind.
+    await run('UPDATE auth_tokens SET used_at=? WHERE user_id=? AND purpose=? AND used_at=0',
+      [now(), userId, purpose]);
+    await run(`INSERT INTO auth_tokens (id,user_id,purpose,token_hash,expires_at,used_at,created_at)
+      VALUES (?,?,?,?,?,0,?)`, [uid(), userId, purpose, hashToken(token), now() + ttl, now()]);
+  });
+  return token;
+}
+// Sends the action mail, or (dev only, explicit opt-in) logs the link.
+// Returns 'sent' | 'dev-logged' | 'not-configured'; throws on SMTP failure
+// so callers never claim a mail went out when it did not.
+async function deliverAuthEmail(user: any, purpose: AuthTokenPurpose): Promise<string> {
+  const { smtp } = emailVerificationMode(process.env);
+  if (!smtp.configured && !devLogTokens()) return 'not-configured';
+  const token = await issueAuthToken(user.id, purpose);
+  const link = authActionLink(smtp.appBaseUrl || 'http://localhost',
+    purpose === 'verify_email' ? 'verify' : 'reset', token);
+  if (!smtp.configured) {
+    console.log(`[auth-dev] ${purpose} link for ${user.username}: ${link}`);
+    return 'dev-logged';
+  }
+  const { subject, text } = authEmailContent(purpose, link);
+  await sendMail(smtp, { to: user.email, subject, text });
+  return 'sent';
+}
+// Atomically consumes a token: exactly one caller can win, even racing.
+async function consumeAuthToken(token: unknown, purpose: AuthTokenPurpose): Promise<string | null> {
+  const raw = String(token || '');
+  if (raw.length < 20 || raw.length > 200) return null;
+  const rows = await run(`UPDATE auth_tokens SET used_at=?
+    WHERE token_hash=? AND purpose=? AND used_at=0 AND expires_at>? RETURNING user_id`,
+    [now(), hashToken(raw), purpose, now()]);
+  return rows?.[0]?.user_id || null;
+}
+// Accepts a 6-digit TOTP code (replay-proof via totp_last_counter) or a
+// single-use recovery code. Consumes whichever matched.
+async function totpAccepted(user: any, code: unknown): Promise<boolean> {
+  const clean = String(code || '').trim();
+  if (looksLikeRecoveryCode(clean)) {
+    const hashes: string[] = parse(user.totp_recovery_hashes, []);
+    const idx = hashes.indexOf(hashRecoveryCode(clean));
+    if (idx < 0) return false;
+    hashes.splice(idx, 1);
+    await run('UPDATE users SET totp_recovery_hashes=? WHERE id=?',
+      [JSON.stringify(hashes), user.id]);
+    return true;
+  }
+  let secret: string;
+  try { secret = decryptSecret(user.totp_secret_enc || '', AUTH_KEY); }
+  catch { console.error(`[auth] TOTP secret undecryptable for user ${user.id} (key rotated?)`); return false; }
+  const counter = verifyTotp(secret, clean, now(), Number(user.totp_last_counter ?? -1));
+  if (counter < 0) return false;
+  const rows = await run(`UPDATE users SET totp_last_counter=?
+    WHERE id=? AND totp_last_counter<? RETURNING id`, [counter, user.id, counter]);
+  return !!rows?.length;
+}
+// Bootstrap admin: NO hardcoded/default username. An account is granted
+// admin automatically only when the operator explicitly sets both
+// ADMIN_USERNAME and BOOTSTRAP_ADMIN=1 AND the database currently has zero
+// admins (first install / recovery). Once any admin exists — including the
+// owner's existing DB role, which is preserved untouched — nothing is ever
+// re-granted on register, login, or startup. Remove BOOTSTRAP_ADMIN after
+// the first grant.
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim().toLowerCase();
+const BOOTSTRAP_ADMIN_ENABLED = /^(1|true|yes)$/i.test(
+  String(process.env.BOOTSTRAP_ADMIN || '').trim());
+const isBootstrapAdminName = (username: string) =>
+  !!ADMIN_USERNAME && (username || '').toLowerCase() === ADMIN_USERNAME;
+async function bootstrapAdminGrantAllowed(username: string): Promise<boolean> {
+  if (!BOOTSTRAP_ADMIN_ENABLED || !isBootstrapAdminName(username)) return false;
+  const row = await one(
+    "SELECT COUNT(*) AS c FROM users WHERE role='admin' OR is_admin=1");
+  return Number(row?.c || 0) === 0;
+}
 // Field-battle counters, derived from battle_history (every finished battle
 // is recorded there). total/wins/caught are LIFETIME cumulative and never
 // reset; today* counts only the current global daily-reset period.
@@ -499,8 +648,11 @@ async function profilePayload(target: any, viewer: any) {
   };
 }
 const wrap = (fn: any) => (req: any, res: any) => fn(req, res).catch((e: any) => {
-  console.error(e); reqError(req, e);
-  if (!res.headersSent) res.status(500).json({ error: e.message || 'שגיאת שרת' });
+  console.error(e); reqError(req, e); // full detail: server log + admin debugger
+  if (!res.headersSent) {
+    const pub = publicError(e); // generic 500: no SQL/stack/paths to clients
+    res.status(pub.status).json({ error: pub.error });
+  }
 });
 async function inventory(userId: string) {
   const rows = await q('SELECT * FROM inventory WHERE user_id=? AND qty>0', [userId]);
@@ -554,41 +706,253 @@ async function writeMovePp(instanceId: string, pp: Record<string, number>) {
 const healWouldWaste = (hp: number, maxHp: number) =>
   hp >= maxHp || (maxHp - hp) <= Math.max(5, Math.ceil(maxHp * 0.05));
 
+app.get('/api/auth/config', (_req: any, res: any) => {
+  const mode = emailVerificationMode(process.env);
+  res.json({ emailVerificationRequired: mode.required,
+    emailConfigured: mode.smtp.configured || devLogTokens(),
+    passwordResetAvailable: mode.smtp.configured || devLogTokens(),
+    totpAvailable: true });
+});
 app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
   const { username, password, trainerName } = req.body || {};
   const gender = req.body?.gender === 'female' ? 'female' : req.body?.gender === 'male' ? 'male' : '';
+  const email = normalizeEmail(req.body?.email);
+  const mode = emailVerificationMode(process.env);
+  if (mode.misconfigured) return emailNotConfigured(res);
   if (!gender) return res.status(400).json({ error: 'בחרו גבר או אישה' });
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username || '')) return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות אנגליות/מספרים' });
-  if (!password || password.length < 6) return res.status(400).json({ error: 'סיסמה קצרה מדי (לפחות 6 תווים)' });
+  const passwordError = validateNewPassword(password);
+  if (passwordError) return res.status(400).json({ error: passwordError });
+  if (email && !isValidEmail(email)) return res.status(400).json({ error: 'כתובת אימייל לא תקינה' });
+  if (mode.required && !email)
+    return res.status(400).json({ error: 'נדרשת כתובת אימייל — נשלח אליה קישור אימות' });
   const exists = await one('SELECT id FROM users WHERE username=?', [username]);
   if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
+  if (email && await one('SELECT id FROM users WHERE lower(email)=?', [email]))
+    return res.status(409).json({ error: 'לא ניתן להירשם עם הפרטים האלה' });
   const id = uid();
-  await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last,gender,cosmetic_base) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(),
-     isBootstrapAdmin(username) ? 1 : 0, isBootstrapAdmin(username) ? 'admin' : '', '', '', '', gender, gender]);
+  const grantAdmin = await bootstrapAdminGrantAllowed(username);
+  try {
+    await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last,gender,cosmetic_base,email,email_verified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(),
+       grantAdmin ? 1 : 0, grantAdmin ? 'admin' : '', '', '', '', gender, gender,
+       email, email ? 0 : 1]);
+  } catch (e: any) {
+    if (/unique|duplicate/i.test(String(e?.message || e)))
+      return res.status(409).json({ error: 'לא ניתן להירשם עם הפרטים האלה' });
+    throw e;
+  }
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
   await systemChat(`🎉 ${gender === 'female' ? 'מאמנת חדשה הצטרפה' : 'מאמן חדש הצטרף'} לעולם: ${trainerName || username}!`);
   await touchDevice(req, id);
-  res.cookie('session', signToken(id, 0), { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 3600 * 1000 });
-  res.json({ user: publicUser(await one('SELECT * FROM users WHERE id=?', [id])), needsStarter: true });
+  let verificationSent = false;
+  if (email) {
+    try {
+      verificationSent = (await deliverAuthEmail(
+        { id, username, email }, 'verify_email')) !== 'not-configured';
+    } catch (e: any) {
+      console.error('[auth] verification mail failed:', e?.message || e);
+      if (mode.required) return res.status(502).json({ code: 'email_send_failed',
+        verificationRequired: true, email,
+        error: 'החשבון נוצר אך שליחת מייל האימות נכשלה — נסו "שלח שוב" בעוד רגע' });
+    }
+  }
+  if (mode.required)
+    return res.status(201).json({ verificationRequired: true, email, verificationSent });
+  setSessionCookie(res, id, 0);
+  res.json({ user: publicUser(await one('SELECT * FROM users WHERE id=?', [id])),
+    needsStarter: true, emailVerificationSent: verificationSent });
 }));
 app.post('/api/auth/login', authLimiter, wrap(async (req: any, res: any) => {
   const { username, password } = req.body || {};
   const user = await one('SELECT * FROM users WHERE username=?', [username || '']);
-  if (!user || !(await bcrypt.compare(password || '', user.password_hash)))
+  // Compare against a dummy hash for unknown users so timing does not
+  // reveal whether the username exists.
+  const passwordOk = await bcrypt.compare(String(password || '').slice(0, 256),
+    user?.password_hash || DUMMY_PASSWORD_HASH);
+  if (!user || !passwordOk)
     return res.status(401).json({ error: 'שם משתמש או סיסמה שגויים' });
   if (Number(user.banned)) return res.status(403).json({ error: 'החשבון חסום. פנה למנהל המשחק.' });
-  if (isBootstrapAdmin(user.username) && roleOf(user) !== 'admin') {
-    await run("UPDATE users SET is_admin=1, role='admin' WHERE id=?", [user.id]);
-    user.is_admin = 1; user.role = 'admin';
+  const mode = emailVerificationMode(process.env);
+  if (mode.required && user.email && !Number(user.email_verified))
+    return res.status(403).json({ code: 'email_verification_required', email: user.email,
+      error: 'יש לאמת את כתובת האימייל לפני ההתחברות — בדקו את תיבת הדואר' });
+  if (Number(user.totp_enabled)) {
+    const code = req.body?.totpCode || req.body?.recoveryCode;
+    if (!code) return res.status(401).json({ code: 'totp_required',
+      error: 'נדרש קוד אימות דו־שלבי' });
+    if (!(await totpAccepted(user, code)))
+      return res.status(401).json({ code: 'totp_invalid',
+        error: 'קוד האימות שגוי או שפג תוקפו' });
   }
   await run('UPDATE users SET last_seen=? WHERE id=?', [now(), user.id]);
   await touchDevice(req, user.id);
-  res.cookie('session', signToken(user.id, Number(user.token_version || 0)), { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 3600 * 1000 });
+  setSessionCookie(res, user.id, Number(user.token_version || 0));
   const team = await userPokemon(user.id, 'team');
   res.json({ user: publicUser(user), needsStarter: team.length === 0 });
 }));
-app.post('/api/auth/logout', (_req: any, res: any) => { res.clearCookie('session', { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/' }); res.json({ ok: true }); });
+app.post('/api/auth/logout', wrap(async (req: any, res: any) => {
+  // Revoke server-side, not just the cookie: bump token_version so a copied
+  // session token stops working. This signs the account out everywhere.
+  // Only a currently-valid token may trigger the bump.
+  const session = verifyToken(cookies(req).session || '');
+  if (session)
+    await run(`UPDATE users SET token_version=COALESCE(token_version,0)+1
+      WHERE id=? AND COALESCE(token_version,0)=?`, [session.sub, session.tv]);
+  res.clearCookie('session', { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/' });
+  res.json({ ok: true });
+}));
+
+// Enumeration-safe: the response is identical whether or not the address
+// belongs to an account. Only the not-configured case is reported, since
+// that reveals server configuration, not account existence.
+const GENERIC_MAIL_RESPONSE = { ok: true,
+  message: 'אם קיים חשבון עם כתובת זו, נשלח אליה אימייל' };
+app.post('/api/auth/verify-email', emailLimiter, wrap(async (req: any, res: any) => {
+  const userId = await consumeAuthToken(req.body?.token, 'verify_email');
+  if (!userId) return res.status(400).json({ code: 'invalid_token',
+    error: 'קישור האימות לא תקף או שפג תוקפו — בקשו קישור חדש' });
+  await run('UPDATE users SET email_verified=1 WHERE id=?', [userId]);
+  await run("DELETE FROM auth_tokens WHERE user_id=? AND purpose='verify_email'", [userId]);
+  res.json({ ok: true });
+}));
+app.post('/api/auth/resend-verification', emailLimiter, wrap(async (req: any, res: any) => {
+  const mode = emailVerificationMode(process.env);
+  if (!mode.smtp.configured && !devLogTokens()) return emailNotConfigured(res);
+  const email = normalizeEmail(req.body?.email);
+  if (isValidEmail(email)) {
+    const user = await one('SELECT * FROM users WHERE lower(email)=?', [email]);
+    if (user && !Number(user.email_verified) && !Number(user.banned))
+      await deliverAuthEmail(user, 'verify_email')
+        .catch((e: any) => console.error('[auth] resend verification failed:', e?.message || e));
+  }
+  res.json(GENERIC_MAIL_RESPONSE);
+}));
+app.post('/api/auth/forgot-password', emailLimiter, wrap(async (req: any, res: any) => {
+  const mode = emailVerificationMode(process.env);
+  if (!mode.smtp.configured && !devLogTokens()) return emailNotConfigured(res);
+  const email = normalizeEmail(req.body?.email);
+  if (isValidEmail(email)) {
+    const user = await one('SELECT * FROM users WHERE lower(email)=?', [email]);
+    // Reset mail goes only to a verified address: an unverified address may
+    // belong to someone else and must not become an account-takeover path.
+    if (user && Number(user.email_verified) && !Number(user.banned))
+      await deliverAuthEmail(user, 'reset_password')
+        .catch((e: any) => console.error('[auth] reset mail failed:', e?.message || e));
+  }
+  res.json(GENERIC_MAIL_RESPONSE);
+}));
+app.post('/api/auth/reset-password', emailLimiter, wrap(async (req: any, res: any) => {
+  const newPassword = String(req.body?.newPassword || '');
+  const passwordError = validateNewPassword(newPassword);
+  if (passwordError) return res.status(400).json({ error: passwordError });
+  const userId = await consumeAuthToken(req.body?.token, 'reset_password');
+  if (!userId) return res.status(400).json({ code: 'invalid_token',
+    error: 'קישור האיפוס לא תקף או שפג תוקפו — בקשו קישור חדש' });
+  // Bump token_version: every existing session is revoked. TOTP stays
+  // enabled — a password reset alone must not strip the second factor.
+  await tx(async () => {
+    await run(`UPDATE users SET password_hash=?,
+      token_version=COALESCE(token_version,0)+1 WHERE id=?`,
+      [await bcrypt.hash(newPassword, 10), userId]);
+    await run('DELETE FROM auth_tokens WHERE user_id=?', [userId]);
+  });
+  res.clearCookie('session', { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/' });
+  res.json({ ok: true });
+}));
+
+// ---- logged-in account security (settings panel) ----
+app.get('/api/auth/security', auth, wrap(async (req: any, res: any) => {
+  const mode = emailVerificationMode(process.env);
+  res.json({ email: req.user.email || '',
+    emailVerified: !!Number(req.user.email_verified),
+    emailConfigured: mode.smtp.configured || devLogTokens(),
+    emailVerificationRequired: mode.required,
+    totpEnabled: !!Number(req.user.totp_enabled) });
+}));
+app.post('/api/auth/email', auth, emailLimiter, wrap(async (req: any, res: any) => {
+  const email = normalizeEmail(req.body?.email);
+  if (!isValidEmail(email)) return res.status(400).json({ error: 'כתובת אימייל לא תקינה' });
+  if (!(await bcrypt.compare(String(req.body?.password || ''), req.user.password_hash)))
+    return res.status(401).json({ error: 'הסיסמה שגויה' });
+  if (email === normalizeEmail(req.user.email) && Number(req.user.email_verified))
+    return res.status(400).json({ error: 'זו כבר כתובת האימייל המאומתת שלך' });
+  const taken = await one('SELECT id FROM users WHERE lower(email)=? AND id<>?',
+    [email, req.user.id]);
+  if (taken) return res.status(409).json({ error: 'לא ניתן להשתמש בכתובת זו' });
+  try {
+    await run('UPDATE users SET email=?, email_verified=0 WHERE id=?', [email, req.user.id]);
+  } catch (e: any) {
+    if (/unique|duplicate/i.test(String(e?.message || e)))
+      return res.status(409).json({ error: 'לא ניתן להשתמש בכתובת זו' });
+    throw e;
+  }
+  let sent = 'not-configured';
+  try { sent = await deliverAuthEmail({ ...req.user, email }, 'verify_email'); }
+  catch (e: any) {
+    console.error('[auth] verification mail failed:', e?.message || e);
+    return res.status(502).json({ code: 'email_send_failed', email, emailVerified: false,
+      error: 'הכתובת נשמרה אך שליחת מייל האימות נכשלה — נסו לשלוח שוב' });
+  }
+  res.json({ ok: true, email, emailVerified: false,
+    verificationSent: sent !== 'not-configured',
+    emailNotConfigured: sent === 'not-configured' });
+}));
+app.post('/api/auth/email/resend', auth, emailLimiter, wrap(async (req: any, res: any) => {
+  if (!req.user.email) return res.status(400).json({ error: 'לא הוגדרה כתובת אימייל' });
+  if (Number(req.user.email_verified)) return res.json({ ok: true, emailVerified: true });
+  const sent = await deliverAuthEmail(req.user, 'verify_email').catch((e: any) => {
+    console.error('[auth] resend verification failed:', e?.message || e); return 'failed';
+  });
+  if (sent === 'not-configured') return emailNotConfigured(res);
+  if (sent === 'failed') return res.status(502).json({ code: 'email_send_failed',
+    error: 'שליחת מייל האימות נכשלה — נסו שוב בעוד רגע' });
+  res.json({ ok: true, verificationSent: true });
+}));
+app.post('/api/auth/2fa/setup', auth, authLimiter, wrap(async (req: any, res: any) => {
+  if (Number(req.user.totp_enabled))
+    return res.status(409).json({ error: 'אימות דו־שלבי כבר מופעל' });
+  if (!(await bcrypt.compare(String(req.body?.password || ''), req.user.password_hash)))
+    return res.status(401).json({ error: 'הסיסמה שגויה' });
+  const secret = generateTotpSecret();
+  await run('UPDATE users SET totp_pending_enc=? WHERE id=?',
+    [encryptSecret(secret, AUTH_KEY), req.user.id]);
+  res.json({ secret, otpauthUrl: totpOtpauthUrl(secret, req.user.username) });
+}));
+app.post('/api/auth/2fa/enable', auth, authLimiter, wrap(async (req: any, res: any) => {
+  if (Number(req.user.totp_enabled))
+    return res.status(409).json({ error: 'אימות דו־שלבי כבר מופעל' });
+  if (!req.user.totp_pending_enc)
+    return res.status(400).json({ error: 'יש להתחיל הגדרת אימות דו־שלבי תחילה' });
+  let secret: string;
+  try { secret = decryptSecret(req.user.totp_pending_enc, AUTH_KEY); }
+  catch { return res.status(400).json({ error: 'ההגדרה פגה — התחילו מחדש' }); }
+  const counter = verifyTotp(secret, req.body?.code, now(), -1);
+  if (counter < 0) return res.status(401).json({ code: 'totp_invalid',
+    error: 'קוד האימות שגוי — בדקו את השעה במכשיר ונסו שוב' });
+  const recoveryCodes = generateRecoveryCodes();
+  await run(`UPDATE users SET totp_secret_enc=totp_pending_enc, totp_pending_enc='',
+    totp_enabled=1, totp_last_counter=?, totp_recovery_hashes=?,
+    token_version=COALESCE(token_version,0)+1 WHERE id=?`,
+    [counter, JSON.stringify(recoveryCodes.map(hashRecoveryCode)), req.user.id]);
+  const fresh = await one('SELECT token_version FROM users WHERE id=?', [req.user.id]);
+  setSessionCookie(res, req.user.id, Number(fresh.token_version || 0));
+  res.json({ ok: true, totpEnabled: true, recoveryCodes });
+}));
+app.post('/api/auth/2fa/disable', auth, authLimiter, wrap(async (req: any, res: any) => {
+  if (!Number(req.user.totp_enabled))
+    return res.status(400).json({ error: 'אימות דו־שלבי אינו מופעל' });
+  if (!(await bcrypt.compare(String(req.body?.password || ''), req.user.password_hash)))
+    return res.status(401).json({ error: 'הסיסמה שגויה' });
+  if (!(await totpAccepted(req.user, req.body?.code)))
+    return res.status(401).json({ code: 'totp_invalid', error: 'קוד האימות שגוי' });
+  await run(`UPDATE users SET totp_secret_enc='', totp_pending_enc='',
+    totp_enabled=0, totp_last_counter=-1, totp_recovery_hashes='[]',
+    token_version=COALESCE(token_version,0)+1 WHERE id=?`, [req.user.id]);
+  const fresh = await one('SELECT token_version FROM users WHERE id=?', [req.user.id]);
+  setSessionCookie(res, req.user.id, Number(fresh.token_version || 0));
+  res.json({ ok: true, totpEnabled: false });
+}));
 
 app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   const u = req.user;
@@ -1514,22 +1878,26 @@ app.get('/api/zones/:id/species', auth, wrap(async (req: any, res: any) => {
     isVip: isVipUser(req.user), region: req.user.region || 'Kanto', species,
     caughtCount: species.filter((x: any) => x.caught).length });
 }));
-app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
+// Resolve + validate a field-battle target (zone access, level clamp).
+async function wildTarget(req: any) {
   const zone = ZONES.find(z => z.id === req.body.zone) || ZONES[0];
   if (zone.premium && !isVipUser(req.user))
-    return res.status(403).json({ error: 'אזור הפרימיום פתוח רק למאמני VIP' });
+    return { error: { status: 403, message: 'אזור הפרימיום פתוח רק למאמני VIP' } };
   const zoneIdx = ZONES.findIndex(z => z.id === zone.id);
   const needBadges = zone.premium ? 0 : Math.max(0, zoneIdx - 2);
   if (parse(req.user.badges, []).length < needBadges)
-    return res.status(403).json({ error: `האזור נעול — צריך ${needBadges} תגי מכון` });
-  // Wild level comes from the player's chosen range, unlocked by trainer
-  // level (admin-tunable) — never from the zone. Out-of-range requests are
-  // clamped to what the trainer has unlocked.
+    return { error: { status: 403, message: `האזור נעול — צריך ${needBadges} תגי מכון` } };
   const fl = fieldLevelInfo(await gameConfig(), req.user.level);
   const reqLow = Number(req.body.levelLow ?? req.body.levelMin);
   const levelLow = Math.max(fl.startLevel, Math.min(fl.maxLow,
     Number.isFinite(reqLow) ? Math.round(reqLow) : Math.min(fl.maxLow, Math.max(fl.startLevel, req.user.level))));
-  const levelHigh = levelLow + fl.rangeWidth - 1;
+  return { zone, levelLow, levelHigh: levelLow + fl.rangeWidth - 1 };
+}
+// Roll + build the next field encounter WITHOUT side effects: the daily
+// encounter counter and the chat alert fire only when it actually starts
+// (commitWildEncounter), so a reserved encounter dropped on flee/loss
+// costs nothing and announces nothing.
+async function prepareWildEncounter(req: any, zone: any, levelLow: number, levelHigh: number) {
   const all = await loadAllSpecies();
   const pool = all.filter((s: any) => speciesInRegion(s, req.user.region) && speciesInZone(s, zone));
   const legendaryPool = req.user.level >= LEGENDARY_MIN_TRAINER
@@ -1539,11 +1907,9 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const byTier: Record<string, any[]> = {};
   for (const sp of (pool.length ? pool : all.filter((s: any) => speciesInRegion(s, req.user.region) && !s.legendary && !s.mythical && s.wild !== false))) (byTier[rarityTier(sp)] ||= []).push(sp);
   if (legendaryPool.length) byTier.legendary = legendaryPool;
-  // Luck Boost: daily encounter counter drives the rare-tier multiplier.
-  // Only count the encounter if a battle can actually start.
   const teamNow = await userPokemon(req.user.id, 'team');
   if (!teamNow.some(p => p.hp > 0))
-    return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
+    return { error: { status: 400, message: 'כל הצוות מעולף — לך לפוקי־סנטר' } };
   // Field trainer ambush: occasionally a bot trainer jumps in instead
   // of a wild pokemon. Team level = user's highest pokemon level.
   const ftCfg = sanitizeFieldTrainers((await gameConfig()).fieldTrainers);
@@ -1555,17 +1921,18 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
       const fighters = [];
       for (const sid of botCfg.teamSpeciesIds) fighters.push(await makeFighter(sid, level));
       const label = `${botCfg.joker ? '🃏 ' : ''}${botCfg.name} · ${botCfg.title}`;
-      return startBattle(req, res, 'field-trainer', label, fighters, 0,
-        { zone: zone.id, levelLow, levelHigh,
-          fieldTrainer: { ...botCfg, level, lossSilverPct: ftCfg.lossSilverPct } });
+      return { kind: 'field-trainer', label, fighters, rewardSilver: 0,
+        extra: { zone: zone.id, levelLow, levelHigh,
+          fieldTrainer: { ...botCfg, level, lossSilverPct: ftCfg.lossSilverPct } },
+        commit: null as any };
     }
   }
-  const luck = await bumpDailyEncounters(req.user.id);
+  // Luck multiplier reads the counter state BEFORE this encounter; the
+  // counter itself is bumped on commit, exactly as a normal start.
+  const luck = await luckState(req.user.id);
   const luckBoost = await boostMult(req.user.id, 'luck');
   const tier = rollTier(boostedRates(rates, luck.multiplier * luckBoost),
     new Set(Object.keys(byTier).filter(t => byTier[t].length)));
-  // Gentle day/night weighting inside the rolled tier: ghost/dark at
-  // night, grass/flying by day.
   const clock = await clockNow();
   const night = nightActive(clock);
   const weighted = byTier[tier].map((s: any) => ({ s, w: encounterTimeWeight(s.types || [], night) }));
@@ -1576,16 +1943,29 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   const shiny = Math.random() * 100 < Math.min(100, rates.shiny);
   const fighter = await makeFighter(sp.id, level, shiny);
   const alertCfg = await getLegendaryAlertConfig();
-  // Personal alert respects the player's very-rare/shiny opt-outs
-  // (legendary/mythical are mandatory); the chat announcement is governed
-  // by the admin switch alone, so the whole server hears about it.
   const alert = encounterAlert(sp, shiny, alertCfg, sanitizeSettings(parse(req.user.settings, {})));
   const chatAlert = encounterAlert(sp, shiny, alertCfg);
-  if (chatAlert && alertCfg.chat && chatAlert.tier !== 'rare') { const alert = chatAlert; // rare = personal popup only, no chat spam
-    const icon = alert.tier === 'shiny' ? '✨' : alert.tier === 'veryRare' ? '🌟' : alert.tier === 'rare' ? '💎' : '👑';
-    await systemChat(`${icon} ${alert.tierHe} הופיע! ${req.user.trainer_name} פגש ${sp.name}${alert.shiny && alert.tier !== 'shiny' ? ' שייני' : ''} ברמה ${level} ב${zone.he} · ${req.user.region || 'Kanto'}!`).catch(() => {});
+  return { kind: 'wild', label: `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`,
+    fighters: [fighter], rewardSilver: wildSilver(level, await dropsCfg()),
+    extra: { zone: zone.id, levelLow, levelHigh, alert },
+    commit: { spName: sp.name, level, zoneHe: zone.he, chatAlert, alertCfg } };
+}
+async function commitWildEncounter(req: any, prepared: any) {
+  if (!prepared?.commit) return;
+  await bumpDailyEncounters(req.user.id);
+  const { spName, level, zoneHe, chatAlert, alertCfg } = prepared.commit;
+  if (chatAlert && alertCfg.chat && chatAlert.tier !== 'rare') {
+    const icon = chatAlert.tier === 'shiny' ? '✨' : chatAlert.tier === 'veryRare' ? '🌟' : '👑';
+    await systemChat(`${icon} ${chatAlert.tierHe} הופיע! ${req.user.trainer_name} פגש ${spName}${chatAlert.shiny && chatAlert.tier !== 'shiny' ? ' שייני' : ''} ברמה ${level} ב${zoneHe} · ${req.user.region || 'Kanto'}!`).catch(() => {});
   }
-  await startBattle(req, res, 'wild', `${zone.he} · ${req.user.region || 'Kanto'} — ${sp.name}`, [fighter], wildSilver(level, await dropsCfg()), { zone: zone.id, levelLow, levelHigh, alert });
+}
+app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
+  const t: any = await wildTarget(req);
+  if (t.error) return res.status(t.error.status).json({ error: t.error.message });
+  const prepared: any = await prepareWildEncounter(req, t.zone, t.levelLow, t.levelHigh);
+  if (prepared.error) return res.status(prepared.error.status).json({ error: prepared.error.message });
+  await commitWildEncounter(req, prepared);
+  await startBattle(req, res, prepared.kind, prepared.label, prepared.fighters, prepared.rewardSilver, prepared.extra);
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   const gym = ALL_GYMS.find(g => g.id === req.body.gymId);
@@ -4708,8 +5088,12 @@ app.put('/api/admin/users/:id', ...panel, wrap(async (req: any, res: any) => {
     return res.status(403).json({ error: 'רק האדמין יכול להעניק או לשלול תפקידים' });
   if (self && (b.banned === true || (wantsRole !== undefined && wantsRole !== roleOf(u))))
     return res.status(400).json({ error: 'אי אפשר לחסום את עצמך או לשנות את התפקיד של עצמך' });
-  if (isBootstrapAdmin(u.username) && wantsRole !== undefined && wantsRole !== 'admin')
-    return res.status(400).json({ error: 'אי אפשר לשלול את תפקיד האדמין מבעל האתר' });
+  if (wantsRole !== undefined && wantsRole !== 'admin' && roleOf(u) === 'admin') {
+    const admins = await one(
+      "SELECT COUNT(*) AS c FROM users WHERE role='admin' OR is_admin=1");
+    if (Number(admins?.c || 0) <= 1)
+      return res.status(400).json({ error: 'אי אפשר לשלול את תפקיד האדמין מהאדמין האחרון' });
+  }
   // A manager may not edit/ban/mute the admin or a peer manager.
   if (!canManageUser(req.user, u))
     return res.status(403).json({ error: 'אי אפשר לערוך משתמש בדרגה שלך או מעליה' });
@@ -5599,6 +5983,34 @@ app.get('/api/admin/logs', ...panel, wrap(async (req: any, res: any) => {
 }));
 
 
+// Security events (CSRF/CORS blocks, rate limits, auth failures, admin
+// 403s, scanner probes, denied-response bursts) — admin only (critical),
+// like the debugger: rows carry IPs and attempted usernames.
+app.get('/api/admin/security/events', auth, adminOnly, wrap(async (req: any, res: any) => {
+  const limit = clampInt(req.query.limit, 10, 300, 100);
+  const type = String(req.query.type || '').slice(0, 40);
+  let rows: any[] | null = null;
+  try {
+    const dbRows = await q(`SELECT * FROM security_events
+      ${type ? 'WHERE type=?' : ''} ORDER BY last_at DESC LIMIT ?`,
+      type ? [type, limit] : [limit]);
+    rows = dbRows.map((r: any) => ({ id: r.id, type: r.type, severity: r.severity,
+      ip: r.ip, method: r.method, path: r.path, origin: r.origin,
+      username: r.username, userId: r.user_id, details: r.details,
+      userAgent: r.user_agent, hits: Number(r.hits || 1),
+      createdAt: Number(r.created_at), lastAt: Number(r.last_at) }));
+  } catch { rows = null; } // table not created yet (no events since boot)
+  res.json({ rows: rows ?? securityEvents.list(limit, type),
+    summary: securityEvents.summary(), persisted: rows !== null,
+    allowedOrigins: ALLOWED_ORIGINS });
+}));
+app.delete('/api/admin/security/events', auth, adminOnly, wrap(async (req: any, res: any) => {
+  securityEvents.clear();
+  await run('DELETE FROM security_events').catch(() => {});
+  await adminLog(req, 'security.clear', '', '');
+  res.json({ ok: true });
+}));
+
 // ---------- profiles: public view, editing, frames, gifts, follows ----------
 app.get('/api/profile/:username', auth, wrap(async (req: any, res: any) => {
   const target = await one('SELECT * FROM users WHERE lower(username)=lower(?)', [req.params.username]);
@@ -6336,8 +6748,8 @@ app.post('/api/settings/gender', auth, wrap(async (req: any, res: any) => {
 }));
 app.post('/api/settings/password', auth, wrap(async (req: any, res: any) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!newPassword || String(newPassword).length < 6)
-    return res.status(400).json({ error: 'הסיסמה החדשה קצרה מדי (לפחות 6 תווים)' });
+  const passwordError = validateNewPassword(newPassword);
+  if (passwordError) return res.status(400).json({ error: passwordError });
   if (!(await bcrypt.compare(String(currentPassword || ''), req.user.password_hash)))
     return res.status(401).json({ error: 'הסיסמה הנוכחית שגויה' });
   // Bump token_version so other sessions are logged out; re-issue ours.
@@ -6366,6 +6778,7 @@ app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) =
       ['chat_reactions', 'user_id'], ['user_blocks', 'blocker_id'], ['user_blocks', 'blocked_id'],
       ['follows', 'follower_id'], ['follows', 'following_id'],
       ['market_listings', 'seller_id'], ['workshop_jobs', 'user_id'],
+      ['auth_tokens', 'user_id'],
     ] as [string, string][])
       await run(`DELETE FROM ${table} WHERE ${col}=?`, [id]);
     await run('DELETE FROM trades WHERE from_user=? OR to_user=?', [id, id]);
@@ -7513,7 +7926,13 @@ async function main() {
   await migrate();
   await loadCosmeticOverrides();
   await seedCatalog();
-  await run("UPDATE users SET is_admin=1, role='admin' WHERE lower(username)=?", [ADMIN_USERNAME]);
+  if (await bootstrapAdminGrantAllowed(ADMIN_USERNAME)) {
+    const granted = await run(
+      "UPDATE users SET is_admin=1, role='admin' WHERE lower(username)=? RETURNING id",
+      [ADMIN_USERNAME]);
+    if (granted?.length)
+      console.log('[auth] bootstrap admin granted (zero admins existed); remove BOOTSTRAP_ADMIN now');
+  }
   const seeded = await seedLocalSpecies();
   await seedNews();
   console.log(`[db] ${usingPostgres ? 'PostgreSQL' : 'SQLite'} ready${seeded ? `, seeded ${seeded} species locally` : ''}`);
