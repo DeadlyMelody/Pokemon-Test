@@ -739,8 +739,8 @@ function AuthScreen({ onDone, say, authLink }: any) {
       } else if (mode === 'verify') {
         await api('/api/auth/verify-email', { body: { token: link.token } });
         clearLinkFromUrl();
-        setNotice('כתובת האימייל אומתה. אפשר להתחבר.');
-        setMode('login');
+        say('כתובת האימייל אומתה — ברוך הבא לעולם!');
+        onDone();
       } else if (mode === 'verify-sent') {
         const r = await api('/api/auth/resend-verification', { body: { email: form.email } });
         setNotice(r.message || 'אם קיים חשבון עם כתובת זו, נשלח אליה אימייל');
@@ -758,7 +758,7 @@ function AuthScreen({ onDone, say, authLink }: any) {
     login: ['התחברות', 'הצוות שלך מחכה לך בדיוק איפה שעזבת אותו.'],
     register: ['הרשמה', 'דקה אחת — ואתה בוחר את הפוקימון הראשון שלך.'],
     forgot: ['שכחתי סיסמה', 'נשלח קישור לאיפוס הסיסמה לכתובת האימייל המאומתת של החשבון.'],
-    reset: ['בחירת סיסמה חדשה', 'לפחות 10 תווים. לאחר האיפוס כל החיבורים הקיימים ינותקו.'],
+    reset: ['בחירת סיסמה חדשה', 'לפחות 7 תווים. לאחר האיפוס כל החיבורים הקיימים ינותקו.'],
     verify: ['אימות אימייל', 'לחצו לאימות כתובת האימייל של החשבון.'],
     'verify-sent': ['אימות אימייל', 'החשבון ממתין לאימות כתובת האימייל.'],
   };
@@ -835,7 +835,7 @@ function AuthScreen({ onDone, say, authLink }: any) {
           {(mode === 'login' || mode === 'register' || mode === 'reset') && (
             <label className="auth-field"><span><Icon name="lock" size={15} /> {mode === 'reset' ? 'סיסמה חדשה' : 'סיסמה'}</span>
               <input type="password"
-                placeholder={mode === 'login' ? 'הסיסמה שלך' : 'לפחות 10 תווים'}
+                placeholder={mode === 'login' ? 'הסיסמה שלך' : 'לפחות 7 תווים'}
                 value={form.password}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 onChange={e => setForm({ ...form, password: e.target.value })}

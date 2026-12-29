@@ -958,7 +958,7 @@ export function SettingsView({ ctx }: any) {
               <input type="password" value={pw.current} autoComplete="current-password" placeholder="••••••••"
                 onChange={e => setPw({ ...pw, current: e.target.value })} /></label>
             <label>סיסמה חדשה
-              <input type="password" value={pw.next} autoComplete="new-password" placeholder="לפחות 10 תווים"
+              <input type="password" value={pw.next} autoComplete="new-password" placeholder="לפחות 7 תווים"
                 onChange={e => setPw({ ...pw, next: e.target.value })} /></label>
             <label>אישור סיסמה חדשה
               <input type="password" value={pw.confirm} autoComplete="new-password" placeholder="חזור על הסיסמה החדשה"

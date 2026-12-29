@@ -728,7 +728,7 @@ app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
   const mode = emailVerificationMode(process.env);
   if (mode.misconfigured) return emailNotConfigured(res);
   if (!gender) return res.status(400).json({ error: 'בחרו גבר או אישה' });
-  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username || '')) return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות אנגליות/מספרים' });
+  if (!/^[a-zA-Z0-9_\u05D0-\u05EA]{3,20}$/.test(username || '')) return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות עברית/אנגלית, מספרים וקו תחתון' });
   const passwordError = validateNewPassword(password);
   if (passwordError) return res.status(400).json({ error: passwordError });
   if (email && !isValidEmail(email)) return res.status(400).json({ error: 'כתובת אימייל לא תקינה' });
@@ -822,6 +822,11 @@ app.post('/api/auth/verify-email', emailLimiter, wrap(async (req: any, res: any)
     error: 'קישור האימות לא תקף או שפג תוקפו — בקשו קישור חדש' });
   await run('UPDATE users SET email_verified=1 WHERE id=?', [userId]);
   await run("DELETE FROM auth_tokens WHERE user_id=? AND purpose='verify_email'", [userId]);
+  // Auto-login: the explicit verify click proves mailbox ownership, so
+  // drop the player straight into the game. Banned accounts get no session.
+  const user = await one('SELECT token_version, banned FROM users WHERE id=?', [userId]);
+  if (user && !Number(user.banned))
+    setSessionCookie(res, userId, Number(user.token_version || 0));
   res.json({ ok: true });
 }));
 app.post('/api/auth/resend-verification', emailLimiter, wrap(async (req: any, res: any) => {
@@ -7131,8 +7136,8 @@ app.post('/api/settings/trainer-name', auth, wrap(async (req: any, res: any) => 
 }));
 app.post('/api/settings/username', auth, wrap(async (req: any, res: any) => {
   const username = String(req.body.username || '').trim();
-  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username))
-    return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות אנגליות/מספרים/קו תחתון' });
+  if (!/^[a-zA-Z0-9_\u05D0-\u05EA]{3,20}$/.test(username))
+    return res.status(400).json({ error: 'שם משתמש: 3–20 אותיות עברית/אנגלית, מספרים וקו תחתון' });
   if (username.toLowerCase() === req.user.username.toLowerCase())
     return res.status(400).json({ error: 'זה כבר שם המשתמש שלך' });
   const exists = await one('SELECT id FROM users WHERE lower(username)=lower(?)', [username]);

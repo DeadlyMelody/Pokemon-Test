@@ -35,7 +35,7 @@ export function isValidEmail(raw: unknown): boolean {
 // Policy for NEW / CHANGED passwords only; login never applies it, so
 // existing accounts with shorter passwords keep working. The 72-byte cap
 // matches bcrypt's input limit (longer input would be silently truncated).
-export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MIN_LENGTH = 7;
 export const PASSWORD_MAX_BYTES = 72;
 export function validateNewPassword(password: unknown): string | null {
   const pw = String(password ?? '');

@@ -214,10 +214,10 @@ test('sendMail rejects when SMTP is not configured or the server refuses', async
   } finally { fake.close(); }
 });
 
-test('new-password policy: min 10, max 72 bytes (bcrypt limit)', () => {
+test('new-password policy: min 7, max 72 bytes (bcrypt limit)', () => {
   assert.ok(validateNewPassword('short'));
-  assert.ok(validateNewPassword('123456789')); // 9 chars
-  assert.equal(validateNewPassword('1234567890'), null);
+  assert.ok(validateNewPassword('123456')); // 6 chars
+  assert.equal(validateNewPassword('1234567'), null); // 7 chars
   assert.equal(validateNewPassword('x'.repeat(72)), null);
   assert.ok(validateNewPassword('x'.repeat(73)));
   assert.ok(validateNewPassword('ס'.repeat(37))); // 74 UTF-8 bytes
