@@ -113,6 +113,16 @@ export default function App() {
   // Initial page comes from the URL so refresh / shared links keep it.
   const [initialRoute] = useState<GameRoute>(() =>
     parseRoute(location.pathname, location.search));
+  // Email action links (verify/reset) must be captured here, on first
+  // render: the mount effect below normalizes the URL and strips the
+  // query, and AuthScreen only mounts after bootstrap resolves — by
+  // then location.search is already empty and the token would be lost.
+  const [authLink] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    const action = params.get('auth_action');
+    return { action: action === 'verify' || action === 'reset' ? action : '',
+      token: params.get('token') || '' };
+  });
   const [view, setView] = useState(initialRoute.view);
   const [profileTarget, setProfileTarget] = useState(initialRoute.profileTarget);
   const [battle, setBattle] = useState<any>(null);
@@ -254,7 +264,7 @@ export default function App() {
       </div>
     </>);
   }
-  if (!boot) return <><AuthScreen onDone={refresh} say={say} /><PromptHost /></>;
+  if (!boot) return <><AuthScreen onDone={refresh} say={say} authLink={authLink} /><PromptHost /></>;
   if (!boot.team?.length) return <><StarterScreen boot={boot} refresh={refresh} say={say} /><PromptHost /></>;
 
   const u = boot.user;
@@ -681,17 +691,13 @@ function Views(props: any) {
   );
 }
 
-function AuthScreen({ onDone, say }: any) {
-  // Email action links land here as /?auth_action=verify|reset&token=...
-  // Read synchronously on first render, before routing normalizes the URL.
-  // The token is only consumed on an explicit button press, so mail-scanner
-  // prefetching cannot burn a single-use link.
-  const [link] = useState(() => {
-    const params = new URLSearchParams(location.search);
-    const action = params.get('auth_action');
-    return { action: action === 'verify' || action === 'reset' ? action : '',
-      token: params.get('token') || '' };
-  });
+function AuthScreen({ onDone, say, authLink }: any) {
+  // Email action links land as /?auth_action=verify|reset&token=...
+  // App captures them on first render (before URL normalization strips
+  // the query) and passes them in. The token is only consumed on an
+  // explicit button press, so mail-scanner prefetching cannot burn a
+  // single-use link.
+  const [link] = useState(() => authLink || { action: '', token: '' });
   const [mode, setMode] = useState(link.action === 'verify' ? 'verify'
     : link.action === 'reset' ? 'reset' : 'login');
   const [form, setForm] = useState({ username: '', password: '', trainerName: '', gender: '', email: '' });
