@@ -103,6 +103,8 @@ import { requireStrongSecret, rateLimit, securityHeaders, safeEqual, parseAllowe
   corsMiddleware, csrfProtection, sensitiveRateLimit, suspiciousAccessMonitor,
   createSecurityEventLog, eventFromReq, publicError } from './security.js';
 import { spriteProxyHandler } from './sprite-proxy.js';
+import { clampTutorialStep, canClaimFreeSummon, canClaimReward,
+  TUTORIAL_FREE_SUMMON_BANNER, TUTORIAL_REWARD } from './tutorial.js';
 import { normalizeEmail, isValidEmail, generateOpaqueToken, hashToken,
   VERIFY_TOKEN_TTL_MS, RESET_TOKEN_TTL_MS, generateTotpSecret, verifyTotp,
   totpOtpauthUrl, encryptSecret, decryptSecret, generateRecoveryCodes,
@@ -597,6 +599,9 @@ const publicUser = (u: any) => ({
   featuredSpecies: Number(u.featured_species || 0), lastSeen: Number(u.last_seen || 0),
   title: u.title || '', privacyOnline: !!Number(u.privacy_online),
   settings: sanitizeSettings(parse(u.settings, {})),
+  tutorialDone: Number(u.tutorial_done ?? 1) === 1,
+  tutorialStep: Math.max(0, Number(u.tutorial_step || 0)),
+  tutorialFreeSummon: Number(u.tutorial_free_summon || 0) === 1,
 });
 
 // ---------- profile customization catalogs ----------
@@ -741,10 +746,10 @@ app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
   const id = uid();
   const grantAdmin = await bootstrapAdminGrantAllowed(username);
   try {
-    await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last,gender,cosmetic_base,email,email_verified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last,gender,cosmetic_base,email,email_verified,tutorial_done) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(),
        grantAdmin ? 1 : 0, grantAdmin ? 'admin' : '', '', '', '', gender, gender,
-       email, email ? 0 : 1]);
+       email, email ? 0 : 1, 0]);
   } catch (e: any) {
     if (/unique|duplicate/i.test(String(e?.message || e)))
       return res.status(409).json({ error: 'לא ניתן להירשם עם הפרטים האלה' });
@@ -6574,6 +6579,49 @@ app.post('/api/cosmetics/snapshot', auth, wrap(async (req: any, res: any) => {
     return res.status(400).json({ error: 'תמונת דמות לא תקינה' });
   await run('UPDATE users SET cosmetic_snapshot=? WHERE id=?', [img, req.user.id]);
   res.json({ ok: true });
+}));
+
+
+// ---------- new-player tutorial ----------
+app.post('/api/tutorial/step', auth, wrap(async (req: any, res: any) => {
+  const step = clampTutorialStep(req.body?.step);
+  await run('UPDATE users SET tutorial_step=? WHERE id=?', [step, req.user.id]);
+  res.json({ ok: true, step });
+}));
+app.post('/api/tutorial/complete', auth, wrap(async (req: any, res: any) => {
+  const skipped = !!req.body?.skipped;
+  const reward = await tx(async () => {
+    const u = await one('SELECT tutorial_reward FROM users WHERE id=?', [req.user.id]);
+    const grant = canClaimReward(u, skipped);
+    await run('UPDATE users SET tutorial_done=1, tutorial_step=0, tutorial_reward=? WHERE id=?',
+      [grant ? 1 : Number(u?.tutorial_reward || 0), req.user.id]);
+    if (grant) {
+      await addCurrency(req.user.id, 'silver', TUTORIAL_REWARD.silver);
+      await giveItem(req.user.id, TUTORIAL_REWARD.itemId, TUTORIAL_REWARD.itemQty);
+    }
+    return grant ? TUTORIAL_REWARD : null;
+  });
+  res.json({ ok: true, skipped, reward });
+}));
+app.post('/api/tutorial/reopen', auth, wrap(async (req: any, res: any) => {
+  await run('UPDATE users SET tutorial_done=0, tutorial_step=0 WHERE id=?', [req.user.id]);
+  res.json({ ok: true });
+}));
+// One free starters-banner ticket, once ever, so the tutorial summon is
+// a real pull through the normal summon flow (no economy bypass beyond it).
+app.post('/api/tutorial/free-summon', auth, wrap(async (req: any, res: any) => {
+  const claimed = await tx(async () => {
+    const rows = await run(
+      'UPDATE users SET tutorial_free_summon=1 WHERE id=? AND tutorial_free_summon=0 RETURNING id',
+      [req.user.id]);
+    if (!rows?.length) return false;
+    await run(`INSERT INTO summon_tickets (user_id,banner_id,qty) VALUES (?,?,1)
+      ON CONFLICT(user_id,banner_id) DO UPDATE SET qty = summon_tickets.qty + 1`,
+      [req.user.id, TUTORIAL_FREE_SUMMON_BANNER]);
+    return true;
+  });
+  if (!claimed) return res.status(400).json({ error: 'הזימון החינם כבר נוצל' });
+  res.json({ ok: true, bannerId: TUTORIAL_FREE_SUMMON_BANNER });
 }));
 
 // ---------- summoning endpoints ----------

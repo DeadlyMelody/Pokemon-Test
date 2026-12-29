@@ -471,6 +471,12 @@ const USER_COLUMNS: [string, string][] = [
   ['totp_enabled', 'INTEGER DEFAULT 0'],
   ['totp_last_counter', 'BIGINT DEFAULT -1'],
   ['totp_recovery_hashes', "TEXT DEFAULT '[]'"],
+  // New-player tutorial. tutorial_done defaults to 1 so existing accounts
+  // are never blocked by it; fresh registrations explicitly store 0.
+  ['tutorial_done', 'INTEGER DEFAULT 1'],
+  ['tutorial_step', 'INTEGER DEFAULT 0'],
+  ['tutorial_free_summon', 'INTEGER DEFAULT 0'],
+  ['tutorial_reward', 'INTEGER DEFAULT 0'],
 ];
 
 export async function migrate() {

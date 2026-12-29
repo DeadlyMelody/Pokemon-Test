@@ -897,6 +897,14 @@ export function SettingsView({ ctx }: any) {
   return (
     <div className="settings-page">
       <PageHead theme="settings" title="הגדרות" sub="חשבון, פרטיות, התראות, תצוגה וחסימות" />
+      <section className="card" style={{ marginBottom: 14 }}>
+        <h3>מדריך למשתמש חדש</h3>
+        <p className="muted">פרופסור אוק ילווה אותך שוב דרך כל חלקי המשחק, צעד אחר צעד.</p>
+        <button className="btn primary" onClick={async () => {
+          try { await api('/api/tutorial/reopen', { body: {} }); await refresh(); ctx.openTutorial?.(); }
+          catch (e: any) { say(e.message, 'error'); }
+        }}>פתח את המדריך</button>
+      </section>
       <div className="guide-hero" style={{ ['--tab' as any]: '#54709e' }}>
         <span className="guide-hero-ghost" aria-hidden><img src={artwork(133)} alt="" /></span>
         <span className="guide-hero-art"><img src={artwork(133)} alt="" /></span>

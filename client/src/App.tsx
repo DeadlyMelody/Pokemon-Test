@@ -1,6 +1,7 @@
 // App shell: triple navigation (sidebar / topbar / dock), auth, starter.
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api, artwork, speciesName, fmt, Ltr, timeAgo, TypeBadges, Pokeball, Icon, CurrencyIcon, ThemeIcon, PageHead, profilePicSrc, ProfileAvatar, DressedTrainer, toast, PromptHost, useGameClock, Modal, itemSprite, trainerSprite, TYPE_COLOR, PokeImg, preloadPokemonSprite, PokeNerdsLogo, hasPanelUser, ROLE_HE, roleOfUser } from './lib';
+import { TutorialOverlay } from './tutorial';
 // Page chunks load on demand (React.lazy) so first paint only downloads the
 // shell + lib; the landing chunk is preloaded in parallel with bootstrap
 // and the rest warm up in idle time (immutable-cached after first fetch).
@@ -130,6 +131,7 @@ export default function App() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean | null>(null);
   const [collapsed, setCollapsed] = useState<any>({});
   const [nowTick, setNowTick] = useState(Date.now());
   const [battleOrigin, setBattleOrigin] = useState('');
@@ -282,7 +284,7 @@ export default function App() {
     if (!(id > 0)) { go('pokedex'); return; }
     go('pokedex', { dexSpeciesId: id });
   };
-  const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openPokedex, openNews, openNotifications: () => setNotifOpen(true) };
+  const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openPokedex, openNews, openNotifications: () => setNotifOpen(true), openTutorial: () => setTutorialOpen(true) };
 
   // Top menu links removed by owner request (home/city/team/shop):
   // routes, sidebar drawer and bottom nav still reach every page.
@@ -489,6 +491,8 @@ export default function App() {
         </Suspense>)}
       {notifOpen && <NotificationsPop ctx={ctx} close={() => setNotifOpen(false)} />}
       {searchOpen && <GlobalSearch ctx={ctx} close={() => setSearchOpen(false)} />}
+      {(tutorialOpen ?? !u.tutorialDone) && (
+        <TutorialOverlay ctx={ctx} onClose={() => setTutorialOpen(false)} />)}
       <PromptHost />
     </div>
   );

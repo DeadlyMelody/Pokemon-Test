@@ -1,0 +1,70 @@
+/* New-player tutorial overlay: Professor Oak speech bubble card. */
+.tut-wrap { position: fixed; inset-inline: 0; bottom: 0; z-index: 400;
+  display: flex; justify-content: center; padding: 12px;
+  pointer-events: none; }
+.tut-card { pointer-events: auto; width: min(760px, 100%);
+  background: linear-gradient(160deg, rgba(16,32,74,.97), rgba(10,20,48,.97));
+  color: #eaf2ff; border: 1.5px solid rgba(255,176,32,.55);
+  border-radius: 18px; padding: 14px 18px 16px; position: relative;
+  box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  animation: tut-in .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes tut-in { from { transform: translateY(46px); opacity: 0; }
+  to { transform: none; opacity: 1; } }
+.tut-skip { position: absolute; top: 10px; inset-inline-end: 14px;
+  background: none; border: none; color: #9db8e8; font: inherit;
+  font-size: 13px; cursor: pointer; text-decoration: underline; }
+.tut-skip:hover { color: #ffb020; }
+.tut-progress { display: flex; align-items: center; gap: 10px;
+  font-size: 13px; color: #9db8e8; margin-bottom: 10px; }
+.tut-bar { flex: 1; height: 7px; border-radius: 99px;
+  background: rgba(255,255,255,.14); overflow: hidden; }
+.tut-bar i { display: block; height: 100%; border-radius: 99px;
+  background: linear-gradient(90deg, #ffb020, #f26430);
+  transition: width .4s ease; }
+.tut-body { display: flex; gap: 16px; align-items: flex-start; }
+.tut-guide { display: grid; justify-items: center; gap: 4px; flex: 0 0 auto;
+  animation: tut-bob 2.6s ease-in-out infinite; }
+@keyframes tut-bob { 0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); } }
+.tut-guide img:first-child { width: 118px; height: 148px; object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(0,0,0,.5)); }
+.tut-guide-name { font-size: 12px; font-weight: 800; color: #ffb020; }
+.tut-art { width: 74px; height: 74px; object-fit: contain;
+  animation: tut-pop .5s cubic-bezier(.2,1.6,.4,1); }
+@keyframes tut-pop { from { transform: scale(.4); opacity: 0; }
+  to { transform: none; opacity: 1; } }
+.tut-bubble { flex: 1; min-width: 0; background: rgba(255,255,255,.07);
+  border: 1px solid rgba(157,184,232,.35); border-radius: 14px;
+  padding: 12px 16px; position: relative; }
+.tut-bubble::before { content: ''; position: absolute; top: 34px;
+  inset-inline-start: -9px; width: 16px; height: 16px;
+  background: inherit; border-inline-start: 1px solid rgba(157,184,232,.35);
+  border-bottom: 1px solid rgba(157,184,232,.35);
+  transform: rotate(45deg); }
+.tut-bubble h3 { margin: 0 0 6px; font-size: 20px; }
+.tut-bubble p { margin: 0 0 8px; line-height: 1.55; }
+.tut-tip { color: #ffd27a; font-size: 14px; }
+.tut-msg { color: #8ef0b3; font-weight: 700; }
+.tut-action { margin-top: 4px; }
+.tut-nav { display: flex; justify-content: space-between; margin-top: 12px; }
+.tut-sparkles i { position: absolute; bottom: 130px; width: 6px; height: 6px;
+  border-radius: 50%; background: #ffb020; opacity: 0;
+  animation: tut-spark 3.2s ease-in infinite; }
+.tut-sparkles i:nth-child(1) { inset-inline-start: 18%; }
+.tut-sparkles i:nth-child(2) { inset-inline-start: 34%; animation-delay: .7s; }
+.tut-sparkles i:nth-child(3) { inset-inline-start: 52%; animation-delay: 1.3s; }
+.tut-sparkles i:nth-child(4) { inset-inline-start: 68%; animation-delay: .4s; }
+.tut-sparkles i:nth-child(5) { inset-inline-start: 82%; animation-delay: 1.8s; }
+.tut-sparkles i:nth-child(6) { inset-inline-start: 44%; animation-delay: 2.4s; }
+@keyframes tut-spark { 0% { transform: translateY(0); opacity: 0; }
+  25% { opacity: .9; } 100% { transform: translateY(-110px); opacity: 0; } }
+@media (max-width: 640px) {
+  .tut-body { gap: 10px; }
+  .tut-guide img:first-child { width: 62px; height: 80px; }
+  .tut-art { width: 52px; height: 52px; }
+  .tut-bubble h3 { font-size: 17px; }
+  .tut-card { max-height: 72vh; overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tut-card, .tut-guide, .tut-art, .tut-sparkles i { animation: none; }
+}
