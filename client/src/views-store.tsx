@@ -2,11 +2,11 @@
 // cards, balance strip, purchase confirmation with PayPal, history.
 // Prices/content come from the server only; checkout creates the order
 // server-side and grants only after a verified capture there.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api, fmt, fmtDate, fmtDateTime, artwork, itemSprite, Icon,
   CurrencyIcon, Modal, Empty, SectionTitle, Ltr } from './lib';
 
-const BADGE_HE: any = { popular: 'הכי פופולרי', best: 'הכי משתלם', new: 'חדש' };
+const BADGE_HE: any = { popular: 'פופולרי', best: 'משתלם', new: 'חדש', sale: 'מבצע' };
 const STATUS_HE: any = { created: 'נפתחה', approved: 'ממתינה לתשלום',
   granted: 'הושלמה', failed: 'נכשלה', cancelled: 'בוטלה' };
 const ils = (n: number) => `₪${Number(n).toFixed(2).replace(/\.00$/, '')}`;
@@ -22,37 +22,95 @@ const SPARKS = Array.from({ length: 30 }, (_, i) => ({
   size: 2 + (i % 4), delay: (i % 9) * 0.37, dur: 2.2 + (i % 5) * 0.55,
 }));
 
-// Load the PayPal JS SDK once (only when the server says payments are
-// configured — otherwise no third-party script ever loads).
-let sdkPromise: Promise<any> | null = null;
-function loadPayPalSdk(clientId: string, currency: string) {
-  if ((window as any).paypal) return Promise.resolve((window as any).paypal);
-  if (!sdkPromise) sdkPromise = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(clientId)}`
-      + `&currency=${encodeURIComponent(currency)}&intent=capture&locale=he_IL`;
-    s.onload = () => resolve((window as any).paypal);
-    s.onerror = () => { sdkPromise = null; reject(new Error('sdk')); };
-    document.head.appendChild(s);
-  });
-  return sdkPromise;
-}
-
 export function StoreView({ ctx }: any) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [cat, setCat] = useState('all');
   const [confirm, setConfirm] = useState<any>(null); // package
   const [done, setDone] = useState<any>(null);       // {title, lines}
+  const [notice, setNotice] = useState('');
   const load = () => api('/api/store').then(setData)
     .catch((e: any) => setError(e.message));
   useEffect(() => { load(); }, []);
+  // Return from PayPal approval: capture server-side (verified, granted
+  // once) or mark cancelled, then clean the URL.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const kind = q.get('paypal'); const orderId = q.get('order') || '';
+    if (!kind || !orderId) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (kind === 'cancel') {
+      api(`/api/store/orders/${encodeURIComponent(orderId)}/cancel`,
+        { body: {} }).catch(() => {});
+      setNotice('התשלום בוטל ב־PayPal — לא חויבת.');
+    } else if (kind === 'return') {
+      setNotice('מאמת את התשלום מול PayPal…');
+      api(`/api/store/orders/${encodeURIComponent(orderId)}/capture`, { body: {} })
+        .then((r: any) => { setNotice(''); setDone(r); load(); ctx.refresh(); })
+        .catch((e: any) => setNotice(e.message
+          || 'התשלום לא הושלם — אם חויבת, פנה לאדמין עם מספר ההזמנה.'));
+    }
+  }, []);
   if (error) return <section className="card"><Empty icon="alert" text={error} /></section>;
   if (!data) return <section className="card"><p className="muted center">טוען חנות…</p></section>;
   const bal = data.balance;
   const shown = data.packages.filter((x: any) => cat === 'all' || x.category === cat);
   const recommended = data.packages.find((x: any) => x.badge === 'popular')
     || data.packages[0];
+  const premiumPkgs = shown.filter((x: any) => x.category === 'premium');
+  const restPkgs = shown.filter((x: any) => x.category !== 'premium');
+  const ben = data.benefits || { dailySilver: 1000, dailyGold: 2 };
+  const card = (pkg: any, idx: number, spot = false) => (
+    <article key={pkg.id}
+      style={{ animationDelay: `${Math.min(idx, 11) * 70}ms` }}
+      className={`store-card cat-${pkg.category} ${spot ? 'spot' : ''} `
+        + `${pkg.badge === 'popular' ? 'featured' : ''} `
+        + `${pkg.badge === 'best' ? 'best-card' : ''}`}>
+      <span className="store-card-shine" aria-hidden />
+      {pkg.badge && <span className={`store-badge ${pkg.badge}`}>
+        <Icon name={pkg.badge === 'best' ? 'trophy' : pkg.badge === 'sale' ? 'gift' : 'flame'} size={14} />
+        {BADGE_HE[pkg.badge]}</span>}
+      {pkg.savingsPct > 0 && <span className="store-save">
+        חיסכון <Ltr>{pkg.savingsPct}%</Ltr></span>}
+      <span className="store-card-art">
+        <span className="store-card-ring" aria-hidden />
+        <img className="store-card-ghost" src={artwork(pkg.art)} alt=""
+          aria-hidden loading="lazy" />
+        <img className="store-card-main" src={artwork(pkg.art)} alt=""
+          loading="lazy"
+          onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+        <span className="store-card-coin" aria-hidden>
+          {pkg.category === 'silver'
+            ? <CurrencyIcon kind="silver" size={30} />
+            : pkg.category === 'tickets'
+              ? <img src={itemSprite('master-ball')} alt="" />
+              : <CurrencyIcon kind="gold" size={30} />}
+        </span>
+      </span>
+      <h3>{pkg.title}</h3>
+      <p className="store-card-desc">{pkg.desc}</p>
+      <ul className="store-lines">
+        {pkg.lines.map((l: string, i: number) => (
+          <li key={i}><Icon name="check" size={15} /> {l}</li>))}
+      </ul>
+      {spot && pkg.premiumDays > 0 && (
+        <p className="store-perday">≈ <Ltr>{ils(pkg.priceIls / pkg.premiumDays)}</Ltr> ליום
+          {' '}· בונוס יומי {fmt(ben.dailySilver)} כסף + {ben.dailyGold} זהב</p>)}
+      <div className="store-price">
+        {pkg.priceBefore > pkg.priceIls &&
+          <s className="store-price-before"><Ltr>{ils(pkg.priceBefore)}</Ltr></s>}
+        <Ltr>{ils(pkg.priceIls)}</Ltr></div>
+      <button className={`btn store-buy ${spot ? 'gold-btn join' : 'primary'}`}
+        disabled={!data.paypal.enabled}
+        onClick={() => setConfirm(pkg)}>
+        {spot
+          ? <><Icon name="crown" size={18} /> להצטרף | <Ltr>{ils(pkg.priceIls)}</Ltr></>
+          : <><Icon name="cart" size={18} />
+            {data.paypal.enabled ? 'רכישה ב־PayPal' : 'התשלום ייפתח בקרוב'}</>}
+      </button>
+      {spot && !data.paypal.enabled &&
+        <p className="muted center store-join-note">התשלום ייפתח בקרוב</p>}
+    </article>);
   return (
     <div className="store-page">
       {/* Big banner (reference-inspired, game theme): premium hero art,
@@ -108,12 +166,35 @@ export function StoreView({ ctx }: any) {
         </div>
       </section>
 
+      {notice && <p className="store-soon" role="status">
+        <Icon name="bolt" size={17} /> {notice}</p>}
       {!data.paypal.enabled && (
         <p className="store-soon" role="status">
           <Icon name="clock" size={17} />
           התשלום ייפתח בקרוב — החבילות והמחירים כבר כאן, והרכישה תיפתח
           ברגע שהחנות תחובר ל־PayPal.
         </p>)}
+
+      <section className="store-benefits" aria-label="הטבות פרימיום">
+        <div className="store-benefits-head">
+          <Icon name="star" size={20} />
+          <b>{bal.isPremium
+            ? `הפרימיום שלך פעיל עד ${fmtDate(bal.premiumUntil)}`
+            : 'מה נותן פרימיום?'}</b>
+          <span className="muted">{bal.isPremium
+            ? 'אפשר להאריך בכל זמן — הימים מתווספים לסוף התקופה.'
+            : 'הטבות פעילות כל עוד הפרימיום בתוקף.'}</span>
+        </div>
+        <div className="store-benefits-row">
+          <span className="store-benefit"><Icon name="compass" size={22} />
+            <b>אזור פרימיום</b><small>אזור ציד בלעדי למנויים</small></span>
+          <span className="store-benefit"><Icon name="gift" size={22} />
+            <b>בונוס יומי</b>
+            <small>{fmt(ben.dailySilver)} כסף + {ben.dailyGold} זהב בכל יום</small></span>
+          <span className="store-benefit"><Icon name="crown" size={22} />
+            <b>מסגרת זהב</b><small>מסגרת מלכותית לפרופיל</small></span>
+        </div>
+      </section>
 
       <div className="store-trust" aria-label="למה לקנות כאן">
         <span><Icon name="shield" size={19} /> תשלום מאובטח ב־PayPal</span>
@@ -132,50 +213,31 @@ export function StoreView({ ctx }: any) {
           </button>))}
       </nav>
 
-      <div className="store-grid">
-        {shown.map((pkg: any, idx: number) => (
-          <article key={pkg.id}
-            style={{ animationDelay: `${Math.min(idx, 11) * 70}ms` }}
-            className={`store-card cat-${pkg.category} `
-              + `${pkg.badge === 'popular' ? 'featured' : ''} `
-              + `${pkg.badge === 'best' ? 'best-card' : ''}`}>
-            <span className="store-card-shine" aria-hidden />
-            {pkg.badge && <span className={`store-badge ${pkg.badge}`}>
-              <Icon name={pkg.badge === 'best' ? 'trophy' : 'flame'} size={14} />
-              {BADGE_HE[pkg.badge]}</span>}
-            {pkg.savingsPct > 0 && <span className="store-save">
-              חיסכון <Ltr>{pkg.savingsPct}%</Ltr></span>}
-            <span className="store-card-art">
-              <span className="store-card-ring" aria-hidden />
-              <img className="store-card-ghost" src={artwork(pkg.art)} alt=""
-                aria-hidden loading="lazy" />
-              <img className="store-card-main" src={artwork(pkg.art)} alt=""
-                loading="lazy"
-                onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
-              <span className="store-card-coin" aria-hidden>
-                {pkg.category === 'silver'
-                  ? <CurrencyIcon kind="silver" size={30} />
-                  : pkg.category === 'tickets'
-                    ? <img src={itemSprite('master-ball')} alt="" />
-                    : <CurrencyIcon kind="gold" size={30} />}
-              </span>
-            </span>
-            <h3>{pkg.title}</h3>
-            <p className="store-card-desc">{pkg.desc}</p>
-            <ul className="store-lines">
-              {pkg.lines.map((l: string, i: number) => (
-                <li key={i}><Icon name="check" size={15} /> {l}</li>))}
-            </ul>
-            <div className="store-price"><Ltr>{ils(pkg.priceIls)}</Ltr></div>
-            <button className="btn primary store-buy"
-              disabled={!data.paypal.enabled}
-              onClick={() => setConfirm(pkg)}>
-              <Icon name="cart" size={18} />
-              {data.paypal.enabled ? 'רכישה ב־PayPal' : 'התשלום ייפתח בקרוב'}
-            </button>
-          </article>))}
-        {!shown.length && <Empty icon="cart" text="אין חבילות בקטגוריה הזו כרגע" />}
-      </div>
+      {premiumPkgs.length > 0 && (
+        <>
+          <div className="store-section-head">
+            <span className="store-section-icon"><Icon name="crown" size={24} /></span>
+            <div><h3>פרימיום</h3>
+              <p>אזור פרימיום, בונוס יומי ומסגרת זהב — בחר תקופה.</p></div>
+          </div>
+          <div className="store-grid spot-grid">
+            {premiumPkgs.map((pkg: any, i: number) => card(pkg, i, true))}
+          </div>
+        </>)}
+      {restPkgs.length > 0 && (
+        <>
+          <div className="store-section-head">
+            <span className="store-section-icon gift"><Icon name="gift" size={24} /></span>
+            <div><h3>חבילות</h3>
+              <p>הכי הרבה בשביל הכסף — זהב, כסף וכרטיסי זימון.</p></div>
+          </div>
+          <div className="store-grid">
+            {restPkgs.map((pkg: any, i: number) => card(pkg, i))}
+          </div>
+        </>)}
+      {!shown.length && <Empty icon="cart" text="אין חבילות בקטגוריה הזו כרגע" />}
+      {data.bitNote && <p className="store-bit-note">
+        <Icon name="chat" size={16} /> {data.bitNote}</p>}
 
       <section className="card store-history">
         <SectionTitle icon="clock">הרכישות שלי</SectionTitle>
@@ -203,9 +265,8 @@ export function StoreView({ ctx }: any) {
       </section>
 
       {confirm && (
-        <CheckoutModal pkg={confirm} paypal={data.paypal} balance={bal}
-          close={() => setConfirm(null)}
-          onDone={(r: any) => { setConfirm(null); setDone(r); load(); ctx.refresh(); }} />)}
+        <CheckoutModal pkg={confirm} balance={bal} bitNote={data.bitNote}
+          terms={data.terms} close={() => setConfirm(null)} />)}
       {done && (
         <Modal title="הרכישה הושלמה" onClose={() => setDone(null)}>
           <div className="store-done">
@@ -214,7 +275,9 @@ export function StoreView({ ctx }: any) {
             <ul className="store-lines">
               {done.lines.map((l: string, i: number) => <li key={i}>{l}</li>)}
             </ul>
-            <p className="muted">הכול נוסף לחשבון שלך. תודה על התמיכה במשחק!</p>
+            <p className="muted">{done.giftUsername
+              ? `המתנה הוענקה ל־${done.giftUsername}. תודה על התמיכה במשחק!`
+              : 'הכול נוסף לחשבון שלך. תודה על התמיכה במשחק!'}</p>
             <button className="btn primary" onClick={() => setDone(null)}>מעולה</button>
           </div>
         </Modal>)}
@@ -222,75 +285,139 @@ export function StoreView({ ctx }: any) {
   );
 }
 
-// Confirmation summary first, then the PayPal button. The order is
-// created server-side (price from the server); onApprove captures
-// server-side too — the client never decides amount or granting.
-function CheckoutModal({ pkg, paypal, balance, close, onDone }: any) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<'idle' | 'loading' | 'paying' | 'error'>('idle');
+// Detailed confirmation card (reference-level detail, our style):
+// package art + price, quantity, gift to another player, discount line,
+// itemized contents, mandatory terms, then OUR designed continue button
+// which creates the order server-side and redirects to PayPal approval.
+// Capture + grant happen server-side on return, exactly once.
+function CheckoutModal({ pkg, balance, bitNote, terms, close }: any) {
+  const [qty, setQty] = useState(1);
+  const [gift, setGift] = useState(false);
+  const [giftName, setGiftName] = useState('');
+  const [agreed, setAgreed] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const orderRef = useRef<string>('');
-  useEffect(() => {
-    let dead = false;
-    setState('loading');
-    loadPayPalSdk(paypal.clientId, paypal.currency).then((pp: any) => {
-      if (dead || !hostRef.current) return;
-      hostRef.current.innerHTML = '';
-      pp.Buttons({
-        style: { layout: 'vertical', color: 'gold', shape: 'pill', label: 'pay' },
-        createOrder: async () => {
-          const r = await api('/api/store/orders', { body: { packageId: pkg.id } });
-          orderRef.current = r.orderId;
-          return r.paypalOrderId;
-        },
-        onApprove: async () => {
-          setState('paying'); setMsg('מאמת תשלום ומעניק לחשבון…');
-          try {
-            const r = await api(`/api/store/orders/${orderRef.current}/capture`,
-              { body: {} });
-            onDone(r);
-          } catch (e: any) {
-            setState('error');
-            setMsg(e.message || 'התשלום לא הושלם — נסה שוב');
-          }
-        },
-        onCancel: () => {
-          if (orderRef.current)
-            api(`/api/store/orders/${orderRef.current}/cancel`, { body: {} }).catch(() => {});
-          setState('idle'); setMsg('התשלום בוטל — לא חויבת.');
-        },
-        onError: () => { setState('error');
-          setMsg('משהו השתבש מול PayPal — לא חויבת. נסה שוב בעוד רגע.'); },
-      }).render(hostRef.current).then(() => { if (!dead) setState('idle'); });
-    }).catch(() => { if (!dead) { setState('error');
-      setMsg('לא הצלחנו לטעון את PayPal — בדוק חיבור ונסה שוב.'); } });
-    return () => { dead = true; };
-  }, [pkg.id]);
+  const total = Math.round(pkg.priceIls * qty * 100) / 100;
+  const before = pkg.priceBefore > pkg.priceIls
+    ? Math.round(pkg.priceBefore * qty * 100) / 100 : 0;
+  const disc = before ? Math.round((1 - total / before) * 100) : 0;
+  const items: { icon: string; text: string }[] = [];
+  if (pkg.premiumDays) items.push({ icon: 'star',
+    text: `${fmt(pkg.premiumDays * qty)} ימי פרימיום` });
+  if (pkg.gold) items.push({ icon: 'gold',
+    text: `${fmt(pkg.gold * qty)} זהב` });
+  if (pkg.silver) items.push({ icon: 'silver',
+    text: `${fmt(pkg.silver * qty)} כסף` });
+  for (const t of pkg.tickets || []) items.push({ icon: 'egg',
+    text: `${fmt(t.qty * qty)} כרטיסי ${t.title || t.bannerId}` });
+  const canGo = agreed && !busy && (!gift || giftName.trim().length > 0);
+  const go = async () => {
+    setBusy(true); setMsg('');
+    try {
+      const r = await api('/api/store/orders', { body: {
+        packageId: pkg.id, qty, termsAccepted: true,
+        giftUsername: gift ? giftName.trim() : '' } });
+      if (!r.approvalUrl) throw new Error('no approval url');
+      window.location.href = r.approvalUrl;
+    } catch (e: any) {
+      setBusy(false);
+      setMsg(e.message || 'לא הצלחנו לפתוח תשלום — נסה שוב בעוד רגע');
+    }
+  };
   return (
-    <Modal title={`רכישת ${pkg.title}`} onClose={close}>
+    <Modal title={pkg.title} onClose={close}>
       <div className="store-checkout">
-        <p>מה תקבל מיד אחרי התשלום:</p>
-        <ul className="store-lines">
-          {pkg.lines.map((l: string, i: number) => <li key={i}>{l}</li>)}
-        </ul>
-        <div className="store-checkout-row">
-          <span>סך הכול לתשלום</span>
-          <b dir="ltr">{ils(pkg.priceIls)}</b>
+        <div className={`store-checkout-hero cat-${pkg.category}`}>
+          <span className="store-checkout-art">
+            <img src={artwork(pkg.art)} alt=""
+              onError={(e: any) => { e.currentTarget.style.display = 'none'; }} />
+          </span>
+          <div className="store-checkout-hero-text">
+            <div className="store-checkout-price">
+              <Ltr>{ils(total)}</Ltr>
+              {before > 0 && <s><Ltr>{ils(before)}</Ltr></s>}
+            </div>
+            <p>{pkg.desc}</p>
+          </div>
         </div>
+
+        <div className="store-qty-row">
+          <span>כמות:</span>
+          <span className="store-qty">
+            <button type="button" aria-label="הוסף יחידה" disabled={qty >= 10}
+              onClick={() => setQty(Math.min(10, qty + 1))}>+</button>
+            <b>{qty}</b>
+            <button type="button" aria-label="הורד יחידה" disabled={qty <= 1}
+              onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
+          </span>
+        </div>
+        <p className="muted store-checkout-fine">
+          כמה יחידות בתשלום אחד — עמלת PayPal הקבועה נגבית פעם אחת, לא על כל יחידה.
+        </p>
+
+        <label className="store-check-line">
+          <input type="checkbox" checked={gift}
+            onChange={e => setGift(e.target.checked)} />
+          <Icon name="gift" size={17} /> מתנה לשחקן אחר
+        </label>
+        {gift && (
+          <input className="store-gift-input" dir="ltr" value={giftName}
+            placeholder="שם המשתמש של השחקן" maxLength={40}
+            onChange={e => setGiftName(e.target.value)} />)}
+
+        {disc > 0 && (
+          <p className="store-discount-line">
+            מבצע: הנחה <Ltr>{disc}%</Ltr> — <Ltr>{ils(total)}</Ltr>
+            {' '}במקום <Ltr>{ils(before)}</Ltr>
+          </p>)}
+
+        <p className="store-get-head">
+          במחיר <Ltr>{ils(total)}</Ltr> {gift ? 'השחקן יקבל מיד:' : 'תקבל מיד:'}
+        </p>
+        <ul className="store-get-list">
+          {items.map((it, i) => (
+            <li key={i}>
+              {it.icon === 'gold' || it.icon === 'silver'
+                ? <CurrencyIcon kind={it.icon} size={20} />
+                : <Icon name={it.icon} size={19} />}
+              <span>{it.text}</span>
+            </li>))}
+        </ul>
+
         <div className="store-checkout-row muted">
           <span>היתרה שלך עכשיו</span>
           <span>{fmt(balance.gold)} זהב · {fmt(balance.silver)} כסף
             {balance.isPremium ? ` · פרימיום עד ${fmtDate(balance.premiumUntil)}` : ''}</span>
         </div>
-        {state === 'loading' && <p className="muted center">טוען PayPal…</p>}
-        {state === 'paying' && <p className="muted center">{msg}</p>}
-        {msg && state !== 'paying' && (
-          <p className={state === 'error' ? 'store-error' : 'muted center'}>{msg}</p>)}
-        <div ref={hostRef} className="store-paypal-host" dir="ltr" />
-        <p className="muted store-note">
-          בלחיצה על כפתור PayPal תועבר לאישור התשלום בחשבון ה־PayPal שלך.
-          ההענקה מתבצעת רק אחרי אישור מלא, ופעם אחת בלבד לכל הזמנה.
+
+        <label className="store-check-line terms">
+          <input type="checkbox" checked={agreed}
+            onChange={e => setAgreed(e.target.checked)} />
+          <span>אני מעל גיל 18, או שההורה שלי משלם ומסכים — וקראתי את{' '}
+            <button type="button" className="store-terms-link"
+              onClick={e => { e.preventDefault(); setShowTerms(true); }}>
+              תנאי הרכישה וביטול העסקה</button></span>
+        </label>
+
+        {msg && <p className="store-error">{msg}</p>}
+        <button type="button" className="btn gold-btn store-continue"
+          disabled={!canGo} onClick={go}>
+          <Icon name="shield" size={19} />
+          {busy ? 'מעביר ל־PayPal…' : 'המשך לתשלום ב־PayPal'}
+        </button>
+        <p className="muted center store-checkout-fine">
+          אפשר לשלם בכרטיס אשראי דרך PayPal — לא צריך חשבון PayPal.
         </p>
+        {bitNote && <p className="store-bit-note">
+          <Icon name="chat" size={16} /> {bitNote}</p>}
+        {showTerms && (
+          <Modal title="תנאי רכישה וביטול עסקה" onClose={() => setShowTerms(false)}>
+            <div className="store-terms-text">
+              {String(terms || '').split(/\n\n+/).map((para: string, i: number) => (
+                <p key={i}>{para}</p>))}
+            </div>
+          </Modal>)}
       </div>
     </Modal>
   );
@@ -380,13 +507,16 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
   const [banners, setBanners] = useState<any[]>([]);
   const [paypal, setPaypal] = useState<any>(null);
   const [orders, setOrders] = useState<any[] | null>(null);
+  const [bitNote, setBitNote] = useState('');
+  const [terms, setTerms] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     api('/api/admin/store/packages').then((r: any) => {
       setPackages(r.packages.map((x: any) => ({ ...x,
         tickets: x.tickets.map((t: any) => ({ ...t })) })));
-      setBanners(r.banners); setPaypal(r.paypal);
+      setBanners(r.banners); setPaypal(r.paypal); setBitNote(r.bitNote || '');
+      setTerms(r.terms || '');
     }).catch((e: any) => setError(e.message));
     api('/api/admin/store/orders').then((r: any) => setOrders(r.orders))
       .catch(() => setOrders([]));
@@ -396,7 +526,7 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
     setBusy(true);
     try {
       const r = await api('/api/admin/store/packages',
-        { method: 'PUT', body: { packages } });
+        { method: 'PUT', body: { packages, bitNote, terms } });
       setPackages(r.packages); say('חבילות החנות נשמרו', 'success'); onSaved?.();
     } catch (e: any) { say(e.message, 'error'); }
     setBusy(false);
@@ -410,6 +540,18 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
   return (
     <div className="store-editor">
       <PayPalConnect say={say} />
+      <fieldset className="store-edit-card store-paypal-connect">
+        <legend>כיתוב ביט</legend>
+        <label>טקסט שמוצג בחנות ובחלונית הרכישה
+          <input value={bitNote} maxLength={160}
+            onChange={e => setBitNote(e.target.value)} /></label>
+      </fieldset>
+      <fieldset className="store-edit-card store-paypal-connect">
+        <legend>תנאי רכישה וביטול עסקה</legend>
+        <label>טקסט התנאים בחלונית הרכישה (פסקאות מופרדות בשורה ריקה)
+          <textarea value={terms} rows={10} maxLength={6000}
+            onChange={e => setTerms(e.target.value)} /></label>
+      </fieldset>
       <p className="muted">
         מחירים בשקלים. חבילה כבויה לא מוצגת לשחקנים. ההענקה והמחיר
         נקבעים בשרת בלבד — שינוי כאן חל על רכישות חדשות.
@@ -432,6 +574,9 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
             </select></label>
           <label>מחיר ₪<input type="number" min="1" step="0.1" value={pkg.priceIls}
             onChange={e => set(i, { priceIls: num(e.target.value) })} /></label>
+          <label>מחיר לפני ₪ (0 = בלי)<input type="number" min="0" step="0.1"
+            value={pkg.priceBefore || 0}
+            onChange={e => set(i, { priceBefore: num(e.target.value) })} /></label>
           <label>זהב<input type="number" min="0" value={pkg.gold}
             onChange={e => set(i, { gold: num(e.target.value) })} /></label>
           <label>כסף<input type="number" min="0" value={pkg.silver}
@@ -444,6 +589,7 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
               <option value="popular">הכי פופולרי</option>
               <option value="best">הכי משתלם</option>
               <option value="new">חדש</option>
+              <option value="sale">מבצע</option>
             </select></label>
           <label>סדר<input type="number" value={pkg.sort}
             onChange={e => set(i, { sort: num(e.target.value) })} /></label>
@@ -488,7 +634,9 @@ export function StoreEditor({ say, onSaved, registerSaveAll }: any) {
               <tbody>
                 {orders.map((o: any) => (
                   <tr key={o.id}>
-                    <td dir="ltr">@{o.username}</td><td>{o.title}</td>
+                    <td dir="ltr">@{o.username}</td>
+                    <td>{o.title}{o.qty > 1 ? ` ×${o.qty}` : ''}
+                      {o.giftUsername ? ` (מתנה ל־${o.giftUsername})` : ''}</td>
                     <td dir="ltr" style={{ textAlign: 'end' }}>{ils(o.amountIls)}</td>
                     <td>{STATUS_HE[o.status] || o.status}</td>
                     <td>{fmtDateTime(o.grantedAt || o.createdAt)}</td>

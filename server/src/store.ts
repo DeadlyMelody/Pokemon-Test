@@ -19,18 +19,19 @@ export interface StorePackage {
   title: string;
   desc: string;
   priceIls: number;          // shekels, 2 decimals — server-side truth
+  priceBefore: number;       // optional struck-through "before" price (0 = none)
   gold: number;
   silver: number;
   premiumDays: number;
   tickets: { bannerId: string; qty: number }[];
-  badge: '' | 'popular' | 'best' | 'new';
+  badge: '' | 'popular' | 'best' | 'new' | 'sale';
   art: number;               // pokemon artwork id for the card
   active: boolean;
   sort: number;
 }
 
 const p = (x: Partial<StorePackage> & Pick<StorePackage, 'id' | 'category' | 'title' | 'priceIls'>): StorePackage => ({
-  desc: '', gold: 0, silver: 0, premiumDays: 0, tickets: [], badge: '',
+  desc: '', priceBefore: 0, gold: 0, silver: 0, premiumDays: 0, tickets: [], badge: '',
   art: 25, active: true, sort: 0, ...x,
 });
 
@@ -45,8 +46,8 @@ export const DEFAULT_STORE_PACKAGES: StorePackage[] = [
     premiumDays: 30, art: 151, badge: 'popular', sort: 11,
     desc: 'חודש מלא של פרימיום: אזור פרימיום, בונוס יומי ומסגרת זהב.' }),
   p({ id: 'premium-90', category: 'premium', title: 'פרימיום — 90 יום', priceIls: 59.9,
-    premiumDays: 90, art: 493, badge: 'best', sort: 12,
-    desc: 'שלושה חודשי פרימיום במחיר הכי משתלם ליום.' }),
+    premiumDays: 90, art: 493, sort: 12,
+    desc: 'שלושה חודשי פרימיום במחיר משתלם ליום.' }),
   p({ id: 'gold-100', category: 'gold', title: '100 זהב', priceIls: 9.9,
     gold: 100, art: 52, sort: 20, desc: 'זהב לקוסמטיקס, שדרוגים וחנות הפרמיום.' }),
   p({ id: 'gold-550', category: 'gold', title: '550 זהב', priceIls: 44.9,
@@ -116,11 +117,14 @@ export function sanitizeStorePackages(raw: any): StorePackage[] {
       title: String(r.title || id).slice(0, 80),
       desc: String(r.desc || '').slice(0, 220),
       priceIls,
+      // Only a real higher "before" price shows; anything else is none.
+      priceBefore: (() => { const b = roundIls(Number(r.priceBefore));
+        return Number.isFinite(b) && b > priceIls && b <= 20000 ? b : 0; })(),
       gold: int(r.gold, 0, 1000000),
       silver: int(r.silver, 0, 100000000),
       premiumDays: int(r.premiumDays, 0, 3650),
       tickets,
-      badge: ['popular', 'best', 'new'].includes(r.badge) ? r.badge : '',
+      badge: ['popular', 'best', 'new', 'sale'].includes(r.badge) ? r.badge : '',
       art: int(r.art, 1, 1025),
       active: r.active !== false,
       sort: int(r.sort, 0, 9999),
@@ -164,6 +168,37 @@ export function savingsPct(pkg: StorePackage, all: StorePackage[]): number {
   if (separate <= pkg.priceIls) return 0;
   return Math.round((1 - pkg.priceIls / separate) * 100);
 }
+
+// ---- checkout input: quantity, gift, terms (pure) ----
+export const MAX_QTY = 10;
+export interface CheckoutInput { qty: number; giftUsername: string; termsAccepted: boolean }
+export function validateCheckoutInput(body: any):
+  { ok: true; input: CheckoutInput } | { ok: false; error: string } {
+  const qtyRaw = body?.qty === undefined ? 1 : Number(body.qty);
+  if (!Number.isInteger(qtyRaw) || qtyRaw < 1 || qtyRaw > MAX_QTY)
+    return { ok: false, error: `כמות לא תקינה — אפשר בין 1 ל־${MAX_QTY} יחידות` };
+  if (body?.termsAccepted !== true)
+    return { ok: false,
+      error: 'כדי להמשיך צריך לאשר את תנאי הרכישה וביטול העסקה' };
+  const giftUsername = String(body?.giftUsername || '').trim().slice(0, 40);
+  return { ok: true, input: { qty: qtyRaw, giftUsername, termsAccepted: true } };
+}
+
+// Order snapshot for qty units: contents and price scale together,
+// computed here on the server — the client never sends an amount.
+export function scalePackage(pkg: StorePackage, qty: number): StorePackage {
+  const q = Math.max(1, Math.min(MAX_QTY, Math.floor(qty) || 1));
+  return { ...pkg,
+    priceIls: roundIls(pkg.priceIls * q),
+    priceBefore: pkg.priceBefore ? roundIls(pkg.priceBefore * q) : 0,
+    gold: pkg.gold * q, silver: pkg.silver * q,
+    premiumDays: pkg.premiumDays * q,
+    tickets: pkg.tickets.map(t => ({ ...t, qty: t.qty * q })) };
+}
+
+export const discountPct = (pkg: StorePackage): number =>
+  pkg.priceBefore > pkg.priceIls && pkg.priceBefore > 0
+    ? Math.round((1 - pkg.priceIls / pkg.priceBefore) * 100) : 0;
 
 // ---- PayPal capture verification (pure) ----
 // The capture response must be COMPLETED, for the exact amount+currency
