@@ -53,7 +53,10 @@ export function ShopView({ ctx, tab }: any) {
   const bagPage = Math.min(page, bagPages);
   const bagPageItems = bagFiltered.slice((bagPage - 1) * PER_PAGE, bagPage * PER_PAGE);
   const owned = (id: string) => boot.inventory.find((i: any) => i.itemId === id)?.qty || 0;
-  const sellable = boot.inventory.filter((i: any) => i.kind !== 'form' && !i.hidden && (cat === 'all' || catOf(i) === cat));
+  // Gold-priced items (Master Ball) are never sellable for silver.
+  const sellable = boot.inventory.filter((i: any) => i.kind !== 'form' && !i.hidden
+    && !(Number(i.gold) > 0 && !(Number(i.price) > 0))
+    && (cat === 'all' || catOf(i) === cat));
   const sellPages = Math.max(1, Math.ceil(sellable.length / PER_PAGE));
   const sellPage = Math.min(page, sellPages);
   const sellPageItems = sellable.slice((sellPage - 1) * PER_PAGE, sellPage * PER_PAGE);
@@ -233,7 +236,9 @@ export function ShopView({ ctx, tab }: any) {
             {boot.services?.bag && (
               <span className="shop-balance bag-cap"><ItemIcon id="great-ball" size={24} /><span>
                 <b dir="ltr">{fmt(boot.services.bag.used)}/{fmt(boot.services.bag.capacity)}</b>
-                <small>תפוסת תיק</small></span></span>
+                <small>{boot.services.bag.overCapacity
+                  ? 'מעל הקיבולת — פרסים לא נחסמים, קנייה חסומה עד פינוי'
+                  : 'תפוסת תיק'}</small></span></span>
             )}
           </div>
         </div>
@@ -395,8 +400,9 @@ export function ServicesPanel({ ctx }: any) {
   const buy = async (kind: string, label: string, icon?: string) => {
     setBusy(kind);
     try {
-      await api('/api/shop/service', { body: { kind } });
-      await refresh(); say(`${label} הופעל בהצלחה!`, 'success',
+      const r = await api('/api/shop/service', { body: { kind } });
+      await refresh();
+      say(r?.expiresAt ? `${label} הופעל/הוארך — פעיל עד ${fmtDate(r.expiresAt)}` : `${label} הופעל בהצלחה!`, 'success',
         { image: icon ? itemImage(boot.items?.[icon], icon) : itemSprite('gold-bottle-cap') });
     } catch (e: any) { say(e.message, 'error'); }
     setBusy('');
@@ -418,7 +424,8 @@ export function ServicesPanel({ ctx }: any) {
         <span className="r3-pct" dir="ltr">{Math.round(pct)}%</span>
       </div>
       <div className="progress r3-bar"><i style={{ width: pct + '%' }} /></div>
-      <small className="muted">בשימוש <Ltr>{c.used}/{c.capacity}</Ltr> · פנוי <Ltr>{Math.max(0, c.capacity - c.used)}</Ltr></small>
+      <small className="muted">בשימוש <Ltr>{c.used}/{c.capacity}</Ltr> · פנוי <Ltr>{Math.max(0, c.capacity - c.used)}</Ltr>
+        {c.overCapacity ? ' · מעל הקיבולת: פרסים/דרופים לא נחסמים ולא אובדים, קנייה חסומה עד פינוי מקום' : ''}</small>
       <button className="btn primary r3-cta" disabled={!!busy || boot.user.silver < price} onClick={() => buy(kind, label, icon)}>
         <Icon name="sparkle" size={15} /> הרחב · {fmt(price)} כסף</button>
     </section>

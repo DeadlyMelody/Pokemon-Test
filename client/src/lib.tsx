@@ -163,7 +163,8 @@ export const ORIGIN_INFO: any = {
   admin: ['cherish-ball', 'הוענק על ידי המנהל'],
   // Restored from battle history: caught in a field battle, but which
   // ball was thrown was never recorded back then.
-  wild: ['poke-ball', 'נתפס בקרב שדה (סוג הכדור לא נשמר)'],
+  wild: ['poke-ball', 'נתפס בקרב שדה — מקור משוחזר (משוער, סוג הכדור לא נשמר)'],
+  evolution: ['lucky-egg', 'התקבל באבולוציה'],
   summon: ['premier-ball', 'זומן בבאנר זימון'],
 };
 // Admin-editable origin values (ball item ids + special sources).
@@ -177,6 +178,7 @@ export const ORIGIN_OPTIONS = [
   { value: 'admin', label: '🎁 הענקת מנהל' },
   { value: 'wild', label: '🌿 קרב שדה (כדור לא ידוע)' },
   { value: 'summon', label: '🎟️ זימון (באנר)' },
+  { value: 'evolution', label: '🧬 אבולוציה' },
   { value: '', label: '❔ לא נשמר' },
 ];
 export function OriginBadge({ p, className = '' }: any) {
@@ -185,7 +187,9 @@ export function OriginBadge({ p, className = '' }: any) {
     || (origin.endsWith('-ball') ? [origin, `נלכד ב־${capName(origin)}`] : null);
   // Legacy rows with no surviving evidence: almost all were caught in
   // field battles, so show a colorful Poke Ball — tooltip stays honest.
-  const label = info ? info[1] : 'נתפס בטבע (המקור המדויק לא נשמר)';
+  const baseLabel = info ? info[1] : 'נתפס בטבע (המקור המדויק לא נשמר)';
+  const estimated = !!p?.originEstimated || origin === 'wild' || !origin;
+  const label = estimated && !/משוער/.test(baseLabel) ? `${baseLabel} (משוער)` : baseLabel;
   return (
     <span className={`origin-badge ${className}`} title={label} aria-label={label}>
       <img src={itemSprite(info ? info[0] : 'poke-ball')} alt="" loading="lazy"
@@ -912,7 +916,7 @@ export function RarityTag({ p, hideLegend = false }: any) {
 
 // Rich hover preview for owned Pokemon cards. Desktop: hover/focus after a
 // short delay. Touch: long-press opens it (normal tap/click is unchanged).
-export function usePokemonHover(p: any) {
+export function usePokemonHover(p: any, disabled = false) {
   const [pos, setPos] = useState<any>(null);
   const timer = useRef<any>(null);
   const suppressClick = useRef(false);
@@ -926,7 +930,7 @@ export function usePokemonHover(p: any) {
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); window.removeEventListener('keydown', key); };
   }, [!!pos]);
-  if (!p?.stats || !p?.ivs) return { hoverProps: {}, hoverCard: null };
+  if (disabled || !p?.stats || !p?.ivs) return { hoverProps: {}, hoverCard: null };
   const show = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     const W = 296, H = Math.min(560, window.innerHeight - 16);
@@ -982,13 +986,13 @@ export function usePokemonHover(p: any) {
   return { hoverProps, hoverCard };
 }
 
-export function PokeCard({ p, onClick, children, selected, dim }: any) {
+export function PokeCard({ p, onClick, children, selected, dim, noHover }: any) {
   const mainType = (p.types || [])[0];
   const secondType = (p.types || [])[1];
   const c = TYPE_COLOR[mainType] || '#4da3ff';
   const c2 = TYPE_COLOR[secondType] || c;
   const tier = legendTier(p);
-  const { hoverProps, hoverCard } = usePokemonHover(p);
+  const { hoverProps, hoverCard } = usePokemonHover(p, !!noHover);
   return (<>
     <div {...hoverProps} tabIndex={onClick ? 0 : undefined} className={`poke-card ${p.shiny ? 'shiny' : ''} ${tier ? `legend-frame tier-${tier}` : ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''} ${p.hp <= 0 ? 'fainted' : ''}`}
       style={{ ['--type' as any]: c, ['--type2' as any]: c2 }}
@@ -1006,7 +1010,7 @@ export function PokeCard({ p, onClick, children, selected, dim }: any) {
         {p.hp <= 0 && <span className="poke-fainted-tag">מעולף</span>}
       </div>
       <div className="poke-name-strip">
-        <span className="poke-name">{pname(p)}</span>
+        <span className="poke-name" dir="ltr" title={pname(p)}>{pname(p)}</span>
         <GenderBadge gender={p.gender} />
         <LegendTag p={p} />
         {p.shiny && <span className="shiny-tag" title="שייני"><Icon name="sparkle" size={13} /> שייני</span>}
@@ -1670,7 +1674,7 @@ export const profileBgStyle = (id: string) => {
 // Picture resolution: uploaded data URL > chosen team Pokemon > trainer character.
 export const profilePicSrc = (boot: any, user: any) => {
   const pic = user?.profilePic || user?.profile_pic || '';
-  if (pic.startsWith('data:')) return pic;
+  if (pic.startsWith('data:') || pic.startsWith('/api/') || /^https?:/.test(pic)) return pic;
   if (pic.startsWith('pokemon:')) return artwork(Number(pic.split(':')[1]) || 25);
   return avatarSrc(boot, user?.avatar || user?.trainer_avatar);
 };
@@ -1695,7 +1699,7 @@ const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => {
 // this single snapshot instead of live layers, so manual item positioning
 // stays stable everywhere.
 export async function makeCosmeticSnapshot(cos: any): Promise<string> {
-  const W = 480, H = 1200;
+  const W = 360, H = 900;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d'); if (!ctx) return '';
   const base = cos?.base === 'female' ? 'female' : 'male';
@@ -1718,7 +1722,7 @@ export async function makeCosmeticSnapshot(cos: any): Promise<string> {
     const h = c.fit === 'zone' && c.h ? (c.h / 100) * H : w * (img.naturalHeight / img.naturalWidth);
     ctx.drawImage(img, (c.x / 100) * W, (c.y / 100) * H, w, h);
   }
-  return canvas.toDataURL('image/webp', 0.9);
+  return canvas.toDataURL('image/webp', 0.82);
 }
 export async function saveCosmeticSnapshot(cos: any) {
   try {
@@ -1758,7 +1762,7 @@ export function DressedTrainer({ boot, user, base, equipped, className = '', liv
 }
 export function ProfileAvatar({ boot, user, size = 84, frame }: any) {
   const pic = user?.profilePic || user?.profile_pic || '';
-  const custom = pic.startsWith('data:') || pic.startsWith('pokemon:');
+  const custom = pic.startsWith('data:') || pic.startsWith('/api/') || /^https?:/.test(pic) || pic.startsWith('pokemon:');
   return (
     <span className={`profile-avatar frame-${frame || user?.profileFrame || user?.profile_frame || 'classic'}`}
       style={{ width: size, height: size, overflow: 'hidden' }}>

@@ -47,11 +47,32 @@ export interface MoveOutcome {
   payday?: number; sketchMove?: string; transformed?: boolean;
 }
 
-const BULLETPROOF = new Set(['bullet-seed', 'seed-bomb', 'sludge-bomb', 'acid-spray',
+export const BULLETPROOF_MOVES = new Set(['bullet-seed', 'seed-bomb', 'sludge-bomb', 'acid-spray',
   'aura-sphere', 'focus-blast', 'energy-ball', 'shadow-ball', 'gyro-ball',
   'electro-ball', 'weather-ball', 'mist-ball', 'rock-wrecker', 'zap-cannon',
   'octazooka', 'magnet-bomb', 'barrage', 'egg-bomb', 'pyro-ball', 'beak-blast',
   'pollen-puff', 'misty-explosion', 'armor-cannon', 'mystical-power']);
+
+// Ability immunities the damage engine actually applies (battle-move.ts):
+// the displayed effectiveness must include them, or Earthquake vs
+// Levitate shows x2 and then deals 0 (audit item 14). Returns the
+// ability slug that negates the move, or ''.
+export function abilityImmunity(md: any, opp: any, rawEff: number): string {
+  const ab = String(opp?.volatile?.abilityOverride || (opp?.abilities || [])[0] || '');
+  if (!ab) return '';
+  const t = md.type;
+  if (ab === 'levitate' && t === 'ground'
+    && !opp.volatile?.grounded && !opp.volatile?.ingrain) return ab;
+  if (ab === 'flash-fire' && t === 'fire') return ab;
+  if ((ab === 'water-absorb' || ab === 'dry-skin' || ab === 'storm-drain') && t === 'water') return ab;
+  if ((ab === 'volt-absorb' || ab === 'motor-drive' || ab === 'lightning-rod') && t === 'electric') return ab;
+  if (ab === 'sap-sipper' && t === 'grass') return ab;
+  if (ab === 'soundproof' && SOUND_MOVES.has(md.name)) return ab;
+  if (ab === 'bulletproof' && BULLETPROOF_MOVES.has(md.name)) return ab;
+  if (ab === 'wonder-guard' && md.cls !== 'status' && Number(md.power) > 0 && rawEff <= 1) return ab;
+  return '';
+}
+
 const PUNCH = new Set(['mega-punch', 'fire-punch', 'ice-punch', 'thunder-punch',
   'mach-punch', 'drain-punch', 'dynamic-punch', 'focus-punch', 'hammer-arm',
   'ice-hammer', 'shadow-punch', 'sky-uppercut', 'comet-punch', 'bullet-punch',
@@ -575,7 +596,7 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
       await absorb(`ההתקפה של ${def.name} עלתה!`); return out;
     }
     if (dab === 'soundproof' && SOUND_MOVES.has(moveName)) { await absorb(`אין השפעה על ${def.name}!`); return out; }
-    if (dab === 'bulletproof' && BULLETPROOF.has(moveName)) { await absorb(`אין השפעה על ${def.name}!`); return out; }
+    if (dab === 'bulletproof' && BULLETPROOF_MOVES.has(moveName)) { await absorb(`אין השפעה על ${def.name}!`); return out; }
     if (dab === 'wonder-guard' && md.cls !== 'status' && r.eff <= 1) { await absorb(`אין השפעה על ${def.name}!`); return out; }
   }
   if (moveName === 'worry-seed') {

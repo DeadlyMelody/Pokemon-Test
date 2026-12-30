@@ -1796,16 +1796,16 @@ function ProfileStats({ ctx, data }: any) {
       [<CurrencyIcon kind="gold" size={20} />, u.gold, 'זהב'],
       [<CurrencyIcon kind="candy" size={20} />, u.candies, 'ממתקים'],
     ] : []),
-    [<img className="stat-sprite" src={itemSprite('badge-case')} alt="" onError={(e: any) => { e.currentTarget.src = itemSprite('kings-rock'); }} />, `${u.badges.length}/8`, 'תגים'],
-    [<img className="stat-sprite" src={itemSprite('gold-bottle-cap')} alt="" />, u.stats?.wins || 0, 'ניצחונות'],
-    [<img className="stat-sprite" src={itemSprite('poke-ball')} alt="" />, u.stats?.catches || 0, 'תפיסות'],
+    [<img className="stat-sprite" src={itemSprite('badge-case')} alt="" onError={(e: any) => { e.currentTarget.src = itemSprite('kings-rock'); }} />, `${u.badges.length}/72`, 'תגי מכון (כל המחוזות)'],
+    [<img className="stat-sprite" src={itemSprite('gold-bottle-cap')} alt="" />, u.stats?.wins || 0, 'ניצחונות בכל הקרבות'],
+    [<img className="stat-sprite" src={itemSprite('poke-ball')} alt="" />, u.stats?.catches || 0, 'תפיסות בכל הקרבות'],
     [<img className="stat-sprite" src={artwork(448)} alt="" />, u.stats?.pvpWins || 0, 'PvP'],
     [<img className="stat-sprite" src={itemSprite('town-map')} alt="" />, `${caughtCount ?? '—'}/1025`, 'פוקידקס'],
     [<img className="stat-sprite" src={itemSprite('shiny-stone')} alt="" />, data.shinyCount ?? 0, 'שייני'],
     [<img className="stat-sprite" src={itemSprite('great-ball')} alt="" />, data.totalPokemon ?? '—', 'פוקימונים'],
-    [<img className="stat-sprite" src={itemSprite('exp-share')} alt="" />, data.fieldBattles?.total ?? '—', 'קרבות שדה מצטבר'],
+    [<img className="stat-sprite" src={itemSprite('exp-share')} alt="" />, data.fieldBattles?.total ?? '—', 'קרבות שדה (מצטבר)'],
     [<img className="stat-sprite" src={itemSprite('macho-brace')} alt="" />,
-      data.fieldBattles ? `${data.fieldBattles.wins}/${data.fieldBattles.caught}` : '—', 'ניצחונות/תפיסות מצטבר'],
+      data.fieldBattles ? `${data.fieldBattles.wins}/${data.fieldBattles.caught}` : '—', 'ניצחונות/תפיסות שדה בלבד'],
   ];
   const achievements = ACHIEVEMENTS(u, caughtCount);
   return (<>

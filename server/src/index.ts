@@ -28,6 +28,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge, dailyClaimAvailable } from './settings.js';
 import { sanitizeRich, richPlainText } from './richtext.js';
 import { bannedWords, moderate, moderateRich, RICH_MAX } from './moderation-server.js';
+import { censorText } from './moderation.js';
 import { canEditChatMessage, canDeleteChatMessage, cleanChatEdit, isChatAdmin, isOwnChatMessage } from './chat-edit.js';
 import { roleOf, can, canMute, maxMuteMinutes, canManageUser, sanitizeRoleInput, ROLE_HE, type Capability } from './roles.js';
 import { getGrantAlertConfig, setGrantAlertConfig, sanitizeGrantAlert,
@@ -37,7 +38,7 @@ import { validateTeamOrder } from './team-order.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
 import { capNonKoDamage } from './false-swipe.js';
-import { executeMoveCore, calculateDamage, effectivePriority, fieldEndTurn, type MoveActor } from './battle-move.js';
+import { executeMoveCore, calculateDamage, effectivePriority, fieldEndTurn, abilityImmunity, type MoveActor } from './battle-move.js';
 import { defaultField, ensureField, hazardOnSwitch, movesAfterFormChange, type FieldState } from './move-effects.js';
 import { applyEntryAbility, applyEntryAbilities } from './entry-abilities.js';
 import { CANONICAL_MOVES } from './move-data.js';
@@ -404,6 +405,16 @@ async function cosmeticUnlockStats(userId: string) {
 // Luck Boost state for a player: encounters in the current global daily
 // period (persisted counter, seeded by this period's finished battles),
 // current multiplier and effective rare-tier chances.
+// Live battle-cost config for display (audit item 24): flee %, flat
+// loss penalty (also the timeout/forfeit penalty) and field-trainer
+// loss %, straight from the same configs the engine charges.
+async function battleCosts() {
+  const [flee, loss, cfg] = await Promise.all([
+    getFleeConfig(), getLossPenaltyConfig(), gameConfig()]);
+  const ft = sanitizeFieldTrainers(cfg.fieldTrainers);
+  return { fleeCostPct: flee.costPct, lossSilver: loss.silver,
+    trainerLossPct: ft.lossSilverPct, trainerChancePct: ft.encounterChancePct };
+}
 async function luckState(userId: string) {
   const cfg = await getLuckConfig();
   const { day, periodStart, resetsAt } = await currentDailyPeriod();
@@ -416,12 +427,28 @@ async function luckState(userId: string) {
   // before that, seed from today's finished battles.
   const countToday = row ? Number(row.count || 0) : Number(hist?.c || 0);
   const multiplier = luckMultiplier(cfg, countToday);
-  const eff = effectiveRates(boostedRates(rates, multiplier));
+  // The encounter rolls daily x timed-boost x cosmetics (boostMult);
+  // the display must use the SAME total or chances look unchanged
+  // while a timed luck boost is active (audit item 23).
+  const [timedRow, userRow, expCfg] = await Promise.all([
+    one("SELECT expires_at FROM user_boosts WHERE user_id=? AND kind='luck'", [userId]).catch(() => null),
+    one('SELECT owned_cosmetics, equipped_cosmetics FROM users WHERE id=?', [userId]).catch(() => null),
+    expansionCfg(),
+  ]);
+  const timedExpiresAt = Number(timedRow?.expires_at || 0);
+  const timedMult = timedExpiresAt > now() ? expCfg.boostMultiplier : 1;
+  const cosmeticMult = userRow ? cosmeticBonusMult(userRow, 'luck') : 1;
+  const totalMultiplier = Math.round(multiplier * timedMult * cosmeticMult * 1000) / 1000;
+  const eff = effectiveRates(boostedRates(rates, totalMultiplier));
   const base = effectiveRates(rates);
   const nextTier = cfg.tiers.find(t => countToday < t.upTo) || null;
   return { enabled: cfg.enabled, resetHour: cfg.resetHour, resetMinute: cfg.resetMinute,
     resetTime: dailyResetTime(cfg), tiers: cfg.tiers, day,
-    countToday, multiplier, resetsAt, nextTierAt: nextTier?.upTo ?? null,
+    countToday, multiplier, totalMultiplier,
+    breakdown: { daily: multiplier, timed: timedMult, cosmetic: cosmeticMult,
+      total: totalMultiplier },
+    timedExpiresAt: timedMult > 1 ? timedExpiresAt : 0,
+    resetsAt, nextTierAt: nextTier?.upTo ?? null,
     // All five species tiers, common included: chances and baseChances
     // each sum to exactly 100 (shiny is separate and not in the sum).
     chances: { common: eff.common, uncommon: eff.uncommon, rare: eff.rare,
@@ -555,7 +582,12 @@ async function serviceState(u: any) {
         u.pc_capacity_override == null ? null : Number(u.pc_capacity_override)),
       baseSlots: cfg.pcBaseSlots, extraSlots: Number(u.pc_slots_extra || 0),
       override: Number(u.pc_capacity_override ?? -1), isAdmin: !!Number(u.is_admin) },
-    bag: { used: Number(bagUsed?.c || 0), capacity: cfg.bagBaseSlots + Number(u.bag_slots_extra || 0) },
+    bag: { used: Number(bagUsed?.c || 0), capacity: cfg.bagBaseSlots + Number(u.bag_slots_extra || 0),
+      // Capacity gates shop purchases; rewards/drops are never lost to
+      // a full bag, so used may exceed capacity until the player sells
+      // or uses items (audit N11 — documented exemption, shown in UI).
+      overCapacity: Number(bagUsed?.c || 0) > cfg.bagBaseSlots + Number(u.bag_slots_extra || 0),
+      rewardsExempt: true },
     market: { used: Number(marketUsed?.c || 0), capacity: cfg.marketBaseSlots + Number(u.market_slots_extra || 0) },
   };
 }
@@ -623,6 +655,14 @@ async function maybeGrantAlert(req: any, targetName: string, summary: string, ev
 // the VIP chat tag). Gates the premium field zone.
 export const isPremiumUser = (u: any) => Number(u?.premium_until || 0) > now();
 export const isVipUser = (u: any) => !!Number(u?.is_admin) || Number(u?.level || 0) >= 10 || isPremiumUser(u);
+// Character snapshot / profile picture are served by URL (below), never
+// inlined as base64 into bootstrap/chat/forum payloads — one 1.4MB
+// snapshot used to inflate every chat response for every player (N4).
+// The ?v= hash makes the URL change exactly when the image changes.
+export const userImageUrl = (userId: string, kind: string, data: string) =>
+  data && data.startsWith('data:')
+    ? `/api/users/${encodeURIComponent(userId)}/image/${kind}?v=${crypto.createHash('sha1').update(data).digest('hex').slice(0, 12)}`
+    : (data || '');
 const publicUser = (u: any) => ({
   id: u.id, username: u.username, trainerName: u.trainer_name,
   // EXP is capped at the level ceiling on read too, so a legacy/over-max
@@ -636,11 +676,11 @@ const publicUser = (u: any) => ({
   isAdmin: roleOf(u) === 'admin', role: roleOf(u), isVip: isVipUser(u), avatar: u.trainer_avatar || '',
   premiumUntil: Number(u.premium_until || 0), isPremium: isPremiumUser(u),
   mutedUntil: Number(u.muted_until || 0),
-  profilePic: u.profile_pic || '', profileBg: u.profile_bg || 'sky',
+  profilePic: userImageUrl(u.id, 'profile', u.profile_pic || ''), profileBg: u.profile_bg || 'sky',
   profileFrame: u.profile_frame || 'classic', ownedFrames: parse(u.owned_frames, []),
   gender: u.gender === 'female' || u.gender === 'male' ? u.gender : (isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : 'male'),
   cosmeticBase: isCosmeticBase(u.cosmetic_base) ? u.cosmetic_base : (u.gender === 'female' ? 'female' : 'male'),
-  equippedCosmetics: equippedCosmetics(u), cosmeticSnapshot: u.cosmetic_snapshot || '',
+  equippedCosmetics: equippedCosmetics(u), cosmeticSnapshot: userImageUrl(u.id, 'snapshot', u.cosmetic_snapshot || ''),
   status: u.profile_status || '', bio: u.bio || '',
   privacyTeam: !!Number(u.privacy_team), privacyStats: !!Number(u.privacy_stats),
   featuredSpecies: Number(u.featured_species || 0), lastSeen: Number(u.last_seen || 0),
@@ -688,7 +728,7 @@ async function profilePayload(target: any, viewer: any) {
     one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=? AND shiny=1', [target.id]),
   ]);
   const mini = (r: any) => ({ id: r.id, username: r.username, trainerName: r.trainer_name, level: r.level,
-    avatar: r.trainer_avatar || '', cosmeticBase: r.cosmetic_base || 'male', equippedCosmetics: parse(r.equipped_cosmetics, {}), cosmeticSnapshot: r.cosmetic_snapshot || '', profilePic: r.profile_pic || '', profileFrame: r.profile_frame || 'classic',
+    avatar: r.trainer_avatar || '', cosmeticBase: r.cosmetic_base || 'male', equippedCosmetics: parse(r.equipped_cosmetics, {}), cosmeticSnapshot: userImageUrl(r.id, 'snapshot', r.cosmetic_snapshot || ''), profilePic: userImageUrl(r.id, 'profile', r.profile_pic || ''), profileFrame: r.profile_frame || 'classic',
     online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000 });
   const pub = publicUser(target);
   return {
@@ -723,7 +763,14 @@ async function inventory(userId: string) {
     rows.map(r => ({ itemId: r.item_id, qty: r.qty, ...(items[r.item_id] || { he: r.item_id, kind: 'food', desc: '', icon: '🎒' }) })),
     Object.keys(items));
 }
-async function giveItem(userId: string, itemId: string, qty: number) {
+// Legacy duplicate stacks (audit N10): 'juice' IS lemonade and 'berry'
+// IS oran-berry. Every grant/take/count canonicalizes to one stack;
+// existing rows are merged once by the DB migration (quantities kept).
+export const LEGACY_ITEM_ALIAS: Record<string, string> = {
+  juice: 'lemonade', berry: 'oran-berry' };
+export const canonicalItemId = (id: string) => LEGACY_ITEM_ALIAS[id] || id;
+async function giveItem(userId: string, itemIdIn: string, qty: number) {
+  const itemId = canonicalItemId(itemIdIn);
   const q = Math.floor(Number(qty) || 0);
   if (q <= 0) return;
   await run(`INSERT INTO inventory (user_id,item_id,qty) VALUES (?,?,?)
@@ -732,7 +779,8 @@ async function giveItem(userId: string, itemId: string, qty: number) {
 // Atomic conditional take: one statement, succeeds only when the stack
 // really holds qty — parallel duplicates can never drive qty negative
 // or both succeed on the last item (audit N1).
-async function takeItem(userId: string, itemId: string, qty = 1): Promise<boolean> {
+async function takeItem(userId: string, itemIdIn: string, qty = 1): Promise<boolean> {
+  const itemId = canonicalItemId(itemIdIn);
   const q = Math.floor(Number(qty) || 0);
   if (q <= 0) return false;
   const rows = await run(
@@ -769,7 +817,8 @@ async function idempotentStore(req: any, endpoint: string, payload: any) {
     await run('DELETE FROM idempotency_keys WHERE created_at<?',
       [now() - 7 * 24 * 3600 * 1000]).catch(() => {});
 }
-async function itemQty(userId: string, itemId: string): Promise<number> {
+async function itemQty(userId: string, itemIdIn: string): Promise<number> {
+  const itemId = canonicalItemId(itemIdIn);
   const row = await one('SELECT qty FROM inventory WHERE user_id=? AND item_id=?', [userId, itemId]);
   return Math.max(0, Number(row?.qty || 0));
 }
@@ -813,6 +862,14 @@ app.get('/api/auth/config', (_req: any, res: any) => {
     passwordResetAvailable: mode.smtp.configured || devLogTokens(),
     totpAvailable: true });
 });
+// Trainer display name: capped at 30, markup/control chars stripped,
+// banned words censored — same bar everywhere it can be set (audit N7).
+async function cleanTrainerName(raw: any, fallback: string): Promise<string> {
+  const stripped = String(raw ?? '').normalize('NFC')
+    .replace(/[<>\u0000-\u001f\u007f]/g, '').trim().slice(0, 30);
+  const { body } = censorText(stripped, await bannedWords());
+  return body.trim() || fallback;
+}
 app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
   const { username, password, trainerName } = req.body || {};
   const gender = req.body?.gender === 'female' ? 'female' : req.body?.gender === 'male' ? 'male' : '';
@@ -826,15 +883,16 @@ app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
   if (email && !isValidEmail(email)) return res.status(400).json({ error: 'כתובת אימייל לא תקינה' });
   if (mode.required && !email)
     return res.status(400).json({ error: 'נדרשת כתובת אימייל — נשלח אליה קישור אימות' });
-  const exists = await one('SELECT id FROM users WHERE username=?', [username]);
+  const exists = await one('SELECT id FROM users WHERE lower(username)=lower(?)', [username]);
   if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
   if (email && await one('SELECT id FROM users WHERE lower(email)=?', [email]))
     return res.status(409).json({ error: 'לא ניתן להירשם עם הפרטים האלה' });
   const id = uid();
+  const cleanName = await cleanTrainerName(trainerName, username);
   const grantAdmin = await bootstrapAdminGrantAllowed(username);
   try {
     await run(`INSERT INTO users (id,username,password_hash,trainer_name,created_at,last_seen,is_admin,role,daily_last,wheel_last,winter_last,gender,cosmetic_base,email,email_verified,tutorial_done) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [id, username, await bcrypt.hash(password, 10), trainerName || username, now(), now(),
+      [id, username, await bcrypt.hash(password, 10), cleanName, now(), now(),
        grantAdmin ? 1 : 0, grantAdmin ? 'admin' : '', '', '', '', gender, gender,
        email, email ? 0 : 1, 0]);
   } catch (e: any) {
@@ -843,7 +901,7 @@ app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
     throw e;
   }
   for (const [item, qty] of [['poke-ball', 10], ['potion', 5], ['oran-berry', 3]] as any) await giveItem(id, item, qty);
-  await systemChat(`🎉 ${gender === 'female' ? 'מאמנת חדשה הצטרפה' : 'מאמן חדש הצטרף'} לעולם: ${trainerName || username}!`);
+  await systemChat(`🎉 ${gender === 'female' ? 'מאמנת חדשה הצטרפה' : 'מאמן חדש הצטרף'} לעולם: ${cleanName}!`);
   await touchDevice(req, id);
   let verificationSent = false;
   if (email) {
@@ -865,7 +923,7 @@ app.post('/api/auth/register', authLimiter, wrap(async (req: any, res: any) => {
 }));
 app.post('/api/auth/login', authLimiter, wrap(async (req: any, res: any) => {
   const { username, password } = req.body || {};
-  const user = await one('SELECT * FROM users WHERE username=?', [username || '']);
+  const user = await one('SELECT * FROM users WHERE lower(username)=lower(?)', [username || '']);
   // Compare against a dummy hash for unknown users so timing does not
   // reveal whether the username exists.
   const passwordOk = await bcrypt.compare(String(password || '').slice(0, 256),
@@ -1059,6 +1117,46 @@ app.post('/api/auth/2fa/disable', auth, authLimiter, wrap(async (req: any, res: 
   res.json({ ok: true, totpEnabled: false });
 }));
 
+app.get('/api/users/:id/image/:kind', auth, wrap(async (req: any, res: any) => {
+  const kind = req.params.kind;
+  if (kind !== 'snapshot' && kind !== 'profile')
+    return res.status(404).json({ error: 'לא נמצא' });
+  const col = kind === 'snapshot' ? 'cosmetic_snapshot' : 'profile_pic';
+  const row = await one(`SELECT ${col} AS img FROM users WHERE id=?`, [req.params.id]);
+  const img = String(row?.img || '');
+  const m = img.match(/^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return res.status(404).json({ error: 'אין תמונה' });
+  const etag = '"' + crypto.createHash('sha1').update(img).digest('hex') + '"';
+  res.setHeader('ETag', etag);
+  // Versioned URL (?v=hash): safe to cache hard; unversioned revalidates.
+  res.setHeader('Cache-Control', req.query.v
+    ? 'private, max-age=31536000, immutable' : 'private, max-age=300');
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  res.setHeader('Content-Type', `image/${m[1]}`);
+  res.send(Buffer.from(m[2], 'base64'));
+}));
+// ETag revalidation for heavy catalog GETs (audit N5): unchanged
+// payloads answer 304 instead of re-sending hundreds of KB. Per-user
+// payloads are still computed, but the wire cost drops to ~0 on hits.
+const ETAG_PATHS = new Set(['/api/cosmetics', '/api/guide', '/api/collections',
+  '/api/shop', '/api/summon', '/api/leaderboard', '/api/species']);
+app.use((req: any, res: any, next: any) => {
+  if (req.method !== 'GET' || !ETAG_PATHS.has(req.path)) return next();
+  // (status guard inside: errors never 304)
+  const origJson = res.json.bind(res);
+  res.json = (body: any) => {
+    try {
+      const text = JSON.stringify(body);
+      const etag = '"' + crypto.createHash('sha1').update(text).digest('hex') + '"';
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'private, no-cache');
+      if (res.statusCode === 200 && req.headers['if-none-match'] === etag) return res.status(304).end();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(text);
+    } catch { return origJson(body); }
+  };
+  next();
+});
 app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   const u = req.user;
   const [team, pc, inv, notifs, synced, recentRows, online, allSp] = await Promise.all([
@@ -1110,7 +1208,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
         .slice(0, 6).map((sp: any) => ({ id: sp.id, name: sp.name, hebrew: sp.hebrew, sprite: sp.sprite })) })), items: await getItems(), characters: (await getCharacters()).filter(c => c.active), gyms: ALL_GYMS, league: LEAGUE, leagues: LEAGUES,
     regions: REGION_DEFS.map(r => ({ ...r, badges: badgesOfRegion(parse(u.badges, []), r.id),
       current: (u.region || 'Kanto') === r.id })),
-    clock, services: await serviceState(u), cosmetics: cosmeticsPayload(u, await cosmeticUnlockStats(u.id)), genderChangeGold: (await gameConfig()).profile.genderChangeGold,
+    clock, services: await serviceState(u), cosmetics: { ...cosmeticsPayload(u, await cosmeticUnlockStats(u.id)), snapshot: userImageUrl(u.id, 'snapshot', u.cosmetic_snapshot || '') }, genderChangeGold: (await gameConfig()).profile.genderChangeGold,
     round2: sanitizeRound2((await gameConfig()).round2),
     round3: await round3Cfg(), evTrain: (await gameConfig()).evTrain,
     round4: await round4Cfg(),
@@ -1135,6 +1233,7 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     winterAvailable: u.winter_last !== period.day,
     weather: dailyWeather(undefined, period.day, clock), serverTime: now(),
     fieldBattles: await fieldBattleStats(u.id),
+    battleCosts: await battleCosts(),
     luck: await luckState(u.id),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
     totalPokemon: Number((await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
@@ -1202,6 +1301,17 @@ app.post('/api/starter', auth, wrap(async (req: any, res: any) => {
 // ---------- species / pokedex ----------
 const formSprite = (id: number) => `/sprites/pokemon/${id}.png`;
 const formArtwork = (id: number) => `/sprites/pokemon/other/official-artwork/${id}.png`;
+// Move details from the FULL canonical catalog (audit N8): a pokemon's
+// known moves may come from TM/move-master/egg and be absent from its
+// level learnset — detail screens must not fall back to "status".
+app.get('/api/moves', auth, wrap(async (req: any, res: any) => {
+  const names = [...new Set(String(req.query.names || '')
+    .split(',').map(s => s.trim().toLowerCase()).filter(s => /^[a-z0-9-]{2,40}$/.test(s)))]
+    .slice(0, 20);
+  const moves = await Promise.all(names.map(async name =>
+    ({ move: name, ...(await moveDef(name)) })));
+  res.json({ moves });
+}));
 app.get('/api/species', auth, wrap(async (req: any, res: any) => {
   const { search = '', type = '', gen = '', caught = '', sort = 'id', page = '1', zone = '', rarity = '', form = '', obtain = '' } = req.query;
   // Precomputed slim index (see species-index.ts) — no DB scan, no
@@ -1214,7 +1324,16 @@ app.get('/api/species', auth, wrap(async (req: any, res: any) => {
   const isCaught = (s: any) => owned.has(s.baseId || s.id);
   let list = form === 'mega' || form === 'primal' ? idx.formList.filter((s: any) => s.form === form)
     : form === 'all' ? [...idx.baseList, ...idx.formList] : idx.baseList;
-  if (search) list = list.filter((s: any) => s.name.includes(String(search).toLowerCase().replace(/\s+/g, '-')) || s.hebrew.includes(search) || String(s.id) === search || String(s.baseId || '') === search);
+  if (search) {
+    const needle = String(search).toLowerCase().replace(/\s+/g, '-');
+    // Search also matches a move the species can learn (level/TM):
+    // "Wild Charge" finds its learners instead of total:0 (audit N8).
+    const byId = new Map(idx.all.map((s: any) => [s.id, s]));
+    list = list.filter((s: any) => s.name.includes(needle) || s.hebrew.includes(search)
+      || String(s.id) === search || String(s.baseId || '') === search
+      || (byId.get(s.baseId || s.id)?.learnset || []).some((l: any) => l.move === needle)
+      || (byId.get(s.baseId || s.id)?.tmMoves || []).includes(needle));
+  }
   if (type) list = list.filter((s: any) => s.types.includes(type));
   if (gen) list = list.filter((s: any) => s.generation === Number(gen));
   if (zone) list = list.filter((s: any) => s.zones.includes(String(zone)));
@@ -1264,7 +1383,7 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
     frontier = next;
   }
   const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
-  const moves = await Promise.all(sp.learnset.slice(0, 40)
+  const moves = await Promise.all(sp.learnset
     .map(async (l: any) => ({ ...l, ...(await getMove(l.move)) })));
   // ---- guide page data, computed from the real mechanics ----
   const baseId = sp.baseId || sp.id;
@@ -1868,6 +1987,17 @@ async function captureView(userId: string, b: Battle, opp: Fighter,
     lastAttempt: b.lastCaptureAttempt || null,
   };
 }
+// Pending-move prompt data shipped WITH the battle/result payload, so
+// the learn/sacrifice buttons are usable immediately instead of after
+// a separate fetch (audit item 18).
+async function pendingMoveDetails(pub: any) {
+  if (!pub?.pendingMoves?.length) return null;
+  const head = pub.pendingMoves[0];
+  const detail = async (move: string, level: number | null) =>
+    ({ move, level, ...(await moveDef(move)) });
+  return { pending: await detail(head.move, head.level),
+    current: await Promise.all((pub.moves || []).map((m: string) => detail(m, null))) };
+}
 async function battleView(userId: string, b: Battle) {
   const active = await loadInstance(b.activeId);
   const opp = b.opponents[b.idx] ? ensureFighter(b.opponents[b.idx]) : b.opponents[b.idx];
@@ -1890,7 +2020,11 @@ async function battleView(userId: string, b: Battle) {
     // explicit typeImmune flag for the client to label.
     const rawEff = opp ? typeEffectiveness(md.type, opp.types) : 1;
     md.typeImmune = !!opp && typeImmunityBlocksMove(md, active?.pub.types || [], rawEff);
-    md.eff = isStatusMoveDef(md) ? (md.typeImmune ? 0 : 1) : rawEff;
+    // Ability immunity (Levitate/Soundproof/...) zeroes the displayed
+    // effectiveness exactly like it zeroes the damage.
+    md.abilityImmune = opp ? abilityImmunity(md, opp, rawEff) : '';
+    md.eff = md.abilityImmune ? 0
+      : isStatusMoveDef(md) ? (md.typeImmune ? 0 : 1) : rawEff;
     md.stab = !isStatusMoveDef(md) && !!(active?.pub.types || []).includes(md.type);
     moveDetails.push(md);
   }
@@ -1910,9 +2044,11 @@ async function battleView(userId: string, b: Battle) {
     confusion: pVol.confusionTurns > 0, confusionTurns: pVol.confusionTurns,
     cursed: pVol.cursed, volatile: pVol, statStages: b.playerStages,
     statusTags: statusTagsOf(playerCombatant), ailments: ailmentsDetail(playerCombatant),
+    pendingMoveDetails: await pendingMoveDetails(active.pub),
     movePp: Object.fromEntries(moveDetails.map((m: any) => [m.name, m.currentPp])) } : active?.pub;
   const opponentOut = opp && oppCombatant ? { ...opp, ivs: undefined,
     ivGrade: ivGrade(opp.ivPercent),
+    ability: String(opp.volatile?.abilityOverride || (opp.abilities || [])[0] || ''),
     status: opp.status || '', confusion: oppCombatant.volatile.confusionTurns > 0,
     confusionTurns: oppCombatant.volatile.confusionTurns, cursed: oppCombatant.volatile.cursed,
     volatile: oppCombatant.volatile, statStages: opp.stages,
@@ -1976,6 +2112,7 @@ async function battleView(userId: string, b: Battle) {
     capture, lastCaptureAttempt: b.lastCaptureAttempt || null,
     zone, levelLow: b.levelLow, levelHigh: b.levelHigh,
     weather: await battleWeather(b), rewardSilver: b.rewardSilver, field: ensureField(b.field),
+    costs: await battleCosts(),
     turn: b.turn || 0, clock: await clockNow(),
     turnTimer: { enabled: timerCfg.enabled, seconds: timerCfg.seconds,
       timeoutsToForfeit: timerCfg.timeoutsToForfeit,
@@ -2707,6 +2844,7 @@ async function battleActionInner(req: any, res: any) {
     // HP in the response comes straight from the DB: a fainted pokemon
     // stays fainted after fleeing/losing — never shown back at full HP.
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
+    if (activeAfter) activeAfter.pendingMoveDetails = await pendingMoveDetails(activeAfter);
     const fieldBattles = (b.kind === 'wild' || b.kind === 'field-trainer')
       ? await fieldBattleStats(req.user.id) : null;
     const payload = { battle: null, battleId: b.id, result, log: b.log.slice(-10), opponent,
@@ -3430,6 +3568,10 @@ app.post('/api/shop/sell', auth, wrap(async (req: any, res: any) => {
   const item = await getItem(req.body.itemId);
   const qty = Math.max(1, Math.floor(Number(req.body.qty || 1)));
   if (!item) return res.status(400).json({ error: 'אין מספיק מהפריט' });
+  // Gold-priced items (Master Ball = 50 gold) must never sell for a
+  // handful of silver (audit N11).
+  if (Number(item.gold) > 0 && !(Number(item.price) > 0))
+    return res.status(400).json({ error: 'פריט זהב לא נמכר תמורת כסף' });
   const gained = Math.floor((item.price || 100) / 2) * qty;
   const payload = await tx(async () => {
     if (!(await takeItem(req.user.id, req.body.itemId, qty)))
@@ -4362,13 +4504,17 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
     // Per-message menu rights, computed server-side (same rules the
     // PUT/DELETE endpoints enforce) so the client only shows the menu
     // where it will actually work.
+    if (m.user_id) {
+      m.cosmetic_snapshot = userImageUrl(m.user_id, 'snapshot', m.cosmetic_snapshot || '');
+      m.profile_pic = userImageUrl(m.user_id, 'profile', m.profile_pic || '');
+    }
     m.mine = isOwnChatMessage(req.user, m);
     m.canEdit = canEditChatMessage(req.user, m, now());
     m.canDelete = canDeleteChatMessage(req.user, m);
   }
   const onlineRows = await q(`SELECT id, username, trainer_name, level, is_admin, role, trainer_avatar, profile_pic, profile_frame, title, device, last_seen FROM users
     WHERE last_seen > ? ORDER BY level DESC LIMIT 30`, [now() - 10 * 60 * 1000]);
-  const online = onlineRows.map((o: any) => ({ ...o, role: roleOf(o), isAdmin: roleOf(o) === 'admin', online: true }));
+  const online = onlineRows.map((o: any) => ({ ...o, profile_pic: userImageUrl(o.id, 'profile', o.profile_pic || ''), role: roleOf(o), isAdmin: roleOf(o) === 'admin', online: true }));
   // Friends tab: who I follow, who follows me (mutual flagged), each with
   // online state + device.
   const friendRows = async (sql: string) => q(sql, [req.user.id]);
@@ -4384,7 +4530,7 @@ app.get('/api/chat', auth, wrap(async (req: any, res: any) => {
   ]);
   const followingIds = new Set(followingRows.map((r: any) => r.id));
   const followerIds = new Set(followerRows.map((r: any) => r.id));
-  const friendPub = (r: any) => ({ ...r, role: roleOf(r), isAdmin: roleOf(r) === 'admin',
+  const friendPub = (r: any) => ({ ...r, profile_pic: userImageUrl(r.id, 'profile', r.profile_pic || ''), role: roleOf(r), isAdmin: roleOf(r) === 'admin',
     online: Number(r.last_seen || 0) > now() - 10 * 60 * 1000,
     mutual: followingIds.has(r.id) && followerIds.has(r.id),
     iFollow: followingIds.has(r.id), followsMe: followerIds.has(r.id) });
@@ -4567,6 +4713,7 @@ app.post('/api/moderation/mute', auth, moderationOnly, wrap(async (req: any, res
   res.json({ ok: true, minutes, mutedUntil: minutes > 0 ? now() + minutes * 60000 : 0 });
 }));
 const threadPub = (t: any, cats: any[] = []) => ({ ...t, body: sanitizeRich(t.body),
+  profile_pic: t.user_id ? userImageUrl(t.user_id, 'profile', t.profile_pic || '') : (t.profile_pic || ''),
   locked: !!Number(t.locked), pinned: !!Number(t.pinned),
   category: t.category || 'general',
   categoryHe: cats.length ? forumCategoryOf(cats, t.category).he : (t.category || 'general'),
@@ -4651,6 +4798,7 @@ app.get('/api/forum/:id', auth, wrap(async (req: any, res: any) => {
   res.json({ thread: threadPub({ ...thread, replies: posts.length,
       authorRole: roleOf({ role: thread.author_role, is_admin: thread.author_is_admin }) }, cfg4.forumCategories),
     posts: posts.map((p: any) => ({ ...p, body: sanitizeRich(p.body),
+      profile_pic: p.user_id ? userImageUrl(p.user_id, 'profile', p.profile_pic || '') : (p.profile_pic || ''),
       authorRole: roleOf({ role: p.author_role, is_admin: p.author_is_admin }) })),
     categories: cfg4.forumCategories });
 }));
@@ -4714,7 +4862,9 @@ app.post('/api/messages', auth, wrap(async (req: any, res: any) => {
 }));
 app.get('/api/leaderboard', auth, wrap(async (req: any, res: any) => {
   const [users, pokeAgg, battleAgg, exp] = await Promise.all([
-    q('SELECT * FROM users'),
+    q(`SELECT id, username, trainer_name, level, trainer_avatar, profile_pic,
+         profile_frame, profile_status, title, device, last_seen, badges,
+         silver, gold, stats FROM users`),
     q(`SELECT user_id, COUNT(*) AS total, COUNT(DISTINCT species_id) AS dex,
         SUM(CASE WHEN shiny=1 THEN 1 ELSE 0 END) AS shiny
        FROM pokemon_instances GROUP BY user_id`),
@@ -4730,7 +4880,7 @@ app.get('/api/leaderboard', auth, wrap(async (req: any, res: any) => {
     const stats = parse(u.stats, {});
     const poke = pokeBy.get(u.id) || {}; const bat = battleBy.get(u.id) || {};
     return { id: u.id, username: u.username, trainerName: u.trainer_name, level: u.level,
-      avatar: u.trainer_avatar || '', profilePic: u.profile_pic || '',
+      avatar: u.trainer_avatar || '', profilePic: userImageUrl(u.id, 'profile', u.profile_pic || ''),
       profileFrame: u.profile_frame || 'classic', status: u.profile_status || '',
       title: u.title || '', device: u.device || '',
       online: Number(u.last_seen || 0) > now() - 10 * 60 * 1000,
@@ -5289,14 +5439,14 @@ app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   const price = isRelearn ? cfg.masterRelearnPrice : cfg.masterTeachPrice;
   let moves = [...loaded.pub.moves];
   const replace = String(req.body.replaceMove || '');
-  if (moves.length >= 4) {
-    const idx = replace ? moves.indexOf(replace) : 0;
-    if (idx < 0) return res.status(400).json({ error: 'המהלך להחלפה לא נמצא' });
-    moves.splice(idx, 1);
-  }
+  const replaceIdx = moves.length >= 4 ? (replace ? moves.indexOf(replace) : 0) : -1;
+  if (moves.length >= 4 && replaceIdx < 0)
+    return res.status(400).json({ error: 'המהלך להחלפה לא נמצא' });
   const paid = await paySilver(req.user.id, price, isRelearn ? 'הזכרת מהלך' : 'לימוד מהלך');
   if (!paid.ok) return res.status(400).json({ error: paid.error });
-  moves = [...new Set([...moves, moveName])].slice(-4);
+  // Replace IN PLACE (like TM) so move order never shuffles (item 22).
+  if (replaceIdx >= 0) moves[replaceIdx] = moveName;
+  else moves = [...moves, moveName];
   await run('UPDATE pokemon_instances SET moves=? WHERE id=?', [JSON.stringify(moves), req.body.pokemonId]);
   res.json({ ok: true, moves, price, relearn: isRelearn, silver: paid.silver,
     pokemon: (await loadInstance(req.body.pokemonId))!.pub });
@@ -5351,6 +5501,7 @@ app.get('/api/news/:id', auth, wrap(async (req: any, res: any) => {
     WHERE c.news_id=? ORDER BY c.created_at`, [req.params.id]);
   res.json({ post: newsPub(post),
     comments: comments.map((c: any) => ({ ...c, body: sanitizeRich(c.body),
+      profile_pic: c.user_id ? userImageUrl(c.user_id, 'profile', c.profile_pic || '') : (c.profile_pic || ''),
       role: roleOf({ role: c.user_role, is_admin: c.is_admin }),
       isAdmin: roleOf({ role: c.user_role, is_admin: c.is_admin }) === 'admin', mine: c.user_id === req.user.id })) });
 }));
@@ -7041,7 +7192,7 @@ app.get('/api/profile/:username', auth, wrap(async (req: any, res: any) => {
 }));
 app.put('/api/profile', auth, wrap(async (req: any, res: any) => {
   const b = req.body || {}; const u = req.user;
-  const displayName = String(b.displayName ?? u.trainer_name).normalize('NFC').trim().slice(0, 30);
+  const displayName = await cleanTrainerName(b.displayName ?? u.trainer_name, u.trainer_name);
   if (displayName.length < 2) return res.status(400).json({ error: 'כינוי תצוגה קצר מדי' });
   const status = (await moderate(u, 'profile', String(b.status ?? u.profile_status ?? '').normalize('NFC').trim().slice(0, 80))).body;
   const bio = (await moderate(u, 'profile', String(b.bio ?? u.bio ?? '').normalize('NFC').trim().slice(0, 400))).body;
@@ -7050,6 +7201,9 @@ app.put('/api/profile', auth, wrap(async (req: any, res: any) => {
   if (!ownedFrameIds(u).includes(frame))
     return res.status(403).json({ error: 'המסגרת הזו עדיין לא בבעלותך — קנה אותה בזהב' });
   let pic = String(b.picture ?? u.profile_pic ?? '');
+  // The client now receives the picture as a URL; sending it back
+  // unchanged means "keep the stored image", not a new upload.
+  if (pic.startsWith('/api/users/')) pic = u.profile_pic || '';
   if (pic && !/^pokemon:\d{1,4}$/.test(pic) && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(pic))
     return res.status(400).json({ error: 'תמונת פרופיל לא תקינה' });
   if (pic.length > 400_000) return res.status(400).json({ error: 'התמונה גדולה מדי' });
@@ -7062,7 +7216,9 @@ app.put('/api/profile', auth, wrap(async (req: any, res: any) => {
   await run(`UPDATE users SET trainer_name=?, profile_status=?, bio=?, profile_bg=?, profile_frame=?,
       profile_pic=?, privacy_team=?, privacy_stats=?, featured_species=? WHERE id=?`,
     [displayName, status, bio, bg, frame, pic,
-     b.privacyTeam ? 1 : 0, b.privacyStats ? 1 : 0, featured, u.id]);
+     b.privacyTeam === undefined ? Number(u.privacy_team || 0) : (b.privacyTeam ? 1 : 0),
+     b.privacyStats === undefined ? Number(u.privacy_stats || 0) : (b.privacyStats ? 1 : 0),
+     featured, u.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [u.id]);
   res.json(await profilePayload(fresh, fresh));
 }));
@@ -7088,7 +7244,7 @@ app.post('/api/profile/frame/buy', auth, wrap(async (req: any, res: any) => {
 }));
 // ---------- trainer cosmetics (layered dress-up) ----------
 app.get('/api/cosmetics', auth, wrap(async (req: any, res: any) => {
-  res.json({ ...cosmeticsPayload(req.user, await cosmeticUnlockStats(req.user.id)), silver: req.user.silver, gold: req.user.gold });
+  res.json({ ...cosmeticsPayload(req.user, await cosmeticUnlockStats(req.user.id)), snapshot: userImageUrl(req.user.id, 'snapshot', req.user.cosmetic_snapshot || ''), silver: req.user.silver, gold: req.user.gold });
 }));
 app.post('/api/cosmetics/base', auth, wrap(async (req: any, res: any) => {
   if (!isCosmeticBase(req.body.base))
@@ -7099,7 +7255,7 @@ app.post('/api/cosmetics/base', auth, wrap(async (req: any, res: any) => {
     return res.status(403).json({ error: 'שינוי מגדר נעשה בהגדרות הפרופיל בתמורת זהב' });
   await run('UPDATE users SET cosmetic_base=?, gender=? WHERE id=?', [gender, gender, req.user.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, ...cosmeticsPayload(fresh), user: publicUser(fresh) });
+  res.json({ ok: true, ...cosmeticsPayload(fresh), snapshot: userImageUrl(fresh.id, 'snapshot', fresh.cosmetic_snapshot || ''), user: publicUser(fresh) });
 }));
 app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
   const item = cosmeticById(String(req.body.itemId || ''));
@@ -7143,7 +7299,7 @@ app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
   if (bought === 'owned') return res.status(409).json({ error: 'הפריט כבר בארון שלך' });
   if (bought === 'funds') return res.status(400).json({ error: 'אין מספיק מטבעות' });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, ...cosmeticsPayload(fresh, await cosmeticUnlockStats(fresh.id)), silver: fresh.silver, gold: fresh.gold, user: publicUser(fresh) });
+  res.json({ ok: true, ...cosmeticsPayload(fresh, await cosmeticUnlockStats(fresh.id)), snapshot: userImageUrl(fresh.id, 'snapshot', fresh.cosmetic_snapshot || ''), silver: fresh.silver, gold: fresh.gold, user: publicUser(fresh) });
 }));
 app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
   const slot = String(req.body.slot || '');
@@ -7164,11 +7320,17 @@ app.post('/api/cosmetics/equip', auth, wrap(async (req: any, res: any) => {
   }
   await run('UPDATE users SET equipped_cosmetics=? WHERE id=?', [JSON.stringify(equipped), req.user.id]);
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, ...cosmeticsPayload(fresh), user: publicUser(fresh) });
+  // Slim response (audit N17): the client already holds the catalog;
+  // re-sending ~1.5MB per equip made wearing a set take seconds.
+  const full = cosmeticsPayload(fresh);
+  res.json({ ok: true, equipped: full.equipped, owned: full.owned,
+    bonuses: full.bonuses, capPct: full.capPct, base: full.base,
+    gender: full.gender, snapshot: userImageUrl(fresh.id, 'snapshot', fresh.cosmetic_snapshot || ''),
+    user: publicUser(fresh) });
 }));
 app.post('/api/cosmetics/snapshot', auth, wrap(async (req: any, res: any) => {
   const img = String(req.body?.image || '');
-  if (!/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 1500000)
+  if (!/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 600000)
     return res.status(400).json({ error: 'תמונת דמות לא תקינה' });
   await run('UPDATE users SET cosmetic_snapshot=? WHERE id=?', [img, req.user.id]);
   res.json({ ok: true });
@@ -7239,7 +7401,16 @@ async function summonPayload(user: any) {
   const pub = banners.filter(b => bannerActive(b, now())).map(rawB => {
     const poolIds = rawB.kind === 'pokemon' ? summonPoolIds(rawB, all) : [];
     const featuredIds = resolveFeaturedIds(rawB, poolIds, now());
-    const b = { ...rawB, featuredSpeciesIds: featuredIds };
+    // Desc text must name the CURRENT featured set, not a stale manual
+    // list from a previous rotation (audit N9).
+    const featuredNames = featuredIds.map(id => byId.get(id)?.name)
+      .filter(Boolean).map((n: string) => n.replace(/-/g, ' ')
+        .replace(/\b\w/g, c => c.toUpperCase()));
+    const desc = featuredNames.length && /Rate-Up/.test(rawB.desc || '')
+      ? String(rawB.desc).replace(/Rate-Up[^.,]*/,
+          `Rate-Up ל־${featuredNames.join(', ')}`)
+      : rawB.desc;
+    const b = { ...rawB, desc, featuredSpeciesIds: featuredIds };
     const weightTotal = b.itemRewards.reduce((sum, r) => sum + r.weight, 0) || 1;
     return {
       ...b, ticketItemId: ticketItemId(b.id),
@@ -7846,7 +8017,7 @@ app.post('/api/settings/gender', auth, wrap(async (req: any, res: any) => {
   if (changed === 'funds')
     return res.status(400).json({ error: `שינוי מגדר עולה ${price} זהב — אין לך מספיק` });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, price, user: publicUser(fresh), cosmetics: cosmeticsPayload(fresh) });
+  res.json({ ok: true, price, user: publicUser(fresh), cosmetics: { ...cosmeticsPayload(fresh), snapshot: userImageUrl(fresh.id, 'snapshot', fresh.cosmetic_snapshot || '') } });
 }));
 app.post('/api/settings/password', auth, wrap(async (req: any, res: any) => {
   const { currentPassword, newPassword } = req.body || {};
@@ -7867,6 +8038,21 @@ app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) =
   if (!(await bcrypt.compare(String(req.body.password || ''), req.user.password_hash)))
     return res.status(401).json({ error: 'הסיסמה שגויה — החשבון לא נמחק' });
   const id = req.user.id;
+  // Guild leadership passes on (or the guild disbands) exactly like
+  // leave — never a guild whose leader_id points at a deleted user.
+  const myGuild = await one(
+    'SELECT guild_id, role FROM guild_members WHERE user_id=?', [id]).catch(() => null);
+  let guildNote: any = null;
+  if (myGuild) {
+    const members = await q(
+      'SELECT * FROM guild_members WHERE guild_id=? ORDER BY joined_at', [myGuild.guild_id]);
+    const others = members.filter((m: any) => m.user_id !== id);
+    if (!others.length) guildNote = { disband: myGuild.guild_id };
+    else if (myGuild.role === 'leader') {
+      const next = others.find((m: any) => m.role === 'officer') || others[0];
+      guildNote = { guildId: myGuild.guild_id, newLeader: next.user_id };
+    }
+  }
   await tx(async () => {
     for (const [table, col] of [
       ['pokemon_instances', 'user_id'], ['inventory', 'user_id'], ['farm_plots', 'user_id'],
@@ -7881,12 +8067,28 @@ app.post('/api/settings/delete-account', auth, wrap(async (req: any, res: any) =
       ['follows', 'follower_id'], ['follows', 'following_id'],
       ['market_listings', 'seller_id'], ['workshop_jobs', 'user_id'],
       ['auth_tokens', 'user_id'],
+      // Orphans the old delete left behind (audit N15).
+      ['summon_tickets', 'user_id'], ['summon_pity', 'user_id'],
+      ['summon_history', 'user_id'], ['store_orders', 'user_id'],
+      ['guild_donations', 'user_id'], ['guild_messages', 'user_id'],
+      ['moderation_events', 'user_id'], ['idempotency_keys', 'user_id'],
     ] as [string, string][])
       await run(`DELETE FROM ${table} WHERE ${col}=?`, [id]);
     await run('DELETE FROM trades WHERE from_user=? OR to_user=?', [id, id]);
     await run('DELETE FROM messages WHERE from_user=? OR to_user=?', [id, id]);
     await run('DELETE FROM gift_log WHERE from_user=? OR to_user=?', [id, id]);
+    await run('DELETE FROM pvp_invites WHERE from_user=? OR to_user=?', [id, id]);
+    await run('DELETE FROM pvp_live WHERE p1=? OR p2=?', [id, id]);
     await run('DELETE FROM guild_members WHERE user_id=?', [id]);
+    if (guildNote?.disband) {
+      await run('DELETE FROM guild_messages WHERE guild_id=?', [guildNote.disband]);
+      await run('DELETE FROM guild_requests WHERE guild_id=?', [guildNote.disband]);
+      await run('DELETE FROM guild_donations WHERE guild_id=?', [guildNote.disband]);
+      await run('DELETE FROM guilds WHERE id=?', [guildNote.disband]);
+    } else if (guildNote?.newLeader) {
+      await run("UPDATE guild_members SET role='leader' WHERE user_id=?", [guildNote.newLeader]);
+      await run('UPDATE guilds SET leader_id=? WHERE id=?', [guildNote.newLeader, guildNote.guildId]);
+    }
     await run('DELETE FROM guild_requests WHERE user_id=?', [id]);
     await run('DELETE FROM forum_reads WHERE user_id=?', [id]);
     await run("UPDATE pvp_invites SET status='cancelled' WHERE (from_user=? OR to_user=?) AND status='pending'", [id, id]);
@@ -8672,7 +8874,7 @@ app.get('/api/guilds/:id', auth, wrap(async (req: any, res: any) => {
       : Promise.resolve([]),
   ]) : [[], [], []];
   res.json({ guild: pub,
-    members: members.map((m: any) => ({ ...m, roleHe: GUILD_ROLE_HE[m.role] || m.role,
+    members: members.map((m: any) => ({ ...m, profile_pic: userImageUrl(m.id, 'profile', m.profile_pic || ''), roleHe: GUILD_ROLE_HE[m.role] || m.role,
       online: Number(m.last_seen || 0) > now() - 10 * 60 * 1000, me: m.id === req.user.id })),
     messages: [...messages].reverse(), donations,
     requests: requests.map((r: any) => ({ id: r.id, userId: r.user_id, kind: r.kind,

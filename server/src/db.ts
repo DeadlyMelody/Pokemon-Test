@@ -522,6 +522,7 @@ export async function migrate() {
     // How the pokemon was obtained: ball item id / egg / starter / admin.
     // Legacy rows stay '' (unknown) — never invented retroactively.
     ['pokemon_instances', 'origin', "TEXT DEFAULT ''"],
+    ['pokemon_instances', 'origin_estimated', 'INTEGER DEFAULT 0'],
     // Move meta from PokeAPI (ailment/flinch/stat chances, stat changes,
     // target, priority) — older caches only had the ailment name, which
     // forced a flat 35% secondary chance for every damaging move.
@@ -583,6 +584,32 @@ export async function migrate() {
   }
   // One account per email (case-insensitive); legacy rows with '' excluded.
   await q("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(lower(email)) WHERE email <> ''");
+  // One account per username regardless of case (audit N7). Guarded:
+  // if legacy case-variant duplicates exist, keep serving and log
+  // instead of failing startup — registration still rejects variants.
+  try {
+    await q('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower_unique ON users(lower(username))');
+  } catch (e: any) {
+    console.error('[migrate] username lower-unique index skipped (duplicates?):', e?.message || e);
+  }
+  // Legacy duplicate item stacks merge into the canonical item
+  // (audit N10): quantities are preserved exactly, idempotent.
+  for (const [legacy, canonical] of [['juice', 'lemonade'], ['berry', 'oran-berry']]) {
+    const rows = await q('SELECT user_id, qty FROM inventory WHERE item_id=?', [legacy])
+      .catch(() => []);
+    for (const r of rows) {
+      if (Number(r.qty) > 0)
+        await q(`INSERT INTO inventory (user_id,item_id,qty) VALUES (?,?,?)
+          ON CONFLICT(user_id,item_id) DO UPDATE SET qty = inventory.qty + excluded.qty`,
+          [r.user_id, canonical, Number(r.qty)]);
+    }
+    if (rows.length) {
+      await q('DELETE FROM inventory WHERE item_id=?', [legacy]);
+      await q('UPDATE market_listings SET item_id=? WHERE item_id=?', [canonical, legacy])
+        .catch(() => {});
+      console.log(`[migrate] merged legacy item ${legacy} -> ${canonical} (${rows.length} stacks)`);
+    }
+  }
   // Roles backfill: legacy admins become role='admin' (Melody included),
   // then is_admin is re-synced from the role so the two never disagree.
   await q("UPDATE users SET role='admin' WHERE is_admin=1 AND (role IS NULL OR role='')");
@@ -666,7 +693,7 @@ async function backfillOrigin() {
   }
   const counts: Record<string, number> = {};
   for (const [id, origin] of restored) {
-    await q('UPDATE pokemon_instances SET origin=? WHERE id=?', [origin, id]);
+    await q('UPDATE pokemon_instances SET origin=?, origin_estimated=1 WHERE id=?', [origin, id]);
     counts[origin] = (counts[origin] || 0) + 1;
   }
   if (restored.size)

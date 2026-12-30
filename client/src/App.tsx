@@ -142,6 +142,15 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => initialTheme());
   const toggleTheme = () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); applyTheme(next); }; // remount page after in-page admin edit
   const bootRef = useRef<any>(undefined);
+  // Refresh generation (audit item 16): a slow older bootstrap must
+  // never overwrite a newer one that already landed.
+  const refreshGenRef = useRef(0);
+  const patchBoot = (patch: any) => {
+    if (!bootRef.current || !patch) return;
+    const next = { ...bootRef.current, ...patch };
+    bootRef.current = next;
+    setBoot(next);
+  };
   // Day/night follows the game clock everywhere, never the device clock.
   const gameClock = useGameClock(boot?.clock);
 
@@ -152,12 +161,14 @@ export default function App() {
   // on navigation. A transient failure must not log the player out — only
   // a real 401 does.
   const refresh = async (source: string = 'action') => {
+    const gen = ++refreshGenRef.current;
     try {
       const prev = bootRef.current?.user;
       // Refreshes after the first full bootstrap use the lite payload
       // (no static catalogs) merged over what we already have.
       const lite = !!bootRef.current;
       const raw = await api(lite ? '/api/bootstrap?lite=1' : '/api/bootstrap');
+      if (gen !== refreshGenRef.current) return bootRef.current;
       const data = lite ? { ...bootRef.current, ...raw,
         cosmetics: { ...(bootRef.current.cosmetics || {}), ...(raw.cosmetics || {}) } } : raw;
       bootRef.current = data; setBoot(data);
@@ -289,7 +300,7 @@ export default function App() {
     if (!(id > 0)) { go('pokedex'); return; }
     go('pokedex', { dexSpeciesId: id });
   };
-  const ctx = { boot, refresh, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openPokedex, openNews, openNotifications: () => setNotifOpen(true), openTutorial: () => setTutorialOpen(true) };
+  const ctx = { boot, refresh, patchBoot, say, go, battle, setBattle: setBattleTracked, setView, openProfile, openPokedex, openNews, openNotifications: () => setNotifOpen(true), openTutorial: () => setTutorialOpen(true) };
 
   // Top menu links removed by owner request (home/city/team/shop):
   // routes, sidebar drawer and bottom nav still reach every page.

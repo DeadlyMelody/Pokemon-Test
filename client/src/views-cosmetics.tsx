@@ -103,7 +103,7 @@ export function WardrobeView({ ctx }: any) {
         const snap = await saveCosmeticSnapshot({ ...data, ...r });
         if (snap) setData((d: any) => ({ ...d, snapshot: snap }));
       }
-      setTryOn(null);
+      setTryOn(null); setTrySet(null);
       if (okMsg) say(okMsg, 'success');
       refresh();
     } catch (e: any) { say(e.message, 'error'); }

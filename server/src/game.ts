@@ -221,6 +221,7 @@ export function serializeInstance(r: any, speciesIn: any) {
     hp: Math.max(0, Math.min(Number(r.hp) || 0, stats.hp)), maxHp: stats.hp, stats, ivs, evs, evTotal: evTotal(evs), ivPercent: pct, ivGrade: ivGrade(pct),
     nature: r.nature, natureEn: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()),
     natureHe: (r.nature || 'hardy').replace(/^./, (c: string) => c.toUpperCase()), origin: r.origin || '',
+    originEstimated: !!Number(r.origin_estimated || 0) || r.origin === 'wild',
     natureUp: NATURES[r.nature]?.up || null, natureDown: NATURES[r.nature]?.down || null, happiness: r.happiness,
     gender: genderOf(r, species),
     shiny: !!r.shiny, location: r.location, slot: r.slot, moves: parse(r.moves, []),
