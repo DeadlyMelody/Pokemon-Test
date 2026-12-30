@@ -1057,8 +1057,18 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
     totalPokemon: Number((await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
   };
-  if (lite) for (const k of ['starters', 'zones', 'items', 'characters', 'gyms',
-    'league', 'leagues', 'trainers', 'quests']) delete payload[k];
+  if (lite) {
+    for (const k of ['starters', 'zones', 'items', 'characters', 'gyms',
+      'league', 'leagues', 'trainers', 'quests']) delete payload[k];
+    // Cosmetics catalog/art is ~1.5MB live; lite keeps only the
+    // per-user dynamic state, client merges over the full catalog.
+    if (payload.cosmetics) {
+      const c = payload.cosmetics;
+      payload.cosmetics = { base: c.base, gender: c.gender, owned: c.owned,
+        equipped: c.equipped, snapshot: c.snapshot, bonuses: c.bonuses,
+        capPct: c.capPct, unlockStats: c.unlockStats };
+    }
+  }
   res.json(payload);
 }));
 
