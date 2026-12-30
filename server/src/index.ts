@@ -12,7 +12,7 @@ import {
   grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus, evolutionDecision, maybePendingEvolution, pendingMoveDecision,
   bumpStat, addCurrency, tryDebitCurrency, ivPercent, ivGrade, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
-  loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride, rarityOf, formOf,
+  loadAllSpecies, getSpeciesOverrides, applySpeciesOverride, saveSpeciesOverride, deleteSpeciesOverride, rarityOf, formOf, applyForm,
 } from './game.js';
 import { ZONES, LEAGUE, TRAINERS, STARTERS, QUESTS, typeEffectiveness, NATURES, REGIONS, TYPE_CHART, MOVES, speciesInZone, legendaryInZone, speciesZones, speciesInRegion, learnsetFor, spriteUrl, artworkUrl } from './data.js';
 import { getItems, getItem, getCharacters, seedCatalog, invalidateCatalog, ITEM_KINDS, categoryOf } from './catalog.js';
@@ -5426,13 +5426,36 @@ app.get('/api/players', auth, wrap(async (req: any, res: any) => {
   if (visible.length) {
     const ids = visible.map((u: any) => u.id);
     const rows = await q(
-      `SELECT id, user_id, species_id, nickname, level, ivs, shiny, location, slot, gender
+      `SELECT id, user_id, species_id, form_id, nickname, level, ivs, shiny, location, slot, gender
        FROM pokemon_instances WHERE user_id IN (${ids.map(() => '?').join(',')})
        ORDER BY user_id, location, slot, caught_at`, ids);
-    const speciesById = new Map((await loadAllSpecies(true)).map((sp: any) => [sp.id, sp]));
+    // Slim species lookup: only the species actually listed, only the
+    // display columns (loading the whole species table here was most
+    // of the old 5.9s).
+    const speciesIds = [...new Set(rows.map((r: any) => Number(r.species_id)))];
+    const [speciesRows, overrides] = await Promise.all([
+      speciesIds.length ? q(
+        `SELECT id, name, hebrew_name, types, is_legendary, is_mythical,
+                sprite, sprite_shiny FROM species_cache
+         WHERE id IN (${speciesIds.map(() => '?').join(',')})`, speciesIds) : [],
+      getSpeciesOverrides(),
+    ]);
+    const speciesById = new Map(speciesRows.map((r: any) => [Number(r.id),
+      applySpeciesOverride({ id: r.id, name: r.name, hebrew: r.hebrew_name || '',
+        types: parse(r.types, []), legendary: !!r.is_legendary,
+        mythical: !!r.is_mythical, sprite: r.sprite,
+        spriteShiny: r.sprite_shiny }, overrides.get(Number(r.id)))]));
     for (const r of rows) {
-      const sp: any = speciesById.get(r.species_id);
-      if (!sp) continue;
+      let sp: any = speciesById.get(Number(r.species_id));
+      if (!sp) {
+        const ov = overrides.get(Number(r.species_id));
+        if (!ov?.isCustom) continue;
+        sp = applySpeciesOverride({ id: r.species_id, name: ov.data?.name || '',
+          hebrew: ov.data?.hebrew || '', types: ov.data?.types || ['normal'],
+          legendary: !!ov.data?.legendary, mythical: !!ov.data?.mythical,
+          sprite: ov.data?.sprite || '', spriteShiny: ov.data?.spriteShiny || '' }, ov);
+      }
+      sp = applyForm(sp, r);
       const pct = ivPercent(parse(r.ivs, {}));
       const view = { id: r.id, speciesId: r.species_id, name: sp.name,
         hebrew: sp.hebrew, nickname: r.nickname || '', level: r.level,
