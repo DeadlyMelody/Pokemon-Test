@@ -144,12 +144,23 @@ export function SummoningView({ ctx }: any) {
   const [nowMs, setNowMs] = useState(Date.now());
   const timer = useRef<any>(null);
 
-  const load = () => api('/api/summon').then((d: any) => {
+  const load = (preferBannerId?: string) => api('/api/summon').then((d: any) => {
     setData(d);
     setSelectedId((cur: string) =>
-      d.banners.some((b: any) => b.id === cur) ? cur : d.banners[0]?.id || '');
+      preferBannerId && d.banners.some((b: any) => b.id === preferBannerId)
+        ? preferBannerId
+        : d.banners.some((b: any) => b.id === cur) ? cur
+        : (d.banners.find((b: any) => b.tickets > 0) || d.banners[0])?.id || '');
   }).catch((e: any) => say(e.message, 'error'));
   useEffect(() => { load(); }, []);
+  // The tutorial grants its free ticket while this page is already
+  // mounted; reload so the ticket count and pull button update live
+  // (and land on the banner that received the ticket) without a refresh.
+  useEffect(() => {
+    const onReload = (e: any) => load(e.detail?.bannerId);
+    window.addEventListener('pokenerds:summon-reload', onReload);
+    return () => window.removeEventListener('pokenerds:summon-reload', onReload);
+  }, []); // eslint-disable-line
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1000);
     return () => { clearInterval(t); if (timer.current) clearTimeout(timer.current); };

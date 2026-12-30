@@ -161,19 +161,19 @@ export function TutorialOverlay({ ctx, onClose }: any) {
   const claimSummon = async () => {
     setBusy(true);
     try {
-      await api('/api/tutorial/free-summon', { body: {} });
+      const r = await api('/api/tutorial/free-summon', { body: {} });
       setSummonClaimed(true);
       setMsg('הכרטיס שלך! עכשיו לחץ על כפתור הזימון המודגש.');
-      // Select the banner that actually holds tickets (the starters
-      // banner for a fresh player) so the highlighted pull is enabled.
-      setTimeout(() => {
-        const thumbs = [...document.querySelectorAll<HTMLElement>('.summon-cine-thumb')];
-        const withTickets = thumbs.find(t =>
-          /×\s*[1-9]/.test(t.textContent || '') && !t.classList.contains('active'));
-        withTickets?.click();
-      }, 350);
+      // SummoningView loaded its data on mount (before the ticket
+      // existed); tell it to reload and select the granted banner so
+      // ×1 shows and the highlighted pull enables without a refresh.
+      window.dispatchEvent(new CustomEvent('pokenerds:summon-reload',
+        { detail: { bannerId: r.bannerId } }));
       ctx.refresh();
-    } catch (e: any) { setMsg(e.message || 'הזימון החינם כבר נוצל'); setSummonClaimed(true); }
+    } catch (e: any) {
+      setMsg(e.message || 'הזימון החינם כבר נוצל'); setSummonClaimed(true);
+      window.dispatchEvent(new CustomEvent('pokenerds:summon-reload'));
+    }
     setBusy(false);
   };
 
