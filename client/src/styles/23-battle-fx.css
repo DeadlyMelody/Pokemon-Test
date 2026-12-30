@@ -93,3 +93,32 @@
   .fx-dmg, .fx-ailment { animation: fxFade .8s ease both; }
   @keyframes fxFade { 0% { opacity: 0; } 25%, 75% { opacity: 1; } 100% { opacity: 0; } }
 }
+
+/* Effect pace modes: off = damage number only, cinematic = bigger/slower */
+.battle-fx-btn { position: absolute; top: 94px; inset-inline-start: 12px; z-index: 9;
+  padding: 5px 12px; border-radius: 99px; font-weight: 800; font-size: 13px; cursor: pointer;
+  color: #fff; background: rgba(16,32,74,.78); border: 1.5px solid rgba(255,176,32,.55); }
+.battle-fx-btn.fx-cinematic { border-color: #ffb020; box-shadow: 0 0 12px rgba(255,176,32,.45); }
+.battle-fx-btn.fx-off { opacity: .75; border-color: rgba(255,255,255,.3); }
+.battle-fx.mode-cinematic .fx-charge { width: 230px; height: 230px; margin: -115px; }
+.fx-converge { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px;
+  border-radius: 50%; background: radial-gradient(circle, #fff 0 25%, var(--fx) 65%, transparent 78%);
+  animation: fxConverge ease-in both; }
+@keyframes fxConverge { 0% { transform: rotate(calc(var(--i) * 25.7deg)) translateY(-150px) scale(.6); opacity: 0; }
+  30% { opacity: 1; } 100% { transform: rotate(calc(var(--i) * 25.7deg)) translateY(-12px) scale(1.15); opacity: 0; } }
+.battle-fx.mode-cinematic .fx-core { left: -38px; top: -38px; width: 76px; height: 76px;
+  filter: drop-shadow(0 0 26px var(--fx)); }
+.battle-fx.mode-cinematic .fx-trail { height: 24px; top: -12px; opacity: .9; }
+.battle-fx.mode-cinematic .fx-trail.t1 { width: 130px; }
+.battle-fx.mode-cinematic .fx-trail.t2, .battle-fx.mode-cinematic .fx-trail.t3 { width: 92px; }
+.battle-fx.mode-cinematic .fx-flash { left: -140px; top: -140px; width: 280px; height: 280px; }
+.battle-fx.mode-cinematic .fx-shard { width: 11px; height: 32px; }
+.battle-fx.mode-cinematic .fx-slash { width: 250px; height: 250px; margin: -125px; }
+.battle-fx.mode-cinematic .fx-slash i { height: 20px; }
+.battle-fx.mode-cinematic .fx-dmg b { font-size: 54px; }
+.battle-fx.mode-cinematic .fx-dmg.crit b { font-size: 76px; }
+.battle-fx.mode-off .fx-dmg { animation-name: fxFade; }
+@media (max-width: 640px) {
+  .battle-fx.mode-cinematic .fx-dmg b { font-size: 42px; }
+  .battle-fx.mode-cinematic .fx-charge { width: 170px; height: 170px; margin: -85px; }
+}

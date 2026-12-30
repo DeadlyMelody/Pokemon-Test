@@ -9,7 +9,7 @@ import { freshChain, advanceChain } from './chain';
 import { timerShouldFire } from './turn-timer-client';
 import { visibleAlertBanner } from './alert-banner';
 import { moveDescription } from './move-desc';
-import { BattleFx, parseHit, playFxSound, type BattleFxState } from './battle-fx';
+import { BattleFx, parseHit, playFxSound, FX_TIMING, type BattleFxState, type FxSpeedMode } from './battle-fx';
 import { OnboardingPanel, GuidePager, Pager } from './shared-views';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
@@ -1211,6 +1211,17 @@ export function BattleView({ ctx }: any) {
   });
   useEffect(() => { localStorage.setItem(`battleFast:${boot.user.username}`, fast ? '1' : '0'); }, [fast]);
   const battleSpeed = fast ? 2.5 : 1;
+  // Battle effect pace: off / fast (current ~880ms) / cinematic (~1.85s).
+  // Saved per user on the server; default cinematic unless the player chose otherwise.
+  const [fxMode, setFxMode] = useState<FxSpeedMode>(() =>
+    boot.user.settings?.battleFxSpeed === 'off' || boot.user.settings?.battleFxSpeed === 'fast'
+      ? boot.user.settings.battleFxSpeed : 'cinematic');
+  const cycleFxMode = () => {
+    const next: FxSpeedMode = fxMode === 'fast' ? 'cinematic' : fxMode === 'cinematic' ? 'off' : 'fast';
+    setFxMode(next); clearFx();
+    api('/api/settings', { method: 'PUT', body: { settings: { battleFxSpeed: next } } }).catch(() => {});
+  };
+  const fxTiming = FX_TIMING[fxMode];
   // Field-battle popups are opt-in (profile/settings, default off):
   // encounter banners/toasts and field result toasts stay silent
   // unless the player enabled them. Errors always show.
@@ -1582,17 +1593,17 @@ export function BattleView({ ctx }: any) {
           setFx({ id: Date.now(), side: 'player', type: md?.type || 'normal', cls: md?.cls || 'special',
             stage: 'hit', dmg: hit?.dmg, crit: hit?.crit, effText: hit?.effText,
             missed: hit?.missed, ailment: newAil });
-          playFxSound(md?.type || 'normal', !!hit?.crit, soundOn);
-          fxLater(880 / battleSpeed, () => setFx(null));
+          playFxSound(md?.type || 'normal', !!hit?.crit, soundOn && fxMode !== 'off');
+          fxLater(fxTiming.hit / battleSpeed, () => setFx(null));
           // Opponent counterattack gets its own juicy beat right after
           const counter = parseHit(lines, battle.opponent.name);
           if (counter && counter.dmg > 0 && r.battle.active.hp < prevMyHp) {
-            fxLater(620 / battleSpeed, () => {
+            fxLater(fxTiming.counterAt / battleSpeed, () => {
               setFx({ id: Date.now() + 1, side: 'opponent', type: battle.opponent.types?.[0] || 'normal',
                 cls: 'special', stage: 'hit', dmg: counter.dmg, crit: counter.crit, effText: counter.effText });
-              playFxSound(battle.opponent.types?.[0] || 'normal', !!counter.crit, soundOn);
+              playFxSound(battle.opponent.types?.[0] || 'normal', !!counter.crit, soundOn && fxMode !== 'off');
             });
-            fxLater(1500 / battleSpeed, () => setFx(null));
+            fxLater(fxTiming.total / battleSpeed, () => setFx(null));
           }
         }
         setBattle(r.battle);
@@ -1613,8 +1624,8 @@ export function BattleView({ ctx }: any) {
           if (hit && hit.dmg > 0) {
             setFx({ id: Date.now(), side: 'player', type: md?.type || 'normal', cls: md?.cls || 'special',
               stage: 'hit', dmg: hit.dmg, crit: hit.crit, effText: hit.effText });
-            playFxSound(md?.type || 'normal', !!hit.crit, boot.user.settings?.music !== false);
-            fxLater(880 / battleSpeed, () => setFx(null));
+            playFxSound(md?.type || 'normal', !!hit.crit, boot.user.settings?.music !== false && fxMode !== 'off');
+            fxLater(fxTiming.hit / battleSpeed, () => setFx(null));
           } else clearFx();
         }
         const res = { ...r, zone: battle.zone?.id || zone, _chainKey: battleId };
@@ -2124,7 +2135,7 @@ export function BattleView({ ctx }: any) {
             <button type="button" aria-label="סגור התראה" onClick={() => setAlertBanner(null)}>✕</button>
           </div>
         )}
-        <BattleFx fx={fx} speed={battleSpeed} />
+        <BattleFx fx={fx} speed={battleSpeed} mode={fxMode} />
         <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
         {timerRemain != null && (
           <div className={`battle-turn-timer ${timerRemain <= 10 ? 'urgent' : ''}`} dir="rtl" role="timer"
@@ -2137,6 +2148,10 @@ export function BattleView({ ctx }: any) {
           </div>
         )}
         {speedButton('in-arena')}
+        <button type="button" className={`battle-fx-btn fx-${fxMode}`} onClick={cycleFxMode}
+          title="מהירות אפקטי קרב: מהיר / קולנועי / ללא אפקטים">
+          ✨ אפקטים: {fxMode === 'fast' ? 'מהיר' : fxMode === 'cinematic' ? 'קולנועי' : 'ללא'}
+        </button>
         <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)} <GenderBadge gender={active.gender} />{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>

@@ -1043,6 +1043,17 @@ export function SettingsView({ ctx }: any) {
             v => save({ settings: { snow: v } }))}
           {toggle('אפקטים חזותיים', s.effects !== false,
             v => save({ settings: { effects: v } }))}
+          <label className="settings-toggle">
+            <span><b>מהירות אפקטי קרב</b>
+              <small className="muted" style={{ display: 'block' }}>
+                מהיר = האפקט הנוכחי. קולנועי = איטי ונוכח יותר. ללא = רק מספר נזק. לחיצה על הזירה מדלגת תמיד.</small></span>
+            <select value={s.battleFxSpeed || 'cinematic'}
+              onChange={e => save({ settings: { battleFxSpeed: e.target.value } }, 'מהירות האפקטים נשמרה')}>
+              <option value="fast">מהיר</option>
+              <option value="cinematic">קולנועי</option>
+              <option value="off">ללא אפקטים</option>
+            </select>
+          </label>
           {toggle('מאמני שדה אקראיים', s.fieldTrainers !== false,
             v => save({ settings: { fieldTrainers: v } },
               v ? 'מאמני שדה הופעלו' : 'מאמני שדה כובו'),

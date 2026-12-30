@@ -6,6 +6,13 @@ import React from 'react';
 import { TYPE_COLOR } from './lib';
 
 export type FxSide = 'player' | 'opponent';
+export type FxSpeedMode = 'off' | 'fast' | 'cinematic';
+// Total on-screen time per hit by mode (ms, before the מהיר chain divisor).
+export const FX_TIMING: Record<FxSpeedMode, { hit: number; counterAt: number; total: number }> = {
+  off: { hit: 500, counterAt: 260, total: 760 },
+  fast: { hit: 880, counterAt: 620, total: 1500 },
+  cinematic: { hit: 1850, counterAt: 1300, total: 3150 },
+};
 export interface BattleFxState {
   id: number;
   side: FxSide;            // attacker side
@@ -89,32 +96,33 @@ const AILMENT_HE: Record<string, string> = {
   paralysis: 'שותק!', sleep: 'נרדם!', freeze: 'קפא!', confusion: 'מבולבל!',
 };
 
-export function BattleFx({ fx, speed }: { fx: BattleFxState | null; speed: number }) {
+export function BattleFx({ fx, speed, mode = 'fast' }: { fx: BattleFxState | null; speed: number; mode?: FxSpeedMode }) {
   if (!fx) return null;
   const color = TYPE_COLOR[fx.type] || '#ffb020';
   const form = fx.cls === 'physical' ? 'melee' : fx.cls === 'status' ? 'aura' : 'projectile';
-  const dur = (ms: number) => `${Math.round(ms / Math.max(1, speed))}ms`;
+  const scale = mode === 'cinematic' ? 2.1 : 1;
+  const dur = (ms: number) => `${Math.round(ms * scale / Math.max(1, speed))}ms`;
   return (
-    <div className={`battle-fx from-${fx.side} form-${form} stage-${fx.stage}`}
+    <div className={`battle-fx mode-${mode} from-${fx.side} form-${form} stage-${fx.stage}`}
       style={{ ['--fx' as any]: color }} aria-hidden>
-      {fx.stage === 'charge' && <span className="fx-charge" style={{ animationDuration: dur(420) }} />}
-      {fx.stage === 'hit' && form === 'projectile' && (
+      {mode !== 'off' && fx.stage === 'charge' && <span className="fx-charge" style={{ animationDuration: dur(420) }}>{mode === 'cinematic' && Array.from({ length: 14 }).map((_, i) => <i key={i} className="fx-converge" style={{ ['--i' as any]: i, animationDuration: dur(420) }} />)}</span>}
+      {mode !== 'off' && fx.stage === 'hit' && form === 'projectile' && (
         <span className="fx-projectile" style={{ animationDuration: dur(300) }}>
           <i className="fx-core" /><i className="fx-trail t1" /><i className="fx-trail t2" /><i className="fx-trail t3" />
         </span>
       )}
-      {fx.stage === 'hit' && form === 'melee' && (
+      {mode !== 'off' && fx.stage === 'hit' && form === 'melee' && (
         <span className="fx-slash" style={{ animationDuration: dur(340) }}><i /><i /><i /></span>
       )}
-      {fx.stage === 'hit' && form === 'aura' && (
+      {mode !== 'off' && fx.stage === 'hit' && form === 'aura' && (
         <span className="fx-aura" style={{ animationDuration: dur(620) }}>
           {Array.from({ length: 8 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}
         </span>
       )}
-      {fx.stage === 'hit' && !fx.missed && form !== 'aura' && (
+      {mode !== 'off' && fx.stage === 'hit' && !fx.missed && form !== 'aura' && (
         <span className="fx-impact" style={{ animationDuration: dur(460) }}>
           <i className="fx-flash" />
-          {Array.from({ length: 12 }).map((_, i) => <i key={i} className="fx-shard" style={{ ['--i' as any]: i }} />)}
+          {Array.from({ length: mode === 'cinematic' ? 22 : 12 }).map((_, i) => <i key={i} className="fx-shard" style={{ ['--i' as any]: i }} />)}
         </span>
       )}
       {fx.stage === 'hit' && fx.missed && <span className="fx-dmg miss" style={{ animationDuration: dur(700) }}>החטיא!</span>}

@@ -69,11 +69,12 @@ export interface UserSettings {
   alertLegendary: boolean; alertVeryRare: boolean; alertRare: boolean; alertShiny: boolean;
   fieldTrainers: boolean; // random field trainer bots may ambush (default on)
   fieldBattlePopups: boolean; // opt-in popups from field battles (default OFF)
+  battleFxSpeed: 'off' | 'fast' | 'cinematic'; // battle effect pace (default cinematic; explicit choice preserved)
 }
 export const DEFAULT_SETTINGS: UserSettings = {
   notifPrefs: {}, music: true, snow: true, effects: true, confirmIrreversible: true,
   messageFrom: 'all', alertLegendary: true, alertVeryRare: true, alertRare: true, alertShiny: true, fieldTrainers: true,
-  fieldBattlePopups: false,
+  fieldBattlePopups: false, battleFxSpeed: 'cinematic',
 };
 export function sanitizeSettings(input: any): UserSettings {
   const prefs: Record<string, boolean> = {};
@@ -95,6 +96,7 @@ export function sanitizeSettings(input: any): UserSettings {
     fieldTrainers: bool(input?.fieldTrainers, true),
     // Opt-in only: anything but explicit true stays off (new users too).
     fieldBattlePopups: input?.fieldBattlePopups === true,
+    battleFxSpeed: input?.battleFxSpeed === 'off' || input?.battleFxSpeed === 'fast' ? input.battleFxSpeed : 'cinematic',
   };
 }
 export const notifEnabled = (settings: UserSettings, kind: string) =>
