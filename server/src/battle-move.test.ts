@@ -175,3 +175,45 @@ test('learnset sync: latest version group, TM machines, no 40 slice', () => {
   assert.equal(learnset[44].level, 45);
   assert.deepEqual(tmMoves, ['flamethrower']);
 });
+
+test('battle log explains stat moves: Smokescreen accuracy, Growl attack', async () => {
+  const atk = actor('A', ['normal'], 200);
+  const def = actor('B', ['normal'], 200);
+  const log: string[] = [];
+  await executeMoveCore(atk, def, 'smokescreen', ctx(log, () => 0.99));
+  assert.equal(def.stages.acc, -1);
+  assert.ok(log.some(l => l.includes('דיוק של B ירדה') && l.includes('שלב -1')
+    && l.includes('עלולים להחטיא')), log.join(' | '));
+  const log2: string[] = [];
+  await executeMoveCore(atk, def, 'growl', ctx(log2, () => 0.99));
+  assert.equal(def.stages.atk, -1);
+  assert.ok(log2.some(l => l.includes('התקפה של B ירדה') && l.includes('הנזק הפיזי שלו חלש')),
+    log2.join(' | '));
+});
+
+test('battle log explains Sturdy, Endure and Rest like Showdown', async () => {
+  const strong = actor('A', ['normal'], 300,
+    { stats: { hp: 300, atk: 999, def: 100, spa: 100, spd: 100, spe: 100 } });
+  const sturdy = actor('B', ['rock'], 100, { abilities: ['sturdy'] });
+  const log: string[] = [];
+  await executeMoveCore(strong, sturdy, 'tackle', ctx(log, () => 0.99));
+  assert.equal(sturdy.hp, 1);
+  assert.ok(log.some(l => l.includes('Sturdy')), log.join(' | '));
+
+  const endurer = actor('C', ['normal'], 100);
+  const log2: string[] = [];
+  await executeMoveCore(endurer, strong, 'endure', ctx(log2, () => 0.99));
+  assert.ok(log2.some(l => l.includes('endure') && l.includes('1 HP')), log2.join(' | '));
+  const log3: string[] = [];
+  await executeMoveCore(strong, endurer, 'tackle', ctx(log3, () => 0.99));
+  assert.equal(endurer.hp, 1);
+  assert.ok(log3.some(l => l.includes('בזכות Endure')), log3.join(' | '));
+
+  const rester = actor('D', ['normal'], 200); rester.hp = 50; rester.status = 'burn';
+  const log4: string[] = [];
+  await executeMoveCore(rester, strong, 'rest', ctx(log4, () => 0.99));
+  assert.equal(rester.hp, 200);
+  assert.equal(rester.status, 'sleep');
+  assert.ok(log4.some(l => l.includes('rest') && l.includes('2 תורות')
+    && l.includes('הסטטוס נרפא')), log4.join(' | '));
+});

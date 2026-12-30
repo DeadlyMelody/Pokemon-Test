@@ -300,7 +300,9 @@ async function applyDamage(atk: MoveActor, def: MoveActor, dmg: number,
   if (actual >= def.hp && def.hp > 1
     && (v.endureTurn || (abilityOf(def) === 'sturdy' && def.hp >= def.maxHp))) {
     actual = def.hp - 1;
-    ctx.log(`${def.name} החזיק מעמד עם 1 HP!`);
+    ctx.log(v.endureTurn
+      ? `${def.name} החזיק מעמד עם 1 HP בזכות Endure!`
+      : `${def.name} החזיק מעמד עם 1 HP בזכות היכולת Sturdy!`);
   }
   const before = def.hp;
   await def.setHp(def.hp - actual);
@@ -332,6 +334,9 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
   moveName: string, ctx: MoveContext, opts: { bypassPrecheck?: boolean } = {},
 ): Promise<MoveOutcome> {
   const out: MoveOutcome = {};
+  const logged: string[] = [];
+  const origLog = ctx.log;
+  ctx = { ...ctx, log: (t: string) => { logged.push(t); origLog(t); } };
   const rng = ctx.rng || Math.random;
   const field = ctx.field = ensureField(ctx.field);
   atk.volatile = ensureVolatile(atk.volatile);
@@ -460,7 +465,7 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
     await atk.setHp(atk.maxHp);
     atk.status = 'sleep'; atk.sleepTurns = 2; atk.toxicCounter = 0;
     atk.volatile.nightmare = false;
-    ctx.log(`${atk.name} נרדם והתאושש לגמרי!`);
+    ctx.log(`${atk.name} השתמש ב־rest — נרדם ל־2 תורות, HP התמלא לגמרי והסטטוס נרפא!`);
     atk.sync?.(); return out;
   }
   if (moveName === 'curse') {
@@ -478,7 +483,7 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
       atk.stages.atk = Math.min(6, (atk.stages.atk || 0) + 1);
       atk.stages.def = Math.min(6, (atk.stages.def || 0) + 1);
       atk.stages.spe = Math.max(-6, (atk.stages.spe || 0) - 1);
-      ctx.log(`${atk.name} התחזק: התקפה והגנה עלו, מהירות ירדה!`);
+      ctx.log(`${atk.name} התחזק מהקללה: התקפה עלתה (שלב ${atk.stages.atk > 0 ? '+' : ''}${atk.stages.atk}), הגנה עלתה (שלב ${atk.stages.def > 0 ? '+' : ''}${atk.stages.def}), מהירות ירדה (שלב ${atk.stages.spe})!`);
     }
     atk.sync?.(); def.sync?.(); return out;
   }
@@ -540,9 +545,10 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
   const r = calculateDamage(atk, def, md, ctx);
   md = r.move;
   if (r.missed) {
+    const accStage = atk.stages?.acc || 0, evaStage = def.stages?.eva || 0;
     ctx.log(r.semiDodge
       ? `${atk.name} השתמש ב־${moveName} — אבל ${def.name} לא נמצא שם!`
-      : `${atk.name} החטיא עם ${moveName}!`);
+      : `${atk.name} החטיא עם ${moveName}!${accStage < 0 ? ` (הדיוק שלו מופחת, שלב ${accStage})` : ''}${evaStage > 0 ? ` (החמיקה של ${def.name} מוגברת, שלב +${evaStage})` : ''}`);
     if (moveName === 'jump-kick' || moveName === 'high-jump-kick' || moveName === 'supercell-slam') {
       const crash = Math.floor(atk.maxHp / 2);
       await atk.setHp(atk.hp - crash);
@@ -822,7 +828,7 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
   if (moveName === 'focus-energy') { atk.volatile.focusEnergy = true; ctx.log(`${atk.name} מתרכז לקריטי!`); }
   if (moveName === 'laser-focus') { atk.volatile.laserFocus = true; ctx.log(`${atk.name} ממוקד — המכה הבאה קריטית!`); }
   if (moveName === 'destiny-bond') { atk.volatile.destinyBond = true; ctx.log(`${atk.name} קשר את גורלו ביריב!`); }
-  if (moveName === 'endure') { atk.volatile.endureTurn = true; ctx.log(`${atk.name} מתכונן להחזיק מעמד!`); }
+  if (moveName === 'endure') { atk.volatile.endureTurn = true; ctx.log(`${atk.name} השתמש ב־endure — בתור הזה לא יתעלף ויישאר עם לפחות 1 HP!`); }
   if (moveName === 'grudge') { atk.volatile.grudge = true; ctx.log(`${atk.name} מטיל טינה!`); }
   if (moveName === 'stockpile') {
     atk.volatile.stockpile = Math.min(3, atk.volatile.stockpile + 1);
@@ -1083,6 +1089,19 @@ export async function executeMoveCore(atk: MoveActor, def: MoveActor,
     'fairy-lock', 'magnetic-flux', 'flower-shield', 'rototiller',
     'corrosive-gas'].includes(moveName) && r.dmg <= 0)
     ctx.log(`${moveName} לא השפיע בקרב יחידים בלי פריט מוחזק.`);
+  // A status move must always explain itself in the log (owner rule
+  // 2026-12-30): if nothing beyond the use line was logged, say what
+  // the move was supposed to do, from its own data.
+  if (md.cls === 'status' && logged.length <= 1) {
+    const parts: string[] = [];
+    for (const c of md.statChanges || [])
+      parts.push(`${c.stat} ${c.change > 0 ? 'עולה' : 'יורד'}`);
+    if (md.ailment) parts.push(`מטיל ${md.ailment}`);
+    if (md.healing) parts.push('מרפא HP');
+    ctx.log(parts.length
+      ? `${moveName}: ${parts.join(', ')} — אבל לא הייתה השפעה נוספת בתור הזה.`
+      : `${moveName} לא שינה את מצב הקרב בתור הזה.`);
+  }
   atk.volatile.lastMoveFailed = false;
   atk.sync?.(); def.sync?.();
   return out;

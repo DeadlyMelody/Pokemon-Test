@@ -131,9 +131,10 @@
 }
 
 /* ---- audit batch 2: overlaps + long names (N12, item 19) ---- */
-/* Battle controls always clear the fixed bottom dock when scrolled
-   to the end, incl. second move row / switch cards. */
-.battle-v3 { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+/* Field screen controls clear the fixed bottom dock when scrolled
+   to the end. NOTE: no padding-bottom on .battle-v3 — it is a
+   fixed-height flex column, so padding shrank the arena and sank
+   the sprites (owner report 2026-12-30); arena look restored. */
 .field-wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
 /* Toasts sit below the top bar and never over the arena banner area
    on narrow screens; width capped so they cannot cover the banner. */

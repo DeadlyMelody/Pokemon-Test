@@ -351,8 +351,10 @@ export const STATUS_HE: Record<string, string> = {
   sleep: 'שינה', freeze: 'קיפאון', confusion: 'בלבול', curse: 'קללה',
 };
 const STATUS_LOG: Record<string, string> = {
-  poison: 'הורעל', 'badly-poisoned': 'הורעל קשות', burn: 'נכווה',
-  paralysis: 'שותק ואינו יכול לזוז בחופשיות', sleep: 'נרדם', freeze: 'קפא',
+  poison: 'הורעל — יאבד HP בכל תור', 'badly-poisoned': 'הורעל קשות — נזק הרעל יגדל בכל תור',
+  burn: 'נכווה — יאבד HP בכל תור וההתקפה הפיזית שלו חלשה יותר',
+  paralysis: 'שותק — המהירות שלו ירדה ועלול לא לזוז בתורו',
+  sleep: 'נרדם — לא יוכל לתקוף עד שיתעורר', freeze: 'קפא — לא יוכל לתקוף עד שיפשיר',
 };
 const randInt = (rng: () => number, lo: number, hi: number) => lo + Math.floor(rng() * (hi - lo + 1));
 
@@ -381,37 +383,37 @@ export function tryApplyAilment(attacker: Combatant, defender: Combatant, move: 
       if (v.confusionTurns > 0) return fail(`${defender.name} כבר מבולבל!`);
       if (statusImmune(defender, ailment, move.name)) return immune();
       v.confusionTurns = randInt(rng, 2, 5);
-      return { applied: true, events: [ev('confusion', `${defender.name} התבלבל!`)] };
+      return { applied: true, events: [ev('confusion', `${defender.name} התבלבל — עלול לפגוע בעצמו במקום לתקוף!`)] };
     }
     case 'leech-seed': {
       if (v.leechSeed) return fail(`${defender.name} כבר נזרע בזרעי יניקה!`);
       if (statusImmune(defender, ailment, move.name)) return immune();
       v.leechSeed = true;
-      return { applied: true, events: [ev('leech-seed', `${defender.name} נזרע בזרעי יניקה!`)] };
+      return { applied: true, events: [ev('leech-seed', `${defender.name} נזרע בזרעי יניקה — בכל תור יאבד HP שיעבור ליריב!`)] };
     }
     case 'trap': {
       if (v.trapTurns > 0) return { applied: false, events: [] };
       if (statusImmune(defender, ailment, move.name)) return immune();
       v.trapTurns = randInt(rng, 4, 5);
-      return { applied: true, events: [ev('trap', `${defender.name} לכוד ולא יכול לברוח!`)] };
+      return { applied: true, events: [ev('trap', `${defender.name} לכוד — לא יכול לברוח או להתחלף ויאבד HP בכל תור!`)] };
     }
     case 'infatuation': {
       if (v.infatuation) return fail(`${defender.name} כבר מאוהב!`);
       if (statusImmune(defender, ailment, move.name)) return immune();
       v.infatuation = true;
-      return { applied: true, events: [ev('infatuation', `${defender.name} התאהב ב${attacker.name}!`)] };
+      return { applied: true, events: [ev('infatuation', `${defender.name} התאהב ב${attacker.name} — עלול לא לתקוף מרוב אהבה!`)] };
     }
     case 'nightmare': {
       if (defender.status !== 'sleep') return fail(`${defender.name} לא ישן — הסיוט נכשל.`);
       if (v.nightmare) return fail(`${defender.name} כבר בסיוט!`);
       v.nightmare = true;
-      return { applied: true, events: [ev('nightmare', `${defender.name} נקלע לסיוט!`)] };
+      return { applied: true, events: [ev('nightmare', `${defender.name} נקלע לסיוט — יאבד HP בכל תור שהוא ישן!`)] };
     }
     case 'yawn': {
       if (defender.status || v.yawnTurns > 0) return fail(`הפיהוק לא השפיע על ${defender.name}.`);
       if (statusImmune(defender, 'sleep', move.name)) return immune();
       v.yawnTurns = 1;
-      return { applied: true, events: [ev('yawn', `${defender.name} מפהק ומתחיל להירדם…`)] };
+      return { applied: true, events: [ev('yawn', `${defender.name} מפהק — יירדם בסוף התור הבא!`)] };
     }
     case 'torment': {
       if (v.torment) return fail(`${defender.name} כבר מיוסר!`);
@@ -439,7 +441,7 @@ export function tryApplyAilment(attacker: Combatant, defender: Combatant, move: 
       if (v.perishTurns > 0) return fail(`${defender.name} כבר שמע את שיר הכיליון!`);
       if (statusImmune(defender, ailment, move.name)) return immune();
       v.perishTurns = 3;
-      return { applied: true, events: [ev('perish-song', `${defender.name} שמע את שיר הכיליון!`)] };
+      return { applied: true, events: [ev('perish-song', `${defender.name} שמע את שיר הכיליון — יתעלף בעוד 3 תורות אם לא יתחלף!`)] };
     }
     case 'ingrain': {
       // Ingrain targets the user; handled in the engine, never the foe.
@@ -512,6 +514,17 @@ const STAT_HE: Record<string, string> = {
   atk: 'התקפה', def: 'הגנה', spa: 'התקפה מיוחדת', spd: 'הגנה מיוחדת',
   spe: 'מהירות', acc: 'דיוק', eva: 'חמיקה',
 };
+// Plain-Hebrew meaning of a stage change, so the log explains what
+// Smokescreen/Growl/Swords Dance etc. actually did to the battle.
+const STAT_MEANING: Record<string, [string, string]> = {
+  atk: ['הנזק הפיזי שלו חזק יותר', 'הנזק הפיזי שלו חלש יותר'],
+  def: ['יספוג פחות נזק פיזי', 'יספוג יותר נזק פיזי'],
+  spa: ['הנזק המיוחד שלו חזק יותר', 'הנזק המיוחד שלו חלש יותר'],
+  spd: ['יספוג פחות נזק מיוחד', 'יספוג יותר נזק מיוחד'],
+  spe: ['יזוז מוקדם יותר בתור', 'יזוז מאוחר יותר בתור'],
+  acc: ['המהלכים שלו יפגעו בקלות רבה יותר', 'המהלכים שלו עלולים להחטיא יותר'],
+  eva: ['קשה יותר לפגוע בו', 'קל יותר לפגוע בו'],
+};
 export function applyStatChanges(target: Combatant, move: any,
   rng: () => number = Math.random): { applied: boolean; events: AilmentEvent[] } {
   const changes = move?.statChanges || [];
@@ -524,8 +537,8 @@ export function applyStatChanges(target: Combatant, move: any,
     const before = target.stages[key] || 0;
     const after = Math.max(-6, Math.min(6, before + c.change));
     target.stages[key] = after;
-    if (after === before) events.push(ev('stat', `${STAT_HE[key]} של ${target.name} לא יכולה ${c.change > 0 ? 'לעלות' : 'לרדת'} עוד!`));
-    else events.push(ev('stat', `${STAT_HE[key]} של ${target.name} ${c.change > 0 ? 'עלתה' : 'ירדה'}${Math.abs(c.change) >= 2 ? ' בחדות' : ''}!`));
+    if (after === before) events.push(ev('stat', `${STAT_HE[key]} של ${target.name} לא יכולה ${c.change > 0 ? 'לעלות' : 'לרדת'} עוד (שלב ${after > 0 ? '+' : ''}${after})!`));
+    else events.push(ev('stat', `${STAT_HE[key]} של ${target.name} ${c.change > 0 ? 'עלתה' : 'ירדה'}${Math.abs(c.change) >= 2 ? ' בחדות' : ''}! (שלב ${after > 0 ? '+' : ''}${after} — ${STAT_MEANING[key][c.change > 0 ? 0 : 1]})`));
   }
   return { applied: events.length > 0, events };
 }
