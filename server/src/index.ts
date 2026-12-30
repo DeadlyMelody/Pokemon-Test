@@ -7407,7 +7407,7 @@ async function summonPayload(user: any) {
       .filter(Boolean).map((n: string) => n.replace(/-/g, ' ')
         .replace(/\b\w/g, c => c.toUpperCase()));
     const desc = featuredNames.length && /Rate-Up/.test(rawB.desc || '')
-      ? String(rawB.desc).replace(/Rate-Up[^.,]*/,
+      ? String(rawB.desc).replace(/Rate-Up[^.]*/,
           `Rate-Up ל־${featuredNames.join(', ')}`)
       : rawB.desc;
     const b = { ...rawB, desc, featuredSpeciesIds: featuredIds };
