@@ -1005,7 +1005,11 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
   // meadow's (zoneId says so), and each zone carries its own weatherInfo
   // whose bonusType is exactly what a battle there will apply.
   const zoneWeather = (z: any) => dailyWeather(z.id, period.day, clock);
-  res.json({
+  // lite=1: refresh without static catalogs (items/trainers/quests/
+  // gyms/leagues/starters/characters/zones) — the client merges over
+  // its previous full bootstrap. Full payload stays the default.
+  const lite = String(req.query.lite || '') === '1';
+  const payload: any = {
     user: publicUser(u), team, pcCount: pc.length, inventory: inv,
     dailyReset: period,
     notifications: notifs, unreadMessages: Number((await one('SELECT COUNT(*) AS c FROM messages WHERE to_user=? AND read=0', [u.id]))?.c || 0),
@@ -1052,7 +1056,10 @@ app.get('/api/bootstrap', auth, wrap(async (req: any, res: any) => {
     luck: await luckState(u.id),
     caughtCount: Number((await one('SELECT COUNT(DISTINCT species_id) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
     totalPokemon: Number((await one('SELECT COUNT(*) AS c FROM pokemon_instances WHERE user_id=?', [u.id]))?.c || 0),
-  });
+  };
+  if (lite) for (const k of ['starters', 'zones', 'items', 'characters', 'gyms',
+    'league', 'leagues', 'trainers', 'quests']) delete payload[k];
+  res.json(payload);
 }));
 
 // Global quick search (round 5): species, items, gyms, regions, players.

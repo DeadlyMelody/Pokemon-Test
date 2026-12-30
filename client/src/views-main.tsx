@@ -1221,7 +1221,11 @@ export function BattleView({ ctx }: any) {
     setFxMode(next); clearFx();
     api('/api/settings', { method: 'PUT', body: { settings: { battleFxSpeed: next } } }).catch(() => {});
   };
-  const fxTiming = FX_TIMING[fxMode];
+  // In fast chain mode the effect pace is capped at 'fast' so a chain
+  // never pays cinematic time per hit; the player's saved choice is
+  // untouched and applies again outside fast mode.
+  const effFxMode: FxSpeedMode = fast && fxMode === 'cinematic' ? 'fast' : fxMode;
+  const fxTiming = FX_TIMING[effFxMode];
   // Field-battle popups are opt-in (profile/settings, default off):
   // encounter banners/toasts and field result toasts stay silent
   // unless the player enabled them. Errors always show.
@@ -1538,6 +1542,7 @@ export function BattleView({ ctx }: any) {
     const battleId = battle.id;
     const scrollY = window.scrollY;
     let rolling = false; // chain takes over busy; don't clear it below
+    let flightEnd = 0; // optimistic FX: projectile lands at this time
     setBusy(true); setTip(null);
     const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
     if (body.action === 'move') {
@@ -1563,6 +1568,20 @@ export function BattleView({ ctx }: any) {
       let r: any; let apiError: any = null;
       const apiPromise = api('/api/battle/action', { body: { ...body, battleId } })
         .then((v: any) => { r = v; }).catch((e: any) => { apiError = e; });
+      if (body.action === 'move' && effFxMode !== 'off') {
+        // Decouple the effect from the network: after a fixed short
+        // charge the projectile/slash flies immediately, without
+        // waiting for the server. Damage/HP/crit sync to the landing
+        // moment below (or apply at once if the reply is later).
+        const md0 = (battle.moveDetails || []).find((m: any) => m.name === body.move);
+        const chargeMs = 250 / battleSpeed;
+        const flightMs = (md0?.cls === 'status' ? 620 : md0?.cls === 'physical' ? 340 : 300)
+          * (effFxMode === 'cinematic' ? 2.1 : 1) / battleSpeed;
+        flightEnd = Date.now() + chargeMs + flightMs;
+        fxLater(chargeMs, () => setFx({ id: Date.now(), side: 'player',
+          type: md0?.type || battle.active.types?.[0] || 'normal',
+          cls: md0?.cls || 'special', stage: 'flight' }));
+      }
       if (body.action === 'catch') {
         const wait = (ms: number) => new Promise(res => setTimeout(res, ms));
         await wait(catchMs.throw);
@@ -1581,6 +1600,11 @@ export function BattleView({ ctx }: any) {
       } else {
         await apiPromise;
         if (apiError) throw apiError;
+        // Land the hit exactly when the projectile arrives: if the
+        // reply beat the flight, hold HP/damage until impact; if the
+        // reply is later, apply immediately on arrival.
+        const remain = flightEnd - Date.now();
+        if (remain > 0) await new Promise(res => setTimeout(res, remain));
       }
       if (r.battle) {
         if (body.action === 'move') {
@@ -1591,9 +1615,9 @@ export function BattleView({ ctx }: any) {
             .find((t: string) => !(battle.opponent.ailments || []).some((a: any) => a.type === t));
           const soundOn = boot.user.settings?.music !== false;
           setFx({ id: Date.now(), side: 'player', type: md?.type || 'normal', cls: md?.cls || 'special',
-            stage: 'hit', dmg: hit?.dmg, crit: hit?.crit, effText: hit?.effText,
+            stage: 'hit', landed: effFxMode !== 'off', dmg: hit?.dmg, crit: hit?.crit, effText: hit?.effText,
             missed: hit?.missed, ailment: newAil });
-          playFxSound(md?.type || 'normal', !!hit?.crit, soundOn && fxMode !== 'off');
+          playFxSound(md?.type || 'normal', !!hit?.crit, soundOn && effFxMode !== 'off');
           fxLater(fxTiming.hit / battleSpeed, () => setFx(null));
           // Opponent counterattack gets its own juicy beat right after
           const counter = parseHit(lines, battle.opponent.name);
@@ -1601,7 +1625,7 @@ export function BattleView({ ctx }: any) {
             fxLater(fxTiming.counterAt / battleSpeed, () => {
               setFx({ id: Date.now() + 1, side: 'opponent', type: battle.opponent.types?.[0] || 'normal',
                 cls: 'special', stage: 'hit', dmg: counter.dmg, crit: counter.crit, effText: counter.effText });
-              playFxSound(battle.opponent.types?.[0] || 'normal', !!counter.crit, soundOn && fxMode !== 'off');
+              playFxSound(battle.opponent.types?.[0] || 'normal', !!counter.crit, soundOn && effFxMode !== 'off');
             });
             fxLater(fxTiming.total / battleSpeed, () => setFx(null));
           }
@@ -1621,10 +1645,10 @@ export function BattleView({ ctx }: any) {
           const lines = r.log || [];
           const md = (battle.moveDetails || []).find((m: any) => m.name === body.move);
           const hit = parseHit(lines, battle.active.name) || parseHit(lines, '');
-          if (hit && hit.dmg > 0) {
+          if (hit && (hit.dmg > 0 || hit.missed)) {
             setFx({ id: Date.now(), side: 'player', type: md?.type || 'normal', cls: md?.cls || 'special',
-              stage: 'hit', dmg: hit.dmg, crit: hit.crit, effText: hit.effText });
-            playFxSound(md?.type || 'normal', !!hit.crit, boot.user.settings?.music !== false && fxMode !== 'off');
+              stage: 'hit', landed: effFxMode !== 'off', dmg: hit.dmg, crit: hit.crit, effText: hit.effText, missed: hit.missed });
+            playFxSound(md?.type || 'normal', !!hit.crit, boot.user.settings?.music !== false && effFxMode !== 'off');
             fxLater(fxTiming.hit / battleSpeed, () => setFx(null));
           } else clearFx();
         }
@@ -1674,7 +1698,9 @@ export function BattleView({ ctx }: any) {
           refresh();
           rollChain(next, res);
         } else {
-          await refresh();
+          // Show the result now; bootstrap refresh runs in background
+          // instead of blocking the result panel on a full payload.
+          refresh();
           setTab('moves');
           setBattle(null);
           setResult(res);
@@ -1685,7 +1711,7 @@ export function BattleView({ ctx }: any) {
         }
       }
     } catch (e: any) {
-      setAnim(''); setThrownBall(null);
+      setAnim(''); setThrownBall(null); clearFx();
       if (body.timeout && e.data?.battle) {
         // Timer auto-action was rejected (e.g. tormented repeat): resync
         // from the server view and re-arm the expiry effect so it retries
@@ -2141,7 +2167,7 @@ export function BattleView({ ctx }: any) {
             <button type="button" aria-label="סגור התראה" onClick={() => setAlertBanner(null)}>✕</button>
           </div>
         )}
-        <BattleFx fx={fx} speed={battleSpeed} mode={fxMode} />
+        <BattleFx fx={fx} speed={battleSpeed} mode={effFxMode} />
         <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
         {timerRemain != null && (
           <div className={`battle-turn-timer ${timerRemain <= 10 ? 'urgent' : ''}`} dir="rtl" role="timer"

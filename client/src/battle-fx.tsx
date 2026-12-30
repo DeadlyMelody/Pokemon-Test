@@ -18,11 +18,12 @@ export interface BattleFxState {
   side: FxSide;            // attacker side
   type: string;            // move type
   cls: string;             // physical | special | status
-  stage: 'charge' | 'hit';
+  stage: 'charge' | 'flight' | 'hit';
   dmg?: number;
   crit?: boolean;
   effText?: string;        // סופר אפקטיבי! / לא ממש אפקטיבי…
   missed?: boolean;
+  landed?: boolean; // flight already shown optimistically; hit = impact only
   ailment?: string;        // burn | poison | paralysis | sleep | freeze…
 }
 
@@ -105,16 +106,16 @@ export function BattleFx({ fx, speed, mode = 'fast' }: { fx: BattleFxState | nul
   return (
     <div className={`battle-fx mode-${mode} from-${fx.side} form-${form} stage-${fx.stage}`}
       style={{ ['--fx' as any]: color }} aria-hidden>
-      {mode !== 'off' && fx.stage === 'charge' && <span className="fx-charge" style={{ animationDuration: dur(420) }}>{mode === 'cinematic' && Array.from({ length: 14 }).map((_, i) => <i key={i} className="fx-converge" style={{ ['--i' as any]: i, animationDuration: dur(420) }} />)}</span>}
-      {mode !== 'off' && fx.stage === 'hit' && form === 'projectile' && (
+      {mode !== 'off' && fx.stage === 'charge' && <span className="fx-charge" style={{ animationDuration: `${Math.round(250 / Math.max(1, speed))}ms` }}>{mode === 'cinematic' && Array.from({ length: 14 }).map((_, i) => <i key={i} className="fx-converge" style={{ ['--i' as any]: i, animationDuration: `${Math.round(250 / Math.max(1, speed))}ms` }} />)}</span>}
+      {mode !== 'off' && (fx.stage === 'flight' || (fx.stage === 'hit' && !fx.landed)) && form === 'projectile' && (
         <span className="fx-projectile" style={{ animationDuration: dur(300) }}>
           <i className="fx-core" /><i className="fx-trail t1" /><i className="fx-trail t2" /><i className="fx-trail t3" />
         </span>
       )}
-      {mode !== 'off' && fx.stage === 'hit' && form === 'melee' && (
+      {mode !== 'off' && (fx.stage === 'flight' || (fx.stage === 'hit' && !fx.landed)) && form === 'melee' && (
         <span className="fx-slash" style={{ animationDuration: dur(340) }}><i /><i /><i /></span>
       )}
-      {mode !== 'off' && fx.stage === 'hit' && form === 'aura' && (
+      {mode !== 'off' && (fx.stage === 'flight' || (fx.stage === 'hit' && !fx.landed)) && form === 'aura' && (
         <span className="fx-aura" style={{ animationDuration: dur(620) }}>
           {Array.from({ length: 8 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}
         </span>

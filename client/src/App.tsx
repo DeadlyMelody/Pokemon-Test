@@ -154,7 +154,11 @@ export default function App() {
   const refresh = async (source: string = 'action') => {
     try {
       const prev = bootRef.current?.user;
-      const data = await api('/api/bootstrap');
+      // Refreshes after the first full bootstrap use the lite payload
+      // (no static catalogs) merged over what we already have.
+      const lite = !!bootRef.current;
+      const raw = await api(lite ? '/api/bootstrap?lite=1' : '/api/bootstrap');
+      const data = lite ? { ...bootRef.current, ...raw } : raw;
       bootRef.current = data; setBoot(data);
       // Passive income (market sale, trade, PvP prize, transfer) lands
       // while the player is elsewhere; the 90s/nav refresh then shows a
