@@ -2147,11 +2147,13 @@ export function BattleView({ ctx }: any) {
             <small>שנ׳ לתור</small>
           </div>
         )}
-        {speedButton('in-arena')}
-        <button type="button" className={`battle-fx-btn fx-${fxMode}`} onClick={cycleFxMode}
-          title="מהירות אפקטי קרב: מהיר / קולנועי / ללא אפקטים">
-          ✨ אפקטים: {fxMode === 'fast' ? 'מהיר' : fxMode === 'cinematic' ? 'קולנועי' : 'ללא'}
-        </button>
+        <div className="battle-arena-controls">
+          {speedButton('in-arena')}
+          <button type="button" className={`battle-fx-btn fx-${fxMode}`} onClick={cycleFxMode}
+            title="מהירות אפקטי קרב: מהיר / קולנועי / ללא אפקטים">
+            ✨ אפקטים: {fxMode === 'fast' ? 'מהיר' : fxMode === 'cinematic' ? 'קולנועי' : 'ללא'}
+          </button>
+        </div>
         <div className={`fighter player ${active.hp / active.maxHp <= .25 ? 'low-hp' : ''}`} dir="rtl" style={{ ['--fighter' as any]: TYPE_COLOR[active.types?.[0]] || '#3ca9ff' }}>
           <div className="fighter-info">
             <div className="row-between"><b>{pname(active)} <GenderBadge gender={active.gender} />{active.shiny ? ' · שייני' : ''}</b><span className="poke-lvl">Lv.{active.level}</span></div>
