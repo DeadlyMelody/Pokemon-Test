@@ -24,7 +24,8 @@ export interface BattleFxState {
   effText?: string;        // סופר אפקטיבי! / לא ממש אפקטיבי…
   missed?: boolean;
   landed?: boolean; // flight already shown optimistically; hit = impact only
-  ailment?: string;        // burn | poison | paralysis | sleep | freeze…
+  ailment?: string;
+  optimistic?: boolean; // instant click feedback before the server reply        // burn | poison | paralysis | sleep | freeze…
 }
 
 // Per-type sound flavour: base pitch + waveform. Colour comes from
@@ -120,7 +121,7 @@ export function BattleFx({ fx, speed, mode = 'fast' }: { fx: BattleFxState | nul
           {Array.from({ length: 8 }).map((_, i) => <i key={i} style={{ ['--i' as any]: i }} />)}
         </span>
       )}
-      {mode !== 'off' && fx.stage === 'hit' && !fx.missed && form !== 'aura' && (
+      {(mode !== 'off' || fx.optimistic) && fx.stage === 'hit' && !fx.missed && form !== 'aura' && (
         <span className="fx-impact" style={{ animationDuration: dur(460) }}>
           <i className="fx-flash" />
           {Array.from({ length: mode === 'cinematic' ? 22 : 12 }).map((_, i) => <i key={i} className="fx-shard" style={{ ['--i' as any]: i }} />)}

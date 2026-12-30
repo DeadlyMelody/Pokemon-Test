@@ -1646,6 +1646,17 @@ export function BattleView({ ctx }: any) {
         ...(fast && (battle.kind === 'wild' || battle.kind === 'field-trainer')
           ? { chainNext: { zone: battle.zone?.id || zone, levelLow: battle.levelLow ?? levelLow } } : {}) } })
         .then((v: any) => { r = v; }).catch((e: any) => { apiError = e; });
+      if (body.action === 'move' && effFxMode === 'off') {
+        // Fast/off: the hit lands on screen ~90ms after the click,
+        // without waiting for the server round trip. The real damage
+        // number/HP replace this optimistic flash when the reply lands.
+        const md0 = (battle.moveDetails || []).find((m: any) => m.name === body.move);
+        fxLater(90, () => {
+          setFx({ id: Date.now(), side: 'player', type: md0?.type || 'normal',
+            cls: md0?.cls || 'special', stage: 'hit', landed: true, optimistic: true });
+          setAnim('hurt-opp');
+        });
+      }
       if (body.action === 'move' && effFxMode !== 'off') {
         // Decouple the effect from the network: after a fixed short
         // charge the projectile/slash flies immediately, without

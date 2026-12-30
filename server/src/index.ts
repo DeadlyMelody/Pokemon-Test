@@ -105,7 +105,7 @@ import { PayPalClient, resolvePayPalConfig, publicPayPalStatus,
 import { requireStrongSecret, rateLimit, securityHeaders, safeEqual, parseAllowedOrigins,
   corsMiddleware, csrfProtection, sensitiveRateLimit, suspiciousAccessMonitor,
   createSecurityEventLog, eventFromReq, publicError } from './security.js';
-import { spriteProxyHandler } from './sprite-proxy.js';
+import { spriteProxyHandler, warmBattleSprites } from './sprite-proxy.js';
 import { clampTutorialStep, canClaimFreeSummon, canClaimReward,
   TUTORIAL_FREE_SUMMON_BANNER, TUTORIAL_REWARD } from './tutorial.js';
 import { normalizeEmail, isValidEmail, generateOpaqueToken, hashToken,
@@ -2049,8 +2049,7 @@ async function battleView(userId: string, b: Battle) {
   const opp = b.opponents[b.idx] ? ensureFighter(b.opponents[b.idx]) : b.opponents[b.idx];
   const pState = playerStateOf(b);
   const ppMap = active ? await readMovePp(b.activeId).catch(() => ({} as Record<string, number>)) : {};
-  const moveDetails = [];
-  for (const m of (active?.pub.moves || [])) {
+  const moveDetails = await Promise.all((active?.pub.moves || []).map(async (m: string) => {
     const md: any = await moveDef(m);
     const maxPp = Math.max(1, Number(md.pp) || 20);
     const currentPp = Math.max(0, Math.min(maxPp, ppMap[m] ?? maxPp));
@@ -2072,8 +2071,8 @@ async function battleView(userId: string, b: Battle) {
     md.eff = md.abilityImmune ? 0
       : isStatusMoveDef(md) ? (md.typeImmune ? 0 : 1) : rawEff;
     md.stab = !isStatusMoveDef(md) && !!(active?.pub.types || []).includes(md.type);
-    moveDetails.push(md);
-  }
+    return md;
+  }));
   const zone = ZONES.find(z => z.id === b.zone) || null;
   const pVol = ensureVolatile(b.playerVolatile);
   const playerCombatant: Combatant = { name: active?.pub.name || '', types: active?.pub.types || [],
@@ -2099,14 +2098,13 @@ async function battleView(userId: string, b: Battle) {
     confusionTurns: oppCombatant.volatile.confusionTurns, cursed: oppCombatant.volatile.cursed,
     volatile: oppCombatant.volatile, statStages: opp.stages,
     statusTags: statusTagsOf(oppCombatant), ailments: ailmentsDetail(oppCombatant) } : opp;
-  const inv = await inventory(userId);
+  const [inv, team, timerCfg] = await Promise.all([
+    inventory(userId), userPokemon(userId, 'team'), getTurnTimerConfig()]);
   const capture = opp ? await captureView(userId, b, opp, active?.pub, inv) : null;
-  const team = await userPokemon(userId, 'team');
   // Derived from the real HP state (not only the stored flag), so the
   // client always sees needSwitch while a fainted active owes a switch.
   const needSwitch = battleNeedSwitch(active?.pub.hp || 0, team, b.activeId) || !!b.voluntarySwitch;
   b.needSwitch = needSwitch;
-  const timerCfg = await getTurnTimerConfig();
   const timerKey = `${b.turn || 0}|${b.idx}|${b.activeId}|${needSwitch ? 1 : 0}`;
   // A pending move/evolution decision modal pauses the turn clock: the
   // deadline keeps sliding while it is open, so deciding slowly can
@@ -3000,9 +2998,13 @@ async function battleActionInner(req: any, res: any) {
         }
       } catch { nextBattle = null; }
     }
+    // Fast chain: nextBattle already carries fresh team+inventory, so
+    // the finish payload skips duplicating them (smaller, faster swap).
     const payload = { battle: null, battleId: b.id, result, log: b.log.slice(-10), opponent, nextBattle,
-      ev: b.evGained || {}, activeAfter, team: await userPokemon(req.user.id, 'team'),
-      inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
+      ev: b.evGained || {}, activeAfter,
+      team: nextBattle ? undefined : await userPokemon(req.user.id, 'team'),
+      inventory: nextBattle ? undefined : await inventory(req.user.id),
+      kind: b.kind, label: b.label,
       zone: b.zone, levelLow: b.levelLow,
       fieldBattles, fieldBattleNumber: fieldBattles?.total ?? null, fieldTrainer: b.fieldTrainer || null, ...extra };
     lastBattleResults.set(req.user.id, { battleId: b.id, payload, at: now() });
@@ -4784,10 +4786,14 @@ function sanitizeEvTrain(v: any) {
     resetStatGold: num(v?.resetStatGold, 0, 100000, d.resetStatGold),
   };
 }
+let gameConfigCache: { at: number; value: any } | null = null;
 async function gameConfig() {
+  // Hot path: battle actions read config many times per turn. A 5s TTL
+  // keeps admin edits near-instant while removing repeated DB reads.
+  if (gameConfigCache && Date.now() - gameConfigCache.at < 5000) return gameConfigCache.value;
   const row = await one("SELECT value FROM game_settings WHERE key='config'");
   const saved = parse(row?.value, {});
-  return { ...DEFAULT_CONFIG, ...saved,
+  const cfg = { ...DEFAULT_CONFIG, ...saved,
     wheel: Array.isArray(saved.wheel) && saved.wheel.length >= 2 ? saved.wheel : DEFAULT_CONFIG.wheel,
     questRewards: saved.questRewards || {}, fieldLevels: sanitizeFieldLevels(saved.fieldLevels),
     expansion: sanitizeExpansion(saved.expansion), round2: sanitizeRound2(saved.round2),
@@ -4795,6 +4801,8 @@ async function gameConfig() {
     drops: sanitizeDrops(saved.drops, saved.round3), evTrain: sanitizeEvTrain(saved.evTrain),
     profile: { genderChangeGold: Math.max(0, Math.min(100000, Math.round(Number(saved.profile?.genderChangeGold) || 100))) },
     fieldTrainers: sanitizeFieldTrainers(saved.fieldTrainers) };
+  gameConfigCache = { at: Date.now(), value: cfg };
+  return cfg;
 }
 app.post('/api/chat', auth, chatLimiter, wrap(async (req: any, res: any) => {
   if (Number(req.user.muted_until || 0) > now())
@@ -7023,6 +7031,7 @@ app.put('/api/admin/config', ...admin, wrap(async (req: any, res: any) => {
       if (req.body.questRewards[qst.id] !== undefined)
         next.questRewards[qst.id] = Math.max(0, Math.min(1000000, Number(req.body.questRewards[qst.id]) || 0));
   }
+  gameConfigCache = null;
   await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
     [JSON.stringify(next), now()]);
@@ -7139,6 +7148,7 @@ app.put('/api/admin/page-edit/:view', ...admin, wrap(async (req: any, res: any) 
       details.push(`גלגל מזל: ${wheel.length} פלחים`);
     }
   }
+  gameConfigCache = null;
   await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
     [JSON.stringify(cfg), now()]);
@@ -7779,6 +7789,7 @@ app.put('/api/admin/field-trainers', ...admin, wrap(async (req: any, res: any) =
   for (const b of cfg.fieldTrainers.bots)
     for (const sid of b.teamSpeciesIds)
       if (!known.has(sid)) return res.status(400).json({ error: `מין ${sid} בבוט "${b.name}" לא קיים` });
+  gameConfigCache = null;
   await run(`INSERT INTO game_settings (key,value,updated_at) VALUES ('config',?,?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
     [JSON.stringify(cfg), now()]);
@@ -9408,6 +9419,7 @@ async function main() {
   console.log(`[db] ${usingPostgres ? 'PostgreSQL' : 'SQLite'} ready${seeded ? `, seeded ${seeded} species locally` : ''}`);
   app.listen(PORT, () => console.log(`[server] listening on http://localhost:${PORT}`));
   warmSpeciesIndex();
+  warmBattleSprites();
   if (process.env.SYNC_ON_START !== 'false') {
     syncAllSpecies().catch(e => console.error('[pokeapi] sync failed', e));
   }

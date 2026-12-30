@@ -204,3 +204,23 @@ export function spriteProxyHandler(kind: 'pokeapi' | 'showdown') {
     }
   };
 }
+
+// Warm the disk cache with every battle sprite (front+back showdown
+// GIFs, ids 1..1025) in the background after startup, so a chained
+// encounter never waits on an upstream fetch. Gentle concurrency;
+// already-cached files resolve from disk instantly.
+export function warmBattleSprites() {
+  const paths: string[] = [];
+  for (let id = 1; id <= 1025; id++) {
+    paths.push(`pokemon/other/showdown/${id}.gif`);
+    paths.push(`pokemon/other/showdown/back/${id}.gif`);
+  }
+  let i = 0;
+  const worker = async () => {
+    while (i < paths.length) {
+      const rel = paths[i++];
+      try { await loadSprite('pokeapi', rel); } catch { /* retry on demand */ }
+    }
+  };
+  setTimeout(() => { for (let w = 0; w < 6; w++) void worker(); }, 3000).unref?.();
+}
