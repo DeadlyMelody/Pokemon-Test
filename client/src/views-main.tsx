@@ -1176,6 +1176,7 @@ export function BattleView({ ctx }: any) {
   };
   const [tab, setTab] = useState<'moves' | 'balls' | 'items' | 'switch'>('moves');
   const [tip, setTip] = useState<any>(null);
+  const [fleeConfirmOpen, setFleeConfirmOpen] = useState(false);
   const [intro, setIntro] = useState('');
   // VS intro lock: from the first frame of a field-trainer battle until
   // the intro ends AND the pokemon have appeared, no battle action may
@@ -1479,8 +1480,9 @@ export function BattleView({ ctx }: any) {
     try {
       const r = await api(path, { body });
       if (fromChain && (gen !== chainGen.current || !mountedRef.current)) {
-        // Chain stopped (or view left) while loading: don't jump into the
-        // battle. The server-side battle is replaced by the next start.
+        // Chain stopped (or view left) while loading: don't jump into
+        // the battle. The live server battle is kept (never
+        // overwritten); re-entering the arena resyncs to it.
         setBusy(false);
         return false;
       }
@@ -1518,6 +1520,15 @@ export function BattleView({ ctx }: any) {
       setBusy(false); setSearching(false);
       return true;
     } catch (e: any) {
+      // A battle is already live server-side (audit item 5): it was
+      // NOT overwritten — resync the arena to it instead of erroring.
+      if (e.code === 'BATTLE_IN_PROGRESS' && e.data?.battle) {
+        setTab(battleNeedsSwitch(e.data.battle) ? 'switch' : 'moves');
+        setBattle(e.data.battle);
+        setResult(null); setChainWaiting(false);
+        setBusy(false); setSearching(false);
+        return true;
+      }
       if (fromChain && gen !== chainGen.current) { setBusy(false); return false; }
       // A transient failure (network blip / server waking) must not kill
       // the chain and dump the player on the result panel: retry twice
@@ -1746,13 +1757,66 @@ export function BattleView({ ctx }: any) {
   // replacement when a switch is owed). Admin sets seconds / off.
   const [timerNow, setTimerNow] = useState(Date.now());
   const turnTimer = battle?.turnTimer;
+  // Clock skew: deadlines are server timestamps, so all countdown /
+  // expiry math runs on server time (offset from turnTimer.serverTime).
+  const serverOffsetRef = useRef(0);
   useEffect(() => {
-    if (!turnTimer?.enabled || !turnTimer?.deadline) return;
+    if (turnTimer?.serverTime)
+      serverOffsetRef.current = turnTimer.serverTime - Date.now();
+  }, [turnTimer?.serverTime, battle?.id]);
+  const serverNow = () => Date.now() + serverOffsetRef.current;
+  useEffect(() => {
+    if (!turnTimer?.enabled || (!turnTimer?.deadline && !turnTimer?.paused)) return;
     const t = setInterval(() => setTimerNow(Date.now()), 250);
     return () => clearInterval(t);
-  }, [turnTimer?.enabled, turnTimer?.deadline]);
-  const timerRemain = turnTimer?.enabled && turnTimer?.deadline
-    ? Math.max(0, Math.ceil((turnTimer.deadline - timerNow) / 1000)) : null;
+  }, [turnTimer?.enabled, turnTimer?.deadline, turnTimer?.paused]);
+  const timerRemain = !turnTimer?.enabled ? null
+    : turnTimer.paused
+      ? Math.max(0, Math.ceil((turnTimer.remainingMs || 0) / 1000))
+      : turnTimer.deadline
+        ? Math.max(0, Math.ceil((turnTimer.deadline - (timerNow + serverOffsetRef.current)) / 1000))
+        : null;
+  // Pause the server turn timer while a window locks input: flee
+  // confirm, pinned move-info, or the intro/animation lock. The
+  // server caps total pause per decision and resumes on its own if
+  // this client vanishes.
+  const timerPauseWanted = !!battle
+    && (fleeConfirmOpen || !!tip?.pinned || introLocked);
+  const timerPausedSentRef = useRef(false);
+  useEffect(() => {
+    if (!battle?.id) { timerPausedSentRef.current = false; return; }
+    if (timerPauseWanted === timerPausedSentRef.current) return;
+    timerPausedSentRef.current = timerPauseWanted;
+    const battleId = battle.id;
+    api('/api/battle/timer-pause', { body: { battleId,
+      paused: timerPauseWanted,
+      reason: fleeConfirmOpen ? 'flee-confirm' : tip?.pinned ? 'move-info' : 'intro' } })
+      .then((r: any) => {
+        if (battleRef.current?.id !== battleId) return;
+        setBattle((prev: any) => prev && prev.id === battleId ? { ...prev,
+          turnTimer: { ...prev.turnTimer, paused: !!r.paused,
+            remainingMs: r.remainingMs,
+            deadline: r.paused ? 0 : (r.deadline || prev.turnTimer?.deadline || 0),
+            serverTime: r.serverTime } } : prev);
+      })
+      .catch(() => { timerPausedSentRef.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerPauseWanted, battle?.id]);
+  // Screen-reader announcements for timer state (not every second).
+  const [timerAnnounce, setTimerAnnounce] = useState('');
+  const announcedRef = useRef('');
+  useEffect(() => {
+    const needSwitch = battleNeedsSwitch(battle);
+    const note = !battle ? ''
+      : needSwitch ? 'הפוקימון שלך התעלף — בחר מחליף. בחירת מחליף לא נספרת כהפסד זמן.'
+      : turnTimer?.paused ? 'הטיימר מושהה בזמן שהחלון פתוח.'
+      : timerRemain === 10 ? 'נשארו 10 שניות לתור.'
+      : timerRemain === 5 ? 'נשארו 5 שניות לתור.' : '';
+    if (note && note !== announcedRef.current) {
+      announcedRef.current = note; setTimerAnnounce(note);
+    }
+    if (!note) announcedRef.current = '';
+  }, [battle, turnTimer?.paused, timerRemain]);
   useEffect(() => {
     if (introLocked) return; // VS intro: timer must not auto-act
     // NOTE: no `result` guard — in fast chain mode a stale result from
@@ -1762,14 +1826,24 @@ export function BattleView({ ctx }: any) {
     if (!timerShouldFire({
       hasBattle: !!battle, busy, searching, hasStaleResult: !!result,
       decisionPending: !!(movePokemon || evoPokemon),
-      enabled: !!turnTimer?.enabled, deadline: turnTimer?.deadline || 0,
-      now: Date.now(), firedKey: timerFiredRef.current.key,
+      enabled: !!turnTimer?.enabled && !turnTimer?.paused,
+      deadline: turnTimer?.deadline || 0,
+      now: serverNow(), firedKey: timerFiredRef.current.key,
       firedAt: timerFiredRef.current.at, key,
     })) return;
     timerFiredRef.current = { key, at: Date.now() };
     const streak = (turnTimer.timeoutStreak || 0) + 1;
     const limit = turnTimer.timeoutsToForfeit ?? 2;
     const fieldBattle = battle.kind === 'wild' || battle.kind === 'field-trainer';
+    // Replacement choice expiry: auto-pick only, no streak/forfeit.
+    if (battleNeedsSwitch(battle)) {
+      say('⏰ הזמן לבחירת מחליף נגמר — נבחר מחליף אוטומטית, בלי עונש.',
+        'warn', { key: 'turn-timer' });
+      const teamNow = battle.team?.length ? battle.team : boot.team;
+      const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);
+      if (sub) act({ action: 'switch', switchTo: sub.id, timeout: true });
+      return;
+    }
     say(limit > 0 && streak >= limit
       ? '⏰ הזמן נגמר שוב ברצף — הפוקימון שלך מתעלף והקרב נגמר!'
       : fieldBattle && !battleNeedsSwitch(battle)
@@ -1778,11 +1852,6 @@ export function BattleView({ ctx }: any) {
           ? `⏰ הזמן נגמר — פעולה אוטומטית (אזהרה ${streak}/${limit})`
           : '⏰ הזמן נגמר — פעולה אוטומטית',
       'warn', { key: 'turn-timer' });
-    if (battleNeedsSwitch(battle)) {
-      const teamNow = battle.team?.length ? battle.team : boot.team;
-      const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);
-      if (sub) { act({ action: 'switch', switchTo: sub.id, timeout: true }); return; }
-    }
     // Field battles: expiry skips the player's move — the server lets
     // the opponent attack (2nd in a row faints the active, battle over).
     if (fieldBattle) { act({ action: 'timeout', timeout: true }); return; }
@@ -1826,8 +1895,8 @@ export function BattleView({ ctx }: any) {
   const resyncRef = useRef(0);
   useEffect(() => {
     if (!battle || busy || searching || movePokemon || evoPokemon || introLocked) return;
-    if (!turnTimer?.enabled || !turnTimer?.deadline) return;
-    if (Date.now() < turnTimer.deadline + 4000) return;
+    if (!turnTimer?.enabled || !turnTimer?.deadline || turnTimer?.paused) return;
+    if (serverNow() < turnTimer.deadline + 4000) return;
     if (Date.now() - resyncRef.current < 2000) return;
     resyncRef.current = Date.now();
     const battleId = battle.id;
@@ -2169,14 +2238,19 @@ export function BattleView({ ctx }: any) {
         )}
         <BattleFx fx={fx} speed={battleSpeed} mode={effFxMode} />
         <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
+        <div aria-live="polite" role="status"
+          style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden',
+            clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{timerAnnounce}</div>
         {timerRemain != null && (
-          <div className={`battle-turn-timer ${timerRemain <= 10 ? 'urgent' : ''}`} dir="rtl" role="timer"
-            aria-label={`נשארו ${timerRemain} שניות לתור`}>
+          <div className={`battle-turn-timer ${timerRemain <= 10 && !turnTimer.paused ? 'urgent' : ''}`} dir="rtl" role="timer"
+            aria-label={turnTimer.paused
+              ? `הטיימר מושהה, נשארו ${timerRemain} שניות לתור`
+              : `נשארו ${timerRemain} שניות לתור`}>
             <span className="battle-turn-timer-num" dir="ltr">{timerRemain}</span>
             <span className="battle-turn-timer-bar" aria-hidden>
               <i style={{ width: `${Math.max(0, Math.min(100, timerRemain / Math.max(1, turnTimer.seconds) * 100))}%` }} />
             </span>
-            <small>שנ׳ לתור</small>
+            <small>{turnTimer.paused ? 'מושהה' : 'שנ׳ לתור'}</small>
           </div>
         )}
         <div className="battle-arena-controls">
@@ -2281,10 +2355,12 @@ export function BattleView({ ctx }: any) {
           {(battle.canCatch || battle.flee) && (
             <button className="run-btn" disabled={busy || needSwitch || introLocked} onClick={async () => {
               const f = battle.flee;
+              setFleeConfirmOpen(true); // pauses the turn timer
               const ok = await confirmDialog(f
                 ? `לברוח מהקרב?\nסיכויי בריחה: ${f.chance}% (לפי מהירות ורמה${f.attempts ? `, אחרי ${f.attempts} ניסיונות` : ''}).\nעלות בריחה מוצלחת: ${fmt(f.costSilver)} כסף (${f.costPct}% מה־${fmt(f.silver)} כסף שיש לך).\nאם הבריחה תיכשל — התור יאבד והיריב יתקוף.`
                 : 'לברוח מהקרב?', { title: 'בריחה מהקרב', confirmText: 'כן, לברוח', danger: true,
                   image: pokeImgUrl(opp) });
+              setFleeConfirmOpen(false);
               if (ok) act({ action: 'run' });
             }}>
               <span className="tab-ico run"><Icon name="compass" size={19} /></span>

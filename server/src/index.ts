@@ -10,7 +10,7 @@ import { seedLocalSpecies, syncAllSpecies, getMove, parse, formLearnset } from '
 import {
   getSpecies, serializeSpecies, loadInstance, userPokemon, createInstance,
   grantXp, checkEvolution, checkEvolutionDetailed, evolutionStatus, evolutionDecision, maybePendingEvolution, pendingMoveDecision,
-  bumpStat, addCurrency, notify, systemChat, computeStats,
+  bumpStat, addCurrency, tryDebitCurrency, ivPercent, ivGrade, notify, systemChat, computeStats,
   movesAtLevel, rand, pick, STAT_KEYS, xpForLevel, xpCapForLevel, addEvs, normalizeEvs, evTotal, EV_PER_STAT, EV_TOTAL,
   loadAllSpecies, getSpeciesOverrides, saveSpeciesOverride, deleteSpeciesOverride, rarityOf, formOf,
 } from './game.js';
@@ -227,15 +227,54 @@ function cookies(req: any) {
   }
   return out;
 }
+// Per-user mutation serialization (audit N1): every mutating request
+// (POST/PUT/PATCH/DELETE) for one account runs one-at-a-time, and
+// req.user is re-read AFTER the lock is acquired, so a handler never
+// acts on a balance/flag snapshot that a parallel duplicate already
+// spent/claimed. This is the first line of defence; money paths also
+// use atomic conditional UPDATEs (tryDebitCurrency / takeItem /
+// status transitions) so cross-user races (two buyers, trade sides)
+// and any future multi-process deployment stay safe too. GETs are
+// never locked. The battle watchdog acquires the same lock.
+const userMutationQueues = new Map<string, Promise<void>>();
+function acquireUserLock(userId: string): Promise<() => void> {
+  const prev = userMutationQueues.get(userId) || Promise.resolve();
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  const tail = prev.then(() => held);
+  userMutationQueues.set(userId, tail);
+  tail.then(() => {
+    if (userMutationQueues.get(userId) === tail) userMutationQueues.delete(userId);
+  });
+  return prev.then(() => release);
+}
+async function withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  const release = await acquireUserLock(userId);
+  try { return await fn(); } finally { release(); }
+}
 async function auth(req: any, res: any, next: any) {
   const session = verifyToken(cookies(req).session || '');
   if (!session) return res.status(401).json({ error: 'לא מחובר' });
-  const user = await one('SELECT * FROM users WHERE id=?', [session.sub]);
-  if (!user) return res.status(401).json({ error: 'לא מחובר' });
-  if (Number(user.token_version || 0) !== session.tv)
-    return res.status(401).json({ error: 'החיבור בוטל על ידי מנהל — התחבר מחדש' });
-  if (Number(user.banned)) return res.status(403).json({ error: 'החשבון חסום. פנה למנהל המשחק.' });
-  req.user = user;
+  const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET');
+  let release: (() => void) | null = null;
+  if (mutating) {
+    release = await acquireUserLock(session.sub);
+    let released = false;
+    const done = () => { if (!released) { released = true; release!(); } };
+    res.once('finish', done);
+    res.once('close', done);
+  }
+  try {
+    const user = await one('SELECT * FROM users WHERE id=?', [session.sub]);
+    if (!user) return res.status(401).json({ error: 'לא מחובר' });
+    if (Number(user.token_version || 0) !== session.tv)
+      return res.status(401).json({ error: 'החיבור בוטל על ידי מנהל — התחבר מחדש' });
+    if (Number(user.banned)) return res.status(403).json({ error: 'החשבון חסום. פנה למנהל המשחק.' });
+    req.user = user;
+  } catch (e) {
+    if (release) release();
+    throw e;
+  }
   next();
 }
 // ---------- account security: email verification, reset, TOTP 2FA ----------
@@ -331,20 +370,27 @@ async function bootstrapAdminGrantAllowed(username: string): Promise<boolean> {
     "SELECT COUNT(*) AS c FROM users WHERE role='admin' OR is_admin=1");
   return Number(row?.c || 0) === 0;
 }
-// Field-battle counters, derived from battle_history (every finished battle
-// is recorded there). total/wins/caught are LIFETIME cumulative and never
-// reset; today* counts only the current global daily-reset period.
+// Field-battle counters — ONE policy, ONE source (audit item 6):
+// battle_history is the single source of truth, and a "field battle"
+// is kind IN ('wild','field-trainer') — both happen in the field, both
+// can cost money, so both count (a field-trainer loss used to move no
+// counter at all). Gym/league/trainer/PvP battles are recorded in the
+// same history but are not field battles. Every finished battle is
+// inserted exactly once (history id = battle id, ON CONFLICT DO
+// NOTHING in finish()), so each battle counts exactly once.
+// total/wins/caught are LIFETIME cumulative; today* counts only the
+// current global daily-reset period.
 async function fieldBattleStats(userId: string) {
   const period = await currentDailyPeriod();
   const [r, t] = await Promise.all([
     one(`SELECT COUNT(*) AS total,
       SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
       SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
-      FROM battle_history WHERE user_id=? AND kind='wild'`, [userId]),
+      FROM battle_history WHERE user_id=? AND kind IN ('wild','field-trainer')`, [userId]),
     one(`SELECT COUNT(*) AS total,
       SUM(CASE WHEN result='won' THEN 1 ELSE 0 END) AS wins,
       SUM(CASE WHEN result='caught' THEN 1 ELSE 0 END) AS caught
-      FROM battle_history WHERE user_id=? AND kind='wild' AND created_at>=?`,
+      FROM battle_history WHERE user_id=? AND kind IN ('wild','field-trainer') AND created_at>=?`,
       [userId, period.periodStart]),
   ]);
   return { total: Number(r?.total || 0), wins: Number(r?.wins || 0), caught: Number(r?.caught || 0),
@@ -678,14 +724,50 @@ async function inventory(userId: string) {
     Object.keys(items));
 }
 async function giveItem(userId: string, itemId: string, qty: number) {
+  const q = Math.floor(Number(qty) || 0);
+  if (q <= 0) return;
   await run(`INSERT INTO inventory (user_id,item_id,qty) VALUES (?,?,?)
-    ON CONFLICT(user_id,item_id) DO UPDATE SET qty = inventory.qty + excluded.qty`, [userId, itemId, qty]);
+    ON CONFLICT(user_id,item_id) DO UPDATE SET qty = inventory.qty + excluded.qty`, [userId, itemId, q]);
 }
+// Atomic conditional take: one statement, succeeds only when the stack
+// really holds qty — parallel duplicates can never drive qty negative
+// or both succeed on the last item (audit N1).
 async function takeItem(userId: string, itemId: string, qty = 1): Promise<boolean> {
-  const row = await one('SELECT qty FROM inventory WHERE user_id=? AND item_id=?', [userId, itemId]);
-  if (!row || row.qty < qty) return false;
-  await run('UPDATE inventory SET qty=qty-? WHERE user_id=? AND item_id=?', [qty, userId, itemId]);
-  return true;
+  const q = Math.floor(Number(qty) || 0);
+  if (q <= 0) return false;
+  const rows = await run(
+    `UPDATE inventory SET qty = qty - ? WHERE user_id=? AND item_id=? AND qty >= ?
+     RETURNING qty`, [q, userId, itemId, q]);
+  return !!rows?.length;
+}
+// Idempotency for money endpoints: client sends a per-intent key; the
+// first SUCCESS response is stored and replayed verbatim for any
+// duplicate (double-click, retry after timeout, parallel resend).
+// Failures are not stored, so a corrected retry still works.
+const idempotencyKeyOf = (req: any) => {
+  const k = String(req.body?.idempotencyKey || req.headers?.['idempotency-key'] || '');
+  return /^[A-Za-z0-9_-]{8,80}$/.test(k) ? k : '';
+};
+async function idempotentReplay(req: any, endpoint: string): Promise<any | null> {
+  const key = idempotencyKeyOf(req);
+  if (!key) return null;
+  const row = await one(
+    'SELECT response FROM idempotency_keys WHERE user_id=? AND endpoint=? AND key=?',
+    [req.user.id, endpoint, key]).catch(() => null);
+  if (!row?.response) return null;
+  try { return { ...parse(row.response, {}), idempotentReplay: true }; }
+  catch { return null; }
+}
+async function idempotentStore(req: any, endpoint: string, payload: any) {
+  const key = idempotencyKeyOf(req);
+  if (!key) return;
+  await run(`INSERT INTO idempotency_keys (user_id,endpoint,key,response,created_at)
+      VALUES (?,?,?,?,?) ON CONFLICT(user_id,endpoint,key) DO NOTHING`,
+    [req.user.id, endpoint, key, JSON.stringify(payload), now()]).catch(() => {});
+  // Bounded growth: keys older than 7 days can never be a live retry.
+  if (Math.random() < 0.02)
+    await run('DELETE FROM idempotency_keys WHERE created_at<?',
+      [now() - 7 * 24 * 3600 * 1000]).catch(() => {});
 }
 async function itemQty(userId: string, itemId: string): Promise<number> {
   const row = await one('SELECT qty FROM inventory WHERE user_id=? AND item_id=?', [userId, itemId]);
@@ -1275,14 +1357,16 @@ app.post('/api/collections/:id/claim', auth, wrap(async (req: any, res: any) => 
   // Insert the claim first: the PK makes double-claims impossible even
   // under concurrent requests.
   try {
-    await run('INSERT INTO collection_claims (user_id,collection_id,reward,claimed_at) VALUES (?,?,?,?)',
-      [req.user.id, col.id, col.reward, now()]);
+    await tx(async () => {
+      await run('INSERT INTO collection_claims (user_id,collection_id,reward,claimed_at) VALUES (?,?,?,?)',
+        [req.user.id, col.id, col.reward, now()]);
+      await addCurrency(req.user.id, 'gold', col.reward);
+    });
   } catch (e: any) {
     if (/unique|duplicate|constraint/i.test(String(e?.message || e)))
       return res.status(409).json({ error: 'הפרס כבר נאסף' });
     throw e;
   }
-  await addCurrency(req.user.id, 'gold', col.reward);
   await notify(req.user.id, `📖 השלמת את האוסף "${col.title}" וקיבלת ${col.reward} זהב!`, 'achievements');
   const user = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, reward: col.reward, gold: user.gold, collection: col.id });
@@ -1515,12 +1599,11 @@ app.post('/api/pokemon/:id/ev-train', auth, wrap(async (req: any, res: any) => {
   const want = sessions * evCfg.gainPerSession;
   const gain = Math.min(want, room);
   const cost = Math.ceil(gain / evCfg.gainPerSession) * evCfg.silverPerSession;
-  const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
-  if (Number(u.silver) < cost) return res.status(400).json({ error: `אין מספיק כסף — האימון עולה ${cost}` });
-  await addCurrency(req.user.id, 'silver', -cost);
+  const silver = await tryDebitCurrency(req.user.id, 'silver', cost);
+  if (silver === null) return res.status(400).json({ error: `אין מספיק כסף — האימון עולה ${cost}` });
   const gained = await addEvs(req.params.id, { [stat]: gain });
   const after = await loadInstance(req.params.id);
-  res.json({ ok: true, evGained: gained, cost, pokemon: after!.pub, silver: Number(u.silver) - cost });
+  res.json({ ok: true, evGained: gained, cost, pokemon: after!.pub, silver });
 }));
 app.post('/api/pokemon/:id/ev-reset', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
@@ -1531,15 +1614,14 @@ app.post('/api/pokemon/:id/ev-reset', auth, wrap(async (req: any, res: any) => {
   if (stat ? !evs[stat] : evTotal(evs) === 0) return res.status(400).json({ error: 'אין EV לאפס' });
   const evCfg = (await gameConfig()).evTrain;
   const cost = stat ? evCfg.resetStatGold : evCfg.resetGold;
-  const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
-  if (Number(u.gold) < cost) return res.status(400).json({ error: `איפוס EV עולה ${cost} זהב` });
-  await addCurrency(req.user.id, 'gold', -cost);
+  const goldAfter = await tryDebitCurrency(req.user.id, 'gold', cost);
+  if (goldAfter === null) return res.status(400).json({ error: `איפוס EV עולה ${cost} זהב` });
   if (stat) evs[stat] = 0; else for (const k of STAT_KEYS) evs[k] = 0;
   await run('UPDATE pokemon_instances SET evs=? WHERE id=?', [JSON.stringify(evs), req.params.id]);
   const after = await loadInstance(req.params.id);
   // Keep current HP within the (possibly lower) new max.
   if (after!.row.hp > after!.pub.maxHp) await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [after!.pub.maxHp, req.params.id]);
-  res.json({ ok: true, cost, pokemon: (await loadInstance(req.params.id))!.pub, gold: Number(u.gold) - cost });
+  res.json({ ok: true, cost, pokemon: (await loadInstance(req.params.id))!.pub, gold: goldAfter });
 }));
 app.post('/api/heal', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(req.user.id, 'team');
@@ -1636,6 +1718,10 @@ app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
 // ---------- battle engine (server-authoritative) ----------
 interface Fighter { speciesId: number; name: string; hebrew: string; types: string[]; level: number;
   hp: number; maxHp: number; stats: any; moves: string[]; sprite: string; artwork?: string; shiny: boolean; status: string; ivPercent: number;
+  // The exact IVs/nature rolled for this encounter (audit item 2):
+  // kept on the fighter so a catch creates THE SAME pokemon the player
+  // saw — same IV%, same grade, same nature — never a re-roll.
+  ivs?: Record<string, number>; nature?: string;
   gender?: string; rarity?: string; rarityHe?: string; weightHg?: number; happiness?: number;
   abilities?: string[]; sleepTurns?: number; toxicCounter?: number; volatile?: Volatile;
   stages?: Record<string, number>; pp?: Record<string, number> }
@@ -1659,6 +1745,12 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   // for (turn|opponent|active|needSwitch), so re-views keep the same
   // countdown and every new decision re-arms it.
   turnDeadlineAt?: number; timerKey?: string; fleeAttempts?: number;
+  // Timer pause (flee confirm / move-info window / intro): while
+  // paused the deadline is frozen; remaining time is stored here and
+  // total pause per decision is capped so it cannot be abused.
+  timerPausedAt?: number; timerPausedRemainingMs?: number;
+  timerPauseAccumMs?: number;
+  finished?: boolean;
   // Consecutive turn-timer expiries by the player; a manual action
   // resets it, reaching the admin limit forfeits the battle.
   timeoutStreak?: number;
@@ -1667,6 +1759,11 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   playerTransform?: { types: string[]; stats: any; moves: string[] } | null;
   paydaySilver?: number; phazeEnd?: boolean;
   playerEntryOnce?: Record<string, boolean>; fieldTrainer?: any }
+// Intro/animation grace added when a fresh decision deadline is armed,
+// and the maximum total timer pause allowed per decision (flee confirm
+// / move-info window / intro). Beyond the cap the clock resumes.
+const TIMER_INTRO_GRACE_MS = 3000;
+const TIMER_PAUSE_CAP_MS = 120000;
 const battles = new Map<string, Battle>();
 // Last finished battle's result payload per user, so a client whose
 // battle was ended by the turn-timer watchdog (frozen tab, stale fast
@@ -1721,10 +1818,11 @@ async function makeFighter(speciesId: number, level: number, shiny = false, fall
     sprite: spriteUrl(speciesId), spriteShiny: spriteUrl(speciesId, true), artwork: artworkUrl(speciesId),
   };
   const ivs = Object.fromEntries(STAT_KEYS.map(k => [k, rand(0, 31)]));
-  const stats = computeStats(sp.base, ivs, pick(Object.keys(NATURES)), level);
-  const pct = Math.round((STAT_KEYS.reduce((s, k) => s + ivs[k], 0) / 186) * 100);
+  const nature = pick(Object.keys(NATURES));
+  const stats = computeStats(sp.base, ivs, nature, level);
+  const pct = ivPercent(ivs);
   return ensureFighter({ speciesId, name: sp.name, hebrew: sp.hebrew, types: sp.types, level, hp: stats.hp, maxHp: stats.hp,
-    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, abilities: sp.abilities || [],
+    stats, moves: movesAtLevel(sp, level), sprite: shiny ? sp.spriteShiny : sp.sprite, artwork: sp.artwork, shiny, status: '', ivPercent: pct, ivs, nature, abilities: sp.abilities || [],
     ...rarityOf(sp),
     gender: rollGender(speciesId, sp.genderRate ?? null), weightHg: sp.weight || 0, happiness: 70 });
 }
@@ -1813,7 +1911,8 @@ async function battleView(userId: string, b: Battle) {
     cursed: pVol.cursed, volatile: pVol, statStages: b.playerStages,
     statusTags: statusTagsOf(playerCombatant), ailments: ailmentsDetail(playerCombatant),
     movePp: Object.fromEntries(moveDetails.map((m: any) => [m.name, m.currentPp])) } : active?.pub;
-  const opponentOut = opp && oppCombatant ? { ...opp,
+  const opponentOut = opp && oppCombatant ? { ...opp, ivs: undefined,
+    ivGrade: ivGrade(opp.ivPercent),
     status: opp.status || '', confusion: oppCombatant.volatile.confusionTurns > 0,
     confusionTurns: oppCombatant.volatile.confusionTurns, cursed: oppCombatant.volatile.cursed,
     volatile: oppCombatant.volatile, statStages: opp.stages,
@@ -1831,13 +1930,33 @@ async function battleView(userId: string, b: Battle) {
   // deadline keeps sliding while it is open, so deciding slowly can
   // never expire the turn (or forfeit) the moment the modal closes.
   const decisionPending = !!(active?.pub.pendingMoves?.length || active?.pub.pendingEvo);
+  // Deadline arming (audit item 3/N3): a fresh decision gets the
+  // configured seconds PLUS an intro/animation grace, because this
+  // response is generated before the client plays the intro / move /
+  // catch animation — input is locked during that time and must not
+  // burn the turn. Choosing a replacement gets at least 60s and (in
+  // the action handler) never counts toward the timeout streak.
+  const armDeadline = () => {
+    if (!timerCfg.enabled) return 0;
+    const seconds = needSwitch ? Math.max(timerCfg.seconds, 60) : timerCfg.seconds;
+    return now() + seconds * 1000 + TIMER_INTRO_GRACE_MS;
+  };
   if (decisionPending) {
     b.timerKey = timerKey;
-    b.turnDeadlineAt = turnDeadline(timerCfg);
+    b.timerPausedAt = 0; b.timerPausedRemainingMs = 0; b.timerPauseAccumMs = 0;
+    b.turnDeadlineAt = armDeadline();
   } else if (b.timerKey !== timerKey) {
     b.timerKey = timerKey;
-    b.turnDeadlineAt = turnDeadline(timerCfg);
+    b.timerPausedAt = 0; b.timerPausedRemainingMs = 0; b.timerPauseAccumMs = 0;
+    b.turnDeadlineAt = armDeadline();
   } else if (!timerCfg.enabled) b.turnDeadlineAt = 0;
+  else if (b.timerPausedAt
+    && now() - b.timerPausedAt > TIMER_PAUSE_CAP_MS - (b.timerPauseAccumMs || 0)) {
+    // Pause cap exceeded (window left open / client vanished): resume
+    // with whatever time was left, at least a few seconds to act.
+    b.turnDeadlineAt = now() + Math.max(3000, b.timerPausedRemainingMs || 0);
+    b.timerPausedAt = 0; b.timerPausedRemainingMs = 0;
+  }
   return { id: b.id, kind: b.kind, label: b.label, needSwitch, opponent: opponentOut, opponentsLeft: b.opponents.length - b.idx,
     opponentsTotal: b.opponents.length,
     opponentsPreview: b.opponents.map((o, i) => ({ speciesId: o.speciesId, name: o.name, hebrew: o.hebrew, level: o.level, sprite: o.sprite, fainted: i < b.idx, current: i === b.idx })),
@@ -1861,7 +1980,11 @@ async function battleView(userId: string, b: Battle) {
     turnTimer: { enabled: timerCfg.enabled, seconds: timerCfg.seconds,
       timeoutsToForfeit: timerCfg.timeoutsToForfeit,
       timeoutStreak: b.timeoutStreak || 0,
-      deadline: b.turnDeadlineAt || 0, serverTime: now() },
+      paused: !!b.timerPausedAt,
+      remainingMs: b.timerPausedAt ? Math.max(0, b.timerPausedRemainingMs || 0)
+        : Math.max(0, (b.turnDeadlineAt || 0) - now()),
+      deadline: b.timerPausedAt ? 0 : (b.turnDeadlineAt || 0),
+      serverTime: now() },
     flee: (b.kind === 'wild' || b.kind === 'field-trainer') && opp && oppCombatant ? await (async () => {
       const cfg = await getFleeConfig();
       const u = await one('SELECT silver FROM users WHERE id=?', [userId]);
@@ -1872,9 +1995,24 @@ async function battleView(userId: string, b: Battle) {
         attempts: b.fleeAttempts || 0 };
     })() : null,
     // קרב שדה #N — this battle's number in the player's cumulative count.
-    fieldBattleNumber: b.kind === 'wild' ? (await fieldBattleStats(userId)).total + 1 : null };
+    fieldBattleNumber: (b.kind === 'wild' || b.kind === 'field-trainer')
+      ? (await fieldBattleStats(userId)).total + 1 : null };
+}
+// A live battle is never overwritten (audit item 5): starting another
+// battle while one is in progress is rejected with the live battle so
+// the client resyncs to it instead of silently losing it. Starts are
+// serialized with actions by the per-user mutation lock, so a chain
+// roll that arrives after the finish was recorded proceeds normally,
+// and one that arrives before it is rejected — never a lost battle.
+async function rejectIfBattleLive(req: any, res: any): Promise<boolean> {
+  const live = battles.get(req.user.id);
+  if (!live || live.finished) return false;
+  res.status(409).json({ error: 'יש כבר קרב פעיל — ממשיכים אותו',
+    code: 'BATTLE_IN_PROGRESS', battle: await battleView(req.user.id, live) });
+  return true;
 }
 async function startBattle(req: any, res: any, kind: string, label: string, opponents: Fighter[], rewardSilver: number, extra: any = {}) {
+  if (await rejectIfBattleLive(req, res)) return;
   const team = await userPokemon(req.user.id, 'team');
   const active = team.find(p => p.hp > 0);
   if (!active) return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
@@ -1897,6 +2035,14 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
       b.playerEntryOnce = b.playerEntryOnce || {};
       b.playerEntryOnce[b.activeId] = true;
     }
+  }
+  // Re-check at the last moment (watchdog/other path may have set one
+  // while this start was preparing): never overwrite a live battle.
+  const existing = battles.get(req.user.id);
+  if (existing && !existing.finished && existing.id !== b.id) {
+    res.status(409).json({ error: 'יש כבר קרב פעיל — ממשיכים אותו',
+      code: 'BATTLE_IN_PROGRESS', battle: await battleView(req.user.id, existing) });
+    return;
   }
   battles.set(req.user.id, b);
   res.json({ battle: await battleView(req.user.id, b) });
@@ -2000,6 +2146,7 @@ async function commitWildEncounter(req: any, prepared: any) {
   }
 }
 app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
+  if (await rejectIfBattleLive(req, res)) return;
   const t: any = await wildTarget(req);
   if (t.error) return res.status(t.error.status).json({ error: t.error.message });
   const prepared: any = await prepareWildEncounter(req, t.zone, t.levelLow, t.levelHigh);
@@ -2008,6 +2155,7 @@ app.post('/api/battle/wild', auth, wrap(async (req: any, res: any) => {
   await startBattle(req, res, prepared.kind, prepared.label, prepared.fighters, prepared.rewardSilver, prepared.extra);
 }));
 app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
+  if (await rejectIfBattleLive(req, res)) return;
   const gym = ALL_GYMS.find(g => g.id === req.body.gymId);
   if (!gym) return res.status(400).json({ error: 'מכון לא מוכר' });
   if (gym.region !== (req.user.region || 'Kanto'))
@@ -2022,6 +2170,7 @@ app.post('/api/battle/gym', auth, wrap(async (req: any, res: any) => {
   await startBattle(req, res, 'gym', `מכון ${gym.he} · ${gym.region}`, fighters, Number((await gameConfig()).gymReward), { gymId: gym.id });
 }));
 app.post('/api/battle/league', auth, wrap(async (req: any, res: any) => {
+  if (await rejectIfBattleLive(req, res)) return;
   const member = ALL_LEAGUE.find(l => l.id === req.body.memberId);
   if (!member) return res.status(400).json({ error: 'לא מוכר' });
   if (member.region !== (req.user.region || 'Kanto'))
@@ -2034,12 +2183,14 @@ app.post('/api/battle/league', auth, wrap(async (req: any, res: any) => {
   await startBattle(req, res, 'league', `ליגת ${member.region} — ${member.he}`, fighters, Number((await gameConfig()).leagueReward), { gymId: member.id });
 }));
 app.post('/api/battle/trainer', auth, wrap(async (req: any, res: any) => {
+  if (await rejectIfBattleLive(req, res)) return;
   const trainer = TRAINERS.find(t => t.id === req.body.trainerId) || TRAINERS[0];
   const fighters = [];
   for (const [sid, lvl] of trainer.team) fighters.push(await makeFighter(sid, lvl));
   await startBattle(req, res, 'trainer', trainer.he, fighters, Number((await gameConfig()).trainerReward));
 }));
 app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
+  if (await rejectIfBattleLive(req, res)) return;
   // Asynchronous PvP against a real player's saved team.
   const others = await q(`SELECT DISTINCT u.id, u.trainer_name FROM users u
     JOIN pokemon_instances p ON p.user_id=u.id AND p.location='team' WHERE u.id != ?`, [req.user.id]);
@@ -2056,7 +2207,7 @@ app.post('/api/battle/pvp', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(opponent.id, 'team');
   const fighters: Fighter[] = team.map(p => ({ speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, types: p.types,
     level: p.level, hp: p.maxHp, maxHp: p.maxHp, stats: p.stats, moves: p.moves, sprite: p.sprite, artwork: p.artwork,
-    shiny: p.shiny, status: '', ivPercent: p.ivPercent, abilities: p.abilities || [], gender: p.gender,
+    shiny: p.shiny, status: '', ivPercent: p.ivPercent, ivs: p.ivs, nature: p.nature, abilities: p.abilities || [], gender: p.gender,
     rarity: p.rarity, rarityHe: p.rarityHe }));
   await startBattle(req, res, 'pvp', `PvP מול ${opponent.trainer_name}`, fighters, (await dropsCfg()).pvpSilver, { opponentUserId: opponent.id });
 }));
@@ -2085,10 +2236,11 @@ async function battleActionInner(req: any, res: any) {
   // Stale/double actions (double-click, fast chain roll-over) must never
   // surface as a scary toast or hit the NEXT battle: tag them with a code
   // the client silently ignores / resyncs from.
-  if (!b) return res.status(409).json({ error: 'אין קרב פעיל', code: 'NO_BATTLE' });
+  if (!b || b.finished) return res.status(409).json({ error: 'אין קרב פעיל', code: 'NO_BATTLE' });
   if (req.body?.battleId && req.body.battleId !== b.id)
     return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
-  let { action } = req.body || {}; const { itemId, switchTo } = req.body || {};
+  let { action } = req.body || {}; const { itemId } = req.body || {};
+  let switchTo = req.body?.switchTo;
   // Forced replacement: the active fainted on a previous turn and no
   // replacement was auto-sent. Until the player switches, every other
   // action is blocked, and the forced switch itself consumes no turn
@@ -2111,10 +2263,26 @@ async function battleActionInner(req: any, res: any) {
   const timerCfg = await getTurnTimerConfig();
   // Never judge expiry while a move/evolution decision modal is open.
   const decisionPending = !!(activeAtStart?.pendingMoves?.length || activeAtStart?.pendingEvo);
-  const timedOut = !decisionPending && timerCfg.enabled && !!b.turnDeadlineAt
+  // Choosing a replacement is outside the timeout streak (audit N3):
+  // expiry there only auto-picks a healthy teammate — it never adds a
+  // streak, never faints the active and never forfeits the battle.
+  // While the timer is paused (flee confirm / move-info window /
+  // intro) there is no expiry at all; an over-long pause resumes
+  // first (battleView enforces the cap), then expiry is judged.
+  const switchChoice = forcedSwitch || !!b.voluntarySwitch;
+  const timerPaused = !!b.timerPausedAt
+    && now() - b.timerPausedAt <= TIMER_PAUSE_CAP_MS - (b.timerPauseAccumMs || 0);
+  if (b.timerPausedAt && !timerPaused) {
+    b.turnDeadlineAt = now() + Math.max(3000, b.timerPausedRemainingMs || 0);
+    b.timerPausedAt = 0; b.timerPausedRemainingMs = 0;
+  }
+  const timedOut = !decisionPending && !timerPaused && !switchChoice
+    && timerCfg.enabled && !!b.turnDeadlineAt
     && now() >= b.turnDeadlineAt - 1000;
   const prevTimeoutStreak = b.timeoutStreak || 0;
-  const timeoutStreak = nextTimeoutStreak(prevTimeoutStreak, timedOut);
+  // A replacement choice neither adds to nor resets the streak.
+  const timeoutStreak = switchChoice ? prevTimeoutStreak
+    : nextTimeoutStreak(prevTimeoutStreak, timedOut);
   const commitTimeoutStreak = () => { b.timeoutStreak = timeoutStreak; };
   // Field battles (owner rule 2026-12-30): expiry skips the player's
   // move and the opponent attacks — never an auto-move, never a jump
@@ -2123,9 +2291,21 @@ async function battleActionInner(req: any, res: any) {
   // choice (needSwitch) still auto-switches, as before.
   const fieldBattle = b.kind === 'wild' || b.kind === 'field-trainer';
   const timeoutPass = timedOut && fieldBattle && !forcedSwitch && !b.voluntarySwitch;
-  if (action === 'timeout' && !timeoutPass)
+  const switchTimedOut = switchChoice && !timerPaused && timerCfg.enabled
+    && !!b.turnDeadlineAt && now() >= b.turnDeadlineAt - 1000;
+  if (action === 'timeout' && !timeoutPass && !switchTimedOut)
     return res.status(409).json({ error: 'הטיימר עוד לא נגמר', code: 'TIMER_NOT_EXPIRED',
       battle: await battleView(req.user.id, b) });
+  if (action === 'timeout' && switchTimedOut) {
+    // Auto-pick the first healthy teammate; no streak, no penalty.
+    const team = await userPokemon(req.user.id, 'team');
+    const pick2 = team.find((t: any) => t.id !== b.activeId && t.hp > 0);
+    if (!pick2) return res.status(409).json({ error: 'אין מחליף בריא', code: 'NEED_SWITCH',
+      battle: await battleView(req.user.id, b) });
+    switchTo = pick2.id;
+    action = 'switch';
+    b.log.push('⏰ הזמן לבחירת מחליף נגמר — נבחר מחליף אוטומטית, בלי עונש.');
+  }
   if (timedOut && !timeoutForfeits(timeoutStreak, timerCfg))
     b.log.push(timeoutPass
       ? '⏰ הזמן נגמר — התור עבר ליריב. עוד פעם אחת ברצף והפוקימון שלך יתעלף והקרב ייגמר!'
@@ -2475,8 +2655,18 @@ async function battleActionInner(req: any, res: any) {
   };
 
   const finish = async (result: string, extra: any = {}) => {
+    // Idempotent per battleId (audit items 5+6): a second finish for
+    // the same battle replays the recorded result — no second history
+    // row, no second penalty, no second counter move. The map entry
+    // is removed only if it still holds THIS battle.
+    if (b.finished) {
+      const last = lastBattleResults.get(req.user.id);
+      if (last?.battleId === b.id) return res.json(last.payload);
+      return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
+    }
+    b.finished = true;
     commitTimeoutStreak();
-    battles.delete(req.user.id);
+    if (battles.get(req.user.id) === b) battles.delete(req.user.id);
     // Loss penalty: whole team fainted -> flat Silver charge (admin-set,
     // default 100), capped at the balance so it never goes negative.
     // Charged here once, centrally, for every 'lost' path.
@@ -2487,16 +2677,28 @@ async function battleActionInner(req: any, res: any) {
       const charge = isTrainer
         ? trainerLossDrain(Number(u?.silver) || 0, b.fieldTrainer.lossSilverPct ?? 10)
         : lossCharge(Number(u?.silver) || 0, cfg.silver);
-      if (charge > 0) await addCurrency(req.user.id, 'silver', -charge);
+      extra = { ...extra, __lossCharge: charge };
       extra = { ...extra, lossPenalty: charge, lossPenaltyConfigured: isTrainer ? charge : cfg.silver, ...(isTrainer ? { fieldTrainerLossPct: b.fieldTrainer.lossSilverPct ?? 10 } : {}) };
       b.log.push(charge > 0
         ? (isTrainer ? `הפסדת ל${b.fieldTrainer.name} — הוא לקח ${charge} כסף (${b.fieldTrainer.lossSilverPct ?? 10}% מהכסף שלך).` : `הפסדת בקרב — שילמת ${charge} כסף.`)
         : 'הפסדת בקרב.');
     }
-    await run('INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at) VALUES (?,?,?,?,?,?)',
-      [uid(), req.user.id, b.kind, b.label, result, now()]);
+    // History row id IS the battle id: ON CONFLICT DO NOTHING makes
+    // the record (and therefore every counter derived from it) land
+    // exactly once, and the loss penalty commits in the same tx.
+    const lossChargeAmt = Number(extra.__lossCharge || 0);
+    delete extra.__lossCharge;
+    await tx(async () => {
+      const inserted = await run(
+        `INSERT INTO battle_history (id,user_id,kind,opponent,result,created_at)
+         VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id`,
+        [b.id, req.user.id, b.kind, b.label, result, now()]);
+      if (inserted?.length && lossChargeAmt > 0)
+        await addCurrency(req.user.id, 'silver', -lossChargeAmt);
+    });
     const opponent = { speciesId: opp.speciesId, name: opp.name, hebrew: opp.hebrew, types: opp.types,
       level: opp.level, sprite: opp.sprite, artwork: opp.artwork, shiny: opp.shiny, ivPercent: opp.ivPercent,
+      ivGrade: ivGrade(opp.ivPercent), nature: opp.nature,
       rarity: opp.rarity, rarityHe: opp.rarityHe,
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status || '',
       confusion: ensureVolatile(opp.volatile).confusionTurns > 0,
@@ -2505,8 +2707,9 @@ async function battleActionInner(req: any, res: any) {
     // HP in the response comes straight from the DB: a fainted pokemon
     // stays fainted after fleeing/losing — never shown back at full HP.
     const activeAfter = (await loadInstance(b.activeId).catch(() => null))?.pub || null;
-    const fieldBattles = b.kind === 'wild' ? await fieldBattleStats(req.user.id) : null;
-    const payload = { battle: null, result, log: b.log.slice(-10), opponent,
+    const fieldBattles = (b.kind === 'wild' || b.kind === 'field-trainer')
+      ? await fieldBattleStats(req.user.id) : null;
+    const payload = { battle: null, battleId: b.id, result, log: b.log.slice(-10), opponent,
       ev: b.evGained || {}, activeAfter, team: await userPokemon(req.user.id, 'team'),
       inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
       zone: b.zone, levelLow: b.levelLow,
@@ -2701,7 +2904,8 @@ async function battleActionInner(req: any, res: any) {
     if (!ball || ball.kind !== 'ball') return res.status(400).json({ error: 'בחר כדור' });
     const room = await receiveRoom(req.user);
     if (!room.canReceive) return blockedItem(pcFullError(room));
-    if (!(await takeItem(req.user.id, itemId))) return res.status(400).json({ error: 'אין כדור כזה בתיק' });
+    if ((await itemQty(req.user.id, itemId)) < 1)
+      return res.status(400).json({ error: 'אין כדור כזה בתיק' });
     const sp = await getSpecies(opp.speciesId);
     const clock = await clockNow();
     const activeNow2 = (await loadInstance(b.activeId).catch(() => null))?.pub;
@@ -2724,12 +2928,22 @@ async function battleActionInner(req: any, res: any) {
     b.lastCaptureAttempt = { itemId, ...attempt };
     if (Math.random() < attempt.chance) {
       const happy = ballHappiness(itemId);
-      const created = await createInstance(req.user.id, opp.speciesId, opp.level,
-        { shiny: opp.shiny, origin: itemId, gender: opp.gender,
-          ...(happy != null ? { happiness: happy } : {}) });
-      if (itemId === 'heal-ball' && created)
-        await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [created.pub.maxHp, created.pub.id]);
-      await bumpStat(req.user.id, 'catches', 1);
+      // Atomic catch (audit items 1+2): ball consumption and pokemon
+      // creation commit together, and the created pokemon carries the
+      // encounter's exact IVs + nature — the IV%/grade the player saw
+      // is the IV%/grade they keep. If the ball is gone (parallel
+      // duplicate), nothing is created.
+      const created = await tx(async () => {
+        if (!(await takeItem(req.user.id, itemId))) return null;
+        const c = await createInstance(req.user.id, opp.speciesId, opp.level,
+          { shiny: opp.shiny, origin: itemId, gender: opp.gender,
+            ivs: opp.ivs, nature: opp.nature,
+            ...(happy != null ? { happiness: happy } : {}) });
+        if (itemId === 'heal-ball' && c)
+          await run('UPDATE pokemon_instances SET hp=? WHERE id=?', [c.pub.maxHp, c.pub.id]);
+        return c;
+      });
+      if (!created) return res.status(400).json({ error: 'אין כדור כזה בתיק' });
       b.log.push(`🎉 תפסת את ${displayName(opp)}!`);
       if (opp.shiny || sp.legendary) await systemChat(`✨ ${req.user.trainer_name} תפס ${displayName(opp)}${opp.shiny ? ' שייני' : ''} ברמה ${opp.level}!`);
       const catchXp = Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
@@ -2750,6 +2964,8 @@ async function battleActionInner(req: any, res: any) {
         catchBall: itemId, captureAttempt: b.lastCaptureAttempt,
         itemId, itemQty: await itemQty(req.user.id, itemId) });
     }
+    if (!(await takeItem(req.user.id, itemId)))
+      return res.status(400).json({ error: 'אין כדור כזה בתיק' });
     b.log.push(`${displayName(opp)} פרץ מהכדור!`);
     await opponentTurn();
     await endOfTurn();
@@ -3028,6 +3244,45 @@ function battleAction(req: any, res: any): Promise<void> {
 }
 app.post('/api/battle/action', auth, wrap(battleAction));
 
+// Timer pause for client windows that lock input (flee confirm,
+// move-info tooltip, intro/animation). The deadline freezes while a
+// window is open; total pause per decision is capped
+// (TIMER_PAUSE_CAP_MS) and the watchdog/battleView resume the clock
+// if the client never does, so this cannot stall a battle forever.
+app.post('/api/battle/timer-pause', auth, wrap(async (req: any, res: any) => {
+  const b = battles.get(req.user.id);
+  if (!b || b.finished)
+    return res.status(409).json({ error: 'אין קרב פעיל', code: 'NO_BATTLE' });
+  if (req.body?.battleId && req.body.battleId !== b.id)
+    return res.status(409).json({ error: 'הקרב כבר הסתיים', code: 'STALE_BATTLE' });
+  const cfg = await getTurnTimerConfig();
+  if (!cfg.enabled || !b.turnDeadlineAt)
+    return res.json({ ok: true, paused: false, remainingMs: 0, serverTime: now() });
+  if (req.body?.paused) {
+    if (!b.timerPausedAt) {
+      const remaining = Math.max(0, b.turnDeadlineAt - now());
+      const budget = TIMER_PAUSE_CAP_MS - (b.timerPauseAccumMs || 0);
+      if (budget <= 0)
+        return res.json({ ok: true, paused: false, remainingMs: remaining,
+          deadline: b.turnDeadlineAt, serverTime: now() });
+      b.timerPausedAt = now();
+      b.timerPausedRemainingMs = remaining;
+    }
+    return res.json({ ok: true, paused: true,
+      remainingMs: Math.max(0, b.timerPausedRemainingMs || 0), serverTime: now() });
+  }
+  if (b.timerPausedAt) {
+    const used = Math.min(now() - b.timerPausedAt,
+      Math.max(0, TIMER_PAUSE_CAP_MS - (b.timerPauseAccumMs || 0)));
+    b.timerPauseAccumMs = (b.timerPauseAccumMs || 0) + used;
+    b.turnDeadlineAt = now() + Math.max(0, b.timerPausedRemainingMs || 0);
+    b.timerPausedAt = 0; b.timerPausedRemainingMs = 0;
+  }
+  res.json({ ok: true, paused: false,
+    remainingMs: Math.max(0, b.turnDeadlineAt - now()),
+    deadline: b.turnDeadlineAt, serverTime: now() });
+}));
+
 // Resync for a client whose arena went stale (watchdog advanced or
 // finished the battle while its tab was frozen / chain result stale).
 app.get('/api/battle/current', auth, wrap(async (req: any, res: any) => {
@@ -3052,25 +3307,38 @@ async function battleTimerWatchdog() {
   const cfg = await getTurnTimerConfig().catch(() => null);
   if (!cfg?.enabled) return;
   for (const [userId, b] of [...battles.entries()]) {
-    if (watchdogRunning.has(userId)) continue;
+    if (watchdogRunning.has(userId) || b.finished) continue;
+    if (b.timerPausedAt) {
+      // Window open (flee confirm / move info / intro): never expire.
+      // Past the pause cap, resume the clock with the stored
+      // remaining time so a vanished client cannot stall forever.
+      if (now() - b.timerPausedAt
+        > TIMER_PAUSE_CAP_MS - (b.timerPauseAccumMs || 0)) {
+        b.turnDeadlineAt = now() + Math.max(3000, b.timerPausedRemainingMs || 0);
+        b.timerPausedAt = 0; b.timerPausedRemainingMs = 0;
+      }
+      continue;
+    }
     if (!watchdogDue({ enabled: cfg.enabled, deadline: b.turnDeadlineAt || 0,
-      decisionPending: false }, now())) continue;
+      decisionPending: false, paused: !!b.timerPausedAt }, now())) continue;
     watchdogRunning.add(userId);
     try {
+     await withUserLock(userId, async () => {
+      if (battles.get(userId) !== b || b.finished || b.timerPausedAt) return;
       const active = (await loadInstance(b.activeId).catch(() => null))?.pub;
       const decisionPending = !!(active?.pendingMoves?.length || active?.pendingEvo);
       if (decisionPending) {
         // Decision modal open: slide the deadline, never expire.
         b.turnDeadlineAt = turnDeadline(cfg);
-        continue;
+        return;
       }
       // Re-check under the lock's shadow: the client may have acted
       // (new deadline / battle replaced or finished) while we loaded.
-      if (battles.get(userId) !== b) continue;
+      if (battles.get(userId) !== b) return;
       if (!watchdogDue({ enabled: cfg.enabled, deadline: b.turnDeadlineAt || 0,
-        decisionPending: false }, now())) continue;
+        decisionPending: false, paused: !!b.timerPausedAt }, now())) return;
       const user = await one('SELECT * FROM users WHERE id=?', [userId]);
-      if (!user) continue;
+      if (!user) return;
       const team = await userPokemon(userId, 'team');
       const body = { ...watchdogAction({
         needSwitch: !!b.needSwitch || !!b.voluntarySwitch,
@@ -3098,6 +3366,7 @@ async function battleTimerWatchdog() {
         if (battles.get(userId) === b && (b.turnDeadlineAt || 0) <= now())
           b.turnDeadlineAt = now() + WATCHDOG_INTERVAL_MS;
       }
+     });
     } catch (e: any) {
       console.error('[battle-watchdog]', e);
       await logError({ source: 'server', message: e?.message || String(e),
@@ -3120,6 +3389,8 @@ app.get('/api/shop', auth, wrap(async (req: any, res: any) => {
   res.json({ items: Object.values(items).filter(i => i.active), inventory: await inventory(req.user.id) });
 }));
 app.post('/api/shop/buy', auth, wrap(async (req: any, res: any) => {
+  const replay = await idempotentReplay(req, 'shop-buy');
+  if (replay) return res.json(replay);
   const item = await getItem(req.body.itemId);
   const qty = parseBuyQty(req.body.qty);
   if (qty === null)
@@ -3129,25 +3400,51 @@ app.post('/api/shop/buy', auth, wrap(async (req: any, res: any) => {
   const bagFull = bagFullInfo(svc.bag.used, svc.bag.capacity, qty);
   if (bagFull)
     return res.status(400).json({ error: bagFullMessage(bagFull), code: 'BAG_FULL', bag: bagFull });
-  const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  if (item.gold) {
-    if (u.gold < item.gold * qty) return res.status(400).json({ error: 'אין מספיק זהב' });
-    await addCurrency(req.user.id, 'gold', -item.gold * qty);
-  } else {
-    if (u.silver < item.price * qty) return res.status(400).json({ error: 'אין מספיק Silver' });
-    await addCurrency(req.user.id, 'silver', -item.price * qty);
-  }
-  await giveItem(req.user.id, req.body.itemId, qty);
+  const currency = item.gold ? 'gold' : 'silver';
+  const total = (item.gold || item.price) * qty;
+  const payload = await tx(async () => {
+    const balance = await tryDebitCurrency(req.user.id, currency, total);
+    if (balance === null)
+      throw Object.assign(new Error(item.gold ? 'אין מספיק זהב' : 'אין מספיק Silver'),
+        { status: 400 });
+    await giveItem(req.user.id, req.body.itemId, qty);
+    const freshSvc = await serviceState(req.user);
+    const bal = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+    return { ok: true, qty, itemId: req.body.itemId, currency, total,
+      silver: Number(bal.silver), gold: Number(bal.gold), balance,
+      bag: { used: freshSvc.bag.used, capacity: freshSvc.bag.capacity },
+      inventory: await inventory(req.user.id) };
+  }).catch((e: any) => {
+    if (e?.status === 400) return { error: e.message };
+    throw e;
+  });
+  if ((payload as any).error) return res.status(400).json(payload);
   await bumpStat(req.user.id, 'trades', 1);
   await bumpStat(req.user.id, 'purchases', 1);
-  res.json({ ok: true, qty, bag: { used: svc.bag.used + qty, capacity: svc.bag.capacity } });
+  await idempotentStore(req, 'shop-buy', payload);
+  res.json(payload);
 }));
 app.post('/api/shop/sell', auth, wrap(async (req: any, res: any) => {
+  const replay = await idempotentReplay(req, 'shop-sell');
+  if (replay) return res.json(replay);
   const item = await getItem(req.body.itemId);
-  const qty = Math.max(1, Number(req.body.qty || 1));
-  if (!item || !(await takeItem(req.user.id, req.body.itemId, qty))) return res.status(400).json({ error: 'אין מספיק מהפריט' });
-  await addCurrency(req.user.id, 'silver', Math.floor((item.price || 100) / 2) * qty);
-  res.json({ ok: true });
+  const qty = Math.max(1, Math.floor(Number(req.body.qty || 1)));
+  if (!item) return res.status(400).json({ error: 'אין מספיק מהפריט' });
+  const gained = Math.floor((item.price || 100) / 2) * qty;
+  const payload = await tx(async () => {
+    if (!(await takeItem(req.user.id, req.body.itemId, qty)))
+      throw Object.assign(new Error('אין מספיק מהפריט'), { status: 400 });
+    const silver = await addCurrency(req.user.id, 'silver', gained);
+    const bal = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+    return { ok: true, qty, itemId: req.body.itemId, gained, silver,
+      gold: Number(bal.gold), inventory: await inventory(req.user.id) };
+  }).catch((e: any) => {
+    if (e?.status === 400) return { error: e.message };
+    throw e;
+  });
+  if ((payload as any).error) return res.status(400).json(payload);
+  await idempotentStore(req, 'shop-sell', payload);
+  res.json(payload);
 }));
 
 // ---------- flights between the 9 regions ----------
@@ -3157,13 +3454,12 @@ app.post('/api/travel/fly', auth, wrap(async (req: any, res: any) => {
   const from = req.user.region || 'Kanto';
   if (dest.id === from) return res.status(400).json({ error: `אתה כבר ב${dest.id}` });
   const cfg = await expansionCfg();
-  const u = await one('SELECT silver FROM users WHERE id=?', [req.user.id]);
-  if (Number(u.silver) < cfg.flightPrice)
+  const silver = await tryDebitCurrency(req.user.id, 'silver', cfg.flightPrice);
+  if (silver === null)
     return res.status(400).json({ error: `טיסה עולה ${cfg.flightPrice} כסף — אין לך מספיק` });
-  await addCurrency(req.user.id, 'silver', -cfg.flightPrice);
   await run('UPDATE users SET region=? WHERE id=?', [dest.id, req.user.id]);
   await bumpStat(req.user.id, 'flights', 1);
-  res.json({ ok: true, from, region: dest.id, price: cfg.flightPrice, silver: Number(u.silver) - cfg.flightPrice });
+  res.json({ ok: true, from, region: dest.id, price: cfg.flightPrice, silver });
 }));
 
 // ---------- real-money store (עמוד רכישה, PayPal) ----------
@@ -3529,14 +3825,10 @@ app.post('/api/shop/service', auth, wrap(async (req: any, res: any) => {
   const kind = String(req.body.kind || '');
   const cfg = await expansionCfg();
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  const paySilver = async (price: number) => {
-    if (Number(u.silver) < price) return false;
-    await addCurrency(req.user.id, 'silver', -price); return true;
-  };
-  const payGold = async (price: number) => {
-    if (Number(u.gold) < price) return false;
-    await addCurrency(req.user.id, 'gold', -price); return true;
-  };
+  const paySilver = async (price: number) =>
+    (await tryDebitCurrency(req.user.id, 'silver', price)) !== null;
+  const payGold = async (price: number) =>
+    (await tryDebitCurrency(req.user.id, 'gold', price)) !== null;
   if (kind === 'pc' || kind === 'bag' || kind === 'market') {
     const price = kind === 'pc' ? cfg.pcExpansionPrice : kind === 'bag' ? cfg.bagExpansionPrice : cfg.marketExpansionPrice;
     const slots = kind === 'pc' ? cfg.pcExpansionSlots : kind === 'bag' ? cfg.bagExpansionSlots : cfg.marketExpansionSlots;
@@ -3568,29 +3860,49 @@ app.post('/api/shop/premium-daily', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   if (!isPremiumUser(u)) return res.status(403).json({ error: 'הבונוס היומי הוא למנויי פרמיום בלבד' });
   const period = await currentDailyPeriod();
-  if (u.premium_daily_last === period.day) return res.status(400).json({ error: 'כבר אספת את בונוס הפרמיום היום' });
   const cfg = await expansionCfg();
-  await addCurrency(req.user.id, 'silver', cfg.premiumDailySilver);
-  await addCurrency(req.user.id, 'gold', cfg.premiumDailyGold);
-  await run('UPDATE users SET premium_daily_last=? WHERE id=?', [period.day, req.user.id]);
+  const claimed = await tx(async () => {
+    const rows = await run(
+      `UPDATE users SET premium_daily_last=? WHERE id=?
+       AND COALESCE(premium_daily_last,'') <> ? RETURNING id`,
+      [period.day, req.user.id, period.day]);
+    if (!rows?.length) return false;
+    await addCurrency(req.user.id, 'silver', cfg.premiumDailySilver);
+    await addCurrency(req.user.id, 'gold', cfg.premiumDailyGold);
+    return true;
+  });
+  if (!claimed) return res.status(400).json({ error: 'כבר אספת את בונוס הפרמיום היום' });
   res.json({ ok: true, silver: cfg.premiumDailySilver, gold: cfg.premiumDailyGold, day: period.day, resetsAt: period.resetsAt });
 }));
 app.post('/api/shop/exchange', auth, wrap(async (req: any, res: any) => {
+  const replay = await idempotentReplay(req, 'shop-exchange');
+  if (replay) return res.json(replay);
   const cfg = await expansionCfg();
   const amount = Math.max(1, Math.min(10000, Math.floor(Number(req.body.amount) || 0)));
-  const u = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
-  if (req.body.direction === 'silver-to-gold') {
-    const cost = amount * cfg.exchangeSilverPerGold;
-    if (Number(u.silver) < cost) return res.status(400).json({ error: `צריך ${cost} כסף ל־${amount} זהב` });
-    await addCurrency(req.user.id, 'silver', -cost);
-    await addCurrency(req.user.id, 'gold', amount);
-  } else if (req.body.direction === 'gold-to-silver') {
-    if (Number(u.gold) < amount) return res.status(400).json({ error: 'אין מספיק זהב' });
-    await addCurrency(req.user.id, 'gold', -amount);
-    await addCurrency(req.user.id, 'silver', amount * cfg.exchangeSilverPerGold);
-  } else return res.status(400).json({ error: 'כיוון המרה לא מוכר' });
-  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
-  res.json({ ok: true, silver: fresh.silver, gold: fresh.gold, rate: cfg.exchangeSilverPerGold });
+  const direction = req.body.direction;
+  if (!['silver-to-gold', 'gold-to-silver'].includes(direction))
+    return res.status(400).json({ error: 'כיוון המרה לא מוכר' });
+  const payload = await tx(async () => {
+    if (direction === 'silver-to-gold') {
+      const cost = amount * cfg.exchangeSilverPerGold;
+      if ((await tryDebitCurrency(req.user.id, 'silver', cost)) === null)
+        throw Object.assign(new Error(`צריך ${cost} כסף ל־${amount} זהב`), { status: 400 });
+      await addCurrency(req.user.id, 'gold', amount);
+    } else {
+      if ((await tryDebitCurrency(req.user.id, 'gold', amount)) === null)
+        throw Object.assign(new Error('אין מספיק זהב'), { status: 400 });
+      await addCurrency(req.user.id, 'silver', amount * cfg.exchangeSilverPerGold);
+    }
+    const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+    return { ok: true, silver: Number(fresh.silver), gold: Number(fresh.gold),
+      rate: cfg.exchangeSilverPerGold, direction, amount };
+  }).catch((e: any) => {
+    if (e?.status === 400) return { error: e.message };
+    throw e;
+  });
+  if ((payload as any).error) return res.status(400).json(payload);
+  await idempotentStore(req, 'shop-exchange', payload);
+  res.json(payload);
 }));
 
 // Trade evolution for the receiving owner: if the species evolves by
@@ -3712,7 +4024,11 @@ app.post('/api/market/list', auth, wrap(async (req: any, res: any) => {
     if (loaded.row.location === 'market') return res.status(400).json({ error: 'הפוקימון כבר במודעה' });
     const team = await userPokemon(req.user.id, 'team');
     if (loaded.row.location === 'team' && team.length <= 1) return res.status(400).json({ error: 'אי אפשר למכור את האחרון בצוות' });
-    await run("UPDATE pokemon_instances SET location='market' WHERE id=?", [req.body.pokemonId]);
+    const claimed = await run(
+      `UPDATE pokemon_instances SET location='market'
+       WHERE id=? AND user_id=? AND location<>'market' RETURNING id`,
+      [req.body.pokemonId, req.user.id]);
+    if (!claimed?.length) return res.status(400).json({ error: 'הפוקימון כבר במודעה' });
     await run('INSERT INTO market_listings (id,seller_id,pokemon_id,price,currency,qty,created_at) VALUES (?,?,?,?,?,1,?)',
       [uid(), req.user.id, req.body.pokemonId, price, currency, now()]);
   } else if (req.body.itemId && (await getItem(req.body.itemId))) {
@@ -3725,6 +4041,8 @@ app.post('/api/market/list', auth, wrap(async (req: any, res: any) => {
   res.json({ ok: true });
 }));
 app.post('/api/market/buy', auth, wrap(async (req: any, res: any) => {
+  const replay = await idempotentReplay(req, 'market-buy');
+  if (replay) return res.json(replay);
   const cfg4 = await round4Cfg();
   const listing = await one("SELECT * FROM market_listings WHERE id=? AND status='open'", [req.body.listingId]);
   if (!listing) return res.status(404).json({ error: 'המודעה כבר לא זמינה' });
@@ -3740,34 +4058,68 @@ app.post('/api/market/buy', auth, wrap(async (req: any, res: any) => {
     if (!room.canReceive) return res.status(400).json({ error: pcFullError(room) });
   }
   const { tax: fee, net } = taxedAmount(price, cfg4.marketFeePct);
-  await tx(async () => {
-    const still = await one("SELECT id FROM market_listings WHERE id=? AND status='open'", [listing.id]);
-    if (!still) throw new Error('המודעה כבר לא זמינה');
-    await run("UPDATE market_listings SET status='sold', sold_at=?, buyer_id=?, fee=? WHERE id=?",
+  // One transaction: conditional listing claim (exactly one buyer can
+  // win, even across accounts), conditional debit, seller credit and
+  // the item/pokemon grant. Nothing moves unless everything does.
+  const bought = await tx(async () => {
+    const claimed = await run(
+      `UPDATE market_listings SET status='sold', sold_at=?, buyer_id=?, fee=?
+       WHERE id=? AND status='open' RETURNING id`,
       [now(), req.user.id, fee, listing.id]);
-    await addCurrency(req.user.id, currency, -price);
+    if (!claimed?.length)
+      throw Object.assign(new Error('המודעה כבר לא זמינה'), { status: 409 });
+    if ((await tryDebitCurrency(req.user.id, currency, price)) === null)
+      throw Object.assign(new Error(currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף'),
+        { status: 400 });
     await addCurrency(listing.seller_id, currency, net);
+    if (listing.pokemon_id) {
+      const moved = await run(
+        `UPDATE pokemon_instances SET user_id=?, location=?, happiness=70
+         WHERE id=? AND user_id=? AND location='market' RETURNING id`,
+        [req.user.id, room!.destination, listing.pokemon_id, listing.seller_id]);
+      if (!moved?.length)
+        throw Object.assign(new Error('המודעה כבר לא זמינה'), { status: 409 });
+    }
+    if (listing.item_id)
+      await giveItem(req.user.id, listing.item_id, Math.max(1, Number(listing.qty || 1)));
+    const bal = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
+    return { silver: Number(bal.silver), gold: Number(bal.gold) };
+  }).catch((e: any) => {
+    if (e?.status) return { error: e.message, status: e.status };
+    throw e;
   });
+  if ((bought as any).error)
+    return res.status((bought as any).status).json({ error: (bought as any).error });
   let evolved = null;
   if (listing.pokemon_id) {
-    await run('UPDATE pokemon_instances SET user_id=?, location=?, happiness=70 WHERE id=?',
-      [req.user.id, room!.destination, listing.pokemon_id]);
     evolved = await tradeEvolve(listing.pokemon_id, req.user.id);
     if (evolved)
       await notify(req.user.id, `✨ ${evolved.from} התפתח ל־${evolved.to} בעקבות הרכישה בשוק!`, 'trade');
   }
-  if (listing.item_id) await giveItem(req.user.id, listing.item_id, Math.max(1, Number(listing.qty || 1)));
   await notify(listing.seller_id,
     `מכרת בבסטה תמורת ${price} ${currency === 'gold' ? 'זהב' : 'כסף'} (עמלת שוק ${fee}, קיבלת ${net})!`, 'trade');
   await bumpStat(req.user.id, 'trades', 1);
-  res.json({ ok: true, evolved, price, currency, fee, net });
+  const payload = { ok: true, evolved, price, currency, fee, net,
+    silver: (bought as any).silver, gold: (bought as any).gold };
+  await idempotentStore(req, 'market-buy', payload);
+  res.json(payload);
 }));
 app.post('/api/market/cancel', auth, wrap(async (req: any, res: any) => {
   const listing = await one("SELECT * FROM market_listings WHERE id=? AND seller_id=? AND status='open'", [req.body.listingId, req.user.id]);
   if (!listing) return res.status(404).json({ error: 'לא נמצא' });
-  if (listing.pokemon_id) await run("UPDATE pokemon_instances SET location='pc' WHERE id=?", [listing.pokemon_id]);
-  if (listing.item_id) await giveItem(req.user.id, listing.item_id, Math.max(1, Number(listing.qty || 1)));
-  await run("UPDATE market_listings SET status='cancelled' WHERE id=?", [listing.id]);
+  const cancelled = await tx(async () => {
+    const claimed = await run(
+      `UPDATE market_listings SET status='cancelled'
+       WHERE id=? AND seller_id=? AND status='open' RETURNING id`,
+      [listing.id, req.user.id]);
+    if (!claimed?.length) return false;
+    if (listing.pokemon_id)
+      await run("UPDATE pokemon_instances SET location='pc' WHERE id=? AND user_id=? AND location='market'",
+        [listing.pokemon_id, req.user.id]);
+    if (listing.item_id) await giveItem(req.user.id, listing.item_id, Math.max(1, Number(listing.qty || 1)));
+    return true;
+  });
+  if (!cancelled) return res.status(404).json({ error: 'לא נמצא' });
   res.json({ ok: true });
 }));
 
@@ -3861,8 +4213,10 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
     return res.status(403).json({ error: 'ההצעה לא שלך' });
   const action = String(req.body.action || (req.body.accept ? 'accept' : 'decline'));
   if (action === 'decline' || action === 'cancel') {
-    await run("UPDATE trades SET status=? WHERE id=?",
+    const moved = await run(
+      `UPDATE trades SET status=? WHERE id=? AND status IN ('pending','confirming') RETURNING id`,
       [action === 'cancel' && me === trade.from_user ? 'cancelled' : 'declined', trade.id]);
+    if (!moved?.length) return res.status(409).json({ error: 'ההצעה כבר לא זמינה' });
     await notify(me === trade.from_user ? trade.to_user : trade.from_user,
       action === 'cancel' ? 'הצעת המסחר בוטלה על ידי המציע' : 'הצעת המסחר נדחתה', 'trade');
     return res.json({ ok: true, status: action === 'cancel' ? 'cancelled' : 'declined' });
@@ -3874,7 +4228,10 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
     const err = await tradeSideCheck(me, request, 'הצד שלך')
       || await tradeSideCheck(trade.from_user, offer, 'הצד של המציע');
     if (err) return res.status(400).json({ error: err });
-    await run("UPDATE trades SET status='confirming', to_confirmed=1 WHERE id=?", [trade.id]);
+    const moved = await run(
+      `UPDATE trades SET status='confirming', to_confirmed=1
+       WHERE id=? AND status='pending' RETURNING id`, [trade.id]);
+    if (!moved?.length) return res.status(409).json({ error: 'ההצעה כבר אושרה — ממתין לאישור המציע' });
     await notify(trade.from_user, 'הצעת המסחר אושרה — אשר סופית כדי לבצע את ההחלפה!', 'trade');
     return res.json({ ok: true, status: 'confirming' });
   }
@@ -3896,36 +4253,81 @@ app.post('/api/trades/:id/respond', auth, wrap(async (req: any, res: any) => {
       const room = await receiveRoom(fromUser);
       if (!room.canReceive) return res.status(400).json({ error: `לך אין מקום: ${pcFullError(room)}` });
     }
-    await tx(async () => {
-      const still = await one("SELECT id FROM trades WHERE id=? AND status='confirming'", [trade.id]);
-      if (!still) throw new Error('ההצעה כבר בוצעה או בוטלה');
-      await run("UPDATE trades SET status='accepted', from_confirmed=1 WHERE id=?", [trade.id]);
-      await addCurrency(trade.from_user, 'silver', request.silver - offer.silver);
-      await addCurrency(trade.to_user, 'silver', offer.silver - request.silver);
-      await addCurrency(trade.from_user, 'gold', request.gold - offer.gold);
-      await addCurrency(trade.to_user, 'gold', offer.gold - request.gold);
+    // Execution is one transaction: conditional status claim (exactly
+    // one confirm can ever execute), net conditional debits (a side
+    // that can no longer pay aborts everything), atomic item takes and
+    // conditional pokemon ownership moves.
+    const offerRoom = offer.pokemonId ? await receiveRoom(toUser) : null;
+    const requestRoom = request.pokemonId ? await receiveRoom(fromUser) : null;
+    const executed = await tx(async () => {
+      const claimed = await run(
+        `UPDATE trades SET status='accepted', from_confirmed=1
+         WHERE id=? AND status='confirming' AND to_confirmed=1 RETURNING id`, [trade.id]);
+      if (!claimed?.length)
+        throw Object.assign(new Error('ההצעה כבר בוצעה או בוטלה'), { status: 409 });
+      const netSilver = offer.silver - request.silver; // from -> to
+      const netGold = offer.gold - request.gold;
+      if (netSilver > 0) {
+        if ((await tryDebitCurrency(trade.from_user, 'silver', netSilver)) === null)
+          throw Object.assign(new Error('הצד שלך: אין מספיק כסף'), { status: 400 });
+        await addCurrency(trade.to_user, 'silver', netSilver);
+      } else if (netSilver < 0) {
+        if ((await tryDebitCurrency(trade.to_user, 'silver', -netSilver)) === null)
+          throw Object.assign(new Error('הצד של הנמען: אין מספיק כסף'), { status: 400 });
+        await addCurrency(trade.from_user, 'silver', -netSilver);
+      }
+      if (netGold > 0) {
+        if ((await tryDebitCurrency(trade.from_user, 'gold', netGold)) === null)
+          throw Object.assign(new Error('הצד שלך: אין מספיק זהב'), { status: 400 });
+        await addCurrency(trade.to_user, 'gold', netGold);
+      } else if (netGold < 0) {
+        if ((await tryDebitCurrency(trade.to_user, 'gold', -netGold)) === null)
+          throw Object.assign(new Error('הצד של הנמען: אין מספיק זהב'), { status: 400 });
+        await addCurrency(trade.from_user, 'gold', -netGold);
+      }
       for (const it of offer.items) {
-        if (!(await takeItem(trade.from_user, it.itemId, it.qty))) throw new Error('פריט מוצע חסר בתיק');
+        if (!(await takeItem(trade.from_user, it.itemId, it.qty)))
+          throw Object.assign(new Error('פריט מוצע חסר בתיק'), { status: 400 });
         await giveItem(trade.to_user, it.itemId, it.qty);
       }
       for (const it of request.items) {
-        if (!(await takeItem(trade.to_user, it.itemId, it.qty))) throw new Error('פריט מבוקש חסר בתיק');
+        if (!(await takeItem(trade.to_user, it.itemId, it.qty)))
+          throw Object.assign(new Error('פריט מבוקש חסר בתיק'), { status: 400 });
         await giveItem(trade.from_user, it.itemId, it.qty);
       }
+      if (offer.pokemonId) {
+        const moved = await run(
+          `UPDATE pokemon_instances SET user_id=?, location=?
+           WHERE id=? AND user_id=? AND location<>'market' RETURNING id`,
+          [trade.to_user, offerRoom!.destination, offer.pokemonId, trade.from_user]);
+        if (!moved?.length)
+          throw Object.assign(new Error('הצד שלך: הפוקימון כבר לא זמין'), { status: 400 });
+      }
+      if (request.pokemonId) {
+        const moved = await run(
+          `UPDATE pokemon_instances SET user_id=?, location=?
+           WHERE id=? AND user_id=? AND location<>'market' RETURNING id`,
+          [trade.from_user, requestRoom!.destination, request.pokemonId, trade.to_user]);
+        if (!moved?.length)
+          throw Object.assign(new Error('הצד של הנמען: הפוקימון כבר לא זמין'), { status: 400 });
+      }
+      return true;
+    }).catch((e: any) => {
+      if (e?.status) return { error: e.message, status: e.status };
+      throw e;
     });
+    if ((executed as any).error)
+      return res.status((executed as any).status).json({ error: (executed as any).error });
     const evolved: any[] = [];
-    const moveTraded = async (pokemonId: string, newOwner: any) => {
-      const room = await receiveRoom(newOwner);
-      await run('UPDATE pokemon_instances SET user_id=?, location=? WHERE id=?',
-        [newOwner.id, room.destination, pokemonId]);
+    const evolveTraded = async (pokemonId: string, newOwner: any) => {
       const ev = await tradeEvolve(pokemonId, newOwner.id);
       if (ev) {
         evolved.push(ev);
         await notify(newOwner.id, `✨ ${ev.from} התפתח ל־${ev.to} בעקבות ההחלפה!`, 'trade');
       }
     };
-    if (offer.pokemonId) await moveTraded(offer.pokemonId, toUser);
-    if (request.pokemonId) await moveTraded(request.pokemonId, fromUser);
+    if (offer.pokemonId) await evolveTraded(offer.pokemonId, toUser);
+    if (request.pokemonId) await evolveTraded(request.pokemonId, fromUser);
     await notify(trade.to_user, 'המסחר בוצע בהצלחה!', 'trade');
     await bumpStat(trade.from_user, 'trades', 1);
     await bumpStat(trade.to_user, 'trades', 1);
@@ -4333,9 +4735,9 @@ app.get('/api/leaderboard', auth, wrap(async (req: any, res: any) => {
       title: u.title || '', device: u.device || '',
       online: Number(u.last_seen || 0) > now() - 10 * 60 * 1000,
       battles: Number(bat.battles || 0),
-      wins: Math.max(Number(stats.wins || 0), Number(bat.wins || 0)),
+      wins: Number(bat.wins || 0), // battle_history single source
       pvpWins: Number(stats.pvpWins || 0),
-      catches: Math.max(Number(stats.catches || 0), Number(bat.caught || 0)),
+      catches: Number(bat.caught || 0),
       dex: Number(poke.dex || 0), caught: Number(poke.dex || 0),
       totalPokemon: Number(poke.total || 0), shiny: Number(poke.shiny || 0),
       badges: parse(u.badges, []).length,
@@ -4448,29 +4850,57 @@ app.post('/api/farm/plant', auth, wrap(async (req: any, res: any) => {
   if (!row || row.crop) return res.status(400).json({ error: isEgg ? 'המדגרה תפוסה' : 'החלקה תפוסה' });
   const growMult = st.fastGrowth ? st.cfg.farmFastGrowthMult : 1;
   if (isEgg) {
-    if (!(await takeItem(req.user.id, 'egg'))) return res.status(400).json({ error: 'אין ביצה בתיק' });
-    await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0 WHERE user_id=? AND plot=?',
-      ['egg', now(), now() + 10 * 60 * 1000, req.user.id, plot]);
+    const planted = await tx(async () => {
+      const claimed = await run(
+        `UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0
+         WHERE user_id=? AND plot=? AND (crop='' OR crop IS NULL) RETURNING plot`,
+        ['egg', now(), now() + 10 * 60 * 1000, req.user.id, plot]);
+      if (!claimed?.length) return false;
+      if (!(await takeItem(req.user.id, 'egg')))
+        throw Object.assign(new Error('אין ביצה בתיק'), { status: 400 });
+      return true;
+    }).catch((e: any) => { if (e?.status) return { error: e.message }; throw e; });
+    if ((planted as any).error) return res.status(400).json(planted);
+    if (!planted) return res.status(400).json({ error: 'המדגרה תפוסה' });
     await bumpStat(req.user.id, 'farmPlants', 1);
     return res.json({ ok: true });
   }
   if (isApricorn) {
-    if (!(await takeItem(req.user.id, req.body.crop)))
-      return res.status(400).json({ error: `אין ${(await getItem(req.body.crop))?.he || req.body.crop} בתיק לשתילת עץ` });
     const growMs = st.cfg.apricornGrowMinutes * 60 * 1000 * growMult;
-    await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0 WHERE user_id=? AND plot=?',
-      [req.body.crop, now(), now() + growMs, req.user.id, plot]);
+    const planted = await tx(async () => {
+      const claimed = await run(
+        `UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0
+         WHERE user_id=? AND plot=? AND (crop='' OR crop IS NULL) RETURNING plot`,
+        [req.body.crop, now(), now() + growMs, req.user.id, plot]);
+      if (!claimed?.length) return false;
+      if (!(await takeItem(req.user.id, req.body.crop)))
+        throw Object.assign(new Error('אין פריט בתיק לשתילת עץ'), { status: 400 });
+      return true;
+    }).catch((e: any) => { if (e?.status) return { error: e.message }; throw e; });
+    if ((planted as any).error)
+      return res.status(400).json({ error: `אין ${(await getItem(req.body.crop))?.he || req.body.crop} בתיק לשתילת עץ` });
+    if (!planted) return res.status(400).json({ error: 'החלקה תפוסה' });
     await bumpStat(req.user.id, 'farmPlants', 1);
     return res.json({ ok: true, crop: req.body.crop, growMinutes: st.cfg.apricornGrowMinutes * growMult });
   }
   const berryId = BERRY_GROW[req.body.crop] ? req.body.crop : 'oran-berry';
   const seedId = berryId === 'oran-berry' ? 'berry-seed' : berryId.replace('-berry', '-seed');
-  const consumed = await takeItem(req.user.id, seedId) || await takeItem(req.user.id, berryId)
-    || (berryId === 'oran-berry' && await takeItem(req.user.id, 'berry'));
-  if (!consumed) return res.status(400).json({ error: `אין זרעים או ${(await getItem(berryId))?.he || berryId} בתיק לשתילה` });
   const growMs = (BERRY_GROW[berryId] || 3) * 60 * 1000 * growMult;
-  await run('UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0 WHERE user_id=? AND plot=?',
-    [berryId, now(), now() + growMs, req.user.id, plot]);
+  const planted = await tx(async () => {
+    const claimed = await run(
+      `UPDATE farm_plots SET crop=?, planted_at=?, ready_at=?, watered=0
+       WHERE user_id=? AND plot=? AND (crop='' OR crop IS NULL) RETURNING plot`,
+      [berryId, now(), now() + growMs, req.user.id, plot]);
+    if (!claimed?.length) return false;
+    const consumed = await takeItem(req.user.id, seedId) || await takeItem(req.user.id, berryId)
+      || (berryId === 'oran-berry' && await takeItem(req.user.id, 'berry'));
+    if (!consumed)
+      throw Object.assign(new Error('אין זרעים בתיק לשתילה'), { status: 400 });
+    return true;
+  }).catch((e: any) => { if (e?.status) return { error: e.message }; throw e; });
+  if ((planted as any).error)
+    return res.status(400).json({ error: `אין זרעים או ${(await getItem(berryId))?.he || berryId} בתיק לשתילה` });
+  if (!planted) return res.status(400).json({ error: 'החלקה תפוסה' });
   await bumpStat(req.user.id, 'farmPlants', 1);
   res.json({ ok: true, crop: berryId, growMinutes: (BERRY_GROW[berryId] || 3) * growMult });
 }));
@@ -4480,8 +4910,13 @@ app.post('/api/farm/water', auth, wrap(async (req: any, res: any) => {
   if (!row || !row.crop || String(row.crop).startsWith('egg')) return res.status(400).json({ error: 'אין צמח להשקות' });
   const remain = Number(row.ready_at) - now();
   if (remain <= 0) return res.status(400).json({ error: 'כבר מוכן לקציר' });
+  if (Number(row.watered)) return res.status(400).json({ error: 'הצמח כבר הושקה' });
   const readyAt = now() + Math.max(5000, Math.floor(remain * 0.7));
-  await run('UPDATE farm_plots SET ready_at=?, watered=1 WHERE user_id=? AND plot=?', [readyAt, req.user.id, plot]);
+  const watered = await run(
+    `UPDATE farm_plots SET ready_at=?, watered=1
+     WHERE user_id=? AND plot=? AND COALESCE(watered,0)=0 AND crop=? RETURNING plot`,
+    [readyAt, req.user.id, plot, row.crop]);
+  if (!watered?.length) return res.status(400).json({ error: 'הצמח כבר הושקה' });
   res.json({ ok: true, readyAt });
 }));
 app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
@@ -4494,7 +4929,11 @@ app.post('/api/farm/harvest', auth, wrap(async (req: any, res: any) => {
     if (!room.canReceive)
       return res.status(400).json({ error: `הביצה מוכנה אבל אין מקום: ${pcFullError(room)}` });
   }
-  await run("UPDATE farm_plots SET crop='', planted_at=0, ready_at=0, watered=0 WHERE user_id=? AND plot=?", [req.user.id, plot]);
+  const cleared = await run(
+    `UPDATE farm_plots SET crop='', planted_at=0, ready_at=0, watered=0
+     WHERE user_id=? AND plot=? AND crop=? AND ready_at<=? RETURNING plot`,
+    [req.user.id, plot, row.crop, now()]);
+  if (!cleared?.length) return res.status(400).json({ error: 'החלקה ריקה' });
   await bumpStat(req.user.id, 'harvests', 1);
   if (String(row.crop).startsWith('egg')) {
     const wanted = Number(String(row.crop).split(':')[1] || 0);
@@ -4533,10 +4972,8 @@ app.post('/api/farm/upgrade', auth, wrap(async (req: any, res: any) => {
   const st = await farmState(req.user);
   const kind = String(req.body.kind || '');
   const u = st.user;
-  const pay = async (price: number) => {
-    if (Number(u.silver) < price) return false;
-    await addCurrency(req.user.id, 'silver', -price); return true;
-  };
+  const pay = async (price: number) =>
+    (await tryDebitCurrency(req.user.id, 'silver', price)) !== null;
   if (kind === 'plot') {
     if (st.plotCount >= st.cfg.farmMaxPlots)
       return res.status(400).json({ error: `החווה כבר במקסימום ערוגות (${st.cfg.farmMaxPlots})` });
@@ -4562,10 +4999,8 @@ app.post('/api/farm/helper', auth, wrap(async (req: any, res: any) => {
   const price = currency === 'gold' ? st.cfg.farmHelperGold : st.cfg.farmHelperSilver;
   if (!price) return res.status(400).json({ error: currency === 'gold'
     ? 'העוזר לא נמכר בזהב כרגע' : 'העוזר לא נמכר בכסף כרגע' });
-  const balance = currency === 'gold' ? Number(st.user.gold) : Number(st.user.silver);
-  if (balance < price)
+  if ((await tryDebitCurrency(req.user.id, currency, price)) === null)
     return res.status(400).json({ error: `שכירת עוזר ל־${st.cfg.farmHelperDays} ימים עולה ${price} ${currency === 'gold' ? 'זהב' : 'כסף'}` });
-  await addCurrency(req.user.id, currency, -price);
   const until = Math.max(now(), st.helperUntil) + st.cfg.farmHelperDays * 24 * 3600 * 1000;
   await run('UPDATE users SET farm_helper_until=? WHERE id=?', [until, req.user.id]);
   await notify(req.user.id, `🧑‍🌾 עוזר החווה נשכר עד ${new Date(until).toLocaleString('he-IL')} — הוא ישקה ויקצור אוטומטית!`);
@@ -4597,21 +5032,37 @@ app.post('/api/town/daily', auth, wrap(async (req: any, res: any) => {
   const streak = u.daily_last === previousDailyDay(period.day) ? u.daily_streak + 1 : 1;
   const cfg = await gameConfig();
   const reward = dailyRewardForStreak(streak, cfg.dailyBase, cfg.dailyStep);
-  await addCurrency(req.user.id, 'silver', reward);
-  await run('UPDATE users SET daily_last=?, daily_streak=? WHERE id=?', [period.day, streak, req.user.id]);
+  const claimed = await tx(async () => {
+    const rows = await run(
+      `UPDATE users SET daily_last=?, daily_streak=? WHERE id=?
+       AND COALESCE(daily_last,'') <> ? RETURNING id`,
+      [period.day, streak, req.user.id, period.day]);
+    if (!rows?.length) return false;
+    await addCurrency(req.user.id, 'silver', reward);
+    return true;
+  });
+  if (!claimed) return res.status(400).json({ error: 'כבר אספת היום' });
   res.json({ ok: true, reward, streak, day: period.day, resetsAt: period.resetsAt });
 }));
 app.post('/api/town/wheel', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   const period = await currentDailyPeriod();
   if (!dailyClaimAvailable(u.wheel_last, period.day)) return res.status(400).json({ error: 'כבר סובבת היום' });
-  await run('UPDATE users SET wheel_last=? WHERE id=?', [period.day, req.user.id]);
   const cfg = await gameConfig();
   const prizes = cfg.wheel;
   const prizeIndex = Math.floor(Math.random() * prizes.length);
   const prize = prizes[prizeIndex];
-  if (prize.kind === 'item' && prize.itemId) await giveItem(req.user.id, prize.itemId, Math.max(1, Number(prize.amount) || 1));
-  else await addCurrency(req.user.id, ['gold','candies'].includes(prize.kind) ? prize.kind : 'silver', Math.max(0, Number(prize.amount) || 0));
+  const claimed = await tx(async () => {
+    const rows = await run(
+      `UPDATE users SET wheel_last=? WHERE id=?
+       AND COALESCE(wheel_last,'') <> ? RETURNING id`,
+      [period.day, req.user.id, period.day]);
+    if (!rows?.length) return false;
+    if (prize.kind === 'item' && prize.itemId) await giveItem(req.user.id, prize.itemId, Math.max(1, Number(prize.amount) || 1));
+    else await addCurrency(req.user.id, ['gold','candies'].includes(prize.kind) ? prize.kind : 'silver', Math.max(0, Number(prize.amount) || 0));
+    return true;
+  });
+  if (!claimed) return res.status(400).json({ error: 'כבר סובבת היום' });
   res.json({ ok: true, prize: prize.label, prizeIndex, prizes: prizes.map(p => p.label),
     prizeKind: prize.kind, prizeItemId: prize.itemId || '', prizeAmount: Number(prize.amount) || 0 });
 }));
@@ -4639,21 +5090,35 @@ app.post('/api/town/quests/:id/claim', auth, wrap(async (req: any, res: any) => 
   const existing = await one('SELECT * FROM quests WHERE user_id=? AND quest_id=? AND day=?',
     [req.user.id, quest.id, period.day]);
   if (existing?.claimed) return res.status(400).json({ error: 'כבר נאסף' });
-  await run(`INSERT INTO quests (user_id,quest_id,progress,claimed,day) VALUES (?,?,?,?,?)
-    ON CONFLICT(user_id,quest_id,day) DO UPDATE SET claimed=1`,
-    [req.user.id, quest.id, quest.goal, 1, period.day]);
   const cfg = await gameConfig();
   const reward = Number(cfg.questRewards[quest.id] ?? quest.reward);
-  await addCurrency(req.user.id, 'silver', reward);
+  const claimed = await tx(async () => {
+    const rows = await run(
+      `INSERT INTO quests (user_id,quest_id,progress,claimed,day) VALUES (?,?,?,?,?)
+       ON CONFLICT(user_id,quest_id,day) DO UPDATE SET claimed=1
+       WHERE quests.claimed=0 RETURNING quest_id`,
+      [req.user.id, quest.id, quest.goal, 1, period.day]);
+    if (!rows?.length) return false;
+    await addCurrency(req.user.id, 'silver', reward);
+    return true;
+  });
+  if (!claimed) return res.status(400).json({ error: 'כבר נאסף' });
   res.json({ ok: true, reward, day: period.day, resetsAt: period.resetsAt });
 }));
 app.post('/api/winter/claim', auth, wrap(async (req: any, res: any) => {
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   const period = await currentDailyPeriod();
-  if (u.winter_last === period.day) return res.status(400).json({ error: 'כבר אספת את מתנת השלג היום' });
-  await run('UPDATE users SET winter_last=? WHERE id=?', [period.day, req.user.id]);
-  await addCurrency(req.user.id, 'candies', 5);
-  await giveItem(req.user.id, 'winter-cookie', 2);
+  const claimed = await tx(async () => {
+    const rows = await run(
+      `UPDATE users SET winter_last=? WHERE id=?
+       AND COALESCE(winter_last,'') <> ? RETURNING id`,
+      [period.day, req.user.id, period.day]);
+    if (!rows?.length) return false;
+    await addCurrency(req.user.id, 'candies', 5);
+    await giveItem(req.user.id, 'winter-cookie', 2);
+    return true;
+  });
+  if (!claimed) return res.status(400).json({ error: 'כבר אספת את מתנת השלג היום' });
   res.json({ ok: true, candies: 5, cookies: 2 });
 }));
 // ---------- workshop: Apricorn balls + recipes, production queue ----------
@@ -4701,20 +5166,25 @@ app.post('/api/workshop/craft', auth, wrap(async (req: any, res: any) => {
     return res.status(400).json({ error: `תור הייצור מלא (${open.c}/${cfg.workshopQueueMax}) — אסוף מוצרים מוכנים קודם` });
   const silver = recipeSilver(recipe, cfg) * qty;
   const u = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
-  if (Number(u.silver) < silver) return res.status(400).json({ error: `אין מספיק כסף (צריך ${silver})` });
   // Verify all materials before consuming any of them.
   for (const [item, need] of Object.entries(recipe.cost))
     if ((await itemQty(req.user.id, item)) < need * qty)
       return res.status(400).json({ error: `חסר ${(await getItem(item))?.he || item} ×${need * qty}` });
-  for (const [item, need] of Object.entries(recipe.cost))
-    await takeItem(req.user.id, item, need * qty);
-  await addCurrency(req.user.id, 'silver', -silver);
   const level = Math.max(0, Math.min(3, Number(u.workshop_level || 0)));
   const minutes = craftMinutes(recipe, cfg, level) * qty;
   const jobId = uid();
   const readyAt = now() + Math.round(minutes * 60 * 1000);
-  await run(`INSERT INTO workshop_jobs (id,user_id,recipe_id,output_item,qty,started_at,ready_at)
-    VALUES (?,?,?,?,?,?,?)`, [jobId, req.user.id, recipe.id, recipe.id, qty, now(), readyAt]);
+  const crafted = await tx(async () => {
+    if ((await tryDebitCurrency(req.user.id, 'silver', silver)) === null)
+      throw Object.assign(new Error(`אין מספיק כסף (צריך ${silver})`), { status: 400 });
+    for (const [item, need] of Object.entries(recipe.cost))
+      if (!(await takeItem(req.user.id, item, need * qty)))
+        throw Object.assign(new Error('חסר חומר בתיק'), { status: 400 });
+    await run(`INSERT INTO workshop_jobs (id,user_id,recipe_id,output_item,qty,started_at,ready_at)
+      VALUES (?,?,?,?,?,?,?)`, [jobId, req.user.id, recipe.id, recipe.id, qty, now(), readyAt]);
+    return true;
+  }).catch((e: any) => { if (e?.status) return { error: e.message }; throw e; });
+  if ((crafted as any).error) return res.status(400).json(crafted);
   res.json({ ok: true, jobId, readyAt, minutes,
     workshop: await workshopPayload(req.user) });
 }));
@@ -4728,11 +5198,16 @@ app.post('/api/workshop/collect', auth, wrap(async (req: any, res: any) => {
   for (const job of jobs) {
     if (Number(job.ready_at) > now())
       return res.status(400).json({ error: `המוצר עדיין בייצור — מוכן בעוד ${Math.ceil((Number(job.ready_at) - now()) / 60000)} דקות` });
-    await run('UPDATE workshop_jobs SET collected=1 WHERE id=?', [job.id]);
+    const claimed = await run(
+      `UPDATE workshop_jobs SET collected=1
+       WHERE id=? AND user_id=? AND collected=0 AND ready_at<=? RETURNING id`,
+      [job.id, req.user.id, now()]);
+    if (!claimed?.length) continue;
     await giveItem(req.user.id, job.output_item, Number(job.qty || 1));
     collected.push({ itemId: job.output_item, qty: Number(job.qty || 1),
       he: (await getItem(job.output_item))?.he || job.output_item });
   }
+  if (!collected.length) return res.status(400).json({ error: 'אין מוצר מוכן לאיסוף' });
   res.json({ ok: true, collected, workshop: await workshopPayload(req.user) });
 }));
 app.post('/api/workshop/upgrade', auth, wrap(async (req: any, res: any) => {
@@ -4741,10 +5216,18 @@ app.post('/api/workshop/upgrade', auth, wrap(async (req: any, res: any) => {
   const level = Math.max(0, Math.min(3, Number(u.workshop_level || 0)));
   if (level >= 3) return res.status(400).json({ error: 'הסדנה כבר ברמה המקסימלית (3)' });
   const price = cfg.workshopUpgradeSilver * (level + 1);
-  if (Number(u.silver) < price)
-    return res.status(400).json({ error: `שדרוג סדנה לרמה ${level + 1} עולה ${price} כסף` });
-  await addCurrency(req.user.id, 'silver', -price);
-  await run('UPDATE users SET workshop_level=? WHERE id=?', [level + 1, req.user.id]);
+  const upgraded = await tx(async () => {
+    const rows = await run(
+      `UPDATE users SET workshop_level=? WHERE id=? AND COALESCE(workshop_level,0)=? RETURNING id`,
+      [level + 1, req.user.id, level]);
+    if (!rows?.length) return false;
+    if ((await tryDebitCurrency(req.user.id, 'silver', price)) === null)
+      throw Object.assign(new Error(`שדרוג סדנה לרמה ${level + 1} עולה ${price} כסף`),
+        { status: 400 });
+    return true;
+  }).catch((e: any) => { if (e?.status) return { error: e.message }; throw e; });
+  if ((upgraded as any).error) return res.status(400).json(upgraded);
+  if (!upgraded) return res.status(409).json({ error: 'הסדנה כבר שודרגה' });
   res.json({ ok: true, level: level + 1, workshop: await workshopPayload(req.user) });
 }));
 
@@ -4783,11 +5266,10 @@ app.get('/api/move-master', auth, wrap(async (req: any, res: any) => {
   res.json(payload);
 }));
 async function paySilver(userId: string, price: number, whatHe: string) {
-  const u = await one('SELECT silver FROM users WHERE id=?', [userId]);
-  if (Number(u.silver) < price)
+  const silver = await tryDebitCurrency(userId, 'silver', price);
+  if (silver === null)
     return { ok: false, error: `${whatHe} עולה ${price} כסף — אין לך מספיק` };
-  await addCurrency(userId, 'silver', -price);
-  return { ok: true, silver: Number(u.silver) - price };
+  return { ok: true, silver };
 }
 app.post('/api/move-master/teach', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.body.pokemonId);
@@ -4932,16 +5414,46 @@ app.post('/api/notifications/read', auth, wrap(async (req: any, res: any) => {
 
 // ---------- extra: players, history, nickname/release/bulk ----------
 app.get('/api/players', auth, wrap(async (req: any, res: any) => {
-  const users = await q('SELECT id, trainer_name, level, last_seen FROM users WHERE id != ? ORDER BY last_seen DESC LIMIT 50', [req.user.id]);
-  const players = [];
-  for (const u of users) {
-    const team = await userPokemon(u.id, 'team');
-    const all = await userPokemon(u.id);
-    players.push({ id: u.id, trainer_name: u.trainer_name, level: u.level,
-      online: u.last_seen > now() - 10 * 60 * 1000,
-      team: team.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types, legendary: p.legendary, mythical: p.mythical })),
-      pokemon: all.map(p => ({ id: p.id, speciesId: p.speciesId, name: p.name, hebrew: p.hebrew, level: p.level, sprite: p.sprite, shiny: p.shiny, ivPercent: p.ivPercent, types: p.types, legendary: p.legendary, mythical: p.mythical, location: p.location })) });
+  // Privacy + speed (audit N2): privacy_team is honored (hidden team
+  // AND pokemon list), only display fields are sent, and all pokemon
+  // for all listed players come from ONE grouped query instead of
+  // 2 queries per player (was ~5.9s / 464KB).
+  const users = await q(
+    `SELECT id, trainer_name, level, last_seen, privacy_team FROM users
+     WHERE id != ? ORDER BY last_seen DESC LIMIT 50`, [req.user.id]);
+  const visible = users.filter((u: any) => Number(u.privacy_team) !== 1);
+  const byUser = new Map<string, any[]>();
+  if (visible.length) {
+    const ids = visible.map((u: any) => u.id);
+    const rows = await q(
+      `SELECT id, user_id, species_id, nickname, level, ivs, shiny, location, slot, gender
+       FROM pokemon_instances WHERE user_id IN (${ids.map(() => '?').join(',')})
+       ORDER BY user_id, location, slot, caught_at`, ids);
+    const speciesById = new Map((await loadAllSpecies(true)).map((sp: any) => [sp.id, sp]));
+    for (const r of rows) {
+      const sp: any = speciesById.get(r.species_id);
+      if (!sp) continue;
+      const pct = ivPercent(parse(r.ivs, {}));
+      const view = { id: r.id, speciesId: r.species_id, name: sp.name,
+        hebrew: sp.hebrew, nickname: r.nickname || '', level: r.level,
+        sprite: r.shiny ? sp.spriteShiny : sp.sprite, shiny: !!r.shiny,
+        ivPercent: pct, ivGrade: ivGrade(pct), types: sp.types,
+        legendary: !!sp.legendary, mythical: !!sp.mythical,
+        gender: r.gender || '', location: r.location };
+      if (!byUser.has(r.user_id)) byUser.set(r.user_id, []);
+      byUser.get(r.user_id)!.push(view);
+    }
   }
+  const players = users.map((u: any) => {
+    const hidden = Number(u.privacy_team) === 1;
+    const all = hidden ? [] : (byUser.get(u.id) || []);
+    return { id: u.id, trainer_name: u.trainer_name, level: u.level,
+      online: u.last_seen > now() - 10 * 60 * 1000,
+      teamHidden: hidden,
+      team: all.filter(p => p.location === 'team')
+        .map(({ location, ...rest }: any) => rest),
+      pokemon: all };
+  });
   res.json({ players });
 }));
 app.get('/api/history', auth, wrap(async (req: any, res: any) => {
@@ -6538,14 +7050,16 @@ app.post('/api/profile/frame/buy', auth, wrap(async (req: any, res: any) => {
     return res.status(409).json({ error: 'המסגרת כבר בבעלותך' });
   if (Number(req.user.gold) < frame.gold)
     return res.status(400).json({ error: `אין מספיק זהב (צריך ${frame.gold})` });
-  const owned = [...new Set([...parse(req.user.owned_frames, []), frame.id])];
-  await tx(async () => {
-    const r: any = await run('UPDATE users SET gold=gold-? WHERE id=? AND gold>=?', [frame.gold, req.user.id, frame.gold]);
-    // sqlite reports changes; pg path verified by re-read below
-    const fresh = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
-    if (Number(fresh.gold) < 0) throw new Error('אין מספיק זהב');
+  const bought = await tx(async () => {
+    const fresh = await one('SELECT owned_frames FROM users WHERE id=?', [req.user.id]);
+    if (ownedFrameIds(fresh).includes(frame.id)) return 'owned';
+    if ((await tryDebitCurrency(req.user.id, 'gold', frame.gold)) === null) return 'funds';
+    const owned = [...new Set([...parse(fresh.owned_frames, []), frame.id])];
     await run('UPDATE users SET owned_frames=?, profile_frame=? WHERE id=?', [JSON.stringify(owned), frame.id, req.user.id]);
+    return 'ok';
   });
+  if (bought === 'owned') return res.status(409).json({ error: 'המסגרת כבר בבעלותך' });
+  if (bought === 'funds') return res.status(400).json({ error: `אין מספיק זהב (צריך ${frame.gold})` });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, gold: fresh.gold, ownedFrames: ownedFrameIds(fresh), profileFrame: fresh.profile_frame });
 }));
@@ -6587,16 +7101,24 @@ app.post('/api/cosmetics/buy', auth, wrap(async (req: any, res: any) => {
     return res.status(400).json({ error: `אין מספיק Silver (צריך ${obtain.silver})` });
   if (Number(req.user.gold) < obtain.gold)
     return res.status(400).json({ error: `אין מספיק זהב (צריך ${obtain.gold})` });
-  const owned = [...ownedCosmeticIds(req.user), item.id];
-  const equipped = { ...equippedCosmetics(req.user), [item.slot]: item.id };
-  await tx(async () => {
-    await run('UPDATE users SET silver=silver-?, gold=gold-? WHERE id=? AND silver>=? AND gold>=?',
+  const bought = await tx(async () => {
+    const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
+    if (ownedCosmeticIds(fresh).includes(item.id)) return 'owned';
+    // Both currencies debit conditionally in one statement: either the
+    // full price is charged once, or nothing is.
+    const rows = await run(
+      `UPDATE users SET silver=silver-?, gold=gold-?
+       WHERE id=? AND silver>=? AND gold>=? RETURNING silver, gold`,
       [obtain.silver, obtain.gold, req.user.id, obtain.silver, obtain.gold]);
-    const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
-    if (Number(fresh.silver) < 0 || Number(fresh.gold) < 0) throw new Error('אין מספיק מטבעות');
+    if (!rows?.length) return 'funds';
+    const owned = [...ownedCosmeticIds(fresh), item.id];
+    const equipped = { ...equippedCosmetics(fresh), [item.slot]: item.id };
     await run('UPDATE users SET owned_cosmetics=?, equipped_cosmetics=? WHERE id=?',
       [JSON.stringify(owned), JSON.stringify(equipped), req.user.id]);
+    return 'ok';
   });
+  if (bought === 'owned') return res.status(409).json({ error: 'הפריט כבר בארון שלך' });
+  if (bought === 'funds') return res.status(400).json({ error: 'אין מספיק מטבעות' });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, ...cosmeticsPayload(fresh, await cosmeticUnlockStats(fresh.id)), silver: fresh.silver, gold: fresh.gold, user: publicUser(fresh) });
 }));
@@ -6641,13 +7163,19 @@ app.post('/api/tutorial/complete', auth, wrap(async (req: any, res: any) => {
   const reward = await tx(async () => {
     const u = await one('SELECT tutorial_reward FROM users WHERE id=?', [req.user.id]);
     const grant = canClaimReward(u, skipped);
-    await run('UPDATE users SET tutorial_done=1, tutorial_step=0, tutorial_reward=? WHERE id=?',
-      [grant ? 1 : Number(u?.tutorial_reward || 0), req.user.id]);
-    if (grant) {
-      await addCurrency(req.user.id, 'silver', TUTORIAL_REWARD.silver);
-      await giveItem(req.user.id, TUTORIAL_REWARD.itemId, TUTORIAL_REWARD.itemQty);
+    if (!grant) {
+      await run('UPDATE users SET tutorial_done=1, tutorial_step=0 WHERE id=?', [req.user.id]);
+      return null;
     }
-    return grant ? TUTORIAL_REWARD : null;
+    // Conditional claim: exactly one parallel completion can flip
+    // tutorial_reward 0->1 and collect; the rest get reward=null.
+    const rows = await run(
+      `UPDATE users SET tutorial_done=1, tutorial_step=0, tutorial_reward=1
+       WHERE id=? AND COALESCE(tutorial_reward,0)=0 RETURNING id`, [req.user.id]);
+    if (!rows?.length) return null;
+    await addCurrency(req.user.id, 'silver', TUTORIAL_REWARD.silver);
+    await giveItem(req.user.id, TUTORIAL_REWARD.itemId, TUTORIAL_REWARD.itemQty);
+    return TUTORIAL_REWARD;
   });
   res.json({ ok: true, skipped, reward });
 }));
@@ -6763,16 +7291,15 @@ app.post('/api/summon/pull', auth, wrap(async (req: any, res: any) => {
     outcome = await tx(async () => {
       const tRow = await one('SELECT qty FROM summon_tickets WHERE user_id=? AND banner_id=?',
         [req.user.id, banner.id]);
-      if (Number(tRow?.qty || 0) < count)
+      const taken = await run(
+        `UPDATE summon_tickets SET qty=qty-?
+         WHERE user_id=? AND banner_id=? AND qty>=? RETURNING qty`,
+        [count, req.user.id, banner.id, count]);
+      if (!taken?.length)
         throw Object.assign(new Error(
           `אין מספיק כרטיסי זימון לבאנר "${banner.title}" (יש ${Number(tRow?.qty || 0)}, צריך ${count})`),
           { status: 400 });
-      await run('UPDATE summon_tickets SET qty=qty-? WHERE user_id=? AND banner_id=?',
-        [count, req.user.id, banner.id]);
-      const tAfter = await one('SELECT qty FROM summon_tickets WHERE user_id=? AND banner_id=?',
-        [req.user.id, banner.id]);
-      if (Number(tAfter?.qty || 0) < 0)
-        throw Object.assign(new Error('אין מספיק כרטיסי זימון'), { status: 400 });
+      const tAfter = { qty: Number(taken[0].qty) };
       const pRow = await one('SELECT count, guaranteed_featured FROM summon_pity WHERE user_id=? AND banner_id=?',
         [req.user.id, banner.id]);
       let pityCount = Math.max(0, Number(pRow?.count || 0));
@@ -6854,14 +7381,7 @@ app.post('/api/summon/buy-ticket', auth, wrap(async (req: any, res: any) => {
   const curHe = currency === 'gold' ? 'זהב' : 'כסף';
   try {
     await tx(async () => {
-      const beforeRow = await one(`SELECT ${currency} AS bal FROM users WHERE id=?`, [req.user.id]);
-      const before = Number(beforeRow?.bal || 0);
-      await run(`UPDATE users SET ${currency}=${currency}-? WHERE id=? AND ${currency}>=?`,
-        [total, req.user.id, total]);
-      const fresh = await one(`SELECT ${currency} AS bal FROM users WHERE id=?`, [req.user.id]);
-      // The guarded UPDATE is a no-op when the balance is short; the
-      // balance comparison distinguishes that from a real deduction.
-      if (Number(fresh?.bal || 0) !== before - total)
+      if ((await tryDebitCurrency(req.user.id, currency, total)) === null)
         throw Object.assign(new Error(`אין מספיק ${curHe} (צריך ${total})`), { status: 400 });
       await grantSummonTickets(req.user.id, banner.id, qty);
     });
@@ -6977,8 +7497,8 @@ async function userMetrics(u: any): Promise<Record<string, number>> {
   const n = (v: any) => Number(v || 0);
   return {
     teamSize: n(poke?.team), battles: n(battles?.total),
-    wins: Math.max(n(stats.wins), n(battles?.wins)),
-    catches: Math.max(n(stats.catches), n(battles?.caught)),
+    wins: n(battles?.wins),
+    catches: n(battles?.caught), // battle_history is the single source
     purchases: n(stats.purchases), trades: n(stats.trades),
     purchasesOrTrades: Math.max(n(stats.purchases), n(stats.trades)),
     heals: n(stats.heals), badges: parse(u.badges, []).length,
@@ -7015,10 +7535,18 @@ app.post('/api/onboarding/:id/claim', auth, wrap(async (req: any, res: any) => {
   const cur = state.steps.find(s => s.id === step.id)!;
   if (!cur.done) return res.status(400).json({ error: 'השלב עדיין לא הושלם' });
   if (cur.claimed) return res.status(409).json({ error: 'הפרס כבר נאסף' });
-  await run('INSERT INTO onboarding_claims (user_id,step_id,claimed_at) VALUES (?,?,?)',
-    [req.user.id, step.id, now()]);
-  if (step.silver) await addCurrency(req.user.id, 'silver', step.silver);
-  if (step.gold) await addCurrency(req.user.id, 'gold', step.gold);
+  try {
+    await tx(async () => {
+      await run('INSERT INTO onboarding_claims (user_id,step_id,claimed_at) VALUES (?,?,?)',
+        [req.user.id, step.id, now()]);
+      if (step.silver) await addCurrency(req.user.id, 'silver', step.silver);
+      if (step.gold) await addCurrency(req.user.id, 'gold', step.gold);
+    });
+  } catch (e: any) {
+    if (/unique|duplicate|constraint/i.test(String(e?.message || e)))
+      return res.status(409).json({ error: 'הפרס כבר נאסף' });
+    throw e;
+  }
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, silver: step.silver, gold: step.gold,
     onboarding: await onboardingState(fresh), user: publicUser(fresh) });
@@ -7052,10 +7580,18 @@ app.post('/api/achievements/:id/claim', auth, wrap(async (req: any, res: any) =>
   const cur = (await achievementsState(req.user)).find(a => a.id === ach.id)!;
   if (!cur.done) return res.status(400).json({ error: 'ההישג עדיין לא הושלם' });
   if (cur.claimed) return res.status(409).json({ error: 'הפרס כבר נאסף' });
-  await run('INSERT INTO achievement_claims (user_id,achievement_id,claimed_at) VALUES (?,?,?)',
-    [req.user.id, ach.id, now()]);
-  if (ach.silver) await addCurrency(req.user.id, 'silver', ach.silver);
-  if (ach.gold) await addCurrency(req.user.id, 'gold', ach.gold);
+  try {
+    await tx(async () => {
+      await run('INSERT INTO achievement_claims (user_id,achievement_id,claimed_at) VALUES (?,?,?)',
+        [req.user.id, ach.id, now()]);
+      if (ach.silver) await addCurrency(req.user.id, 'silver', ach.silver);
+      if (ach.gold) await addCurrency(req.user.id, 'gold', ach.gold);
+    });
+  } catch (e: any) {
+    if (/unique|duplicate|constraint/i.test(String(e?.message || e)))
+      return res.status(409).json({ error: 'הפרס כבר נאסף' });
+    throw e;
+  }
   await notify(req.user.id, `🏆 השלמת את ההישג "${ach.he}" ופתחת את התואר "${ach.title}"!`, 'achievements');
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, silver: ach.silver, gold: ach.gold, title: ach.title,
@@ -7239,11 +7775,17 @@ app.post('/api/settings/username', auth, wrap(async (req: any, res: any) => {
   const exists = await one('SELECT id FROM users WHERE lower(username)=lower(?)', [username]);
   if (exists) return res.status(409).json({ error: 'שם המשתמש תפוס' });
   const price = sanitizeRound2((await gameConfig()).round2).usernameChangeGold;
-  const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
-  if (Number(u.gold) < price)
+  const renamed = await tx(async () => {
+    if (price && (await tryDebitCurrency(req.user.id, 'gold', price)) === null) return 'funds';
+    await run('UPDATE users SET username=? WHERE id=?', [username, req.user.id]);
+    return 'ok';
+  }).catch((e: any) => {
+    if (/unique|duplicate|constraint/i.test(String(e?.message || e))) return 'taken';
+    throw e;
+  });
+  if (renamed === 'funds')
     return res.status(400).json({ error: `שינוי שם משתמש עולה ${price} זהב — אין לך מספיק` });
-  if (price) await addCurrency(req.user.id, 'gold', -price);
-  await run('UPDATE users SET username=? WHERE id=?', [username, req.user.id]);
+  if (renamed === 'taken') return res.status(409).json({ error: 'שם המשתמש תפוס' });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, price, user: publicUser(fresh) });
 }));
@@ -7254,9 +7796,6 @@ app.post('/api/settings/gender', auth, wrap(async (req: any, res: any) => {
     : (isCosmeticBase(req.user.cosmetic_base) ? req.user.cosmetic_base : 'male');
   if (gender === current) return res.status(400).json({ error: 'זה כבר המגדר שלך' });
   const price = (await gameConfig()).profile.genderChangeGold;
-  const u = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
-  if (Number(u.gold) < price)
-    return res.status(400).json({ error: `שינוי מגדר עולה ${price} זהב — אין לך מספיק` });
   const equipped: any = { ...equippedCosmetics(req.user) };
   for (const [slot, id] of Object.entries(equipped)) {
     if (!id) continue;
@@ -7268,11 +7807,21 @@ app.post('/api/settings/gender', auth, wrap(async (req: any, res: any) => {
       equipped[slot] = variant;
     else delete equipped[slot];
   }
-  await tx(async () => {
-    if (price) await addCurrency(req.user.id, 'gold', -price);
+  const changed = await tx(async () => {
+    // Re-check under the lock/tx: a parallel duplicate that already
+    // flipped the gender must not be charged a second time.
+    const fresh = await one('SELECT gender, cosmetic_base FROM users WHERE id=?', [req.user.id]);
+    const nowGender = fresh.gender === 'female' || fresh.gender === 'male' ? fresh.gender
+      : (isCosmeticBase(fresh.cosmetic_base) ? fresh.cosmetic_base : 'male');
+    if (nowGender === gender) return 'same';
+    if (price && (await tryDebitCurrency(req.user.id, 'gold', price)) === null) return 'funds';
     await run('UPDATE users SET gender=?, cosmetic_base=?, equipped_cosmetics=? WHERE id=?',
       [gender, gender, JSON.stringify(equipped), req.user.id]);
+    return 'ok';
   });
+  if (changed === 'same') return res.status(400).json({ error: 'זה כבר המגדר שלך' });
+  if (changed === 'funds')
+    return res.status(400).json({ error: `שינוי מגדר עולה ${price} זהב — אין לך מספיק` });
   const fresh = await one('SELECT * FROM users WHERE id=?', [req.user.id]);
   res.json({ ok: true, price, user: publicUser(fresh), cosmetics: cosmeticsPayload(fresh) });
 }));
@@ -7355,22 +7904,18 @@ async function doTransfer(from: any, toUserId: string, currencyIn: any, amountIn
   if (amount < Math.max(1, min))
     return { error: `סכום מינימום לשליחה: ${Math.max(1, min)} ${curHe}`, status: 400 };
   if (amount > max) return { error: `סכום מקסימום לשליחה: ${max} ${curHe}`, status: 400 };
-  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [from.id]);
-  if (Number(fresh[currency]) < amount)
-    return { error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף', status: 400 };
   const { tax, net } = taxedAmount(amount, cfg.transferTaxPct);
   const message = (await moderate(from, 'gift',
     String(messageIn || '').normalize('NFC').trim().slice(0, 140))).body;
-  await tx(async () => {
-    await run(`UPDATE users SET ${currency}=${currency}-? WHERE id=? AND ${currency}>=?`,
-      [amount, from.id, amount]);
-    const after = await one(`SELECT ${currency} AS bal FROM users WHERE id=?`, [from.id]);
-    if (Number(after.bal) !== Number(fresh[currency]) - amount)
-      throw new Error('היתרה השתנתה — נסה שוב');
-    await run(`UPDATE users SET ${currency}=${currency}+? WHERE id=?`, [net, target.id]);
+  const sent = await tx(async () => {
+    if ((await tryDebitCurrency(from.id, currency, amount)) === null) return false;
+    await addCurrency(target.id, currency, net);
     await run('INSERT INTO gift_log (id,from_user,to_user,currency,amount,tax,net,message,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
       [uid(), from.id, target.id, currency, amount, tax, net, message, now()]);
+    return true;
   });
+  if (!sent)
+    return { error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף', status: 400 };
   await notify(target.id,
     `💸 ${from.trainer_name} שלח לך ${net} ${curHe} (נשלחו ${amount}, מס ${tax} ${curHe})${message ? `: "${message}"` : ''}`,
     'trade');
@@ -8124,11 +8669,15 @@ app.post('/api/guilds', auth, wrap(async (req: any, res: any) => {
   const fresh = await one('SELECT gold FROM users WHERE id=?', [req.user.id]);
   if (Number(fresh.gold) < cfg.guildCreateGold)
     return res.status(400).json({ error: `יצירת קבוצה עולה ${cfg.guildCreateGold} זהב — אין לך מספיק` });
+  // (final charge is conditional inside the tx below)
   const desc = (await moderate(req.user, 'guild',
     String(req.body.description || '').normalize('NFC').trim().slice(0, 300))).body;
   const id = uid();
-  await tx(async () => {
-    if (cfg.guildCreateGold) await addCurrency(req.user.id, 'gold', -cfg.guildCreateGold);
+  const created = await tx(async () => {
+    if (await myGuildRow(req.user.id)) return 'member';
+    if (cfg.guildCreateGold
+      && (await tryDebitCurrency(req.user.id, 'gold', cfg.guildCreateGold)) === null)
+      return 'funds';
     await run(`INSERT INTO guilds (id,name,tag,description,banner,leader_id,join_policy,created_at)
       VALUES (?,?,?,?,?,?,?,?)`,
       [id, name, tag, desc, sanitizeStallBanner(req.body.banner), req.user.id,
@@ -8137,7 +8686,15 @@ app.post('/api/guilds', auth, wrap(async (req: any, res: any) => {
       [req.user.id, id, 'leader', now()]);
     await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), id, null, 'מערכת', `🛡️ הקבוצה "${name}" [${tag}] נוסדה על ידי ${req.user.trainer_name}!`, now()]);
+    return 'ok';
+  }).catch((e: any) => {
+    if (/unique|duplicate|constraint/i.test(String(e?.message || e))) return 'taken';
+    throw e;
   });
+  if (created === 'member') return res.status(409).json({ error: 'אתה כבר חבר בקבוצה — עזוב אותה קודם' });
+  if (created === 'funds')
+    return res.status(400).json({ error: `יצירת קבוצה עולה ${cfg.guildCreateGold} זהב — אין לך מספיק` });
+  if (created === 'taken') return res.status(409).json({ error: 'שם הקבוצה תפוס' });
   await systemChat(`🛡️ קבוצה חדשה נוסדה: ${name} [${tag}]!`).catch(() => {});
   const g = await one('SELECT * FROM guilds WHERE id=?', [id]);
   res.json({ ok: true, guild: await guildPub(g, req.user.id), costGold: cfg.guildCreateGold });
@@ -8314,18 +8871,18 @@ app.post('/api/guilds/:id/donate', auth, wrap(async (req: any, res: any) => {
   const currency = req.body.currency === 'gold' ? 'gold' : 'silver';
   const amount = Math.floor(Number(req.body.amount) || 0);
   if (amount < 1) return res.status(400).json({ error: 'סכום תרומה לא תקין' });
-  const fresh = await one('SELECT silver, gold FROM users WHERE id=?', [req.user.id]);
-  if (Number(fresh[currency]) < amount)
-    return res.status(400).json({ error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף' });
-  await tx(async () => {
-    await addCurrency(req.user.id, currency, -amount);
+  const donated = await tx(async () => {
+    if ((await tryDebitCurrency(req.user.id, currency, amount)) === null) return false;
     await run(`UPDATE guilds SET treasury_${currency}=treasury_${currency}+? WHERE id=?`, [amount, ctx.g.id]);
     await run('INSERT INTO guild_donations (id,guild_id,user_id,currency,amount,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), ctx.g.id, req.user.id, currency, amount, now()]);
     await run('INSERT INTO guild_messages (id,guild_id,user_id,username,body,created_at) VALUES (?,?,?,?,?,?)',
       [uid(), ctx.g.id, null, 'מערכת',
        `💰 ${req.user.trainer_name} תרם ${amount} ${currency === 'gold' ? 'זהב' : 'כסף'} לקופת הקבוצה!`, now()]);
+    return true;
   });
+  if (!donated)
+    return res.status(400).json({ error: currency === 'gold' ? 'אין מספיק זהב' : 'אין מספיק כסף' });
   const g = await one('SELECT * FROM guilds WHERE id=?', [ctx.g.id]);
   res.json({ ok: true, guild: await guildPub(g, req.user.id) });
 }));

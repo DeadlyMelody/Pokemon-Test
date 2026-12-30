@@ -546,9 +546,37 @@ export async function bumpStat(userId: string, key: string, by = 1) {
     [userId, period.day, String(key).slice(0, 64), by]);
   return stats;
 }
+const currencyCol = (currency: string) =>
+  currency === 'gold' ? 'gold' : currency === 'candies' ? 'candies' : 'silver';
+// Atomic conditional debit: succeeds only when the balance covers the
+// full amount, in ONE statement (no check-then-act race). Returns the
+// new balance, or null when funds are insufficient (nothing charged).
+// Every purchase/fee/transfer path must use this instead of reading a
+// balance and then subtracting.
+export async function tryDebitCurrency(userId: string, currency: string,
+  amount: number): Promise<number | null> {
+  const col = currencyCol(currency);
+  const amt = Math.max(0, Math.floor(Number(amount) || 0));
+  if (!amt) {
+    const u = await one(`SELECT ${col} AS bal FROM users WHERE id=?`, [userId]);
+    return u ? Number(u.bal || 0) : null;
+  }
+  const rows = await run(
+    `UPDATE users SET ${col} = ${col} - ? WHERE id=? AND ${col} >= ? RETURNING ${col} AS bal`,
+    [amt, userId, amt]);
+  return rows?.length ? Number(rows[0].bal) : null;
+}
+// Credit (or penalty charge). A negative amount is clamped at zero in
+// the same statement, so a balance can never go below zero even when a
+// penalty races another charge. Purchases must NOT rely on the clamp —
+// they use tryDebitCurrency and abort when it returns null.
 export async function addCurrency(userId: string, currency: string, amount: number) {
-  const col = currency === 'gold' ? 'gold' : currency === 'candies' ? 'candies' : 'silver';
-  await run(`UPDATE users SET ${col} = ${col} + ? WHERE id=?`, [amount, userId]);
+  const col = currencyCol(currency);
+  const amt = Math.floor(Number(amount) || 0);
+  const rows = await run(
+    `UPDATE users SET ${col} = CASE WHEN ${col} + ? < 0 THEN 0 ELSE ${col} + ? END
+     WHERE id=? RETURNING ${col} AS bal`, [amt, amt, userId]);
+  return rows?.length ? Number(rows[0].bal) : null;
 }
 // Central notification creation: kind is stored for UI filtering and the
 // recipient's per-kind preference (users.settings.notifPrefs) is enforced

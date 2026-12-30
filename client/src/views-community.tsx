@@ -6,7 +6,7 @@ import {
   api, TYPE_HE, pname, fmt, timeAgo,
   TypeBadges, HpBar, GradeBadge, PokeCard, Empty, Modal, legendTier, LegendCrown, LegendTag, RarityTag,
   avatarSrc, fmtDate, fmtTime, ItemIcon, RichEditor, RichBody, richTextOf, Icon, Pokeball, PokeNerdsLogo, CurrencyIcon,
-  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, DressedTrainer, saveCosmeticSnapshot, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
+  itemSprite, artwork, sprite, PlayerBattleSprite, PokeImg, BadgeIcon, badgeOwned, confirmDialog, idempotencyKey, SearchBox, FancySelect, bootCharacters, characterSrc, PROFILE_BGS, profileBgStyle, profilePicSrc, ProfileAvatar, DressedTrainer, saveCosmeticSnapshot, GenderBadge, PageHero, HeroChip, TYPE_COLOR, itemImage, pokemonImage, cleanBattleLog, isStatusMove, moveHe, STATUS_HE, RoleTag, ROLE_HE, roleOfUser, isStaffUser } from './lib';
 
 
 // ---------------- redesign round 4: community helpers ----------------
@@ -97,14 +97,23 @@ export function MarketView({ ctx }: any) {
     api('/api/pokemon').then(setMine).catch(() => {});
   };
   useEffect(() => { load(); }, []);
+  const [marketBusy, setMarketBusy] = useState('');
   const act = async (path: string, body: any, msg: string, method?: string, image?: string) => {
+    // One market action per listing at a time; buys carry an
+    // idempotency key so a double-click/retry cannot buy twice.
+    const busyKey = body?.listingId || path;
+    if (marketBusy) return;
+    setMarketBusy(busyKey);
     try {
-      const r = await api(path, { body, method }); await load(); await refresh();
+      const payload = path === '/api/market/buy'
+        ? { ...body, idempotencyKey: idempotencyKey() } : body;
+      const r = await api(path, { body: payload, method }); await load(); await refresh();
       say(r?.evolved ? `${r.evolved.from} התפתח ל־${r.evolved.to} בעקבות הרכישה!` : msg,
         undefined, { key: 'market-trade',
           image: r?.evolved?.toId ? artwork(r.evolved.toId) : image });
       return r;
     } catch (e: any) { say(e.message, 'error'); }
+    finally { setMarketBusy(''); }
   };
   const myPokemon = mine ? [...mine.team, ...mine.pc] : boot.team;
   let listings = (data?.listings || []).filter((l: any) =>
@@ -289,16 +298,20 @@ export function MarketView({ ctx }: any) {
                 <span>{l.stall?.name} · {l.seller} · {timeAgo(l.createdAt)}</span>
               </small>
               {l.mine
-                ? <button className="btn small ghost r3-cta" onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה והוחזרה אליך', undefined,
-                      l.pokemon ? pokemonImage(l.pokemon) : itemImage(l.item, l.itemId))}>בטל מודעה</button>
-                : <button className="btn small primary r3-cta" disabled={balanceOf(l.currency) < l.price}
+                ? <button className="btn small ghost r3-cta" disabled={!!marketBusy}
+                    onClick={() => act('/api/market/cancel', { listingId: l.id }, 'המודעה בוטלה והוחזרה אליך', undefined,
+                      l.pokemon ? pokemonImage(l.pokemon) : itemImage(l.item, l.itemId))}>
+                    {marketBusy === l.id ? 'מבטל…' : 'בטל מודעה'}</button>
+                : <button className="btn small primary r3-cta"
+                    disabled={!!marketBusy || balanceOf(l.currency) < l.price}
                     onClick={() => act('/api/market/buy', { listingId: l.id },
                       l.pokemon ? `נקנה! ${pname(l.pokemon)} רמה ${l.pokemon.level} עבר אליך`
                         : `נקנה! ${l.item?.he || ''}${l.qty > 1 ? ` ×${l.qty}` : ''} נוסף לתיק`,
                       undefined,
                       l.pokemon ? pokemonImage(l.pokemon) : itemImage(l.item, l.itemId))}>
                     <Icon name="cart" size={15} />
-                    {balanceOf(l.currency) < l.price ? `אין מספיק ${l.currency === 'gold' ? 'זהב' : 'כסף'}` : 'קנה עכשיו'}</button>}
+                    {marketBusy === l.id ? 'קונה…'
+                      : balanceOf(l.currency) < l.price ? `אין מספיק ${l.currency === 'gold' ? 'זהב' : 'כסף'}` : 'קנה עכשיו'}</button>}
             </div>
           </article>
           );
@@ -486,7 +499,7 @@ export function TradeView({ ctx }: any) {
               <div className="r4-builder-side get">
                 <label className="r4-builder-label"><Icon name="heart" size={16} /> אני מבקש מ{partner ? partner.trainer_name : 'השחקן'}</label>
                 <select value={requestId} disabled={!partner} onChange={e => setRequestId(e.target.value)}>
-                  <option value="">בלי פוקימון</option>
+                  <option value="">{partner?.teamHidden ? 'הצוות מוסתר — בלי פוקימון' : 'בלי פוקימון'}</option>
                   {(partner?.pokemon || []).map((p: any) => <option key={p.id} value={p.id}>{pname(p)} · רמה {p.level} · IV {p.ivPercent}%</option>)}
                 </select>
                 <label className="r4-money-label"><CurrencyIcon kind="silver" size={19} /> כסף
@@ -979,7 +992,7 @@ export function PvpView({ ctx }: any) {
                   <b><OnlineDot on={p.online} /> {p.trainer_name}</b>
                   <small>דרגה {p.level}{p.online ? ' · מחובר עכשיו' : ''}</small>
                 </span>
-                <span className="r3-pct">{p.team.length} בצוות</span>
+                <span className="r3-pct">{p.teamHidden ? 'צוות מוסתר' : `${p.team.length} בצוות`}</span>
               </div>
               <div className="fighter-preview r4-fighter-preview">
                 {p.team.map((t: any) => (
@@ -987,9 +1000,9 @@ export function PvpView({ ctx }: any) {
                     <img src={t.sprite} alt="" /><small>Lv.{t.level}</small>
                   </span>
                 ))}
-                {p.team.length === 0 && <small className="muted">אין צוות</small>}
+                {p.team.length === 0 && <small className="muted">{p.teamHidden ? 'השחקן הסתיר את הצוות שלו' : 'אין צוות'}</small>}
               </div>
-              <button className="btn r3-cta" disabled={p.team.length === 0} onClick={() => startAsync(p.id)}>
+              <button className="btn r3-cta" disabled={p.team.length === 0 && !p.teamHidden} onClick={() => startAsync(p.id)}>
                 <Icon name="sword" size={15} /> אתגר אסינכרוני</button>
             </section>
           ))}

@@ -24,12 +24,15 @@ export interface WatchdogBattleState {
   // A pending move/evolution decision modal pauses the turn clock:
   // deciding slowly must never expire the turn or forfeit the battle.
   decisionPending: boolean;
+  // Timer paused by an open client window (flee confirm / move-info /
+  // intro): the deadline is frozen and must never expire.
+  paused?: boolean;
 }
 
 // Should the watchdog play the timeout action for this battle now?
 export function watchdogDue(s: WatchdogBattleState, at: number,
   graceMs = WATCHDOG_GRACE_MS): boolean {
-  if (!s.enabled || !s.deadline || s.decisionPending) return false;
+  if (!s.enabled || !s.deadline || s.decisionPending || s.paused) return false;
   return at >= s.deadline + graceMs;
 }
 

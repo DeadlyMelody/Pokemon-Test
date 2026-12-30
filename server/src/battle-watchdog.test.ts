@@ -18,6 +18,9 @@ test('watchdog never fires when timer is off, unarmed, or a decision is pending'
   // Pending move/evolution modal pauses the clock — deciding slowly
   // must never expire the turn or forfeit the battle.
   assert.equal(watchdogDue({ ...base, decisionPending: true }, 999_999), false);
+  // Paused timer (flee confirm / move-info window / intro) never expires.
+  assert.equal(watchdogDue({ ...base, paused: true }, 999_999), false);
+  assert.equal(watchdogDue({ ...base, paused: false }, 999_999), true);
 });
 
 test('watchdog action: healthy replacement when a switch is owed', () => {

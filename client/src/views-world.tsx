@@ -1,8 +1,8 @@
 // Shop/bag, gyms/league, trainers, pokedex, farm, town, news, winter,
 // move master, power calc, workshop screens.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID, RoleTag, isStaffUser } from './lib';
+  api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, idempotencyKey, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID, RoleTag, isStaffUser } from './lib';
 import { ASSETS } from './assets';
 import { Pager, NEWS_CAT_HE, GuidePager } from './shared-views';
 
@@ -23,6 +23,10 @@ export function ShopView({ ctx, tab }: any) {
   const [allPokemon, setAllPokemon] = useState<any[] | null>(null);
   const [teachState, setTeachState] = useState<any>(null);
   const [megaConvert, setMegaConvert] = useState(false);
+  // Busy guard: one buy/sell in flight at a time, so a double-click
+  // cannot fire two purchases (server idempotency is the backstop).
+  const [shopBusy, setShopBusy] = useState('');
+  const shopBusyRef = useRef('');
   useEffect(() => { setMode(tab === 'bag' ? 'bag' : 'buy'); setCat('all'); setPage(1); setSearch(''); }, [tab]);
   useEffect(() => { setPage(1); }, [mode, cat, search]);
   const items = Object.entries(boot.items).map(([id, v]: any) => ({ id, ...v })).filter((i: any) => i.active !== false && !i.hidden);
@@ -54,12 +58,16 @@ export function ShopView({ ctx, tab }: any) {
   const sellPage = Math.min(page, sellPages);
   const sellPageItems = sellable.slice((sellPage - 1) * PER_PAGE, sellPage * PER_PAGE);
   const doBuy = async (i: any) => {
+    if (shopBusyRef.current) return;
+    shopBusyRef.current = i.id; setShopBusy(i.id);
     const q = Math.max(1, Math.min(100, Math.floor(Number(qty[i.id]) || 1)));
     const unit = premium ? i.gold : i.price;
     try {
-      await api('/api/shop/buy', { body: { itemId: i.id, qty: q } });
+      const r = await api('/api/shop/buy',
+        { body: { itemId: i.id, qty: q, idempotencyKey: idempotencyKey() } });
       const fresh = await refresh();
-      const balance = premium ? fresh?.user?.gold : fresh?.user?.silver;
+      const balance = r?.balance ?? (premium ? r?.gold : r?.silver)
+        ?? (premium ? fresh?.user?.gold : fresh?.user?.silver);
       say(`נקנה בהצלחה! ${i.he} ×${q} · שולם ${fmt(unit * q)} ${premium ? 'זהב' : 'כסף'}`
         + (balance != null ? ` · יתרה ${fmt(balance)}` : ''),
         'success', { key: 'purchase', image: itemImage(i), imageAlt: i.en || i.he });
@@ -76,18 +84,23 @@ export function ShopView({ ctx, tab }: any) {
         return;
       }
       say(e.message, 'error');
-    }
+    } finally { shopBusyRef.current = ''; setShopBusy(''); }
   };
   const doSell = async (i: any) => {
+    if (shopBusyRef.current) return;
+    shopBusyRef.current = i.id; setShopBusy(i.id);
     const q = Math.max(1, Math.min(Math.floor(Number(qty[i.id]) || 1), owned(i.id)));
     const unit = Math.max(1, Math.floor((i.price || 100) / 2));
     try {
-      await api('/api/shop/sell', { body: { itemId: i.id, qty: q } });
+      const r = await api('/api/shop/sell',
+        { body: { itemId: i.id, qty: q, idempotencyKey: idempotencyKey() } });
       const fresh = await refresh();
-      say(`נמכר בהצלחה! ${i.he} ×${q} · התקבל ${fmt(unit * q)} כסף`
-        + (fresh?.user?.silver != null ? ` · יתרה ${fmt(fresh.user.silver)}` : ''),
+      const balance = r?.silver ?? fresh?.user?.silver;
+      say(`נמכר בהצלחה! ${i.he} ×${q} · התקבל ${fmt(r?.gained ?? unit * q)} כסף`
+        + (balance != null ? ` · יתרה ${fmt(balance)}` : ''),
         'success', { key: 'purchase', image: itemImage(i), imageAlt: i.en || i.he });
     } catch (e: any) { say(e.message, 'error'); }
+    finally { shopBusyRef.current = ''; setShopBusy(''); }
   };
   const openUse = async (i: any) => {
     setUseItem(i); setTeachState(null);
@@ -190,9 +203,11 @@ export function ShopView({ ctx, tab }: any) {
               <button aria-label="עוד" disabled={q >= maxQty}
                 onClick={() => setQ(Math.min(maxQty, q + 1))}>+</button>
             </div>
-            <button className={`shop-buy-btn ${sell ? 'sell' : ''}`} disabled={!sell && !afford}
+            <button className={`shop-buy-btn ${sell ? 'sell' : ''}`}
+              disabled={!!shopBusy || (!sell && !afford)}
               onClick={() => sell ? doSell(i) : doBuy(i)}>
-              {sell ? 'מכור' : afford ? 'קנה עכשיו' : 'אין מספיק'}
+              {shopBusy === i.id ? (sell ? 'מוכר…' : 'קונה…')
+                : sell ? 'מכור' : afford ? 'קנה עכשיו' : 'אין מספיק'}
             </button>
           </div>
         </div>
@@ -483,9 +498,11 @@ export function ExchangePanel({ ctx }: any) {
   const [amount, setAmount] = useState(1);
   const [busy, setBusy] = useState(false);
   const doExchange = async (direction: string) => {
+    if (busy) return;
     setBusy(true);
     try {
-      const r = await api('/api/shop/exchange', { body: { direction, amount } });
+      const r = await api('/api/shop/exchange',
+        { body: { direction, amount, idempotencyKey: idempotencyKey() } });
       await refresh();
       say(direction === 'silver-to-gold'
         ? `הומרו ${fmt(amount * rate)} כסף ל־${amount} זהב · יתרה ${fmt(r.gold)} זהב`

@@ -409,6 +409,15 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   used_at BIGINT DEFAULT 0, created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose);
+-- Idempotency keys for money endpoints (shop buy/sell, exchange, market
+-- buy): the first successful response for (user, endpoint, key) is
+-- stored and replayed for duplicates, so a double-click / retry /
+-- parallel resend can never charge or grant twice.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  user_id TEXT NOT NULL, endpoint TEXT NOT NULL, key TEXT NOT NULL,
+  response TEXT DEFAULT '', created_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, endpoint, key)
+);
 `;
 
 const USER_COLUMNS: [string, string][] = [

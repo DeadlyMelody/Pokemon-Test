@@ -30,6 +30,13 @@ if (typeof window !== 'undefined' && !(window as any).__dbgHooked) {
       { stack: e.reason?.stack || '' }));
 }
 
+// One idempotency key per purchase intent: a double-click / retry of
+// the same intent replays the server's first response instead of
+// charging twice (audit items 7+8).
+export const idempotencyKey = () =>
+  (globalThis.crypto?.randomUUID?.()
+    || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
+
 export async function api(path: string, opts: any = {}) {
   let r: Response;
   try {
