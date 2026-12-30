@@ -2190,11 +2190,12 @@ async function rejectIfBattleLive(req: any, res: any): Promise<boolean> {
     code: 'BATTLE_IN_PROGRESS', battle: await battleView(req.user.id, live) });
   return true;
 }
-async function startBattle(req: any, res: any, kind: string, label: string, opponents: Fighter[], rewardSilver: number, extra: any = {}) {
-  if (await rejectIfBattleLive(req, res)) return;
+async function startBattle(req: any, res: any, kind: string, label: string, opponents: Fighter[], rewardSilver: number, extra: any = {}, opts: any = {}) {
+  if (!opts.returnBattle && await rejectIfBattleLive(req, res)) return null;
+  if (opts.returnBattle) { const live = battles.get(req.user.id); if (live && !live.finished) return null; }
   const team = await userPokemon(req.user.id, 'team');
   const active = team.find(p => p.hp > 0);
-  if (!active) return res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' });
+  if (!active) { if (!opts.returnBattle) res.status(400).json({ error: 'כל הצוות מעולף — לך לפוקי־סנטר' }); return null; }
   const b: Battle = { id: uid(), kind, label, opponents: opponents.map(ensureFighter), idx: 0, activeId: active.id,
     playerStatus: '', playerStates: {}, playerVolatile: defaultVolatile(),
     playerStages: defaultStages(), rewardSilver, turn: 0, field: defaultField(), log: [`קרב התחיל: ${label}`, ...(extra.fieldTrainer?.intro ? [extra.fieldTrainer.intro] : []), ...(extra.fieldTrainer ? [`צוות של ${extra.fieldTrainer.teamSpeciesIds.length} ברמה ${extra.fieldTrainer.level} — ניצחון = שלל, הפסד = איבוד ${extra.fieldTrainer.lossSilverPct}% מהכסף.`] : [])], ...extra };
@@ -2219,12 +2220,16 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
   // while this start was preparing): never overwrite a live battle.
   const existing = battles.get(req.user.id);
   if (existing && !existing.finished && existing.id !== b.id) {
+    if (opts.returnBattle) return null;
     res.status(409).json({ error: 'יש כבר קרב פעיל — ממשיכים אותו',
       code: 'BATTLE_IN_PROGRESS', battle: await battleView(req.user.id, existing) });
-    return;
+    return null;
   }
   battles.set(req.user.id, b);
-  res.json({ battle: await battleView(req.user.id, b) });
+  const view = await battleView(req.user.id, b);
+  if (opts.returnBattle) return view;
+  res.json({ battle: view });
+  return view;
 }
 const RARITY_HE: any = GUIDE_RARITY_HE;
 // Full species list for a zone — exactly the encounter pool: regular species
@@ -2954,7 +2959,31 @@ async function battleActionInner(req: any, res: any) {
     if (activeAfter) activeAfter.pendingMoveDetails = await pendingMoveDetails(activeAfter);
     const fieldBattles = (b.kind === 'wild' || b.kind === 'field-trainer')
       ? await fieldBattleStats(req.user.id) : null;
-    const payload = { battle: null, battleId: b.id, result, log: b.log.slice(-10), opponent,
+    // Fast chain: prepare + start the NEXT field battle inside this
+    // same response, so the client swaps arenas with no second round
+    // trip and no searching screen. Only on win/catch, only when the
+    // client asked (fast mode), never over a live battle.
+    let nextBattle: any = null;
+    const chainNext = (req.body as any)?.chainNext;
+    if (chainNext && (result === 'won' || result === 'caught')
+      && (b.kind === 'wild' || b.kind === 'field-trainer')
+      && !activeAfter?.pendingEvo && !activeAfter?.pendingMoves?.length) {
+      try {
+        const savedBody = req.body;
+        req.body = { zone: chainNext.zone || b.zone, levelLow: chainNext.levelLow ?? b.levelLow };
+        const t: any = await wildTarget(req);
+        req.body = savedBody;
+        if (!t.error) {
+          const prepared: any = await prepareWildEncounter(req, t.zone, t.levelLow, t.levelHigh);
+          if (!prepared.error) {
+            await commitWildEncounter(req, prepared);
+            nextBattle = await startBattle(req, res, prepared.kind, prepared.label,
+              prepared.fighters, prepared.rewardSilver, prepared.extra, { returnBattle: true });
+          }
+        }
+      } catch { nextBattle = null; }
+    }
+    const payload = { battle: null, battleId: b.id, result, log: b.log.slice(-10), opponent, nextBattle,
       ev: b.evGained || {}, activeAfter, team: await userPokemon(req.user.id, 'team'),
       inventory: await inventory(req.user.id), kind: b.kind, label: b.label,
       zone: b.zone, levelLow: b.levelLow,

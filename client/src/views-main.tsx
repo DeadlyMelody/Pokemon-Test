@@ -1240,7 +1240,7 @@ export function BattleView({ ctx }: any) {
     setPokemonReveal(true);
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     clearTimeout(revealTimerRef.current);
-    revealTimerRef.current = setTimeout(() => setPokemonReveal(false), reduced ? 160 : 520);
+    revealTimerRef.current = setTimeout(() => setPokemonReveal(false), fast ? 0 : reduced ? 160 : 520);
   };
   const [searching, setSearching] = useState(false);
   // Single "מהיר" toggle: faster animations + automatic field-battle chain
@@ -1265,7 +1265,7 @@ export function BattleView({ ctx }: any) {
   // In fast chain mode the effect pace is capped at 'fast' so a chain
   // never pays cinematic time per hit; the player's saved choice is
   // untouched and applies again outside fast mode.
-  const effFxMode: FxSpeedMode = fast && fxMode === 'cinematic' ? 'fast' : fxMode;
+  const effFxMode: FxSpeedMode = fast ? 'off' : fxMode; // fast chain: no animation wait at all
   const fxTiming = FX_TIMING[effFxMode];
   // Field-battle popups are opt-in (profile/settings, default off):
   // encounter banners/toasts and field result toasts stay silent
@@ -1286,7 +1286,7 @@ export function BattleView({ ctx }: any) {
   // API latency) and fast mode is capped so the suck-in + 3 wiggles stay
   // clearly visible. Inline animationDuration matches these exactly.
   const [catchSeq, setCatchSeq] = useState(0);
-  const catchSpeed = Math.min(battleSpeed, 1.5);
+  const catchSpeed = fast ? 4 : Math.min(battleSpeed, 1.5);
   const catchMs = { throw: 1050 / catchSpeed, wiggle: 1260 / catchSpeed,
     success: 680 / catchSpeed, fail: 620 / catchSpeed };
   const [chain, setChain] = useState<any>(null);
@@ -1455,7 +1455,7 @@ export function BattleView({ ctx }: any) {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const ms = battle.kind === 'field-trainer' ? (reduced ? 700 : 2100)
       : isLegendary ? (reduced ? 900 : 2600) : 1050;
-    const t = setTimeout(() => finishIntro(battle.kind === 'field-trainer' || isLegendary, key), ms / battleSpeed);
+    const t = setTimeout(() => finishIntro(battle.kind === 'field-trainer' || isLegendary, key), fast ? 0 : ms / battleSpeed);
     return () => clearTimeout(t);
   }, [battle?.id, battle?.kind, battle?.label, battle?.opponent?.speciesId, battle?.opponentsLeft, battleSpeed]);
   // Legendary/mythical/very-rare/shiny encounter alert: dramatic banner,
@@ -1556,7 +1556,7 @@ export function BattleView({ ctx }: any) {
       if (r.battle?.opponent) {
         await Promise.race([
           Promise.all([preloadPokemonSprite(r.battle.opponent), preloadPokemonSprite(r.battle.active, true)]),
-          new Promise(res => setTimeout(res, fromChain ? 400 : 250)),
+          new Promise(res => setTimeout(res, fromChain ? 0 : 250)),
         ]);
         if (fromChain && (gen !== chainGen.current || !mountedRef.current)) { setBusy(false); return false; }
       }
@@ -1642,7 +1642,9 @@ export function BattleView({ ctx }: any) {
       // mid-sequence or skip the wiggles; the result is applied only
       // after the sequence, so HP/log never spoil it.
       let r: any; let apiError: any = null;
-      const apiPromise = api('/api/battle/action', { body: { ...body, battleId } })
+      const apiPromise = api('/api/battle/action', { body: { ...body, battleId,
+        ...(fast && (battle.kind === 'wild' || battle.kind === 'field-trainer')
+          ? { chainNext: { zone: battle.zone?.id || zone, levelLow: battle.levelLow ?? levelLow } } : {}) } })
         .then((v: any) => { r = v; }).catch((e: any) => { apiError = e; });
       if (body.action === 'move' && effFxMode !== 'off') {
         // Decouple the effect from the network: after a fixed short
@@ -1764,7 +1766,18 @@ export function BattleView({ ctx }: any) {
               battle.zone?.id || zone, battle.levelLow ?? levelLow,
               ballsLeftNow(r.result === 'caught', r.inventory), battleId)
           : null;
-        if (next?.pending) {
+        if (next?.pending && r.nextBattle) {
+          // Server already started the next battle in this response:
+          // swap arenas instantly, no searching screen, no second trip.
+          rolling = true;
+          setChainBoth({ ...next, pending: false });
+          setResult(null);
+          skipIntroRef.current = r.nextBattle.kind !== 'field-trainer';
+          setTab(battleNeedsSwitch(r.nextBattle) ? 'switch' : 'moves');
+          setBattle(r.nextBattle);
+          refresh();
+          setBusy(false);
+        } else if (next?.pending) {
           // Fast mode skips the result panel, so the toast carries the
           // picture: caught Pokemon artwork / evolution / badge.
           if (r.result === 'caught' && r.caught)
