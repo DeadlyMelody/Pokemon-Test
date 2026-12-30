@@ -31,6 +31,18 @@ test('watchdog action: healthy replacement when a switch is owed', () => {
     { action: 'switch', switchTo: 'c', timeout: true });
 });
 
+test('watchdog action: field battles pass the turn, never auto-move', () => {
+  const team = [{ id: 'a', hp: 30 }, { id: 'b', hp: 12 }];
+  for (const kind of ['wild', 'field-trainer'])
+    assert.deepEqual(
+      watchdogAction({ needSwitch: false, activeId: 'a', activeHp: 30, team, moves: ['tackle'], kind }),
+      { action: 'timeout', timeout: true });
+  // Replacement owed still auto-switches in a field battle.
+  assert.deepEqual(
+    watchdogAction({ needSwitch: true, activeId: 'a', activeHp: 0, team, moves: ['tackle'], kind: 'wild' }),
+    { action: 'switch', switchTo: 'b', timeout: true });
+});
+
 test('watchdog action: move otherwise, Struggle when no moves are known', () => {
   const team = [{ id: 'a', hp: 30 }, { id: 'b', hp: 12 }];
   assert.deepEqual(

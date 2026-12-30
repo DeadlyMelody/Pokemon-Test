@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeTurnTimer, turnDeadline, DEFAULT_TURN_TIMER,
-  nextTimeoutStreak, timeoutForfeits, migrateTurnTimer20s,
+  nextTimeoutStreak, timeoutForfeits, fieldTimeoutOutcome, migrateTurnTimer20s,
   TURN_TIMER_20S_MARKER } from './settings.js';
 
 test('turn timer defaults and clamps', () => {
@@ -35,7 +35,7 @@ test('timeouts-to-forfeit sanitizes: default 2, 0 disables, clamps to 10', () =>
 });
 test('consecutive timeout streak: expiry extends, manual action resets', () => {
   let streak = 0;
-  streak = nextTimeoutStreak(streak, true);   // first expiry: warn + auto-play
+  streak = nextTimeoutStreak(streak, true);   // first expiry: warn + turn passes
   assert.equal(streak, 1);
   assert.equal(timeoutForfeits(streak, DEFAULT_TURN_TIMER), false);
   streak = nextTimeoutStreak(streak, false);  // manual action resets
@@ -83,4 +83,13 @@ test('loss penalty defaults, clamps and never below zero balance', () => {
   assert.equal(lossCharge(40, 100), 40);
   assert.equal(lossCharge(0, 100), 0);
   assert.equal(lossCharge(10000, 0), 0);
+});
+
+test('field battle timeout: 1st passes turn to opponent, 2nd faints active', () => {
+  assert.equal(fieldTimeoutOutcome(1, DEFAULT_TURN_TIMER), 'pass');
+  assert.equal(fieldTimeoutOutcome(2, DEFAULT_TURN_TIMER), 'faint');
+  // Manual action between expiries resets, so it passes again.
+  let streak = nextTimeoutStreak(1, false);
+  streak = nextTimeoutStreak(streak, true);
+  assert.equal(fieldTimeoutOutcome(streak, DEFAULT_TURN_TIMER), 'pass');
 });

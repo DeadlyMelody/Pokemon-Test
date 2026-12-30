@@ -23,7 +23,7 @@ import { getRates, setRates, effectiveRates, rarityTier, rollTier, DEFAULT_RATES
   currentDailyPeriod, previousDailyDay,
   getLegendaryAlertConfig, setLegendaryAlertConfig, sanitizeLegendaryAlert, DEFAULT_LEGENDARY_ALERT, encounterAlert,
   getTurnTimerConfig, setTurnTimerConfig, sanitizeTurnTimer, turnDeadline,
-  nextTimeoutStreak, timeoutForfeits,
+  nextTimeoutStreak, timeoutForfeits, fieldTimeoutOutcome,
   getFleeConfig, setFleeConfig, sanitizeFlee, fleeChance, fleeCost,
   getLossPenaltyConfig, setLossPenaltyConfig, sanitizeLossPenalty, lossCharge, dailyClaimAvailable } from './settings.js';
 import { sanitizeRich, richPlainText } from './richtext.js';
@@ -73,6 +73,7 @@ import { captureBreakdown, captureForBall, statusBonusFor } from './capture.js';
 import { faintOutcome, battleNeedSwitch, actionAllowedWhileNeedSwitch,
   switchGivesOpponentTurn } from './battle-switch.js';
 import { watchdogDue, watchdogAction, WATCHDOG_INTERVAL_MS } from './battle-watchdog.js';
+import { sortByCatalog } from './inventory-order.js';
 import { dailyWeather, weatherMultiplier, type ZoneWeather } from './weather.js';
 export { dailyWeather };
 import { DEFAULT_ROUND3, sanitizeRound3, APRICORNS, APRICORN_IDS, RECIPES,
@@ -670,7 +671,11 @@ const wrap = (fn: any) => (req: any, res: any) => fn(req, res).catch((e: any) =>
 async function inventory(userId: string) {
   const rows = await q('SELECT * FROM inventory WHERE user_id=? AND qty>0', [userId]);
   const items = await getItems();
-  return rows.map(r => ({ itemId: r.item_id, qty: r.qty, ...(items[r.item_id] || { he: r.item_id, kind: 'food', desc: '', icon: '🎒' }) }));
+  // Fixed catalog slots: DB row order shuffles on UPDATE in Postgres,
+  // which made balls/items swap places after every use in battle.
+  return sortByCatalog(
+    rows.map(r => ({ itemId: r.item_id, qty: r.qty, ...(items[r.item_id] || { he: r.item_id, kind: 'food', desc: '', icon: '🎒' }) })),
+    Object.keys(items));
 }
 async function giveItem(userId: string, itemId: string, qty: number) {
   await run(`INSERT INTO inventory (user_id,item_id,qty) VALUES (?,?,?)
@@ -2094,10 +2099,24 @@ async function battleActionInner(req: any, res: any) {
   const prevTimeoutStreak = b.timeoutStreak || 0;
   const timeoutStreak = nextTimeoutStreak(prevTimeoutStreak, timedOut);
   const commitTimeoutStreak = () => { b.timeoutStreak = timeoutStreak; };
+  // Field battles (owner rule 2026-12-30): expiry skips the player's
+  // move and the opponent attacks — never an auto-move, never a jump
+  // to the next chain battle. A 2nd consecutive expiry faints only
+  // the active pokemon and ends the battle (below). A replacement
+  // choice (needSwitch) still auto-switches, as before.
+  const fieldBattle = b.kind === 'wild' || b.kind === 'field-trainer';
+  const timeoutPass = timedOut && fieldBattle && !forcedSwitch && !b.voluntarySwitch;
+  if (action === 'timeout' && !timeoutPass)
+    return res.status(409).json({ error: 'הטיימר עוד לא נגמר', code: 'TIMER_NOT_EXPIRED',
+      battle: await battleView(req.user.id, b) });
   if (timedOut && !timeoutForfeits(timeoutStreak, timerCfg))
-    b.log.push(timerCfg.timeoutsToForfeit > 0
-      ? `⏰ הזמן נגמר — פעולה אוטומטית. (אזהרה ${timeoutStreak}/${timerCfg.timeoutsToForfeit} — תפוגה נוספת ברצף תפסיד את הקרב)`
-      : '⏰ הזמן נגמר — פעולה אוטומטית.');
+    b.log.push(timeoutPass
+      ? '⏰ הזמן נגמר — התור עבר ליריב. עוד פעם אחת ברצף והפוקימון שלך יתעלף והקרב ייגמר!'
+      : timerCfg.timeoutsToForfeit > 0
+        ? `⏰ הזמן נגמר — פעולה אוטומטית. (אזהרה ${timeoutStreak}/${timerCfg.timeoutsToForfeit} — תפוגה נוספת ברצף תפסיד את הקרב)`
+        : '⏰ הזמן נגמר — פעולה אוטומטית.');
+  if (timeoutPass && fieldTimeoutOutcome(timeoutStreak, timerCfg) === 'pass')
+    action = '__timeout_pass'; // whatever was clicked late is skipped
   const turnIndex = b.turn || 0; // 0 = first turn (Quick Ball)
   if (!forcedSwitch && startOutcome !== 'lost') b.turn = turnIndex + 1;
   let move = req.body?.move;
@@ -2587,7 +2606,14 @@ async function battleActionInner(req: any, res: any) {
   // battle is forfeited and charged exactly like a team wipe
   // (finish('lost') applies the loss penalty centrally).
   if (timedOut && timeoutForfeits(timeoutStreak, timerCfg)) {
-    b.log.push(`⏰ הזמן נגמר ${timeoutStreak} פעמים ברצף — הקרב אבוד בגלל חוסר פעולה!`);
+    if (timeoutPass) {
+      // Only the active pokemon faints; the rest of the team is
+      // untouched, and the battle ends here (no chain advance).
+      const fainted = (await loadInstance(b.activeId).catch(() => null))?.pub;
+      await run('UPDATE pokemon_instances SET hp=0 WHERE id=?', [b.activeId]);
+      b.log.push(`⏰ הזמן נגמר ${timeoutStreak} פעמים ברצף — ${fainted ? displayName(fainted) : 'הפוקימון שלך'} התעלף מחוסר פעולה והקרב נגמר!`);
+    } else
+      b.log.push(`⏰ הזמן נגמר ${timeoutStreak} פעמים ברצף — הקרב אבוד בגלל חוסר פעולה!`);
     return finish('lost', { timeoutForfeit: true, timeoutStreak,
       timeoutsToForfeit: timerCfg.timeoutsToForfeit });
   }
@@ -2833,6 +2859,11 @@ async function battleActionInner(req: any, res: any) {
     if (playerFirst) { await doPlayer(false); await opponentTurn(oppMove, true, move); }
     else { await opponentTurn(oppMove, false, move); await doPlayer(true); }
     await endOfTurn();
+  } else if (action === '__timeout_pass') {
+    // Player's move skipped: the opponent attacks, residuals tick,
+    // then the normal faint checks below decide needSwitch/loss.
+    await opponentTurn(undefined, false);
+    await endOfTurn();
   } else if (action === '__flee_failed') {
     // Already resolved above; fall through to faint checks + battleView.
   } else {
@@ -3027,7 +3058,7 @@ async function battleTimerWatchdog() {
       const body = { ...watchdogAction({
         needSwitch: !!b.needSwitch || !!b.voluntarySwitch,
         activeId: b.activeId, activeHp: active?.hp ?? 0,
-        team, moves: active?.moves || [],
+        team, moves: active?.moves || [], kind: b.kind,
       }), battleId: b.id };
       let status = 200; let payload: any = null;
       const fakeRes: any = {

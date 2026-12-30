@@ -344,7 +344,8 @@ export function encounterAlert(sp: any, shiny: boolean, cfg: LegendaryAlertConfi
 
 // ---------- Battle turn timer (admin-tunable) ----------
 // Visible countdown per turn in every battle. On expiry: regular battles
-// auto-play a safe random move (or auto-switch when a replacement is
+// skip the player's move and let the opponent attack (field battles;
+// other battles auto-play a safe random move, auto-switch when a replacement is
 // owed); live PvP loses the turn. Consecutive expiries by the same
 // player forfeit the battle once they reach `timeoutsToForfeit`
 // (default 2: first expiry warns + auto-plays, second in a row loses
@@ -372,6 +373,12 @@ export const nextTimeoutStreak = (streak: number, timedOut: boolean) =>
 // Does this streak forfeit the battle under the admin config?
 export const timeoutForfeits = (streak: number, cfg: TurnTimerConfig) =>
   cfg.enabled && cfg.timeoutsToForfeit > 0 && streak >= cfg.timeoutsToForfeit;
+// Field battles (owner rule 2026-12-30): an expired turn is NOT an
+// auto-move — the player's move is skipped and the opponent attacks.
+// A second consecutive expiry faints the ACTIVE pokemon (only it) and
+// ends the battle as a loss. Any in-time manual action resets.
+export const fieldTimeoutOutcome = (streak: number, cfg: TurnTimerConfig):
+  'pass' | 'faint' => timeoutForfeits(streak, cfg) ? 'faint' : 'pass';
 // One-time owner request (2026-12-26): the live turn timer is 20s.
 // v1 only rewrote a saved 60s, so a live DB that already held another
 // value (30s was observed in battle) kept showing it. v2 therefore

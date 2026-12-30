@@ -46,11 +46,17 @@ export function watchdogAction(input: {
   activeHp: number;
   team: WatchdogTeamMember[];
   moves: string[];
+  kind?: string;
 }): { action: 'switch'; switchTo: string; timeout: true }
-  | { action: 'move'; move: string; timeout: true } {
+  | { action: 'move'; move: string; timeout: true }
+  | { action: 'timeout'; timeout: true } {
   if (input.needSwitch || input.activeHp <= 0) {
     const sub = input.team.find(p => p.hp > 0 && p.id !== input.activeId);
     if (sub) return { action: 'switch', switchTo: sub.id, timeout: true };
   }
+  // Field battles: expiry skips the player's move — the handler lets
+  // the opponent attack (and faints the active on a 2nd in a row).
+  if (input.kind === 'wild' || input.kind === 'field-trainer')
+    return { action: 'timeout', timeout: true };
   return { action: 'move', move: input.moves[0] || 'struggle', timeout: true };
 }

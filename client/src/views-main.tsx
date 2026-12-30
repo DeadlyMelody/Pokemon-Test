@@ -1743,17 +1743,23 @@ export function BattleView({ ctx }: any) {
     timerFiredRef.current = { key, at: Date.now() };
     const streak = (turnTimer.timeoutStreak || 0) + 1;
     const limit = turnTimer.timeoutsToForfeit ?? 2;
+    const fieldBattle = battle.kind === 'wild' || battle.kind === 'field-trainer';
     say(limit > 0 && streak >= limit
-      ? '⏰ הזמן נגמר שוב ברצף — הקרב אבוד!'
-      : limit > 0
-        ? `⏰ הזמן נגמר — פעולה אוטומטית (אזהרה ${streak}/${limit})`
-        : '⏰ הזמן נגמר — פעולה אוטומטית',
+      ? '⏰ הזמן נגמר שוב ברצף — הפוקימון שלך מתעלף והקרב נגמר!'
+      : fieldBattle && !battleNeedsSwitch(battle)
+        ? '⏰ הזמן נגמר — התור עבר ליריב. עוד פעם אחת ברצף והפוקימון שלך יתעלף והקרב ייגמר!'
+        : limit > 0
+          ? `⏰ הזמן נגמר — פעולה אוטומטית (אזהרה ${streak}/${limit})`
+          : '⏰ הזמן נגמר — פעולה אוטומטית',
       'warn', { key: 'turn-timer' });
     if (battleNeedsSwitch(battle)) {
       const teamNow = battle.team?.length ? battle.team : boot.team;
       const sub = teamNow.find((p: any) => p.hp > 0 && p.id !== battle.active.id);
       if (sub) { act({ action: 'switch', switchTo: sub.id, timeout: true }); return; }
     }
+    // Field battles: expiry skips the player's move — the server lets
+    // the opponent attack (2nd in a row faints the active, battle over).
+    if (fieldBattle) { act({ action: 'timeout', timeout: true }); return; }
     // Never auto-pick a selection-blocked move (torment repeat, disable,
     // taunt, silence, heal-block, fake-out, sleep-only): the server
     // rejects it without consuming the turn and the timer would freeze.
