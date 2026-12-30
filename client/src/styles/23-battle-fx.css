@@ -205,3 +205,17 @@
   word-break: normal;
   line-height: 1.2;
 }
+/* 5. Remove the empty PP-hint panel (owner: "תבטל את זה"): it was a
+   grid item taking the wide deck column, pushing moves into the
+   narrow column and the log underneath. Moves take the wide column,
+   log sits beside them, no empty space. */
+.battle-v3 .battle-controls > .battle-panel-hint { display: none; }
+@media (min-width: 861px) {
+  .battle-v3 .battle-controls > .move-grid {
+    grid-column: 1; grid-row: 2;
+    height: 100%; min-height: 0; min-width: 0;
+  }
+  .battle-v3 .battle-controls > .battle-log-wrap {
+    grid-column: 2; grid-row: 2;
+  }
+}
