@@ -1382,7 +1382,20 @@ app.get('/api/species/:id', auth, wrap(async (req: any, res: any) => {
       if (!chainIds.has(e.to)) { chainIds.add(e.to); next.push(e.to); }
     frontier = next;
   }
-  const chain = all.filter((s: any) => chainIds.has(s.id)).sort((a: any, b: any) => a.id - b.id);
+  // Topological order by evolution depth (audit N18): Pichu before
+  // Pikachu before Raichu, branches side by side — never by species id.
+  const chainDepth = new Map<number, number>();
+  const depthOf = (id: number, seen = new Set<number>()): number => {
+    if (chainDepth.has(id)) return chainDepth.get(id)!;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const parents = all.filter((s: any) => chainIds.has(s.id)
+      && (s.evolutions || []).some((e: any) => e.to === id));
+    const d = parents.length ? Math.max(...parents.map((s: any) => depthOf(s.id, seen) + 1)) : 0;
+    chainDepth.set(id, d); return d;
+  };
+  const chain = all.filter((s: any) => chainIds.has(s.id))
+    .sort((a: any, b: any) => depthOf(a.id) - depthOf(b.id) || a.id - b.id);
   const moves = await Promise.all(sp.learnset
     .map(async (l: any) => ({ ...l, ...(await getMove(l.move)) })));
   // ---- guide page data, computed from the real mechanics ----
@@ -1560,6 +1573,10 @@ app.post('/api/pokemon/:id/care', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
   if (!loaded || loaded.row.user_id !== req.user.id) return res.status(404).json({ error: 'לא נמצא' });
   const action = req.body.action;
+  // A fainted pokemon cannot be petted/played with/fed (audit N18):
+  // refuse before any item is consumed, with the reason.
+  if (Number(loaded.row.hp) <= 0)
+    return res.status(400).json({ error: 'הפוקימון מעולף — רפא אותו בפוקי־סנטר לפני ליטוף, משחק או האכלה' });
   let gain = Math.round((action === 'feed' ? 12 : action === 'play' ? 8 : 5) * await boostMult(req.user.id, 'friendship'));
   if (action === 'feed' && !(await takeItem(req.user.id, 'berry'))) return res.status(400).json({ error: 'אין פירות בתיק' });
   const happiness = Math.min(255, loaded.row.happiness + gain);
@@ -1745,10 +1762,25 @@ app.post('/api/pokemon/:id/ev-reset', auth, wrap(async (req: any, res: any) => {
 app.post('/api/heal', auth, wrap(async (req: any, res: any) => {
   const team = await userPokemon(req.user.id, 'team');
   await ensureMovePpColumn();
+  // Already full (HP and PP): say so plainly instead of a fake heal
+  // animation / +0 and a heals-stat bump (audit N19). PP counts as
+  // depleted only when a stored value is below the move's max PP.
+  let needsHeal = team.some((p: any) => p.hp < p.maxHp);
+  if (!needsHeal) {
+    for (const p of team) {
+      for (const [move, pp] of Object.entries(p.movePp || {})) {
+        const def = await getMove(move).catch(() => null);
+        if (def?.pp != null && Number(pp) < def.pp) { needsHeal = true; break; }
+      }
+      if (needsHeal) break;
+    }
+  }
+  if (!needsHeal && team.length)
+    return res.json({ ok: true, healed: 0, alreadyFull: true, team });
   // Pokemon Center restores HP and PP alike.
   for (const p of team) await run("UPDATE pokemon_instances SET hp=?, move_pp='{}' WHERE id=?", [p.maxHp, p.id]);
   await bumpStat(req.user.id, 'heals', 1);
-  res.json({ ok: true, healed: team.length, team: await userPokemon(req.user.id, 'team') });
+  res.json({ ok: true, healed: team.length, alreadyFull: false, team: await userPokemon(req.user.id, 'team') });
 }));
 app.post('/api/pokemon/:id/use-item', auth, wrap(async (req: any, res: any) => {
   const loaded = await loadInstance(req.params.id);
@@ -3084,7 +3116,9 @@ async function battleActionInner(req: any, res: any) {
       if (!created) return res.status(400).json({ error: 'אין כדור כזה בתיק' });
       b.log.push(`🎉 תפסת את ${displayName(opp)}!`);
       if (opp.shiny || sp.legendary) await systemChat(`✨ ${req.user.trainer_name} תפס ${displayName(opp)}${opp.shiny ? ' שייני' : ''} ברמה ${opp.level}!`);
-      const catchXp = Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
+      const activeLvl = (await loadInstance(b.activeId))?.pub.level ?? 1;
+      const catchXp = activeLvl >= 100 ? 0
+        : Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
       const xpEvents = await grantXp(b.activeId, catchXp);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
@@ -3255,7 +3289,8 @@ async function battleActionInner(req: any, res: any) {
       const parts = Object.entries(gained).map(([k, v]) => `+${v} EV ${k}`);
       if (parts.length) b.log.push(`${displayName(activeNow)} צבר ${parts.join(', ')} מהניצחון!`);
     }
-    const xpGain = Math.round(Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5)) * await boostMult(req.user.id, 'xp'));
+    const xpGain = activeNow.level >= 100 ? 0
+      : Math.round(Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5)) * await boostMult(req.user.id, 'xp'));
     const xpEvents = await grantXp(b.activeId, xpGain,
       { preserveHpOnLevelUp: b.kind === 'field-trainer' });
     if (xpEvents.some(e => e.startsWith('level'))) b.log.push(b.kind === 'field-trainer'
@@ -3298,7 +3333,8 @@ async function battleActionInner(req: any, res: any) {
       while (level < 100 && xp >= xpForLevel(level + 1)) level++;
       xp = Math.min(xp, xpCapForLevel(level));
       await run('UPDATE users SET xp=?, level=? WHERE id=?', [xp, level, req.user.id]);
-      b.log.push(`ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`);
+      b.log.push(rewardSilver > 0 ? `ניצחת! +${rewardSilver} Silver${badge ? ` וקיבלת ${badge}` : ''}`
+        : `ניצחת!${badge ? ` וקיבלת ${badge}` : ''}`);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
       const rDrop = await regularDrop();

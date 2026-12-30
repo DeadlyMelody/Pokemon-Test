@@ -338,6 +338,8 @@ export async function grantXp(instanceId: string, amount: number,
   let loaded = await loadInstance(instanceId);
   if (!loaded) return events;
   let { row } = loaded;
+  // EXP stops at level 100 (audit N18): no silent accumulation past MAX.
+  if (Math.floor(Number(row.level) || 1) >= 100) return events;
   let xp = Math.max(0, Number(row.xp) || 0) + Math.max(0, Math.floor(Number(amount) || 0));
   let level = Math.max(1, Math.min(100, Math.floor(Number(row.level) || 1)));
   while (level < 100 && xp >= xpForLevel(level + 1)) { level++; events.push(`level:${level}`); }

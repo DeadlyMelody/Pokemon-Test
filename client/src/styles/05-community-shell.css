@@ -1275,7 +1275,11 @@ body { overflow-x: clip; }
   border-color: #ffe9ad;
   text-shadow: 0 1px 4px rgba(90,30,0,.65);
 }
-.battle-v3 .battle-tabs button:disabled { opacity: .78; }
+.battle-v3 .battle-tabs button:disabled {
+  opacity: .42; filter: grayscale(.75); cursor: not-allowed; transform: none;
+  box-shadow: none;
+}
+.battle-v3 .battle-tabs button:disabled .tab-txt small { color: #c9d6f2; }
 .battle-v3 .battle-tabs button:focus-visible {
   outline: 3px solid #ffcb05; outline-offset: 2px;
 }

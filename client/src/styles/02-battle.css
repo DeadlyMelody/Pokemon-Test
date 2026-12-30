@@ -1381,6 +1381,8 @@ html { scroll-padding-bottom: 190px; }
 .battle-switch-tag.active-tag { background: linear-gradient(135deg, #2fbf71, #0f7a43); }
 .battle-switch-tag.fainted-tag { background: linear-gradient(135deg, #e0342b, #8f1d17); }
 .battle-switch-grid .poke-card { box-shadow: 0 14px 30px rgba(6,14,40,.42); }
+.battle-switch-slot.is-disabled .poke-card { cursor: not-allowed; }
+.battle-switch-tag.wait-tag { background: linear-gradient(135deg, #5a6d9e, #2c3a5e); }
 
 /* Battle log */
 .battle-log-wrap { margin-top: 16px; border-radius: 20px; overflow: hidden;

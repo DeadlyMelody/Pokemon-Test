@@ -82,7 +82,7 @@ export function Home({ ctx }: any) {
           onClick={() => go('team')} title={`${pname(ace)} · ${moodOf(ace).label}`} />}
         <div className="profile-panel">
           <h3>{u.trainerName} <span className="vip-tag">VIP</span>{u.title && <span className="title-tag"><Icon name="trophy" size={13} /> {u.title}</span>}</h3>
-          <div className="home-greet">{greet}, {u.gender === 'female' ? 'מאמנת' : 'מאמן'}</div>
+          <div className="home-greet" title="הברכה לפי השעה במכשיר שלך; שעון המשחק (יום = שעתיים) מוצג בסרגל העליון">{greet}, {u.gender === 'female' ? 'מאמנת' : 'מאמן'} <small className="muted">(לפי השעה אצלך)</small></div>
           <div className="home-meta-chips">
             <span className="home-meta-chip"><Icon name="compass" size={13} /> <bdi dir="ltr">{u.region}</bdi></span>
             <span className="home-meta-chip"><Icon name="star" size={13} /> דרגה {u.level}</span>
@@ -240,7 +240,7 @@ export function Home({ ctx }: any) {
         {boot.dailyBoard && (
           <section className="card daily-home">
             <SectionTitle icon="gift" action={<button className="link-btn" onClick={() => go('town')}>לעירייה ←</button>}>
-              לוח כניסה יומי · רצף {boot.dailyBoard.streak} ימים
+              לוח כניסה יומי · רצף {boot.dailyBoard.streak} ימים · מחזור {Math.floor(Math.max(0, boot.dailyBoard.streak - 1) / 7) + 1} (מסלול 7 ימים חוזר)
             </SectionTitle>
             <div className="daily-week">
               {boot.dailyBoard.days.map((d: any) => (
@@ -517,7 +517,9 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
         {result.rewardGold > 0 && <span className="reward-chip gold"><CurrencyIcon kind="gold" size={26} /><b dir="ltr">+{fmt(result.rewardGold)}</b><small>זהב · דרופ</small></span>}
         {result.rewardCandies > 0 && <span className="reward-chip gold"><CurrencyIcon kind="candy" size={26} /><b dir="ltr">+{fmt(result.rewardCandies)}</b><small>ממתקים · דרופ</small></span>}
         {r === 'lost' && result.lossPenalty > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">−{fmt(result.lossPenalty)}</b><small>כסף · קנס הפסד</small></span>}
-        {(r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} /><b dir="ltr">+{fmt(expGain)} EXP</b><small>{result.activeAfter?.xpNext ? `${pname(result.activeAfter)} · EXP ${fmt(Math.min(result.activeAfter.xp || 0, result.activeAfter.xpNext))}/${fmt(result.activeAfter.xpNext)}` : 'EXP לצוות'}</small></span>}
+        {(r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} />{result.activeAfter?.level >= 100
+          ? <><b dir="ltr">EXP MAX</b><small>{pname(result.activeAfter)} · רמה 100 — EXP לא מצטבר עוד</small></>
+          : <><b dir="ltr">+{fmt(expGain)} EXP</b><small>{result.activeAfter?.xpNext ? `${pname(result.activeAfter)} · EXP ${fmt(Math.min(result.activeAfter.xp || 0, result.activeAfter.xpNext))}/${fmt(result.activeAfter.xpNext)}` : 'EXP לצוות'}</small></>}</span>}
         {(r === 'won' || r === 'caught') && evEntries.map(([k, v]: any) => (
           <span key={k} className="reward-chip"><img src={itemSprite('macho-brace')} alt="" width={26} height={26} />
             <b dir="ltr">+{v} EV</b><small>{STAT_HE[k] || k}</small></span>))}
@@ -2044,7 +2046,7 @@ export function BattleView({ ctx }: any) {
                 מאמן רמה {fl.trainerLevel} · פתוח עד רמה {fl.unlockedMax}
                 {fl.nextTrainerLevel
                   ? <> · ברמת מאמן {fl.nextTrainerLevel} ייפתח עד {fl.nextUnlockedMax}</>
-                  : <> · הגעת למקסימום</>}
+                  : <> · טווח הרמות פתוח עד המקסימום</>}
               </small>
               <div className="field-level-bar" aria-hidden>
                 <i style={{ width: `${Math.min(100, (fl.unlockedMax / fl.maxLevel) * 100)}%` }} />
@@ -2120,7 +2122,7 @@ export function BattleView({ ctx }: any) {
                   <small className="field-tagline" style={{ lineHeight: 1.5 }}>{tagline}</small>
                   <span className="field-meta" style={{ rowGap: 4, lineHeight: 1.45 }}>
                     <span>{z.premium ? (locked ? 'רק למאמני VIP' : 'כל מיני המחוז · פתוח לך') : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : 'פתוח לקרב'}</span>
-                    <span>{z.premium ? 'כל הטיפוסים' : locked ? <>נפתח עם <bdi dir="ltr">{needBadges}</bdi> תגים</> : (() => { const zw = zoneWeather(boot, z); return zw ? <>{zw.he} · {TYPE_HE[zw.bonusType || zw.type]} <bdi dir="ltr">+{weatherBonusPct(zw)}%</bdi></> : 'מזג אוויר יומי'; })()}</span>
+                    <span>{z.premium ? 'כל הטיפוסים' : locked ? <>יש לך <bdi dir="ltr">{badges}</bdi> תגים</> : (() => { const zw = zoneWeather(boot, z); return zw ? <>{zw.he} · {TYPE_HE[zw.bonusType || zw.type]} <bdi dir="ltr">+{weatherBonusPct(zw)}%</bdi></> : 'מזג אוויר יומי'; })()}</span>
                   </span>
                   {z.premium
                     ? <span className="types"><span className="type premium-type">כל הטיפוסים · כל המחוז</span></span>
@@ -2443,7 +2445,10 @@ export function BattleView({ ctx }: any) {
               <span className="tab-txt"><b>ברח</b><small>{trapped ? 'לכוד — אי אפשר לברוח' : 'סיים קרב'}</small></span>
             </button>)}
         </div>
-        {tab === 'moves' && (
+        {tab === 'moves' && (<>
+          <p className="battle-panel-hint"><Icon name="info" size={16} /> {(battle.moveDetails || []).some((m: any) => m.ppInfinite)
+            ? 'בקרבות שדה ה־PP אינסופי (∞) — לא נגמר ולא נשמר.'
+            : 'במכון/ליגה/מאמן/PvP ה־PP סופי ונשמר בין קרבות — מתחדש בפוקי־סנטר.'}</p>
           <div className="move-grid">
             {(battle.moveDetails?.length ? battle.moveDetails : active.moves.map((m: string) => ({ name: m }))).map((m: any) => (
               <div key={m.name} className="move-wrap">
@@ -2506,7 +2511,7 @@ export function BattleView({ ctx }: any) {
               </div>
             ))}
           </div>
-        )}
+        </>)}
         {tab === 'balls' && (
           <div className="battle-panel">
             <div className="battle-item-grid">
@@ -2551,13 +2556,16 @@ export function BattleView({ ctx }: any) {
                       volatileStatus: active.volatileStatus, confused: active.confused }
                   : p0;
                 return (
-                  <div key={p.id} className={`battle-switch-slot ${p.id === active.id ? 'is-active' : ''} ${p.hp <= 0 ? 'is-fainted' : ''}`}>
+                  <div key={p.id} aria-disabled={(busy || introLocked) && p.hp > 0 && p.id !== active.id ? true : undefined}
+                    className={`battle-switch-slot ${p.id === active.id ? 'is-active' : ''} ${p.hp <= 0 ? 'is-fainted' : ''} ${(busy || introLocked) && p.hp > 0 && p.id !== active.id ? 'is-disabled' : ''}`}>
                     {p.id === active.id && <span className="battle-switch-tag active-tag">בזירה עכשיו</span>}
                     {p.hp <= 0 && <span className="battle-switch-tag fainted-tag">מעולף</span>}
                     {trapped && !needSwitch && p.id !== active.id && p.hp > 0 &&
                       <span className="battle-switch-tag fainted-tag" title={trapReason}>🔒 לכוד</span>}
+                    {(busy || introLocked) && p.hp > 0 && p.id !== active.id && !(trapped && !needSwitch) &&
+                      <span className="battle-switch-tag wait-tag">ממתין…</span>}
                     <PokeCard p={cappedXp(p)} noHover
-                      dim={p.hp <= 0 || p.id === active.id || (trapped && !needSwitch)}
+                      dim={p.hp <= 0 || p.id === active.id || (trapped && !needSwitch) || busy || introLocked}
                       onClick={p.hp > 0 && p.id !== active.id && !busy && !introLocked && !(trapped && !needSwitch) ? () => act({ action: 'switch', switchTo: p.id }) : undefined} />
                   </div>
                 );
@@ -3032,10 +3040,11 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
             </div>
             <div className="progress heart pd-heart-bar"><i style={{ width: (p.happiness / 255 * 100) + '%' }} /></div>
             <p className="muted pd-bond-label">{bond}</p>
+            {p.hp <= 0 && <p className="muted">מעולף — רפא בפוקי־סנטר לפני ליטוף, משחק או האכלה.</p>}
             <div className="row wrap pd-care">
-              <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'pet' } }), 'ליטפת! +5 אושר')}><Icon name="heart" size={14} /> לטף</button>
-              <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'play' } }), 'שיחקתם! +8 אושר')}><Icon name="sparkle" size={14} /> שחק</button>
-              <button className="btn small" onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'feed' } }), 'טעים! +12 אושר')}>
+              <button className="btn small" disabled={p.hp <= 0} onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'pet' } }), 'ליטפת! +5 אושר')}><Icon name="heart" size={14} /> לטף</button>
+              <button className="btn small" disabled={p.hp <= 0} onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'play' } }), 'שיחקתם! +8 אושר')}><Icon name="sparkle" size={14} /> שחק</button>
+              <button className="btn small" disabled={p.hp <= 0} onClick={() => act(() => api(`/api/pokemon/${p.id}/care`, { body: { action: 'feed' } }), 'טעים! +12 אושר')}>
                 <img className="pd-berry-icon" src={itemSprite('oran-berry')} alt="" /> האכל פרי</button>
             </div>
           </div>
@@ -3128,7 +3137,7 @@ export function PokemonDetail({ p, boot, act, say, close, onRelease }: any) {
                   {i > 0 && <span className="chain-arrow" aria-hidden>←</span>}
                   <span className={`chain-item ${s.id === p.speciesId ? 'current' : ''}`}>
                     <PokeImg p={s} alt="" />{speciesName(s)}
-                    {(s.evolutions || []).map((e: any, j: number) => <small key={j}>→ {evoText(e, boot.items)}</small>)}
+                    {(s.evolutions || []).filter((e: any, j: number, a: any[]) => a.findIndex(x => x.to === e.to) === j).map((e: any, j: number) => <small key={j}>{evoText(e, boot.items)}</small>)}
                   </span>
                 </React.Fragment>
               ))}
@@ -3340,6 +3349,8 @@ export function CenterView({ ctx }: any) {
   const [healing, setHealing] = useState(false);
   const [healedTeam, setHealedTeam] = useState<any[] | null>(null);
   const needHeal = boot.team.some((p: any) => p.hp < p.maxHp);
+  const ppStored = boot.team.some((p: any) => Object.keys(p.movePp || {}).length > 0);
+  const teamFull = boot.team.length > 0 && !needHeal && !ppStored;
   const heal = async () => {
     const beforeHp = boot.team.reduce((n: number, p: any) => n + Math.max(0, p.hp), 0);
     const beforeMax = boot.team.reduce((n: number, p: any) => n + Math.max(1, p.maxHp), 0);
@@ -3347,6 +3358,10 @@ export function CenterView({ ctx }: any) {
     await new Promise(r => setTimeout(r, 1600));
     try {
       const r = await api('/api/heal', { body: {} });
+      if (r.alreadyFull) { setHealedTeam(r.team || boot.team);
+        say('הצוות כבר מלא — HP ו־PP מלאים, לא היה מה לרפא', 'success',
+          { key: 'heal', image: itemSprite('full-restore') });
+        setHealing(false); return; }
       const data = await refresh();
       const team = r.team || data?.team || boot.team;
       setHealedTeam(team);
@@ -3386,7 +3401,8 @@ export function CenterView({ ctx }: any) {
             {healing ? 'רגע אחד… מרפאים את הצוות שלך'
               : healed ? 'הצוות שלך בריא ומלא אנרגיה! בהצלחה בחוץ'
               : needHeal ? 'ברוכים הבאים! הפוקימונים שלך נראים עייפים מהקרבות. לרפא אותם?'
-              : 'ברוכים הבאים לפוקי־סנטר! הצוות שלך נראה מצוין היום.'}
+              : teamFull ? 'הצוות מלא — HP ו־PP מלאים, אין מה לרפא.'
+              : 'ה־HP מלא, אבל ה־PP לא — אפשר לשחזר PP.'}
           </div>
           <img className="chansey-sprite" src={artwork(113)} alt="Chansey" />
         </div>
@@ -3415,8 +3431,10 @@ export function CenterView({ ctx }: any) {
             <i style={{ width: Math.min(100, teamMaxHp ? teamHp / teamMaxHp * 100 : 100) + '%' }} /></div>
           <b dir="ltr">{Math.round(teamMaxHp ? teamHp / teamMaxHp * 100 : 100)}% · {fmt(teamHp)}/{fmt(teamMaxHp)}</b>
         </div>
-        <button className="btn primary big-btn r3-heal-cta" disabled={healing} onClick={heal}>
-          <Icon name="heart" size={18} /> {healing ? 'מרפא…' : 'רפא את כל הצוות (חינם)'}
+        <button className="btn primary big-btn r3-heal-cta" disabled={healing || teamFull} onClick={heal}
+          title={teamFull ? 'הצוות כבר מלא — HP ו־PP מלאים' : undefined}>
+          <Icon name="heart" size={18} /> {healing ? 'מרפא…' : teamFull ? 'הצוות מלא ✓ אין מה לרפא'
+            : !needHeal && ppStored ? 'שחזר PP לצוות (HP מלא)' : 'רפא את כל הצוות (חינם)'}
         </button>
         <div className="row wrap center r3-center-links">
           <button className="btn ghost" onClick={() => go('shop')}><Icon name="cart" size={15} /> לפוקי־מארט</button>

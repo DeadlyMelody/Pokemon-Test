@@ -1,6 +1,6 @@
 // Shop/bag, gyms/league, trainers, pokedex, farm, town, news, winter,
 // move master, power calc, workshop screens.
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   api, TYPE_HE, TYPE_COLOR, STAT_HE, pname, speciesName, sprite, artwork, moveHe, fmt, evoText, TypeBadges, HpBar, PokeCard, SectionTitle, Empty, Modal, ItemIcon, fmtDate, BadgeIcon, trainerSprite, RichBody, RichEditor, richTextOf, ProfileAvatar, timeAgo, Icon, CurrencyIcon, Pokeball, itemSprite, PageHead, PageHero, HeroChip, ThemeIcon, confirmDialog, idempotencyKey, badgeOwned, SearchBox, FancySelect, useGameClock, Ltr, itemImage, pokemonImage, PokeImg, MegaStoneConvertModal, GENERIC_MEGA_STONE_ID, RoleTag, isStaffUser } from './lib';
 import { ASSETS } from './assets';
@@ -178,7 +178,7 @@ export function ShopView({ ctx, tab }: any) {
               <small>{sell ? 'כסף יתקבל' : premium ? 'זהב' : 'כסף'}{q > 1 ? ` · ${fmt(sell ? sellPrice : price)} ליחידה` : ''}</small>
             </span>
           </div>
-          {sliderMax >= 10 && (
+          {sliderMax > 10 && (
             <div className="shop-qty-slider" dir="ltr">
               <span>10</span>
               <input type="range" min={10} max={sliderMax} step={10}
@@ -333,7 +333,8 @@ export function ShopView({ ctx, tab }: any) {
               : visiblePage.map((i: any) => card(i))}
           </div>
           {mode === 'sell' && sellable.length === 0 && <Empty icon="cart" text="אין פריטים למכירה בקטגוריה הזו." />}
-          {mode !== 'sell' && visible.length === 0 && <Empty icon="store" text="אין פריטים בקטגוריה הזו." />}
+          {mode !== 'sell' && visible.length === 0 && <Empty icon="store"
+            text={search.trim() ? `אין פריטים שמתאימים לחיפוש "${search.trim()}"${cat !== 'all' ? ' בקטגוריה הזו' : ''}. נסה שם אחר או נקה את החיפוש.` : 'אין פריטים בקטגוריה הזו.'} />}
           {mode === 'buy' && <GuidePager page={shopPage} pages={shopPages} total={visible.length} perPage={PER_PAGE} setPage={setPage} color="#f26430" />}
           {mode === 'sell' && !premium && <GuidePager page={sellPage} pages={sellPages} total={sellable.length} perPage={PER_PAGE} setPage={setPage} color="#35b26f" />}
         </section>
@@ -693,7 +694,8 @@ export function GymsView({ ctx }: any) {
           <button key={r.id} role="tab" aria-selected={region === r.id}
             className={`region-chip ${region === r.id ? 'active' : ''} ${r.current ? 'here' : ''}`}
             style={{ ['--region' as any]: r.color }} onClick={() => setRegion(r.id)}>
-            <img src={sprite(r.starter)} alt="" loading="lazy" />
+            <img src={sprite(r.starter)} alt="" loading="lazy"
+              onError={(e: any) => { if (!e.currentTarget.dataset.fbk) { e.currentTarget.dataset.fbk = '1'; e.currentTarget.src = artwork(r.starter); } else e.currentTarget.style.display = 'none'; }} />
             <span dir="ltr">{r.id}</span>
             <small>{r.badges}/8{r.current ? ' · כאן' : ''}</small>
           </button>
@@ -1238,11 +1240,14 @@ export function PokedexView({ ctx, wiki, initialSpeciesId, onInitialConsumed }: 
               </div>
               <h4>🔗 שרשרת התפתחות ודרישות</h4>
               <div className="chain-row">
-                {detail.chain.map((s: any) => (
-                  <button key={s.id} className={`chain-item ${s.id === (detail.species.baseId || detail.species.id) ? 'current' : ''}`} onClick={() => open(s.id)}>
-                    <PokeImg p={s} alt="" />{speciesName(s)}
-                    {(s.evolutions || []).map((e: any, i: number) => <small key={i}>→ {evoText(e, boot.items)}</small>)}
-                  </button>
+                {detail.chain.map((s: any, i: number) => (
+                  <React.Fragment key={s.id}>
+                    {i > 0 && <span className="chain-arrow" aria-hidden>←</span>}
+                    <button className={`chain-item ${s.id === (detail.species.baseId || detail.species.id) ? 'current' : ''}`} onClick={() => open(s.id)}>
+                      <PokeImg p={s} alt="" />{speciesName(s)}
+                      {(s.evolutions || []).filter((e: any, j: number, a: any[]) => a.findIndex(x => x.to === e.to) === j).map((e: any, j: number) => <small key={j}>{evoText(e, boot.items)}</small>)}
+                    </button>
+                  </React.Fragment>
                 ))}
               </div>
               <h4>⚔️ מהלכים לפי רמה</h4>
@@ -1686,7 +1691,7 @@ export function TownView({ ctx }: any) {
           <h3>העירייה
             <span className="guide-hero-count"><Icon name="flame" size={15} /> רצף {streak} ימים</span>
           </h3>
-          <p>פרסים יומיים, גלגל מזל ומשימות גביע — חזור כל יום כדי להגדיל את הרצף ולהעשיר את הארנק.</p>
+          <p>פרסים יומיים, גלגל מזל ומשימות גביע — חזור כל יום כדי להגדיל את הרצף ולהעשיר את הארנק. מסלול הפרס הוא מחזור של 7 ימים שחוזר על עצמו, הרצף עצמו ממשיך לגדול.</p>
           <div className="town-hero-chips2">
             <span><CurrencyIcon kind="silver" size={19} /> <b dir="ltr">{fmt(boot.user.silver)}</b> כסף</span>
             <span><CurrencyIcon kind="gold" size={19} /> <b dir="ltr">{fmt(boot.user.gold)}</b> זהב</span>
@@ -1775,7 +1780,7 @@ export function TownView({ ctx }: any) {
             })}
           </div>
           <div className="daily-note">
-            <span><Icon name="flame" size={16} /> רצף נוכחי: <b>{streak} ימים</b></span>
+            <span><Icon name="flame" size={16} /> רצף נוכחי: <b>{streak} ימים</b> · יום {nextDay} במחזור {Math.floor(Math.max(0, streak - (boot.dailyAvailable ? 0 : 1)) / 7) + 1} של 7</span>
             <span><CurrencyIcon kind="silver" size={17} /> מחר הפרס גדל ב־<b dir="ltr">{fmt(Number(cfg.dailyStep))}</b> כסף</span>
             <span><Icon name="crown" size={16} /> יום 7 הוא יום הכתר — הפרס הגדול של השבוע</span>
           </div>
