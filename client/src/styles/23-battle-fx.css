@@ -136,24 +136,37 @@
 
 /* ---- Battle visual fixes 2026-12-31 (owner live check) ----
    Same pre-audit look; only overlap/contrast/clipping repairs. */
-/* 1. Big sprites fit the space under the HP card instead of sliding
-   behind it: on desktop cap sprite height to the arena space left
-   below the card (battle column is 100svh-183; head+deck+gaps take
-   ~340, card+top+platform ~270 with a clear gap under the card).
-   Art stays contained and grounded on the platform. */
-.battle-v3 .battle-sprite {
+/* 1. Sprite fits its actual grid row under the HP card, measured in
+   a browser 2026-12-31: the svh cap alone left a 166px sprite in a
+   130px row at 1920x959, overflowing up behind the card. Capping to
+   100% of the row keeps head/wings visible and feet (art bottom,
+   object-position bottom) on the platform at any sprite size. */
+.battle-v3 .fighter .sprite-wrap { min-height: 0; }
+.battle-v3 .fighter .battle-sprite,
+.battle-v3 .fighter.player .battle-sprite-back,
+.battle-v3 .fighter.opponent .battle-sprite {
   max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   object-position: center bottom;
 }
-@media (min-width: 861px) {
-  .battle-v3 .fighter.player .battle-sprite,
-  .battle-v3 .fighter.player .battle-sprite-back {
-    max-height: max(130px, calc(100svh - 795px));
+/* Short desktop screens: the arena flex row collapsed to ~0 and the
+   card itself overflowed the arena. Keep a real arena and let the
+   page scroll a little instead of crushing the fighters; deck keeps
+   dock clearance at the scroll end. */
+@media (min-width: 861px) and (max-height: 920px) {
+  .battle-v3 {
+    height: auto;
+    min-height: calc(100svh - 183px);
+    overflow: visible;
   }
-  .battle-v3 .fighter.opponent .battle-sprite {
-    max-height: max(110px, calc(100svh - 825px));
-  }
+  .battle-v3 .battle-arena { flex: none; height: 340px; min-height: 340px; }
+  .battle-v3 .battle-controls.battle-ui-v5 { margin-bottom: 104px; }
+}
+/* Gentler idle bob so feet stay planted on the platform. */
+@keyframes bobV3 {
+  0%, 100% { transform: translateY(0) rotate(-.4deg); }
+  50% { transform: translateY(-4px) rotate(.5deg); }
 }
 /* 2. Battle tabs: navy chips with white text in both themes, so the
    labels stay readable on the light command deck. */
@@ -180,11 +193,15 @@
     height: calc(100svh - 183px);
   }
 }
-/* 4. Full move names: wrap to a second line instead of ellipsis. */
+/* 4. Move names on one line at a smaller size, never split mid-word
+   (owner live check: "Flamethro/wer"). Ellipsis only as a last
+   resort for extreme names in narrow cards. */
 .battle-v3 .battle-ui-v5 .move-name {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  line-height: 1.15;
+  font-size: clamp(11px, 1.05vw, 15px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
+  line-height: 1.2;
 }
