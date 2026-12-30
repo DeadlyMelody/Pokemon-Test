@@ -1,0 +1,95 @@
+/* Juicy battle effects (battle-fx.tsx): charge -> launch -> impact ->
+   reaction numbers. Overlay only, pointer-events none, click skips. */
+.battle-fx { position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
+/* anchor points: player sprite ~left-bottom, opponent ~right-upper */
+.battle-fx.from-player { --ax: 16%; --ay: 70%; --tx: 79%; --ty: 62%; }
+.battle-fx.from-opponent { --ax: 79%; --ay: 62%; --tx: 16%; --ty: 70%; }
+
+.fx-charge { position: absolute; left: var(--ax); top: var(--ay); width: 150px; height: 150px;
+  margin: -75px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--fx) 55%, transparent) 0%, transparent 65%);
+  animation: fxCharge ease-out both; }
+@keyframes fxCharge { 0% { transform: scale(.35); opacity: 0; }
+  45% { opacity: 1; } 100% { transform: scale(1.15); opacity: .25; } }
+
+.fx-projectile { position: absolute; left: var(--ax); top: var(--ay); width: 0; height: 0;
+  animation: fxFly cubic-bezier(.3,.6,.4,1) both; }
+@keyframes fxFly { 0% { left: var(--ax); top: var(--ay); transform: scale(.6); opacity: 0; }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { left: var(--tx); top: var(--ty); transform: scale(1.25); opacity: 0; } }
+.fx-core { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 18%, var(--fx) 42%, color-mix(in srgb, var(--fx) 25%, transparent) 72%, transparent 78%);
+  filter: drop-shadow(0 0 14px var(--fx)); }
+.fx-trail { position: absolute; top: -7px; height: 14px; border-radius: 99px;
+  background: linear-gradient(90deg, transparent, var(--fx)); opacity: .75; }
+.battle-fx.from-player .fx-trail { right: 8px; }
+.battle-fx.from-opponent .fx-trail { left: 8px; transform: scaleX(-1); }
+.fx-trail.t1 { width: 74px; } .fx-trail.t2 { width: 52px; top: -18px; opacity: .45; }
+.fx-trail.t3 { width: 52px; top: 6px; opacity: .45; }
+
+.fx-slash { position: absolute; left: var(--tx); top: var(--ty); width: 170px; height: 170px;
+  margin: -85px; animation: fxSlash ease-out both; }
+.fx-slash i { position: absolute; left: 8%; width: 84%; height: 13px; border-radius: 99px;
+  background: linear-gradient(90deg, transparent, #fff 30%, var(--fx) 62%, transparent);
+  filter: drop-shadow(0 0 10px var(--fx)); transform: rotate(-38deg); }
+.fx-slash i:nth-child(1) { top: 30%; } .fx-slash i:nth-child(2) { top: 47%; }
+.fx-slash i:nth-child(3) { top: 64%; }
+@keyframes fxSlash { 0% { transform: translate(-46px,-30px) scale(.7); opacity: 0; }
+  30% { opacity: 1; } 100% { transform: translate(30px,20px) scale(1.12); opacity: 0; } }
+
+.fx-aura { position: absolute; left: var(--tx); top: var(--ty); width: 0; height: 0;
+  animation: fxAura ease-out both; }
+.fx-aura i { position: absolute; width: 15px; height: 15px; margin: -7px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 25%, var(--fx) 60%, transparent 75%);
+  transform: rotate(calc(var(--i) * 45deg)) translateY(-78px); }
+@keyframes fxAura { 0% { transform: scale(.45) rotate(0); opacity: 0; }
+  35% { opacity: 1; } 100% { transform: scale(1.18) rotate(70deg); opacity: 0; } }
+
+.fx-impact { position: absolute; left: var(--tx); top: var(--ty); width: 0; height: 0; }
+.fx-flash { position: absolute; left: -95px; top: -95px; width: 190px; height: 190px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 12%, color-mix(in srgb, var(--fx) 80%, transparent) 34%, transparent 68%);
+  animation: fxFlash ease-out both; animation-duration: inherit; }
+@keyframes fxFlash { 0% { transform: scale(.3); opacity: 0; }
+  22% { opacity: 1; } 100% { transform: scale(1.35); opacity: 0; } }
+.fx-shard { position: absolute; left: -4px; top: -4px; width: 8px; height: 22px; border-radius: 99px;
+  background: var(--fx); box-shadow: 0 0 8px var(--fx);
+  animation: fxShard ease-out both; animation-duration: inherit; }
+@keyframes fxShard { 0% { transform: rotate(calc(var(--i) * 30deg)) translateY(-16px) scaleY(.5); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: rotate(calc(var(--i) * 30deg)) translateY(-118px) scaleY(1.15); opacity: 0; } }
+
+.fx-dmg { position: absolute; left: var(--tx); top: calc(var(--ty) - 17%); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 0; text-align: center;
+  animation: fxDmg cubic-bezier(.2,1.4,.4,1) both; text-shadow: 0 2px 0 rgba(8,14,40,.85), 0 0 16px rgba(8,14,40,.6); }
+.fx-dmg b { font-size: 40px; line-height: 1; font-weight: 900; color: #fff;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--fx) 75%, #10204a); }
+.fx-dmg.crit b { font-size: 58px; color: #ffd23e; -webkit-text-stroke: 2px #b25b00;
+  filter: drop-shadow(0 0 14px rgba(255,176,32,.85)); }
+.fx-dmg small { font-size: 16px; font-weight: 900; color: #ffd23e; }
+.fx-dmg .fx-eff { color: #fff; font-size: 15px; }
+.fx-dmg.miss { font-size: 24px; font-weight: 900; color: #dbe6ff; }
+@keyframes fxDmg { 0% { transform: translateX(-50%) translateY(16px) scale(.5); opacity: 0; }
+  28% { transform: translateX(-50%) translateY(-8px) scale(1.14); opacity: 1; }
+  45% { transform: translateX(-50%) translateY(-14px) scale(1); }
+  78% { opacity: 1; }
+  100% { transform: translateX(-50%) translateY(-34px) scale(1); opacity: 0; } }
+
+.fx-ailment { position: absolute; left: var(--tx); top: calc(var(--ty) + 13%); transform: translateX(-50%);
+  padding: 3px 14px; border-radius: 99px; font-weight: 900; font-size: 16px; color: #fff;
+  background: rgba(16,32,74,.82); border: 2px solid var(--fx);
+  animation: fxDmg ease-out both; }
+.fx-ailment.ail-burn { border-color: #ee8130; } .fx-ailment.ail-poison,
+.fx-ailment.ail-badlyPoisoned { border-color: #a33ea1; }
+.fx-ailment.ail-paralysis { border-color: #f7d02c; color: #ffe97a; }
+
+@media (max-width: 640px) {
+  .fx-dmg b { font-size: 32px; } .fx-dmg.crit b { font-size: 46px; }
+  .fx-charge { width: 110px; height: 110px; margin: -55px; }
+  .fx-slash { width: 130px; height: 130px; margin: -65px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-projectile, .fx-slash, .fx-aura, .fx-impact, .fx-charge { display: none; }
+  .fx-dmg, .fx-ailment { animation: fxFade .8s ease both; }
+  @keyframes fxFade { 0% { opacity: 0; } 25%, 75% { opacity: 1; } 100% { opacity: 0; } }
+}

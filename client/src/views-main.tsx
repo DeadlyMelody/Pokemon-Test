@@ -9,6 +9,7 @@ import { freshChain, advanceChain } from './chain';
 import { timerShouldFire } from './turn-timer-client';
 import { visibleAlertBanner } from './alert-banner';
 import { moveDescription } from './move-desc';
+import { BattleFx, parseHit, playFxSound, type BattleFxState } from './battle-fx';
 import { OnboardingPanel, GuidePager, Pager } from './shared-views';
 
 // Displayed EXP never exceeds the cap for the level (level 100 = MAX).
@@ -1122,6 +1123,11 @@ export function BattleView({ ctx }: any) {
   const battleRef = useRef<any>(null);
   useEffect(() => { battleRef.current = battle; }, [battle]);
   const [anim, setAnim] = useState('');
+  // Juicy type-based attack effects (visual only, click arena to skip)
+  const [fx, setFx] = useState<BattleFxState | null>(null);
+  const fxTimers = useRef<any[]>([]);
+  const clearFx = () => { fxTimers.current.forEach(clearTimeout); fxTimers.current = []; setFx(null); };
+  const fxLater = (ms: number, fn: () => void) => { fxTimers.current.push(setTimeout(fn, ms)); };
   // The exact ball thrown (item row, so custom/admin balls keep their
   // sprite too) — the arena animation must show Master Ball as Master
   // Ball, Ultra as Ultra, and so on for every ball.
@@ -1523,7 +1529,13 @@ export function BattleView({ ctx }: any) {
     let rolling = false; // chain takes over busy; don't clear it below
     setBusy(true); setTip(null);
     const prevOppHp = battle.opponent.hp, prevMyHp = battle.active.hp, prevOppId = battle.opponent.speciesId;
-    if (body.action === 'move') setAnim('lunge-player');
+    if (body.action === 'move') {
+      setAnim('lunge-player');
+      const md = (battle.moveDetails || []).find((m: any) => m.name === body.move);
+      clearFx();
+      setFx({ id: Date.now(), side: 'player', type: md?.type || battle.active.types?.[0] || 'normal',
+        cls: md?.cls || 'special', stage: 'charge' });
+    }
     if (body.action === 'catch') {
       const ball = [...(battle.inventory || []), ...(boot.inventory || [])]
         .find((i: any) => i.itemId === body.itemId);
@@ -1560,6 +1572,29 @@ export function BattleView({ ctx }: any) {
         if (apiError) throw apiError;
       }
       if (r.battle) {
+        if (body.action === 'move') {
+          const lines = (r.battle.log || []).slice((battle.log || []).length);
+          const md = (battle.moveDetails || []).find((m: any) => m.name === body.move);
+          const hit = parseHit(lines, battle.active.name) || parseHit(lines, '');
+          const newAil = (r.battle.opponent.ailments || []).map((a: any) => a.type)
+            .find((t: string) => !(battle.opponent.ailments || []).some((a: any) => a.type === t));
+          const soundOn = boot.user.settings?.music !== false;
+          setFx({ id: Date.now(), side: 'player', type: md?.type || 'normal', cls: md?.cls || 'special',
+            stage: 'hit', dmg: hit?.dmg, crit: hit?.crit, effText: hit?.effText,
+            missed: hit?.missed, ailment: newAil });
+          playFxSound(md?.type || 'normal', !!hit?.crit, soundOn);
+          fxLater(880 / battleSpeed, () => setFx(null));
+          // Opponent counterattack gets its own juicy beat right after
+          const counter = parseHit(lines, battle.opponent.name);
+          if (counter && counter.dmg > 0 && r.battle.active.hp < prevMyHp) {
+            fxLater(620 / battleSpeed, () => {
+              setFx({ id: Date.now() + 1, side: 'opponent', type: battle.opponent.types?.[0] || 'normal',
+                cls: 'special', stage: 'hit', dmg: counter.dmg, crit: counter.crit, effText: counter.effText });
+              playFxSound(battle.opponent.types?.[0] || 'normal', !!counter.crit, soundOn);
+            });
+            fxLater(1500 / battleSpeed, () => setFx(null));
+          }
+        }
         setBattle(r.battle);
         // Panel closes after a switch / chosen replacement; a fresh faint
         // that still needs a replacement keeps/opens it.
@@ -1571,6 +1606,17 @@ export function BattleView({ ctx }: any) {
         else setAnim('');
       } else {
         setAnim('');
+        if (body.action === 'move') {
+          const lines = r.log || [];
+          const md = (battle.moveDetails || []).find((m: any) => m.name === body.move);
+          const hit = parseHit(lines, battle.active.name) || parseHit(lines, '');
+          if (hit && hit.dmg > 0) {
+            setFx({ id: Date.now(), side: 'player', type: md?.type || 'normal', cls: md?.cls || 'special',
+              stage: 'hit', dmg: hit.dmg, crit: hit.crit, effText: hit.effText });
+            playFxSound(md?.type || 'normal', !!hit.crit, boot.user.settings?.music !== false);
+            fxLater(880 / battleSpeed, () => setFx(null));
+          } else clearFx();
+        }
         const res = { ...r, zone: battle.zone?.id || zone, _chainKey: battleId };
         if (r.result === 'fled')
           fieldSay(r.fleeCost > 0
@@ -2040,7 +2086,7 @@ export function BattleView({ ctx }: any) {
           ))}
         </div>
       )}
-      <section className={`battle-arena ${battle.fieldTrainer ? 'has-field-trainer' : ''} ${battle.fieldTrainer?.joker ? 'joker-encounter' : ''} ${introLocked ? 'intro-locked' : ''} ${pokemonReveal ? 'pokemon-reveal' : ''}`} style={zoneBg} dir="ltr">
+      <section className={`battle-arena ${battle.fieldTrainer ? 'has-field-trainer' : ''} ${battle.fieldTrainer?.joker ? 'joker-encounter' : ''} ${introLocked ? 'intro-locked' : ''} ${pokemonReveal ? 'pokemon-reveal' : ''}`} style={zoneBg} dir="ltr" onClick={() => { if (fx) clearFx(); }}>
         <div className="arena-rays" aria-hidden />
         <div className="arena-horizon" aria-hidden />
         <div className="arena-particles" aria-hidden>
@@ -2078,6 +2124,7 @@ export function BattleView({ ctx }: any) {
             <button type="button" aria-label="סגור התראה" onClick={() => setAlertBanner(null)}>✕</button>
           </div>
         )}
+        <BattleFx fx={fx} speed={battleSpeed} />
         <div className="battle-log-pill" dir="rtl">{cleanBattleLog((battle.log || []).slice(-1)[0], logNames) || 'תורך לתקוף!'}</div>
         {timerRemain != null && (
           <div className={`battle-turn-timer ${timerRemain <= 10 ? 'urgent' : ''}`} dir="rtl" role="timer"
