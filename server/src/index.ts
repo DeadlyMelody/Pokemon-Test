@@ -1929,6 +1929,10 @@ const battles = new Map<string, Battle>();
 // battle was ended by the turn-timer watchdog (frozen tab, stale fast
 // chain) can resync to the result instead of staring at a dead arena.
 const lastBattleResults = new Map<string, { battleId: string; payload: any; at: number }>();
+// Next field encounter prepared in the background while the current
+// battle runs, so a fast-chain win swaps instantly (no prepare cost
+// inside the winning response). Dropped silently on flee/loss.
+const reservedNext = new Map<string, { zone: string; levelLow: number; promise: Promise<any> }>();
 
 const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
 function ensureFighter(f: Fighter): Fighter {
@@ -2226,6 +2230,15 @@ async function startBattle(req: any, res: any, kind: string, label: string, oppo
     return null;
   }
   battles.set(req.user.id, b);
+  if ((kind === 'wild' || kind === 'field-trainer') && extra.zone) {
+    const zoneObj = ZONES.find(z => z.id === extra.zone);
+    if (zoneObj) {
+      const lvl = Number(extra.levelLow) || 3;
+      const promise = prepareWildEncounter(req, zoneObj, lvl, Number(extra.levelHigh) || lvl + 4)
+        .catch(() => null);
+      reservedNext.set(req.user.id, { zone: extra.zone, levelLow: lvl, promise });
+    }
+  }
   const view = await battleView(req.user.id, b);
   if (opts.returnBattle) return view;
   res.json({ battle: view });
@@ -2974,8 +2987,12 @@ async function battleActionInner(req: any, res: any) {
         const t: any = await wildTarget(req);
         req.body = savedBody;
         if (!t.error) {
-          const prepared: any = await prepareWildEncounter(req, t.zone, t.levelLow, t.levelHigh);
-          if (!prepared.error) {
+          const reserved = reservedNext.get(req.user.id);
+          reservedNext.delete(req.user.id);
+          const prepared: any = reserved && reserved.zone === t.zone.id && reserved.levelLow === t.levelLow
+            ? await reserved.promise
+            : await prepareWildEncounter(req, t.zone, t.levelLow, t.levelHigh);
+          if (prepared && !prepared.error) {
             await commitWildEncounter(req, prepared);
             nextBattle = await startBattle(req, res, prepared.kind, prepared.label,
               prepared.fighters, prepared.rewardSilver, prepared.extra, { returnBattle: true });
