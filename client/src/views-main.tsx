@@ -517,7 +517,13 @@ function BattleResult({ result, busy, onNext, onHome, onCenter, onTeam, chain, f
         {result.rewardGold > 0 && <span className="reward-chip gold"><CurrencyIcon kind="gold" size={26} /><b dir="ltr">+{fmt(result.rewardGold)}</b><small>זהב · דרופ</small></span>}
         {result.rewardCandies > 0 && <span className="reward-chip gold"><CurrencyIcon kind="candy" size={26} /><b dir="ltr">+{fmt(result.rewardCandies)}</b><small>ממתקים · דרופ</small></span>}
         {r === 'lost' && result.lossPenalty > 0 && <span className="reward-chip"><CurrencyIcon kind="silver" size={26} /><b dir="ltr">−{fmt(result.lossPenalty)}</b><small>כסף · קנס הפסד</small></span>}
-        {(r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} />{result.activeAfter?.level >= 100
+        {/* EXP is split by damage dealt: one chip per recipient when
+            several team members shared the pool. */}
+        {Array.isArray(result.xpShares) && result.xpShares.length > 1
+          ? result.xpShares.map((sh: any) => (
+            <span key={sh.instanceId} className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} />
+              <b dir="ltr">+{fmt(sh.exp)} EXP</b><small>{sh.hebrew || sh.name} · {sh.pct}% מהנזק</small></span>))
+          : (r === 'won' || r === 'caught' || expGain > 0) && <span className="reward-chip"><img src={itemSprite('exp-share')} alt="" width={26} height={26} />{result.activeAfter?.level >= 100 && !(result.xpShares || []).some((sh: any) => sh.instanceId !== result.activeAfter?.id && sh.exp > 0)
           ? <><b dir="ltr">EXP MAX</b><small>{pname(result.activeAfter)} · רמה 100 — EXP לא מצטבר עוד</small></>
           : <><b dir="ltr">+{fmt(expGain)} EXP</b><small>{result.activeAfter?.xpNext ? `${pname(result.activeAfter)} · EXP ${fmt(Math.min(result.activeAfter.xp || 0, result.activeAfter.xpNext))}/${fmt(result.activeAfter.xpNext)}` : 'EXP לצוות'}</small></>}</span>}
         {(r === 'won' || r === 'caught') && evEntries.map(([k, v]: any) => (

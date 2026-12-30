@@ -37,6 +37,7 @@ import { planBulkRelease, summarizeReturnedBalls } from './release.js';
 import { validateTeamOrder } from './team-order.js';
 import { battleRewardBody, battleRewardKind } from './battle-drops.js';
 import { ppAppliesToBattle } from './battle-pp.js';
+import { recordDamage, splitExp, type DamageBy } from './exp-split.js';
 import { capNonKoDamage } from './false-swipe.js';
 import { executeMoveCore, calculateDamage, effectivePriority, fieldEndTurn, abilityImmunity, type MoveActor } from './battle-move.js';
 import { defaultField, ensureField, hazardOnSwitch, movesAfterFormChange, type FieldState } from './move-effects.js';
@@ -1875,7 +1876,10 @@ interface Fighter { speciesId: number; name: string; hebrew: string; types: stri
   ivs?: Record<string, number>; nature?: string;
   gender?: string; rarity?: string; rarityHe?: string; weightHg?: number; happiness?: number;
   abilities?: string[]; sleepTurns?: number; toxicCounter?: number; volatile?: Volatile;
-  stages?: Record<string, number>; pp?: Record<string, number> }
+  stages?: Record<string, number>; pp?: Record<string, number>;
+  // Stable per-fighter key for EXP-by-damage tracking: opponents swap
+  // array slots on switch-out/phazing, so the index is not identity.
+  uid?: string }
 interface Battle { id: string; kind: string; label: string; opponents: Fighter[]; idx: number; activeId: string;
   playerStatus: string; zone?: string; levelLow?: number; levelHigh?: number; rewardSilver: number; gymId?: string; opponentUserId?: string; log: string[]; turn?: number;
   // Major status is kept per team member (switching out and back does not
@@ -1909,7 +1913,12 @@ interface Battle { id: string; kind: string; label: string; opponents: Fighter[]
   field?: FieldState; voluntarySwitch?: boolean; batonPass?: boolean;
   playerTransform?: { types: string[]; stats: any; moves: string[] } | null;
   paydaySilver?: number; phazeEnd?: boolean;
-  playerEntryOnce?: Record<string, boolean>; fieldTrainer?: any }
+  playerEntryOnce?: Record<string, boolean>; fieldTrainer?: any;
+  // EXP-by-damage (owner rule 2026-12-30): HP each team member removed
+  // from each foe (keyed by foe uid), and who inflicted the foe's
+  // residual condition (status/leech/trap/curse/…) for end-of-turn
+  // damage attribution after a switch.
+  damageBy?: DamageBy; foeAfflictedBy?: Record<string, string> }
 // Intro/animation grace added when a fresh decision deadline is armed,
 // and the maximum total timer pause allowed per decision (flee confirm
 // / move-info window / intro). Beyond the cap the clock resumes.
@@ -1923,6 +1932,7 @@ const lastBattleResults = new Map<string, { battleId: string; payload: any; at: 
 
 const defaultStages = () => ({ atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 });
 function ensureFighter(f: Fighter): Fighter {
+  f.uid = f.uid || uid();
   f.status = f.status || '';
   f.sleepTurns = f.sleepTurns || 0;
   f.toxicCounter = f.toxicCounter || 0;
@@ -2491,6 +2501,43 @@ async function battleActionInner(req: any, res: any) {
   // weather battleView displays — never the zone's static label.
   const weather = await battleWeather(b);
   const logEvents = (events: { text: string }[]) => { for (const e of events) b.log.push(e.text); };
+  // EXP-by-damage attribution context: while set, HP removed from the
+  // foe is credited to that team member. Player moves credit the
+  // active pokemon; foe self-damage (recoil/confusion) and weather
+  // credit nobody; residuals credit whoever inflicted the condition.
+  let damageCredit: string | null = null;
+  const creditFoeDamage = (foe: Fighter, before: number, after: number) => {
+    if (!damageCredit) return;
+    b.damageBy = b.damageBy || {};
+    recordDamage(b.damageBy, foe.uid || '', damageCredit, before, after);
+  };
+  // Divide a foe's EXP pool by damage dealt and grant each share.
+  // Boosts are already inside totalXp; grantXp stops at level 100, so
+  // a maxed member's share simply does not accumulate.
+  const awardFoeXp = async (foe: Fighter, totalXp: number,
+    opts: { preserveHpOnLevelUp?: boolean } = {}) => {
+    const shares = splitExp(totalXp, (b.damageBy || {})[foe.uid || ''], b.activeId);
+    const xpEvents: string[] = [];
+    const xpShares: any[] = [];
+    for (const share of shares) {
+      if (share.exp <= 0) continue;
+      const before = (await loadInstance(share.instanceId).catch(() => null))?.pub;
+      if (!before) continue;
+      const events = await grantXp(share.instanceId, share.exp, opts);
+      xpEvents.push(...events);
+      xpShares.push({ instanceId: share.instanceId, name: before.name,
+        hebrew: before.hebrew, damage: share.damage, pct: share.pct, exp: share.exp });
+      b.log.push(before.level >= 100
+        ? `⭐ ${displayName(before)} גרם ${share.pct}% מהנזק אבל ברמה 100 — EXP לא מצטבר.`
+        : `⭐ ${displayName(before)} קיבל +${share.exp} EXP (${share.pct}% מהנזק ל${displayName(foe)})!`);
+      if (events.some(e => e.startsWith('level'))) b.log.push(opts.preserveHpOnLevelUp
+        ? `${displayName(before)} עלה רמה! ה־HP נשמר כמות שהוא.`
+        : `${displayName(before)} עלה רמה והתמלא ב־HP מלא! 💚`);
+      if (events.some(e => e.startsWith('evolved'))) b.log.push(`✨ ${displayName(before)} התפתח!`);
+      if (events.some(e => e.startsWith('evo-pending'))) b.log.push(`✨ ${displayName(before)} רוצה להתפתח!`);
+    }
+    return { xpEvents, xpShares };
+  };
 
   const makePlayerSide = async (): Promise<Side> => {
     const loaded = (await loadInstance(b.activeId))!;
@@ -2520,6 +2567,7 @@ async function battleActionInner(req: any, res: any) {
     return side;
   };
   const makeOppSide = (): Side => {
+    const foeRef = opp;
     const side: Side = {
       isPlayer: false, name: opp.name, types: opp.types, abilities: opp.abilities || [],
       gender: opp.gender || 'genderless', happiness: opp.happiness ?? 70,
@@ -2528,12 +2576,25 @@ async function battleActionInner(req: any, res: any) {
       hp: opp.hp, maxHp: opp.maxHp, status: opp.status, sleepTurns: opp.sleepTurns || 0,
       toxicCounter: opp.toxicCounter || 0, volatile: ensureVolatile(opp.volatile),
       stages: { ...defaultStages(), ...(opp.stages || {}) },
-      setHp: async (hp: number) => { side.hp = Math.max(0, Math.min(side.maxHp, Math.floor(hp))); opp.hp = side.hp; },
+      setHp: async (hp: number) => { const before = side.hp;
+        side.hp = Math.max(0, Math.min(side.maxHp, Math.floor(hp))); foeRef.hp = side.hp;
+        creditFoeDamage(foeRef, before, side.hp); },
       sync: () => {
-        opp.status = side.status; opp.sleepTurns = side.sleepTurns;
-        opp.toxicCounter = side.toxicCounter; opp.volatile = side.volatile;
-        opp.stages = side.stages; opp.hp = side.hp;
-        opp.types = side.types; opp.stats = side.stats; opp.moves = side.moves;
+        // Residual-condition onset during a credited player action:
+        // remember the inflictor so end-of-turn ticks credit them
+        // even after they switch out.
+        const pv = ensureVolatile(foeRef.volatile), nv = side.volatile;
+        const afflicted = (v: any, st: string) => !!(st || v.leechSeed || v.trapTurns > 0
+          || v.cursed || v.nightmare || v.perishTurns > 0 || v.saltCure || v.octolock);
+        if (damageCredit && foeRef.uid && afflicted(nv, side.status)
+          && !afflicted(pv, foeRef.status)) {
+          b.foeAfflictedBy = b.foeAfflictedBy || {};
+          b.foeAfflictedBy[foeRef.uid] = damageCredit;
+        }
+        foeRef.status = side.status; foeRef.sleepTurns = side.sleepTurns;
+        foeRef.toxicCounter = side.toxicCounter; foeRef.volatile = side.volatile;
+        foeRef.stages = side.stages; foeRef.hp = side.hp;
+        foeRef.types = side.types; foeRef.stats = side.stats; foeRef.moves = side.moves;
       },
     };
     return side;
@@ -2607,7 +2668,10 @@ async function battleActionInner(req: any, res: any) {
       const hz = hazardOnSwitch(b.field.foe, foe.types, foe.maxHp,
         (t) => typeEffectiveness(t, foe.types));
       hz.texts.forEach(t => b.log.push(t));
-      if (hz.damage > 0) foe.hp = Math.max(0, foe.hp - hz.damage);
+      if (hz.damage > 0) { const before = foe.hp;
+        foe.hp = Math.max(0, foe.hp - hz.damage);
+        b.damageBy = b.damageBy || {};
+        recordDamage(b.damageBy, foe.uid || '', b.activeId, before, foe.hp); }
       if (hz.status && foe.hp > 0 && !foe.status) foe.status = hz.status;
       if (hz.speedDrop) {
         foe.stages = { ...defaultStages(), ...(foe.stages || {}) };
@@ -2645,7 +2709,11 @@ async function battleActionInner(req: any, res: any) {
     b.field = ensureField(b.field);
     const atkSide = attacker.isPlayer ? b.field.player : b.field.foe;
     const defSide = attacker.isPlayer ? b.field.foe : b.field.player;
-    const outcome = await executeMoveCore(attacker as MoveActor, defender as MoveActor,
+    const prevCredit = damageCredit;
+    damageCredit = attacker.isPlayer ? b.activeId : null;
+    let outcome: Awaited<ReturnType<typeof executeMoveCore>>;
+    try {
+    outcome = await executeMoveCore(attacker as MoveActor, defender as MoveActor,
       moveName, {
         field: b.field, atkSide, defSide,
         defenderMoved: opts.defenderMoved,
@@ -2660,6 +2728,7 @@ async function battleActionInner(req: any, res: any) {
           b.playerStatus = '';
         },
       }, { bypassPrecheck: opts.bypassPrecheck });
+    } finally { damageCredit = prevCredit; }
     if (outcome.payday) {
       b.paydaySilver = (b.paydaySilver || 0) + outcome.payday;
       await addCurrency(req.user.id, 'silver', outcome.payday);
@@ -2792,6 +2861,9 @@ async function battleActionInner(req: any, res: any) {
     const sides = [player, foe].sort((x, y) => order * (battleSpeed(x) - battleSpeed(y)));
     for (const side of sides) {
       const other = side === player ? foe : player;
+      damageCredit = side === foe
+        ? (b.foeAfflictedBy || {})[ensureFighter(b.opponents[b.idx]).uid || ''] || null
+        : null;
       const events = endTurnResiduals(side, other.hp > 0);
       for (const e of events) {
         if (e.damage && side.hp > 0) await side.setHp(side.hp - e.damage);
@@ -2801,7 +2873,10 @@ async function battleActionInner(req: any, res: any) {
       }
       side.sync(); other.sync();
     }
+    damageCredit = null;
     // Field tick: weather chip, grassy heal, wish / future sight landing.
+    // Weather/future-sight damage credits nobody (future sight's user
+    // is not tracked); the pool falls back to damage shares recorded.
     const p2 = await makePlayerSide(); const f2 = makeOppSide();
     for (const e of fieldEndTurn(b.field, [
       { name: p2.name, types: p2.types, hp: p2.hp, maxHp: p2.maxHp, status: p2.status, abilities: p2.abilities, volatile: p2.volatile },
@@ -3116,10 +3191,8 @@ async function battleActionInner(req: any, res: any) {
       if (!created) return res.status(400).json({ error: 'אין כדור כזה בתיק' });
       b.log.push(`🎉 תפסת את ${displayName(opp)}!`);
       if (opp.shiny || sp.legendary) await systemChat(`✨ ${req.user.trainer_name} תפס ${displayName(opp)}${opp.shiny ? ' שייני' : ''} ברמה ${opp.level}!`);
-      const activeLvl = (await loadInstance(b.activeId))?.pub.level ?? 1;
-      const catchXp = activeLvl >= 100 ? 0
-        : Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
-      const xpEvents = await grantXp(b.activeId, catchXp);
+      const catchXp = Math.round((20 + opp.level * 2) * await boostMult(req.user.id, 'xp'));
+      const { xpEvents, xpShares } = await awardFoeXp(opp, catchXp);
       const drop = await apricornDrop();
       const fDrop = await formDrop();
       const rDrop = await regularDrop();
@@ -3127,7 +3200,7 @@ async function battleActionInner(req: any, res: any) {
       const cur = await currencyDrops();
       await notifyBattleRewards({ gold: cur.gold, candies: cur.candies,
         itemIds: [fDrop, drop, rDrop, ...cDrops], caughtName: displayName(opp) });
-      return finish('caught', { caught: created!.pub, xpEvents, xpGain: catchXp,
+      return finish('caught', { caught: created!.pub, xpEvents, xpShares, xpGain: catchXp,
         rewardGold: cur.gold, rewardCandies: cur.candies,
         apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
         drops: await dropDetail([fDrop, drop, rDrop, ...cDrops]),
@@ -3289,15 +3362,9 @@ async function battleActionInner(req: any, res: any) {
       const parts = Object.entries(gained).map(([k, v]) => `+${v} EV ${k}`);
       if (parts.length) b.log.push(`${displayName(activeNow)} צבר ${parts.join(', ')} מהניצחון!`);
     }
-    const xpGain = activeNow.level >= 100 ? 0
-      : Math.round(Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5)) * await boostMult(req.user.id, 'xp'));
-    const xpEvents = await grantXp(b.activeId, xpGain,
+    const xpGain = Math.round(Math.floor((opp.level * 14) * (b.kind === 'wild' ? 1 : 1.5)) * await boostMult(req.user.id, 'xp'));
+    const { xpEvents, xpShares } = await awardFoeXp(opp, xpGain,
       { preserveHpOnLevelUp: b.kind === 'field-trainer' });
-    if (xpEvents.some(e => e.startsWith('level'))) b.log.push(b.kind === 'field-trainer'
-      ? `${displayName(activeNow)} עלה רמה! ה־HP נשמר כמות שהוא.`
-      : `${displayName(activeNow)} עלה רמה והתמלא ב־HP מלא! 💚`);
-    if (xpEvents.some(e => e.startsWith('evolved'))) b.log.push(`✨ ${displayName(activeNow)} התפתח!`);
-    if (xpEvents.some(e => e.startsWith('evo-pending'))) b.log.push(`✨ ${displayName(activeNow)} רוצה להתפתח!`);
     b.idx++;
     if (b.idx >= b.opponents.length) {
       const trainerLoot = b.kind === 'field-trainer' && b.fieldTrainer
@@ -3350,7 +3417,7 @@ async function battleActionInner(req: any, res: any) {
           ...trainerTicketDrops.map((d: any) => ({ id: d.itemId, qty: d.qty, he: d.he, sprite: d.sprite })),
           ...sDrops.map((d: any) => ({ id: d.itemId, qty: d.qty, he: d.he, sprite: d.sprite }))], badge });
       return finish('won', { rewardSilver, rewardGold: cur.gold + (trainerLoot?.gold || 0), rewardCandies: cur.candies, fieldTrainer: b.fieldTrainer || null,
-        badge, xpEvents, xpGain, apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
+        badge, xpEvents, xpShares, xpGain, apricornDrop: drop?.id || null, formDrop: fDrop?.id || null,
         drops: [...await dropDetail([fDrop, drop, rDrop, ...cDrops]), ...trainerTicketDrops, ...sDrops],
         trainerLevel: level, trainerLevelUp: level > u.level,
         ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
@@ -3376,7 +3443,7 @@ async function battleActionInner(req: any, res: any) {
       b.log.push('בחר מחליף כדי להמשיך בקרב!');
     }
     commitTimeoutStreak();
-    return res.json({ battle: await battleView(req.user.id, b),
+    return res.json({ battle: await battleView(req.user.id, b), xpEvents, xpShares, xpGain,
       ...(itemId ? { itemId, itemQty: await itemQty(req.user.id, itemId) } : {}) });
   }
   // Player fainted? No auto-replacement: the fainted pokemon stays

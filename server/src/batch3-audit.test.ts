@@ -26,7 +26,10 @@ test('batch3: win log hides +0 silver, EXP stops at level 100', () => {
   assert.doesNotMatch(index, /b\.log\.push\(`ניצחת! \+/);
   assert.match(index, /rewardSilver > 0 \? `ניצחת! \+/);
   assert.match(game, /level\) \|\| 1\) >= 100\) return events/);
-  assert.match(index, /activeNow\.level >= 100 \? 0/);
+  // EXP-by-damage: pool is split by damage share; a level-100
+  // member's share does not accumulate (grantXp cap above).
+  assert.match(index, /awardFoeXp\(opp, xpGain/);
+  assert.match(index, /ברמה 100 — EXP לא מצטבר/);
   assert.match(main, /EXP MAX/);
 });
 
