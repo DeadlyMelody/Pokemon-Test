@@ -1477,7 +1477,7 @@ html { scroll-padding-bottom: 190px; }
    Inside battle: head 34 + arena (flex, ~345) + gap 8 + deck ~290.
    ============================================================ */
 .battle-v3 { display: flex; flex-direction: column;
-  height: calc(100dvh - 91px); min-height: 560px; margin-bottom: -94px; }
+  height: calc(100dvh - 183px); min-height: 520px; margin-bottom: 0; }
 .battle-v3 .battle-head { flex: none; align-items: center; margin-bottom: 6px; }
 .battle-v3 .battle-head h2 { font-size: clamp(19px, 2.4vw, 26px); margin: 0; line-height: 1.15; }
 .battle-v3 .battle-head .chip { padding: 3px 11px; font-size: 12.5px; }
